@@ -1,0 +1,36 @@
+# Cloud SQL Auth Proxy del PBX de INVOKE 2 (docs/decisiones.md, DI-38).
+# Instalar con infra/asterisk/instalar_sqlproxy.sh (docs/despliegue.md, paso 8.4).
+#
+# Asterisk no completa el TLS con Cloud SQL desde su propio proceso. Se conecta en
+# claro a 127.0.0.1:5432, y este proxy abre la conexión con Cloud SQL por la IP
+# privada, con TLS y autenticado con la cuenta de servicio de la VM
+# (roles/cloudsql.client). El tramo en claro no sale de la máquina.
+# invoke-pbx.service depende de este servicio (Requires= y After=).
+[Unit]
+Description=Cloud SQL Auth Proxy del PBX de INVOKE 2
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+# El proxy le avisa a systemd cuando ya escucha (sd_notify): el PBX arranca recién ahí.
+Type=notify
+# DB_INSTANCIA=proyecto:región:instancia (paso 8.1)
+EnvironmentFile=/etc/invoke/pbx.conf
+ExecStart=/usr/local/bin/cloud-sql-proxy --private-ip --address 127.0.0.1 --port 5432 ${DB_INSTANCIA}
+Restart=always
+RestartSec=5
+# Sin usuario propio en el sistema ni acceso de escritura: solo necesita red y el
+# servidor de metadatos (credenciales de la cuenta de servicio de la VM).
+DynamicUser=yes
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes
+CapabilityBoundingSet=
+
+[Install]
+WantedBy=multi-user.target

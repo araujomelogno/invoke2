@@ -6,6 +6,11 @@ grabación, escucha del supervisor, corte y clasificación), ocupado, no contest
 número inexistente, power con humano, power sin encuestadores (abandono),
 contestador (AMD) y subida de la grabación.
 
+Como en producción, la base del laboratorio exige TLS y Asterisk llega a ella en
+claro por un proxy local que pone el TLS (en la VM, el Cloud SQL Auth Proxy; acá,
+scripts/proxy_tls_laboratorio.py). Las dos primeras comprobaciones lo verifican: un
+laboratorio contra una base sin TLS no habría detectado C2 del primer despliegue.
+
 La PSTN y el navegador se simulan con canales Local
 (infra/asterisk/laboratorio/extensions_laboratorio.conf), así que no hace falta
 trunk ni WebRTC. Lo que esta prueba NO cubre: el audio real del navegador
@@ -145,6 +150,23 @@ def cli_asterisk(comando: str) -> str | None:
     if not shutil.which(base[0]):
         return None
     return subprocess.run([*base, "-rx", comando], capture_output=True, text=True, timeout=10).stdout
+
+
+def base_como_produccion() -> None:
+    """La base exige TLS (Cloud SQL con ENCRYPTED_ONLY) y Asterisk entra por el proxy local."""
+    import psycopg
+
+    try:
+        psycopg.connect(config().database_url, sslmode="disable", connect_timeout=5).close()
+        rechazada, detalle = False, "la base aceptó una conexión sin cifrar"
+    except psycopg.OperationalError as e:
+        rechazada, detalle = "no encryption" in str(e), str(e).strip().splitlines()[-1]
+    comprobar("la base exige TLS: rechaza una conexión sin cifrar (como Cloud SQL)", rechazada,
+              "" if rechazada else detalle)
+    estado = cli_asterisk("realtime show pgsql status")
+    if estado is not None:
+        comprobar("Asterisk conectado a la base por el proxy local (127.0.0.1)",
+                  "Connected to" in estado and "@127.0.0.1" in estado, estado.strip())
 
 
 def llamar_preview(u: Usuario) -> tuple[dict, str]:
@@ -316,6 +338,7 @@ def reinicio_con_llamada_en_curso(enc: Usuario) -> None:
 
 def main() -> None:
     print(f"Asterisk: {config().ari_url} · trunk: {config().trunk}\n", flush=True)
+    base_como_produccion()
     enc, sup = usuario("Encuestadora lab", ["encuestador"]), usuario("Supervisor lab", ["supervisor"])
     con_opus = usuario("Encuestador con Opus", ["encuestador"])
     with db.transaccion() as cur:

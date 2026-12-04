@@ -1,0 +1,80 @@
+"""Los bloques de comandos de docs/despliegue.md se pegan tal cual en bash y en zsh (DI-39).
+
+C3 y C4 del primer despliegue fueron comandos del documento que fallaban al pegarlos:
+`read -rsp` (en zsh, `-p` lee de un coproceso) y marcadores `<…>` (el shell los lee
+como redirección). Se revisa la sintaxis de cada bloque `bash` con `bash -n` y `zsh -n`,
+sin ejecutar nada, y se rechazan esos dos patrones.
+"""
+from __future__ import annotations
+
+import pathlib
+import re
+import shutil
+import subprocess
+import textwrap
+
+import pytest
+
+DOC = pathlib.Path(__file__).resolve().parent.parent / "docs" / "despliegue.md"
+
+# Un marcador <algo>: `<` pegado a una letra y cerrado en la misma línea. No toca
+# los heredocs (<<EOF), las redirecciones (< archivo, </dev/null) ni <(…).
+MARCADOR = re.compile(r"(?<![<\w])<[A-Za-zÁÉÍÓÚáéíóúñ][^<>\n]*>")
+READ_CON_PROMPT = re.compile(r"\bread\s+(-\w*\s+)*-\w*p")
+
+
+def bloques() -> list[tuple[int, str]]:
+    texto = DOC.read_text()
+    encontrados = []
+    for m in re.finditer(r"^([ \t]*)```bash\n(.*?)^\1```$", texto, re.M | re.S):
+        linea = texto.count("\n", 0, m.start()) + 1
+        encontrados.append((linea, textwrap.dedent(m.group(2))))
+    return encontrados
+
+
+BLOQUES = bloques()
+
+
+def test_hay_bloques():
+    assert len(BLOQUES) > 30
+
+
+@pytest.mark.parametrize("linea,bloque", BLOQUES, ids=[f"línea {n}" for n, _ in BLOQUES])
+def test_sin_marcadores_ni_read_p(linea, bloque):
+    assert not MARCADOR.search(bloque), (
+        f"marcador <…> en el bloque de la línea {linea}: usar PALABRA_EN_MAYÚSCULAS")
+    assert not READ_CON_PROMPT.search(bloque), (
+        f"`read -p` en el bloque de la línea {linea}: en zsh lee de un coproceso")
+
+
+@pytest.mark.parametrize("shell", ["bash", "zsh"])
+@pytest.mark.parametrize("linea,bloque", BLOQUES, ids=[f"línea {n}" for n, _ in BLOQUES])
+def test_sintaxis(shell, linea, bloque, tmp_path):
+    if not shutil.which(shell):
+        pytest.skip(f"{shell} no está instalado")
+    archivo = tmp_path / "bloque.sh"
+    archivo.write_text(bloque)
+    r = subprocess.run([shell, "-n", str(archivo)], capture_output=True, text=True, timeout=10)
+    assert r.returncode == 0, f"{shell} -n falla en el bloque de la línea {linea}:\n{r.stderr}"
+
+
+def test_zsh_con_comentarios_esta_explicado():
+    # zsh interactivo no reconoce `#` sin esta opción, y los bloques tienen comentarios.
+    assert "setopt interactivecomments" in DOC.read_text()
+
+
+@pytest.mark.parametrize("ejemplo", [
+    "git checkout <etiqueta o commit>",
+    "sudo certbot -m <correo de sistemas>",
+    "read -rsp 'Clave: ' T",
+])
+def test_los_patrones_detectan_c3_y_c4(ejemplo):
+    assert MARCADOR.search(ejemplo) or READ_CON_PROMPT.search(ejemplo)
+
+
+@pytest.mark.parametrize("ejemplo", [
+    "cat > /tmp/pbx.conf <<EOF", "openssl s_client </dev/null 2>/dev/null", "psql < db/roles.sql",
+    "read -rs T", "diff <(sort a) b",
+])
+def test_los_patrones_no_dan_falsos_positivos(ejemplo):
+    assert not MARCADOR.search(ejemplo) and not READ_CON_PROMPT.search(ejemplo)

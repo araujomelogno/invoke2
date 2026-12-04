@@ -1,10 +1,12 @@
 # Guía de despliegue — INVOKE 2
 
-Nov 23, 2026 · @Equipos
+Dec 4, 2026 · @Equipos
 
 Instrucciones paso a paso para desplegar INVOKE 2 de cero en Google Cloud y Firebase, hasta la primera llamada. Se siguen en orden: cada paso usa lo que dejó el anterior. Las razones de diseño de cada pieza están en `docs/decisiones.md`; acá solo está qué hacer.
 
 **Cómo leer cada paso.** Cada uno dice **dónde** se ejecuta (tu máquina, la VM del PBX, la VM del TURN o la consola web), los comandos para copiar y pegar, y un bloque **Comprobá** con lo que tiene que dar. No sigas al paso siguiente si la comprobación falla: al final hay una tabla de problemas frecuentes.
+
+**Valores para completar.** Casi todos los comandos toman los valores de variables (`$PROYECTO`, `$DB_IP`) y se pegan tal cual. Los pocos valores que hay que escribir a mano aparecen como una PALABRA_EN_MAYÚSCULAS sin `$` delante, por ejemplo `VERSION` o `UID_DEL_USUARIO`: reemplazala antes de ejecutar. El comentario de la misma línea dice qué va ahí.
 
 **Tiempo estimado:** entre 3 y 4 horas, más lo que tarde en propagarse el DNS y lo que demore el proveedor del trunk en habilitar la IP.
 
@@ -86,6 +88,14 @@ flowchart LR
 
 No hace falta Docker en tu máquina: las imágenes de Cloud Run se construyen en Cloud Build, y la del PBX en la propia VM.
 
+**Shell.** Los comandos de «tu máquina» están probados en bash y en zsh, el shell por defecto de macOS. En zsh, corré esto primero en cada terminal (o agregalo a `~/.zshrc`):
+
+```bash
+setopt interactivecomments
+```
+
+Sin esa opción, zsh no reconoce los comentarios `#` de los bloques: un comentario al final de una línea le llega al comando como argumentos de más. En las VM el shell es bash.
+
 ### 0.3 Datos que tenés que tener a mano
 
 **Del proveedor del trunk SIP** (no se reevalúa el proveedor, pero sin estos datos no sale ninguna llamada):
@@ -113,7 +123,7 @@ No hace falta Docker en tu máquina: las imágenes de Cloud Run se construyen en
 ```bash
 git clone git@github.com:araujomelogno/invoke2.git
 cd invoke2
-git checkout <etiqueta o commit de la versión a desplegar>
+git checkout VERSION      # VERSION: la etiqueta (o el commit) de la versión a desplegar
 ```
 
 Todos los comandos de tu máquina se corren **desde la raíz del repositorio** y leen los valores de un archivo que armás una sola vez. Editá los valores de ejemplo antes de guardarlo:
@@ -149,10 +159,10 @@ A medida que avances, algunos pasos agregan valores a este archivo (IP, URL). **
 source ~/invoke-despliegue.env
 gcloud auth login
 
-# Si el proyecto ya existe, saltá estas dos líneas.
+# Si el proyecto ya existe, saltá las próximas tres líneas.
 gcloud projects create $PROYECTO --name="INVOKE 2"
 gcloud billing accounts list                                   # anotá el ID de la cuenta
-gcloud billing projects link $PROYECTO --billing-account=<ID DE LA CUENTA>
+gcloud billing projects link $PROYECTO --billing-account=ID_DE_LA_CUENTA     # el ID que listó el comando anterior
 
 gcloud config set project $PROYECTO
 gcloud config set compute/region $REGION
@@ -266,14 +276,23 @@ nuevo_secreto DB_CLAVE_ASTERISK    # usuario asterisk_rt_login (PBX, solo lectur
 nuevo_secreto DB_CLAVE_TABLERO     # usuario invoke_tablero (tablero de productividad)
 nuevo_secreto ARI_CLAVE            # usuario invoke de ARI (servicio ari ↔ PBX)
 nuevo_secreto TURN_SECRETO         # secreto compartido entre la API y coturn
+```
 
-# La clave del trunk la da el proveedor: se escribe sin que quede en el historial
-read -rsp 'Clave del trunk: ' T && printf '%s' "$T" | gcloud secrets create TRUNK_CLAVE --data-file=- ; unset T; echo
+La clave del trunk la da el proveedor. Se escribe sin que se vea ni quede en el historial (así funciona igual en bash y en zsh: `read -p` en zsh significa otra cosa):
+
+```bash
+printf 'Clave del trunk: ' >&2
+read -rs T
+printf '%s' "$T" | gcloud secrets create TRUNK_CLAVE --data-file=-
+unset T; echo
 ```
 
 El secreto `DATABASE_URL` se crea en el paso 4, cuando se conoce la IP de la base.
 
-**Comprobá:** `gcloud secrets list --format='value(name)'` muestra los 7 secretos.
+**Comprobá:**
+
+- `gcloud secrets list --format='value(name)'` muestra los 7 secretos.
+- `gcloud secrets versions access latest --secret=TRUNK_CLAVE | wc -c` muestra el largo de la clave del trunk, no `0`. Un secreto vacío no da error acá: recién lo detecta el PBX, al arrancar (paso 8). Si salió `0`, cargá la clave de nuevo con `gcloud secrets versions add TRUNK_CLAVE --data-file=-` en lugar de `create`.
 
 ## Paso 4 — Base de datos (Cloud SQL)
 
@@ -303,6 +322,8 @@ printf 'postgresql://invoke_api:%s@%s:5432/invoke' \
 ```
 
 El backup diario corre a las 07:00 UTC (04:00 en Montevideo), y además queda activa la recuperación a un punto en el tiempo.
+
+`--ssl-mode=ENCRYPTED_ONLY` hace que la base rechace toda conexión sin cifrar. Functions y Cloud Run cifran solos. Asterisk no puede hacerlo desde su propio proceso, así que entra por el Cloud SQL Auth Proxy de su VM (paso 8.4). **No bajes este modo para que el PBX conecte:** por esa conexión viajan las credenciales SIP de todos los puestos.
 
 **Comprobá:**
 
@@ -334,7 +355,7 @@ gcloud storage buckets update gs://$PROYECTO-grabaciones --lifecycle-file=/tmp/r
 
 | Cuenta | La usa | Puede |
 | --- | --- | --- |
-| `invoke-pbx` | VM del PBX | Leer `TRUNK_CLAVE`, `ARI_CLAVE` y `DB_CLAVE_ASTERISK` |
+| `invoke-pbx` | VM del PBX | Leer `TRUNK_CLAVE`, `ARI_CLAVE` y `DB_CLAVE_ASTERISK`; conectarse a Cloud SQL por el proxy (`roles/cloudsql.client`) |
 | `invoke-turn` | VM del TURN | Leer `TURN_SECRETO` |
 | `invoke-run` | `ari`, `sala` y `pacer` en Cloud Run | Leer `DATABASE_URL` y `ARI_CLAVE`; subir grabaciones |
 | Cuenta por defecto de Compute | Functions y Cloud Build | Leer `DATABASE_URL` y `TURN_SECRETO`; firmar URL de grabaciones; crear usuarios en Firebase Auth; construir imágenes |
@@ -355,6 +376,9 @@ SA_RUN=invoke-run@$PROYECTO.iam.gserviceaccount.com
 leer_secreto() { gcloud secrets add-iam-policy-binding "$1" --member="serviceAccount:$2" \
                    --role=roles/secretmanager.secretAccessor --condition=None >/dev/null && echo "$2 lee $1"; }
 for s in TRUNK_CLAVE ARI_CLAVE DB_CLAVE_ASTERISK; do leer_secreto $s $SA_PBX; done
+# El Cloud SQL Auth Proxy del PBX (8.4) se autentica con esta cuenta
+gcloud projects add-iam-policy-binding $PROYECTO --member=serviceAccount:$SA_PBX \
+  --role=roles/cloudsql.client --condition=None >/dev/null && echo "$SA_PBX se conecta a Cloud SQL"
 leer_secreto TURN_SECRETO $SA_TURN
 for s in DATABASE_URL ARI_CLAVE; do leer_secreto $s $SA_RUN; done
 for s in DATABASE_URL TURN_SECRETO; do leer_secreto $s $SA_COMPUTE; done
@@ -403,7 +427,7 @@ gcloud compute ssh pbx --zone=$ZONA --tunnel-through-iap
 Ya en la VM:
 
 ```bash
-sudo apt-get update && sudo apt-get install -y docker.io git certbot
+sudo apt-get update && sudo apt-get install -y docker.io git certbot curl
 sudo install -d -m 0750 /etc/invoke /etc/invoke/keys /etc/invoke/sonidos
 sudo install -d /var/lib/invoke/grabaciones
 ```
@@ -423,7 +447,7 @@ Copiá la línea que imprime y, en GitHub, agregala en el repositorio: **Setting
 sudo GIT_SSH_COMMAND='ssh -i /root/.ssh/invoke_despliegue -o StrictHostKeyChecking=accept-new' \
   git clone git@github.com:araujomelogno/invoke2.git /opt/invoke
 sudo git -C /opt/invoke config core.sshCommand 'ssh -i /root/.ssh/invoke_despliegue'
-sudo git -C /opt/invoke checkout <la misma etiqueta o commit del paso 0.4>
+sudo git -C /opt/invoke checkout VERSION      # VERSION: la misma del paso 0.4
 ```
 
 **Comprobá (en la VM):**
@@ -440,7 +464,8 @@ Para leer las claves de administración, iniciá sesión en `gcloud` **con tu us
 
 ```bash
 gcloud auth login --no-launch-browser      # seguí el enlace y pegá el código
-DB_IP=<la IP del paso 4: echo $DB_IP en tu máquina>
+DB_IP=$(gcloud sql instances describe invoke --format='value(ipAddresses[0].ipAddress)')
+echo $DB_IP                                # la misma IP privada del paso 4
 cd /opt/invoke
 ```
 
@@ -504,9 +529,11 @@ TRUNK_HOST=$TRUNK_HOST
 TRUNK_IP=$TRUNK_IP
 TRUNK_DOMINIO=$TRUNK_DOMINIO
 TRUNK_USUARIO=$TRUNK_USUARIO
-DB_HOST=$DB_IP
-DB_PUERTO=5432
+# Instancia de Cloud SQL a la que se conecta el proxy del PBX (8.4)
+DB_INSTANCIA=$PROYECTO:$REGION:invoke
 DB_NOMBRE=invoke
+# Avisos de Let's Encrypt (8.3)
+CORREO_SISTEMAS=$CORREO_SISTEMAS
 EOF
 cat /tmp/pbx.conf                                   # revisalo antes de copiarlo
 gcloud compute scp /tmp/pbx.conf pbx:/tmp/pbx.conf --zone=$ZONA --tunnel-through-iap
@@ -531,17 +558,45 @@ Si el trunk autentica por IP, saltá este punto. Si exige registro, en `/opt/inv
 
 **Dónde:** la VM `pbx`. El DNS de 2.3 ya tiene que resolver.
 
+El nombre y el correo se leen de `/etc/invoke/pbx.conf` (8.1): en la VM no está tu archivo de valores.
+
 ```bash
 INVOKE_PBX_DOMINIO=$(sudo sed -n 's/^INVOKE_PBX_DOMINIO=//p' /etc/invoke/pbx.conf)
-sudo certbot certonly --standalone -d $INVOKE_PBX_DOMINIO --non-interactive --agree-tos \
-  -m <correo de sistemas> --deploy-hook /opt/invoke/infra/asterisk/renovar_certificado.sh
+CORREO_SISTEMAS=$(sudo sed -n 's/^CORREO_SISTEMAS=//p' /etc/invoke/pbx.conf)
+sudo certbot certonly --standalone -d "$INVOKE_PBX_DOMINIO" --non-interactive --agree-tos \
+  -m "$CORREO_SISTEMAS" --deploy-hook /opt/invoke/infra/asterisk/renovar_certificado.sh
 ```
 
 certbot deja programada la renovación automática. Cuando renueva, el *hook* copia el certificado nuevo y reinicia Asterisk recién cuando no hay canales; en la práctica, al terminar el turno.
 
 **Comprobá:** `sudo ls -l /etc/invoke/keys/` muestra `pbx.crt` y `pbx.key`.
 
-### 8.4 Imagen y servicio
+### 8.4 Proxy de Cloud SQL
+
+**Dónde:** la VM `pbx`.
+
+Asterisk no se conecta directo a la base. La base exige TLS (paso 4), y el módulo de Postgres de Asterisk no logra completar el TLS desde su propio proceso (`docs/decisiones.md`, DI-38). Se conecta en claro a `127.0.0.1:5432`, donde escucha el **Cloud SQL Auth Proxy**, que abre la conexión con Cloud SQL por la IP privada, cifrada y autenticada con la cuenta de servicio de la VM (`roles/cloudsql.client`, 5.2). El tramo en claro no sale de la máquina. Solo el PBX usa el proxy: Functions, Cloud Run y las tareas del paso 7 van directo a la IP privada.
+
+El script instala el binario del proxy (con versión y hash fijos en el repositorio) y el servicio `invoke-sqlproxy`, y lo arranca:
+
+```bash
+sudo /opt/invoke/infra/asterisk/instalar_sqlproxy.sh
+```
+
+**Comprobá:**
+
+- `systemctl is-active invoke-sqlproxy` responde `active`.
+- La base responde a través del proxy, con el usuario de Asterisk. Tiene que dar `0`:
+
+```bash
+sudo docker run --rm --network host postgres:16 psql \
+  "postgresql://asterisk_rt_login:$(sudo gcloud secrets versions access latest --secret=DB_CLAVE_ASTERISK)@127.0.0.1:5432/invoke?sslmode=disable" \
+  -c "SELECT count(*) FROM asterisk.ps_endpoints"
+```
+
+Si falla, el motivo está en `sudo journalctl -u invoke-sqlproxy -n 30 --no-pager`. Lo más común: falta `roles/cloudsql.client` (5.2) o `DB_INSTANCIA` en `/etc/invoke/pbx.conf` (8.1) no coincide con `gcloud sql instances describe invoke --format='value(connectionName)'`.
+
+### 8.5 Imagen y servicio
 
 **Dónde:** la VM `pbx`. Construir la imagen tarda unos minutos.
 
@@ -554,9 +609,11 @@ sudo systemctl enable --now invoke-pbx
 sudo journalctl -u invoke-pbx -n 50 --no-pager
 ```
 
-Al arrancar, el servicio arma `/run/invoke-pbx.env` con la configuración y los secretos, recrea el contenedor, y el contenedor completa la configuración, instala el certificado y el mensaje de disculpas y arranca Asterisk como usuario `asterisk`. Si falta algo, el log lo dice (`Faltan variables de entorno: …`, `Falta /etc/invoke/keys/pbx.crt`, `Falta el mensaje de disculpas`).
+Al arrancar, el servicio arma `/run/invoke-pbx.env` con la configuración y los secretos, recrea el contenedor, y el contenedor completa la configuración, instala el certificado y el mensaje de disculpas y arranca Asterisk como usuario `asterisk`. Si falta algo, el log lo dice (`Faltan variables de entorno: …`, `Falta /etc/invoke/keys/pbx.crt`, `No se pudo leer el secreto …`, `Falta el mensaje de disculpas`).
 
-### 8.5 Comprobá
+El PBX depende del proxy: si `invoke-sqlproxy` no arranca, el PBX tampoco, y el log dice `Dependency failed for PBX de INVOKE 2`. Reiniciar o detener el proxy reinicia o detiene también el PBX.
+
+### 8.6 Comprobá
 
 **Dónde:** la VM `pbx`.
 
@@ -566,7 +623,7 @@ $A "core show version"                     # Asterisk 22.x
 $A "pjsip show transports"                 # transport-udp y transport-wss
 $A "pjsip show contacts"                   # el contacto del trunk en estado Avail
 $A "pjsip show registrations"              # solo con registro (8.2): Registered
-$A "realtime show pgsql status"            # conectado a la base
+$A "realtime show pgsql status"            # Connected to invoke@127.0.0.1, port 5432 (por el proxy)
 $A "http show status"                      # 8088 en la IP privada y 8089 con TLS
 sudo ss -lntup | grep asterisk             # solo 5060/udp, 10.10.0.10:8088 y *:8089 (más RTP)
 ```
@@ -578,7 +635,12 @@ openssl s_client -connect $PBX_NOMBRE:8089 -servername $PBX_NOMBRE </dev/null 2>
 # Tiene que decir 0 (ok).
 curl -m 5 http://$PBX_IP_PUBLICA:8088/ari/asterisk/info
 # Tiene que FALLAR por tiempo de espera: ARI nunca se publica.
+gcloud logging read 'resource.type="cloudsql_database" AND (textPayload:"no encryption" OR textPayload:"could not accept SSL connection")' \
+  --freshness=1h --limit=5 --format='value(timestamp,textPayload)'
+# No tiene que mostrar nada: ninguna conexión intentó entrar sin cifrar.
 ```
+
+Si `realtime show pgsql status` dice `Unable to connect`, no busques el motivo en el log de Asterisk: por un defecto de Asterisk, su mensaje de error sale vacío (`Failed to connect database invoke on 127.0.0.1:` y nada más). El motivo está en el log del proxy (`sudo journalctl -u invoke-sqlproxy`) o en el de Cloud SQL.
 
 Si el trunk aparece `Unavailable`, revisá con el proveedor que tenga habilitada `$PBX_IP_PUBLICA` y la regla `invoke-pbx-sip`. El servicio `ari` todavía no existe: `ari show apps` va a estar vacío hasta el paso 11.
 
@@ -599,18 +661,20 @@ gcloud compute instances create turn --zone=$ZONA --machine-type=e2-small \
   --image-family=ubuntu-2604-lts-amd64 --image-project=ubuntu-os-cloud \
   --service-account=invoke-turn@$PROYECTO.iam.gserviceaccount.com --scopes=cloud-platform
 gcloud compute scp infra/coturn/turnserver.conf turn:/tmp/turnserver.conf --zone=$ZONA --tunnel-through-iap
-echo "TURN_NOMBRE=$TURN_NOMBRE  PBX_IP_PUBLICA=$PBX_IP_PUBLICA"      # los vas a necesitar en la VM
+# Los valores que necesita la VM, para no tipearlos allá
+printf 'TURN_NOMBRE=%s\nPBX_IP_PUBLICA=%s\nCORREO_SISTEMAS=%s\n' "$TURN_NOMBRE" "$PBX_IP_PUBLICA" "$CORREO_SISTEMAS" > /tmp/turn.env
+gcloud compute scp /tmp/turn.env turn:/tmp/turn.env --zone=$ZONA --tunnel-through-iap
 gcloud compute ssh turn --zone=$ZONA --tunnel-through-iap
 ```
 
 ### 9.2 Instalar coturn
 
-**Dónde:** la VM `turn`. Reemplazá los dos valores de la primera línea por los que imprimió el `echo` anterior.
+**Dónde:** la VM `turn`.
 
 ```bash
-TURN_NOMBRE=<nombre del TURN>; PBX_IP_PUBLICA=<IP pública del PBX>
+source /tmp/turn.env                       # TURN_NOMBRE, PBX_IP_PUBLICA y CORREO_SISTEMAS de 9.1
 sudo apt-get update && sudo apt-get install -y docker.io certbot gettext-base
-sudo certbot certonly --standalone -d $TURN_NOMBRE --non-interactive --agree-tos -m <correo de sistemas>
+sudo certbot certonly --standalone -d "$TURN_NOMBRE" --non-interactive --agree-tos -m "$CORREO_SISTEMAS"
 
 # Instala el certificado para coturn y lo reinstala en cada renovación
 sudo tee /etc/letsencrypt/renewal-hooks/deploy/coturn.sh >/dev/null <<EOF
@@ -628,7 +692,7 @@ sudo /etc/letsencrypt/renewal-hooks/deploy/coturn.sh
 export TURN_NOMBRE PBX_IP_PUBLICA
 export TURN_SECRETO="$(sudo gcloud secrets versions access latest --secret=TURN_SECRETO)"
 envsubst '${TURN_SECRETO} ${PBX_IP_PUBLICA} ${TURN_NOMBRE}' < /tmp/turnserver.conf | sudo tee /etc/coturn/turnserver.conf >/dev/null
-unset TURN_SECRETO; rm /tmp/turnserver.conf
+unset TURN_SECRETO; rm /tmp/turnserver.conf /tmp/turn.env
 sudo chown 65534:65534 /etc/coturn/turnserver.conf && sudo chmod 0600 /etc/coturn/turnserver.conf
 
 sudo docker run -d --name turn --network host --restart always \
@@ -654,7 +718,7 @@ La prueba real del TURN es el paso 14, con un puesto en una red que no llega dir
 
 1. Abrí el proyecto en <https://console.firebase.google.com>.
 2. **Authentication → Comenzar → Sign-in method → Correo electrónico/contraseña → Habilitar → Guardar.**
-3. En **Authentication → Configuración → Dominios autorizados**, tienen que figurar `<proyecto>.web.app` y `<proyecto>.firebaseapp.com`. Si vas a usar un dominio propio para la web, agregalo acá.
+3. En **Authentication → Configuración → Dominios autorizados**, tienen que figurar `PROYECTO.web.app` y `PROYECTO.firebaseapp.com` (con tu id de proyecto). Si vas a usar un dominio propio para la web, agregalo acá.
 
 ### 10.2 Registrar la app web
 
@@ -736,10 +800,10 @@ Editá `web/js/config.js` con los valores de 10.2 y la URL de la sala, cambiando
 ```js
 window.INVOKE_CONFIG = window.INVOKE_CONFIG || {
   firebase: {
-    apiKey: '<apiKey de 10.2>',
-    authDomain: '<proyecto>.firebaseapp.com',
-    projectId: '<proyecto>',
-    appId: '<appId de 10.2>',
+    apiKey: 'API_KEY',                     // apiKey de 10.2
+    authDomain: 'PROYECTO.firebaseapp.com',
+    projectId: 'PROYECTO',
+    appId: 'APP_ID',                       // appId de 10.2
   },
   salaWs: 'wss://sala-xxxxxxxx-rj.a.run.app/sala',
   zonaHoraria: 'America/Montevideo',
@@ -781,7 +845,7 @@ firebase deploy --only hosting
 **Comprobá:**
 
 - `curl -s https://$PROYECTO.web.app/api/salud` responde `{"ok": true}`.
-- `https://<proyecto>.web.app` abre la pantalla de inicio de sesión.
+- `https://$PROYECTO.web.app` abre la pantalla de inicio de sesión.
 
 ## Paso 13 — Primer administrador
 
@@ -789,17 +853,17 @@ firebase deploy --only hosting
 2. **En la VM `pbx`**, con la sesión de `gcloud` del paso 7, dalo de alta en la base:
 
 ```bash
-DB_IP=<la IP del paso 4>
+DB_IP=$(gcloud sql instances describe invoke --format='value(ipAddresses[0].ipAddress)')
 ADMIN_DSN="postgresql://postgres:$(gcloud secrets versions access latest --secret=DB_CLAVE_POSTGRES)@$DB_IP:5432/invoke"
 sudo docker run --rm --network host postgres:16 psql "$ADMIN_DSN" -v ON_ERROR_STOP=1 -c \
   "INSERT INTO invoke.usuario (uid, email, nombre, roles)
-   VALUES ('<UID>', '<correo>', 'Coordinación', ARRAY['administrador','investigador','supervisor'])"
+   VALUES ('UID_DEL_USUARIO', 'CORREO_DEL_USUARIO', 'Coordinación', ARRAY['administrador','investigador','supervisor'])"
 gcloud auth revoke --all        # cerrá tu sesión en la VM: ya no hace falta
 ```
 
 Desde ahí, el resto de los usuarios se crean desde la web, en **Administración → Usuarios**. La API los da de alta también en Firebase Auth con una clave inicial.
 
-**Comprobá:** al entrar a `https://<proyecto>.web.app` con ese usuario, aparece el menú de administración.
+**Comprobá:** al entrar a `https://$PROYECTO.web.app` con ese usuario, aparece el menú de administración.
 
 ## Paso 14 — Verificación de punta a punta
 
@@ -822,11 +886,59 @@ Si los diez puntos dan bien, el despliegue está completo.
 
 En este orden, **fuera del horario de campo**:
 
-1. **Base.** En la VM `pbx`: `sudo git -C /opt/invoke fetch && sudo git -C /opt/invoke checkout <versión>`, y las migraciones como en 7.1 (con `gcloud auth login` como al principio del paso 7, y `gcloud auth revoke --all` al terminar). Son aditivas: el código anterior sigue funcionando con el esquema nuevo.
+1. **Base.** En la VM `pbx`: `sudo git -C /opt/invoke fetch && sudo git -C /opt/invoke checkout VERSION`, y las migraciones como en 7.1 (con `gcloud auth login` como al principio del paso 7, y `gcloud auth revoke --all` al terminar). Son aditivas: el código anterior sigue funcionando con el esquema nuevo.
 2. **Functions.** En tu máquina, con el repositorio en la misma versión: `firebase deploy --only functions:invoke`.
-3. **Cloud Run.** 11.1 y 11.2 con la etiqueta nueva, en el orden `sala`, `pacer` y por último `ari`. Al reiniciar, `ari` recupera los puestos desde la base y los navegadores reconectan solos. Para volver atrás: `gcloud run services update-traffic <servicio> --region=$REGION --to-revisions=<revisión anterior>=100`.
+3. **Cloud Run.** 11.1 y 11.2 con la etiqueta nueva, en el orden `sala`, `pacer` y por último `ari`. Al reiniciar, `ari` recupera los puestos desde la base y los navegadores reconectan solos. Para volver atrás: `gcloud run services update-traffic SERVICIO --region=$REGION --to-revisions=REVISION_ANTERIOR=100` (`gcloud run revisions list --service=SERVICIO --region=$REGION` las lista).
 4. **Hosting.** `firebase deploy --only hosting`, con `web/js/config.js` del entorno.
-5. **PBX**, solo si cambió `infra/asterisk`: prueba de laboratorio (apéndice A), y después en la VM `pbx` `cd /opt/invoke && sudo docker build -t invoke-pbx:actual infra/asterisk && sudo systemctl restart invoke-pbx`. Reiniciar corta las llamadas en curso y las patas de los puestos (los navegadores reconectan solos).
+5. **PBX**, solo si cambió `infra/asterisk`: prueba de laboratorio (apéndice A), y después en la VM `pbx`:
+   - si cambió `instalar_sqlproxy.sh` o `invoke-sqlproxy.service`: `sudo /opt/invoke/infra/asterisk/instalar_sqlproxy.sh`;
+   - si cambió `invoke-pbx.service`: `sudo install -m 0644 /opt/invoke/infra/asterisk/invoke-pbx.service /etc/systemd/system/ && sudo systemctl daemon-reload`;
+   - siempre: `cd /opt/invoke && sudo docker build -t invoke-pbx:actual infra/asterisk && sudo systemctl restart invoke-sqlproxy invoke-pbx`.
+
+   Reiniciar corta las llamadas en curso y las patas de los puestos (los navegadores reconectan solos).
+
+### Una sola vez: PBX desplegado antes del proxy de Cloud SQL
+
+Los despliegues hechos con la versión de noviembre de 2026 conectan Asterisk directo a la base, y para que funcione se bajó la instancia a `ALLOW_UNENCRYPTED_AND_ENCRYPTED` y se parchó `cargar_entorno.sh` a mano en la VM. Para pasar a la versión con el proxy, **fuera del horario de campo** y en este orden:
+
+1. **Tu máquina:** el permiso nuevo de la cuenta del PBX, y `/etc/invoke/pbx.conf` al formato nuevo (sale `DB_HOST`, entran `DB_INSTANCIA` y `CORREO_SISTEMAS`). Los valores salen de tu archivo de valores.
+
+   ```bash
+   source ~/invoke-despliegue.env
+   gcloud projects add-iam-policy-binding $PROYECTO --member=serviceAccount:invoke-pbx@$PROYECTO.iam.gserviceaccount.com \
+     --role=roles/cloudsql.client --condition=None
+   gcloud compute ssh pbx --zone=$ZONA --tunnel-through-iap --command="sudo sed -i '/^DB_HOST=/d; /^DB_PUERTO=/d' /etc/invoke/pbx.conf \
+     && printf 'DB_INSTANCIA=%s\nCORREO_SISTEMAS=%s\n' '$PROYECTO:$REGION:invoke' '$CORREO_SISTEMAS' | sudo tee -a /etc/invoke/pbx.conf"
+   ```
+
+   El último comando imprime las dos líneas agregadas. `DB_INSTANCIA` tiene que ser igual a `gcloud sql instances describe invoke --format='value(connectionName)'`.
+
+2. **VM `pbx`:** descartar los parches hechos a mano y traer la versión nueva.
+
+   ```bash
+   sudo git -C /opt/invoke status --short          # muestra lo que se va a descartar
+   sudo git -C /opt/invoke checkout -- infra/asterisk/cargar_entorno.sh
+   sudo git -C /opt/invoke fetch
+   sudo git -C /opt/invoke checkout VERSION        # VERSION: la etiqueta nueva
+   ```
+
+3. **VM `pbx`:** proxy, imagen y servicio, como en 8.4 y 8.5.
+
+   ```bash
+   sudo /opt/invoke/infra/asterisk/instalar_sqlproxy.sh
+   cd /opt/invoke && sudo docker build -t invoke-pbx:actual infra/asterisk
+   sudo install -m 0644 infra/asterisk/invoke-pbx.service /etc/systemd/system/
+   sudo systemctl daemon-reload && sudo systemctl restart invoke-pbx
+   sudo docker exec invoke-pbx asterisk -rx "realtime show pgsql status"   # Connected to invoke@127.0.0.1
+   ```
+
+4. **Tu máquina:** volver a exigir cifrado en la base, recién cuando el paso 3 muestra `Connected`. Puede reiniciar la instancia unos segundos.
+
+   ```bash
+   gcloud sql instances patch invoke --ssl-mode=ENCRYPTED_ONLY
+   ```
+
+5. **Comprobá:** la consulta de `gcloud logging read` de 8.6 no muestra nada, y los puestos registran su endpoint (paso 14, punto 2).
 
 ## Operar
 
@@ -850,6 +962,7 @@ Una grabación ocupa unos 0,96 MB por minuto. Con 30 llamadas conversando todo e
 | Tarea | Cuándo | Cómo |
 | --- | --- | --- |
 | Parches de Asterisk | Una vez por mes y ante cada aviso de seguridad del paquete `asterisk` de Ubuntu | En la VM `pbx`: `cd /opt/invoke && sudo docker build --pull --no-cache -t invoke-pbx:actual infra/asterisk`, prueba de laboratorio, y `sudo systemctl restart invoke-pbx` fuera del horario de campo. `core show version` dice cuál quedó |
+| Proxy de Cloud SQL | Cuando una versión cambia `VERSION` en `infra/asterisk/instalar_sqlproxy.sh` | Como en «Actualizar una versión», punto 5 |
 | Parches del sistema de las VM | Automático | `unattended-upgrades` de Ubuntu viene activo |
 | Certificados | Automático | certbot renueva 30 días antes del vencimiento. Comprobar con `sudo certbot certificates` |
 | Copias de la base | Automático | Backup diario y recuperación a un punto en el tiempo (paso 4). Como el log de eventos es inmutable, recuperar a un instante reproduce exactamente los reportes de ese instante |
@@ -871,6 +984,7 @@ Las credenciales SIP de los puestos se rotan solas en cada inicio de sesión.
 | Para | Comando (en la VM `pbx`) |
 | --- | --- |
 | Ver el log | `sudo journalctl -u invoke-pbx -f` |
+| Ver el log del proxy de la base | `sudo journalctl -u invoke-sqlproxy -f` |
 | Abrir la consola de Asterisk | `sudo docker exec -it invoke-pbx asterisk -r` |
 | Ver llamadas en curso | `sudo docker exec invoke-pbx asterisk -rx "core show channels"` |
 | Reiniciar sin cortar llamadas | `sudo docker exec invoke-pbx asterisk -rx "core restart when convenient"` |
@@ -882,6 +996,10 @@ Las credenciales SIP de los puestos se rotan solas en cada inicio de sesión.
 | `gcloud sql instances create` falla con el tipo de máquina | Falta `--edition=ENTERPRISE` | Usar el comando del paso 4 tal cual |
 | El servicio del PBX no arranca y el log dice `No se encuentra gcloud` | La imagen de la VM no trae `gcloud` | Instalarlo: `sudo snap install google-cloud-cli --classic` |
 | `Faltan variables de entorno` en el log del PBX | `/etc/invoke/pbx.conf` incompleto | Rehacer 8.1 |
+| `invoke-pbx.service: Control process exited, code=exited, status=1/FAILURE` | Falló la preparación del arranque | Las líneas anteriores del mismo log dicen qué falta (certificado, secreto, `gcloud`) |
+| `Dependency failed for PBX de INVOKE 2` | El proxy de Cloud SQL no arrancó | `sudo journalctl -u invoke-sqlproxy`; revisar 8.4 |
+| `realtime show pgsql status` dice `Unable to connect`, y el log de Asterisk trae un `Failed to connect database` sin motivo | Asterisk no informa el motivo (defecto de `res_config_pgsql`) | El motivo está en `sudo journalctl -u invoke-sqlproxy` y en el log de Cloud SQL. Nunca bajar el `--ssl-mode` de la base |
+| En zsh: `read: -p: no coprocess`, o `command not found: #` | Bloque pegado sin la opción de comentarios de zsh, o una versión vieja de esta guía | `setopt interactivecomments` (0.2) y copiar el bloque de nuevo |
 | `PERMISSION_DENIED` al leer un secreto en la VM | Cuenta de servicio sin acceso, o la VM creada sin `--scopes=cloud-platform` | Revisar 5.2 y 6.1 |
 | certbot no obtiene el certificado | El DNS todavía no resuelve o falta la regla `invoke-acme` | `dig +short $PBX_NOMBRE`; esperar y reintentar |
 | Trunk `Unavailable` | El proveedor no habilitó la IP, o `TRUNK_HOST`/`TRUNK_IP` mal | Revisar con el proveedor; `sudo docker exec invoke-pbx asterisk -rx "pjsip set logger on"` muestra el tráfico SIP en el log |
@@ -890,7 +1008,7 @@ Las credenciales SIP de los puestos se rotan solas en cada inicio de sesión.
 | La web no inicia sesión | `web/js/config.js` sin completar, o dominio no autorizado | Revisar 10.1 y 12.1 |
 | El puesto dice «usuario no habilitado en INVOKE 2» | Existe en Firebase pero no en `invoke.usuario` | Darlo de alta desde Administración → Usuarios |
 | Audio en un solo sentido | IP pública mal declarada o RTP bloqueado | `PBX_IP_PUBLICA` en `/etc/invoke/pbx.conf` y la regla `invoke-pbx-medios` |
-| No hay audio desde algunas redes | El TURN no está funcionando | Logs de `turn` y `TURN_URLS` en `functions/.env.<proyecto>` |
+| No hay audio desde algunas redes | El TURN no está funcionando | Logs de `turn` y `TURN_URLS` en `functions/.env.$PROYECTO` |
 | Las grabaciones no llegan al bucket | Falta `GRABACIONES_BUCKET` en `ari` o el permiso de 5.2 | Logs de `ari` |
 
 ## Apéndice A — PBX de laboratorio
@@ -905,14 +1023,35 @@ Antes del primer despliegue, y después de cada cambio en `infra/asterisk` o en 
 | `0990000004` | Contestador: atiende y reproduce un mensaje largo (AMD → máquina) |
 | cualquier otro | Número inexistente (causa 1) |
 
-`scripts/probar_pbx.py` recorre pata permanente del puesto, preview (timbre, atención, puente, grabación, escucha del supervisor, corte y clasificación), ocupado, no contesta, inexistente, power con persona, power sin encuestadores (abandono con el mensaje de disculpas completo), contestador, subida de la grabación, endpoints realtime con sus códecs y reinicio de `ari` con una llamada en curso. Resultado esperado: `44 de 44 comprobaciones bien`.
+La base del laboratorio exige TLS, como Cloud SQL con `ENCRYPTED_ONLY`, y Asterisk llega a ella igual que en producción: en claro a un proxy local que pone el TLS. El Cloud SQL Auth Proxy solo habla con Cloud SQL, así que acá lo reemplaza `scripts/proxy_tls_laboratorio.py`. Con una base sin TLS, el laboratorio no habría detectado que Asterisk no completa el TLS por sí mismo (DI-38).
+
+`scripts/probar_pbx.py` verifica primero que la base rechace conexiones sin cifrar y que Asterisk esté conectado por el proxy, y después recorre pata permanente del puesto, preview (timbre, atención, puente, grabación, escucha del supervisor, corte y clasificación), ocupado, no contesta, inexistente, power con persona, power sin encuestadores (abandono con el mensaje de disculpas completo), contestador, subida de la grabación, endpoints realtime con sus códecs y reinicio de `ari` con una llamada en curso. Resultado esperado: `46 de 46 comprobaciones bien`.
 
 **Dónde:** una VM aparte (`pbx-lab`, e2-small alcanza) o cualquier máquina Linux con Docker y Python 3.12, en la raíz del repositorio. **Nunca contra la base de producción**: la prueba crea estudios y usuarios `lab-…`.
 
 ```bash
-# 1. Base descartable
-docker run -d --name pg-lab --network host -e POSTGRES_PASSWORD=lab postgres:16
-export DATABASE_URL=postgresql://postgres:lab@127.0.0.1:5432/postgres
+# 1. Base descartable que exige TLS, como Cloud SQL con ENCRYPTED_ONLY
+mkdir -p lab/tls
+openssl req -x509 -newkey rsa:2048 -nodes -days 30 -subj /CN=pg-lab \
+  -keyout lab/tls/server.key -out lab/tls/server.crt
+chmod 0644 lab/tls/server.key      # clave descartable: el contenedor la copia con los permisos que exige Postgres
+cat > lab/tls/tls.sh <<'EOF'
+# Corre una vez, al crear la base. `password` y no scram: sobre TLS, Postgres ofrece SCRAM
+# atado al canal cifrado, que un cliente detrás del proxy no puede usar. En Cloud SQL no
+# pasa, porque el TLS del Auth Proxy termina en el proxy del lado del servidor.
+install -m 0600 /tls/server.key "$PGDATA/server.key"
+install -m 0644 /tls/server.crt "$PGDATA/server.crt"
+cat > "$PGDATA/pg_hba.conf" <<'HBA'
+local     all all     trust
+hostssl   all all all password
+hostnossl all all all reject
+HBA
+psql -v ON_ERROR_STOP=1 -U postgres -c "ALTER SYSTEM SET ssl = on"
+EOF
+docker run -d --name pg-lab --network host -e POSTGRES_PASSWORD=lab \
+  -v $PWD/lab/tls:/tls:ro -v $PWD/lab/tls/tls.sh:/docker-entrypoint-initdb.d/tls.sh:ro postgres:16
+until docker exec pg-lab pg_isready -q -h 127.0.0.1; do sleep 1; done
+export DATABASE_URL='postgresql://postgres:lab@127.0.0.1:5432/postgres?sslmode=require'
 python3.12 -m venv .venv && .venv/bin/pip install -r requirements.txt
 .venv/bin/python scripts/migrar.py --verificar
 docker exec -i pg-lab psql -U postgres -v clave_api="'lab'" -v clave_ast="'lab'" -v clave_tab="'lab'" < db/roles_produccion.sql
@@ -922,7 +1061,10 @@ mkdir -p lab/keys
 openssl req -x509 -newkey rsa:2048 -nodes -days 30 -subj /CN=pbx-lab \
   -keyout lab/keys/pbx.key -out lab/keys/pbx.crt
 
-# 3. PBX con la misma imagen y el dialplan de laboratorio
+# 3. Proxy local (en producción, el Cloud SQL Auth Proxy de 8.4) y PBX con la misma
+#    imagen y el dialplan de laboratorio
+.venv/bin/python scripts/proxy_tls_laboratorio.py --escuchar 127.0.0.1:6432 --base 127.0.0.1:5432 \
+  > lab/proxy.log 2>&1 & echo $! > lab/proxy.pid
 IP=$(hostname -I | awk '{print $1}')
 cat > lab/pbx.env <<EOF
 INVOKE_PBX_LABORATORIO=1
@@ -934,8 +1076,8 @@ TRUNK_DOMINIO=lab.invalid
 TRUNK_USUARIO=lab
 TRUNK_CLAVE=lab
 ARI_CLAVE=lab
-DB_HOST=127.0.0.1
-DB_PUERTO=5432
+DB_PUERTO=6432
+PGSSLMODE=disable
 DB_NOMBRE=postgres
 DB_CLAVE_ASTERISK=lab
 EOF
@@ -952,7 +1094,7 @@ LAB_REINICIO_ARI="kill \$(cat lab/ari.pid); sleep 1; PORT=8790 .venv/bin/python 
   .venv/bin/python scripts/probar_pbx.py
 
 # 5. Limpiar
-kill $(cat lab/ari.pid); docker rm -f invoke-pbx-lab pg-lab; rm -rf lab
+kill $(cat lab/ari.pid) $(cat lab/proxy.pid); docker rm -f invoke-pbx-lab pg-lab; rm -rf lab
 ```
 
 Lo esperado y que no es error:
@@ -961,7 +1103,7 @@ Lo esperado y que no es error:
 - En `lab/ari.log`, el aviso de que `GRABACIONES_BUCKET` no está configurado (la prueba sube a un bucket local).
 - En el log de Asterisk, `No audio available on Recorder`: las llamadas simuladas no tienen audio real, y la grabación se registra y se sube igual.
 
-**Qué no cubre el laboratorio:** el trunk del proveedor, el audio real del navegador (SIP.js, ICE, DTLS-SRTP, TURN) y la negociación de Opus. Eso se verifica en el paso 14.
+**Qué no cubre el laboratorio:** el trunk del proveedor, el audio real del navegador (SIP.js, ICE, DTLS-SRTP, TURN) y la negociación de Opus, que se verifican en el paso 14; y el Cloud SQL Auth Proxy real con sus unidades de systemd, que se verifican en 8.4 a 8.6. `cargar_entorno.sh`, que el laboratorio no usa, tiene su prueba en `tests/test_infra_pbx.py`, en los dos modos.
 
 ## Apéndice B — Qué se despliega y por qué
 
@@ -973,6 +1115,7 @@ El detalle está en `docs/decisiones.md` (ADR-003, ADR-005, ADR-011 y ADR-013). 
 | Empaquetado del PBX | Imagen Docker propia, red del host, bajo systemd | La configuración viaja con el repositorio; la red del host evita el NAT de Docker sobre 10.000 puertos RTP |
 | Control del PBX | Solo ARI; AMI, CDR y CEL apagados | ADR-003; el registro de llamadas es `invoke.evento` |
 | Endpoints de los puestos | Realtime desde Postgres, con un usuario de solo lectura | La API rota la credencial SIP en cada sesión sin recargar Asterisk |
+| Conexión del PBX a la base | Por el Cloud SQL Auth Proxy de la VM: Asterisk en claro por loopback, el proxy con TLS | Asterisk no completa el TLS con Postgres desde su proceso (DI-38). La base sigue exigiendo cifrado |
 | ARI | Solo en la IP privada | Nunca expuesto a internet |
 | NAT de medios | IP pública declarada y candidato ICE mapeado | GCE hace NAT 1:1; no hace falta STUN en el PBX |
 | Códec | G.711 por defecto; Opus solo para quien lo tenga habilitado | ADR-004: sin transcodificación salvo excepción visible |
@@ -986,7 +1129,8 @@ Archivos de `infra/asterisk`:
 | --- | --- |
 | `*.conf` | Plantillas de configuración de Asterisk; `entrypoint.sh` las completa al arrancar |
 | `Dockerfile`, `entrypoint.sh`, `instalar_archivos.sh` | Imagen y arranque del contenedor |
-| `invoke-pbx.service` | Unidad de systemd |
+| `invoke-pbx.service` | Unidad de systemd del PBX; exige la del proxy |
+| `invoke-sqlproxy.service`, `instalar_sqlproxy.sh` | Cloud SQL Auth Proxy (versión y hash fijos) y su unidad de systemd |
 | `cargar_entorno.sh` | Junta `/etc/invoke/pbx.conf` y los secretos en `/run/invoke-pbx.env` |
 | `renovar_certificado.sh` | Hook de certbot |
 | `laboratorio/` | Red telefónica simulada para el apéndice A. Nunca en producción |
