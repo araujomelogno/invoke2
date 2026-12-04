@@ -270,7 +270,7 @@ Estado de los puntos de `specs/INVOKE 2 — Correcciones del primer despliegue.m
 | # | Punto | Estado | Dónde | Verificación |
 | --- | --- | --- | --- | --- |
 | C1 | `cargar_entorno.sh` sale con 1 en producción | Cerrado | DI-37 | `tests/test_infra_pbx.py` (los dos modos, código de salida, secreto ilegible o vacío) |
-| C2 | El PBX no habla TLS con Cloud SQL | Cerrado en el repositorio; falta aplicarlo en la VM desplegada (`docs/despliegue.md`, «Una sola vez: PBX desplegado antes del proxy de Cloud SQL») | DI-38 | Laboratorio con base que exige TLS: 46 de 46, con las comprobaciones «la base exige TLS» y «Asterisk conectado por el proxy local». En GCP: 8.4 y 8.6 |
+| C2 | El PBX no habla TLS con Cloud SQL | Cerrado en el repositorio; falta aplicarlo en la VM desplegada (`docs/aplicar-correcciones-primer-despliegue.md`) | DI-38 | Laboratorio con base que exige TLS: 46 de 46, con las comprobaciones «la base exige TLS» y «Asterisk conectado por el proxy local». En GCP: 8.4 y 8.6 |
 | C3 | `read -rsp` no funciona en zsh | Cerrado | DI-39 | `tests/test_despliegue_doc.py` |
 | C4 | Marcadores `<…>` leídos como redirección | Cerrado | DI-39 | `tests/test_despliegue_doc.py` |
 | Pruebas | Laboratorio con TLS obligatorio y prueba de `cargar_entorno.sh` | Cerrado, y también la revisión de los bloques del documento (que el encargo dejaba para después) | Apéndice A, `tests/` | — |

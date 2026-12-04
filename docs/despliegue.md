@@ -899,46 +899,7 @@ En este orden, **fuera del horario de campo**:
 
 ### Una sola vez: PBX desplegado antes del proxy de Cloud SQL
 
-Los despliegues hechos con la versión de noviembre de 2026 conectan Asterisk directo a la base, y para que funcione se bajó la instancia a `ALLOW_UNENCRYPTED_AND_ENCRYPTED` y se parchó `cargar_entorno.sh` a mano en la VM. Para pasar a la versión con el proxy, **fuera del horario de campo** y en este orden:
-
-1. **Tu máquina:** el permiso nuevo de la cuenta del PBX, y `/etc/invoke/pbx.conf` al formato nuevo (sale `DB_HOST`, entran `DB_INSTANCIA` y `CORREO_SISTEMAS`). Los valores salen de tu archivo de valores.
-
-   ```bash
-   source ~/invoke-despliegue.env
-   gcloud projects add-iam-policy-binding $PROYECTO --member=serviceAccount:invoke-pbx@$PROYECTO.iam.gserviceaccount.com \
-     --role=roles/cloudsql.client --condition=None
-   gcloud compute ssh pbx --zone=$ZONA --tunnel-through-iap --command="sudo sed -i '/^DB_HOST=/d; /^DB_PUERTO=/d' /etc/invoke/pbx.conf \
-     && printf 'DB_INSTANCIA=%s\nCORREO_SISTEMAS=%s\n' '$PROYECTO:$REGION:invoke' '$CORREO_SISTEMAS' | sudo tee -a /etc/invoke/pbx.conf"
-   ```
-
-   El último comando imprime las dos líneas agregadas. `DB_INSTANCIA` tiene que ser igual a `gcloud sql instances describe invoke --format='value(connectionName)'`.
-
-2. **VM `pbx`:** descartar los parches hechos a mano y traer la versión nueva.
-
-   ```bash
-   sudo git -C /opt/invoke status --short          # muestra lo que se va a descartar
-   sudo git -C /opt/invoke checkout -- infra/asterisk/cargar_entorno.sh
-   sudo git -C /opt/invoke fetch
-   sudo git -C /opt/invoke checkout VERSION        # VERSION: la etiqueta nueva
-   ```
-
-3. **VM `pbx`:** proxy, imagen y servicio, como en 8.4 y 8.5.
-
-   ```bash
-   sudo /opt/invoke/infra/asterisk/instalar_sqlproxy.sh
-   cd /opt/invoke && sudo docker build -t invoke-pbx:actual infra/asterisk
-   sudo install -m 0644 infra/asterisk/invoke-pbx.service /etc/systemd/system/
-   sudo systemctl daemon-reload && sudo systemctl restart invoke-pbx
-   sudo docker exec invoke-pbx asterisk -rx "realtime show pgsql status"   # Connected to invoke@127.0.0.1
-   ```
-
-4. **Tu máquina:** volver a exigir cifrado en la base, recién cuando el paso 3 muestra `Connected`. Puede reiniciar la instancia unos segundos.
-
-   ```bash
-   gcloud sql instances patch invoke --ssl-mode=ENCRYPTED_ONLY
-   ```
-
-5. **Comprobá:** la consulta de `gcloud logging read` de 8.6 no muestra nada, y los puestos registran su endpoint (paso 14, punto 2).
+Los despliegues hechos con la versión de noviembre de 2026 conectan Asterisk directo a la base, con la instancia en `ALLOW_UNENCRYPTED_AND_ENCRYPTED` y `cargar_entorno.sh` parchado a mano en la VM. El paso a la versión con el proxy, con preparación sin cortar llamadas, comprobaciones y vuelta atrás, está en `docs/aplicar-correcciones-primer-despliegue.md`.
 
 ## Operar
 
