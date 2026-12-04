@@ -916,6 +916,10 @@ En este orden, **fuera del horario de campo**:
 
 Los despliegues hechos con la versión de noviembre de 2026 conectan Asterisk directo a la base, con la instancia en `ALLOW_UNENCRYPTED_AND_ENCRYPTED` y `cargar_entorno.sh` parchado a mano en la VM. El paso a la versión con el proxy, con preparación sin cortar llamadas, comprobaciones y vuelta atrás, está en `docs/aplicar-correcciones-primer-despliegue.md`.
 
+### Una sola vez: segunda tanda de correcciones
+
+Los despliegues anteriores a la segunda tanda (C5 a C10) tienen `web/js/config.js` versionado, el dialplan que rechaza a los puestos de un dígito y un `INVOKE_TRUNK` sin el `+598`. El paso a la versión nueva, en orden y con la reconciliación del `extensions.conf` corregido a mano en la VM, está en `docs/aplicar-correcciones-segunda-tanda.md`.
+
 ## Operar
 
 ### Qué mirar todos los días
