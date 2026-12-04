@@ -86,6 +86,8 @@ flowchart LR
 | Python | 3.12 | `python3.12 --version` |
 | git, openssl, dig | cualquiera | `git --version`, `openssl version`, `dig -v` |
 
+**Python 3.12, no `python3`.** En macOS no viene: instalalo con `brew install python@3.12` y comprobá que `python3.12 --version` responda. El `python3` del sistema es más viejo y **no sirve como reemplazo**: el entorno virtual se crea sin quejarse y el error aparece recién en el `pip install` del paso 12.3, como `Could not find a version that satisfies the requirement firebase-functions`, sin mencionar la versión de Python. El script del paso 12.3 se niega a seguir si no encuentra `python3.12`.
+
 No hace falta Docker en tu máquina: las imágenes de Cloud Run se construyen en Cloud Build, y la del PBX en la propia VM.
 
 **Shell.** Los comandos de «tu máquina» están probados en bash y en zsh, el shell por defecto de macOS. En zsh, corré esto primero en cada terminal (o agregalo a `~/.zshrc`):
@@ -107,7 +109,7 @@ Sin esa opción, zsh no reconoce los comentarios `#` de los bloques: un comentar
 | Dominio para el `From` | `TRUNK_DOMINIO` (muchas veces es el mismo host) |
 | Usuario y clave | `TRUNK_USUARIO` y el secreto `TRUNK_CLAVE` |
 | ¿Autentica por IP o exige registro? | Por IP: hay que darle la IP pública del PBX (paso 2). Con registro: paso 8.2 |
-| Formato del número a discar | `INVOKE_TRUNK`. El sistema disca el número tal como está en la muestra; si el proveedor exige un prefijo, va en la plantilla: `PJSIP/0{numero}@trunk` |
+| Formato del número a discar | `INVOKE_TRUNK`. El sistema disca el número **normalizado**: solo los ocho dígitos del número nacional, sin espacios, sin el 0 y sin el 598 (`099 123 456` → `99123456`). El prefijo lo pone la plantilla. Para un proveedor que exige E.164 con el signo, como Twilio: `PJSIP/+598{numero}@trunk`; si pide otro formato, va en la plantilla (por ejemplo `PJSIP/0{numero}@trunk`) |
 | Número que se presenta (caller ID) | `INVOKE_CALLER_ID`, si el proveedor lo permite |
 | Códecs | Tiene que aceptar G.711 A-law (PCMA) |
 | Canales simultáneos contratados | En predictivo se originan varias llamadas por encuestador libre |
@@ -143,7 +145,7 @@ export TRUNK_HOST=sip.proveedor.example
 export TRUNK_IP=198.51.100.20
 export TRUNK_DOMINIO=sip.proveedor.example
 export TRUNK_USUARIO=usuario_del_trunk
-export INVOKE_TRUNK='PJSIP/{numero}@trunk'
+export INVOKE_TRUNK='PJSIP/+598{numero}@trunk'  # el sistema disca 99123456; el +598 lo pone esto (0.3)
 export INVOKE_CALLER_ID=''
 EOF
 source ~/invoke-despliegue.env
@@ -795,7 +797,13 @@ La sala es pública porque el navegador se conecta directo, pero el primer mensa
 
 ### 12.1 Configuración de la web
 
-Editá `web/js/config.js` con los valores de 10.2 y la URL de la sala, cambiando `https://` por `wss://` y agregando `/sala` al final:
+`web/js/config.js` es propio de cada entorno y no está en el repositorio (`.gitignore`): se arma copiando el de ejemplo.
+
+```bash
+cp web/js/config.ejemplo.js web/js/config.js
+```
+
+Editá la copia con los valores de 10.2 y la URL de la sala, cambiando `https://` por `wss://` y agregando `/sala` al final:
 
 ```js
 window.INVOKE_CONFIG = window.INVOKE_CONFIG || {
@@ -810,7 +818,7 @@ window.INVOKE_CONFIG = window.INVOKE_CONFIG || {
 };
 ```
 
-Este archivo es propio de cada entorno: no lo subas al repositorio con los valores de producción.
+`git status` no lo muestra como modificado, y un clon nuevo no trae los valores de ningún entorno. Guardá una copia fuera del repositorio: es lo que vas a usar en cada actualización. El paso 12.3 se niega a desplegar si el archivo falta, si conserva algún valor de ejemplo o si su `projectId` no es `$PROYECTO`.
 
 ### 12.2 Variables de la API
 
@@ -830,17 +838,24 @@ EOF
 
 ### 12.3 Desplegar
 
-Firebase exige un entorno virtual de Python con las dependencias de la función instaladas:
-
 ```bash
 source ~/invoke-despliegue.env
-python3.12 -m venv functions/venv
-functions/venv/bin/pip install -r functions/requirements.txt
-echo '{"projects":{"default":"'$PROYECTO'"}}' > .firebaserc
-
-firebase deploy --only functions:invoke      # copia invoke/ y schemas/ dentro de functions/ antes de subir
-firebase deploy --only hosting
+bash scripts/desplegar_web.sh
 ```
+
+Es un script, y no un bloque para pegar, porque un bloque pegado en la terminal no se corta cuando falla una línea: sigue con la siguiente. Así fue como, en el primer despliegue, faltó `python3.12`, `$PROYECTO` quedó vacío y `firebase deploy` eligió solo otro proyecto de la organización.
+
+Antes de tocar nada, el script verifica y corta con un mensaje si:
+
+- `PROYECTO` está vacío (falta el `source`);
+- `gcloud config get-value project` no es `$PROYECTO`;
+- falta `python3.12` (`python3` no sirve, 0.2) o la Firebase CLI;
+- falta `functions/.env.$PROYECTO` (12.2), o define `INVOKE_AUTH_DEV`;
+- falta `web/js/config.js`, conserva valores de ejemplo, su `projectId` no es `$PROYECTO` o `salaWs` no es `wss://` (12.1).
+
+Después imprime el destino en una línea propia, `Desplegando a: <proyecto>`, y pregunta si es ese. Recién ahí escribe el `.firebaserc`, arma el entorno virtual de Python que Firebase exige (`functions/venv`), y despliega la API y la web, siempre con `--project "$PROYECTO"`: nunca depende del proyecto activo guardado en la máquina. El `predeploy` de `firebase.json` copia `invoke/` y `schemas/` dentro de `functions/` antes de subir.
+
+`bash scripts/desplegar_web.sh functions` despliega solo la API, y `bash scripts/desplegar_web.sh hosting` solo la web. Si alguna vez corrés `firebase` a mano, pasale siempre `--project "$PROYECTO"`.
 
 **Comprobá:**
 
@@ -861,7 +876,7 @@ sudo docker run --rm --network host postgres:16 psql "$ADMIN_DSN" -v ON_ERROR_ST
 gcloud auth revoke --all        # cerrá tu sesión en la VM: ya no hace falta
 ```
 
-Desde ahí, el resto de los usuarios se crean desde la web, en **Administración → Usuarios**. La API los da de alta también en Firebase Auth con una clave inicial.
+Desde ahí, el resto de los usuarios se crean desde la web, en **Administración → Usuarios**. La API los da de alta también en Firebase Auth con una clave inicial de al menos 12 caracteres.
 
 **Comprobá:** al entrar a `https://$PROYECTO.web.app` con ese usuario, aparece el menú de administración.
 
@@ -887,9 +902,9 @@ Si los diez puntos dan bien, el despliegue está completo.
 En este orden, **fuera del horario de campo**:
 
 1. **Base.** En la VM `pbx`: `sudo git -C /opt/invoke fetch && sudo git -C /opt/invoke checkout VERSION`, y las migraciones como en 7.1 (con `gcloud auth login` como al principio del paso 7, y `gcloud auth revoke --all` al terminar). Son aditivas: el código anterior sigue funcionando con el esquema nuevo.
-2. **Functions.** En tu máquina, con el repositorio en la misma versión: `firebase deploy --only functions:invoke`.
-3. **Cloud Run.** 11.1 y 11.2 con la etiqueta nueva, en el orden `sala`, `pacer` y por último `ari`. Al reiniciar, `ari` recupera los puestos desde la base y los navegadores reconectan solos. Para volver atrás: `gcloud run services update-traffic SERVICIO --region=$REGION --to-revisions=REVISION_ANTERIOR=100` (`gcloud run revisions list --service=SERVICIO --region=$REGION` las lista).
-4. **Hosting.** `firebase deploy --only hosting`, con `web/js/config.js` del entorno.
+2. **Functions.** En tu máquina, con el repositorio en la misma versión: `source ~/invoke-despliegue.env` y `bash scripts/desplegar_web.sh functions`.
+3. **Cloud Run.** 11.1 y 11.2 con la etiqueta nueva, en el orden `sala`, `pacer` y por último `ari`. Al reiniciar, `ari` recupera los puestos desde la base y los navegadores reconectan solos, cada uno a su puente `puesto-<id>`, que Asterisk conserva. Para volver atrás: `gcloud run services update-traffic SERVICIO --region=$REGION --to-revisions=REVISION_ANTERIOR=100` (`gcloud run revisions list --service=SERVICIO --region=$REGION` las lista).
+4. **Hosting.** `bash scripts/desplegar_web.sh hosting`, con el `web/js/config.js` del entorno en su lugar (12.1).
 5. **PBX**, solo si cambió `infra/asterisk`: prueba de laboratorio (apéndice A), y después en la VM `pbx`:
    - si cambió `instalar_sqlproxy.sh` o `invoke-sqlproxy.service`: `sudo /opt/invoke/infra/asterisk/instalar_sqlproxy.sh`;
    - si cambió `invoke-pbx.service`: `sudo install -m 0644 /opt/invoke/infra/asterisk/invoke-pbx.service /etc/systemd/system/ && sudo systemctl daemon-reload`;
@@ -967,6 +982,12 @@ Las credenciales SIP de los puestos se rotan solas en cada inicio de sesión.
 | `ari show apps` vacío | `ari` no llega al PBX | Logs de `ari`; revisar la regla `invoke-ari`, el conector y `ARI_URL` |
 | `--allow-unauthenticated` rechazado al desplegar `sala` | Política de la organización que restringe el acceso público | Pedir una excepción para el proyecto (`iam.allowedPolicyMemberDomains`) |
 | La web no inicia sesión | `web/js/config.js` sin completar, o dominio no autorizado | Revisar 10.1 y 12.1 |
+| `=== Deploying to 'otro-proyecto'...` | `firebase` corrido a mano sin `--project` | Cortar con Ctrl-C y usar `bash scripts/desplegar_web.sh` (12.3) |
+| `Could not find a version that satisfies the requirement firebase-functions` | El entorno virtual se armó con `python3` y no con `python3.12` | `rm -rf functions/venv` e instalar Python 3.12 (0.2) |
+| «Error interno» al crear un usuario | Versión anterior a la que valida la clave inicial | Actualizar; la clave inicial tiene que tener al menos 12 caracteres |
+| El encuestador ve «el audio del puesto no está conectado» | La pata del puesto no llegó a Stasis | `sudo docker exec invoke-pbx asterisk -rx "dialplan show sala-1@invoke-puesto"` tiene que encontrar `_sala-.`; si no, el `extensions.conf` de la VM es viejo |
+| La llamada termina en 00:00 sin código, o Twilio responde `400 Invalid phone number` | `INVOKE_TRUNK` sin el `+598` | `INVOKE_TRUNK='PJSIP/+598{numero}@trunk'` y redesplegar `ari` (11.2) |
+| La carga de una guía informa «teléfonos no discables» | Números que no quedan en ocho dígitos que empiecen con 2, 4 o 9 | Corregirlos en el CSV y cargar esas líneas de nuevo |
 | El puesto dice «usuario no habilitado en INVOKE 2» | Existe en Firebase pero no en `invoke.usuario` | Darlo de alta desde Administración → Usuarios |
 | Audio en un solo sentido | IP pública mal declarada o RTP bloqueado | `PBX_IP_PUBLICA` en `/etc/invoke/pbx.conf` y la regla `invoke-pbx-medios` |
 | No hay audio desde algunas redes | El TURN no está funcionando | Logs de `turn` y `TURN_URLS` en `functions/.env.$PROYECTO` |
@@ -976,17 +997,21 @@ Las credenciales SIP de los puestos se rotan solas en cada inicio de sesión.
 
 Antes del primer despliegue, y después de cada cambio en `infra/asterisk` o en `services/ari`, se corre una prueba de punta a punta contra un Asterisk real con la misma imagen. La red telefónica y el navegador se simulan con canales Local (`infra/asterisk/laboratorio/extensions_laboratorio.conf`): no hace falta trunk ni navegador.
 
-| Número simulado | Comportamiento |
-| --- | --- |
-| `0990000001` | Persona: timbra, atiende y habla |
-| `0990000002` | Ocupado (causa 17) |
-| `0990000003` | No contesta |
-| `0990000004` | Contestador: atiende y reproduce un mensaje largo (AMD → máquina) |
-| cualquier otro | Número inexistente (causa 1) |
+| Número simulado | En la muestra de la prueba | Comportamiento |
+| --- | --- | --- |
+| `+59899000001` | `099 000 001` | Persona: timbra, atiende y habla |
+| `+59899000002` | `+598 99 000 002` | Ocupado (causa 17) |
+| `+59899000003` | `0059899000003` | No contesta |
+| `+59899000004` | `099000004` | Contestador: atiende y reproduce un mensaje largo (AMD → máquina) |
+| cualquier otro | `099 009 999` | Número inexistente (causa 1) |
+
+La red simulada atiende solo en E.164, como el trunk real, y la muestra trae los números como los escribe un cliente. Si el discado mandara el texto de la muestra, o el número sin el `+598` de la plantilla, ninguna llamada llegaría a destino (C9 de la segunda tanda).
 
 La base del laboratorio exige TLS, como Cloud SQL con `ENCRYPTED_ONLY`, y Asterisk llega a ella igual que en producción: en claro a un proxy local que pone el TLS. El Cloud SQL Auth Proxy solo habla con Cloud SQL, así que acá lo reemplaza `scripts/proxy_tls_laboratorio.py`. Con una base sin TLS, el laboratorio no habría detectado que Asterisk no completa el TLS por sí mismo (DI-38).
 
-`scripts/probar_pbx.py` verifica primero que la base rechace conexiones sin cifrar y que Asterisk esté conectado por el proxy, y después recorre pata permanente del puesto, preview (timbre, atención, puente, grabación, escucha del supervisor, corte y clasificación), ocupado, no contesta, inexistente, power con persona, power sin encuestadores (abandono con el mensaje de disculpas completo), contestador, subida de la grabación, endpoints realtime con sus códecs y reinicio de `ari` con una llamada en curso. Resultado esperado: `46 de 46 comprobaciones bien`.
+`scripts/probar_pbx.py` verifica primero que la base rechace conexiones sin cifrar y que Asterisk esté conectado por el proxy. Después, el dialplan de los puestos: que `sala-1`, `sala-12` y `sala-123` existan en `[invoke-puesto]`, que quien marca una sala ajena caiga en `Hangup(21)` sin llegar a Stasis, y que la encuestadora de la prueba sea el puesto 1 (C8). Sigue con una recarga del PBX y `pjsip show aors|contacts|endpoints|auths` sin ningún ERROR en el log (C10). Por último recorre pata permanente del puesto, preview (timbre, atención, el número de la muestra discado en E.164, puente, grabación, escucha del supervisor, corte y clasificación), ocupado, no contesta, inexistente, power con persona, power sin encuestadores (abandono con el mensaje de disculpas completo), contestador, subida de la grabación, endpoints realtime con sus códecs y reinicio de `ari` con una llamada en curso. Resultado esperado: `53 de 53 comprobaciones bien`.
+
+La base tiene que ser **nueva** en cada corrida, como la crea el paso 1 de abajo: así la encuestadora es el participante 1 y el camino de un puesto de un dígito queda recorrido. Para leer el log de Asterisk, la prueba agrega por la CLI un canal de log temporal y lo lee con `cat` por el mismo camino que la CLI (`docker exec invoke-pbx-lab cat …`); no hace falta configurar nada.
 
 **Dónde:** una VM aparte (`pbx-lab`, e2-small alcanza) o cualquier máquina Linux con Docker y Python 3.12, en la raíz del repositorio. **Nunca contra la base de producción**: la prueba crea estudios y usuarios `lab-…`.
 
@@ -1048,7 +1073,7 @@ docker run -d --name invoke-pbx-lab --network host --env-file lab/pbx.env \
 
 # 4. Servicio ari apuntando a la red simulada, y la prueba
 export ARI_URL=http://$IP:8088/ari ARI_USUARIO=invoke ARI_CLAVE=lab \
-  INVOKE_TRUNK='Local/{numero}@invoke-lab-pstn'
+  INVOKE_TRUNK='Local/+598{numero}@invoke-lab-pstn'
 PORT=8790 .venv/bin/python services/ari/main.py > lab/ari.log 2>&1 & echo $! > lab/ari.pid
 LAB_ASTERISK_CLI="docker exec invoke-pbx-lab asterisk" \
 LAB_REINICIO_ARI="kill \$(cat lab/ari.pid); sleep 1; PORT=8790 .venv/bin/python services/ari/main.py >> lab/ari.log 2>&1 & echo \$! > lab/ari.pid" \
@@ -1064,7 +1089,7 @@ Lo esperado y que no es error:
 - En `lab/ari.log`, el aviso de que `GRABACIONES_BUCKET` no está configurado (la prueba sube a un bucket local).
 - En el log de Asterisk, `No audio available on Recorder`: las llamadas simuladas no tienen audio real, y la grabación se registra y se sube igual.
 
-**Qué no cubre el laboratorio:** el trunk del proveedor, el audio real del navegador (SIP.js, ICE, DTLS-SRTP, TURN) y la negociación de Opus, que se verifican en el paso 14; y el Cloud SQL Auth Proxy real con sus unidades de systemd, que se verifican en 8.4 a 8.6. `cargar_entorno.sh`, que el laboratorio no usa, tiene su prueba en `tests/test_infra_pbx.py`, en los dos modos.
+**Qué no cubre el laboratorio:** el trunk del proveedor, el audio real del navegador (SIP.js, ICE, DTLS-SRTP, TURN) y la negociación de Opus, que se verifican en el paso 14. Tampoco la entrada de un puesto por `[invoke-puesto]` con un endpoint PJSIP real: la pata simulada es un canal Local, que entra a Stasis por ARI y no tiene `CHANNEL(endpoint)`; el laboratorio verifica el patrón y el rechazo, y la aceptación la verifica el paso 14, punto 2; y el Cloud SQL Auth Proxy real con sus unidades de systemd, que se verifican en 8.4 a 8.6. `cargar_entorno.sh`, que el laboratorio no usa, tiene su prueba en `tests/test_infra_pbx.py`, en los dos modos.
 
 ## Apéndice B — Qué se despliega y por qué
 
@@ -1107,7 +1132,7 @@ python scripts/semilla_demo.py
 INVOKE_AUTH_DEV=1 python scripts/servidor_local.py   # http://127.0.0.1:8000/?dev_uid=dev-admin
 ```
 
-Usuarios de la semilla: `dev-admin`, `dev-sup`, `dev-enc1`, `dev-enc2` y `dev-enc3`. Sin Asterisk funciona todo salvo el audio, y el puesto lo avisa. Para el entorno completo (PBX, TURN y servicios) está `docker compose up` con un `.env` armado a partir de `.env.ejemplo` y un certificado en `infra/asterisk/keys-dev/` (puede ser autofirmado). Con `INVOKE_PBX_LABORATORIO=1` en el `.env` y `INVOKE_TRUNK=Local/{numero}@invoke-lab-pstn`, el PBX local usa la red telefónica simulada y se puede correr `scripts/probar_pbx.py`.
+Usuarios de la semilla: `dev-admin`, `dev-sup`, `dev-enc1`, `dev-enc2` y `dev-enc3`. Sin Asterisk funciona todo salvo el audio, y el puesto lo avisa. Para el entorno completo (PBX, TURN y servicios) está `docker compose up` con un `.env` armado a partir de `.env.ejemplo` y un certificado en `infra/asterisk/keys-dev/` (puede ser autofirmado). Con `INVOKE_PBX_LABORATORIO=1` en el `.env` y `INVOKE_TRUNK=Local/+598{numero}@invoke-lab-pstn`, el PBX local usa la red telefónica simulada y se puede correr `scripts/probar_pbx.py`.
 
 ### Integración continua
 

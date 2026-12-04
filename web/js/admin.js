@@ -318,18 +318,30 @@ async function usuarios() {
 /** @param {any} u */
 async function editarUsuario(u) {
   const roles = ['encuestador', 'supervisor', 'administrador', 'investigador'];
+  // El mínimo vive en la API (usuarios.CLAVE_MINIMA): acá solo se lee (C7).
+  const { clave_minima: minima } = u ? { clave_minima: 0 } : await api('GET', '/api/usuarios/requisitos');
   const d = await modal({ titulo: u ? 'Editar usuario' : 'Nuevo usuario', cuerpo: `<div class="form-group"><label>Nombre</label><input type="text" id="u-nom" value="${esc(u?.nombre ?? '')}" /></div>
       <div class="form-group"><label>Correo</label><input type="email" id="u-mail" value="${esc(u?.email ?? '')}" /></div>
-      ${u ? '' : '<div class="form-group"><label>Clave inicial</label><input type="text" id="u-clave" /><div class="field-hint">Si el correo ya existe en Firebase, se usa esa cuenta.</div></div>'}
+      ${u ? '' : `<div class="form-group"><label>Clave inicial</label><input type="text" id="u-clave" minlength="${minima}" autocomplete="new-password" /><div class="field-hint" id="u-clave-ayuda">Al menos ${minima} caracteres. Si el correo ya existe en Firebase, se usa esa cuenta y la clave se ignora.</div></div>`}
       <div class="form-group"><label>Roles</label><div class="seg">${roles.map((r) => `<label><input type="checkbox" value="${r}" ${u?.roles.includes(r) ? 'checked' : ''} /><span>${r}</span></label>`).join('')}</div></div>
       <label class="check-inline"><input type="checkbox" id="u-activo" ${u?.activo === false ? '' : 'checked'} /> Activo</label><br>
       <label class="check-inline mt"><input type="checkbox" id="u-opus" ${u?.opus_habilitado ? 'checked' : ''} /> Habilitar Opus en su puesto</label>
       <div class="field-hint">Por defecto el puesto habla G.711 y Asterisk solo puentea. Opus es para conexiones domésticas que lo justifiquen: cada puesto con Opus obliga a transcodificar. Toma efecto en el próximo inicio de turno.</div>`,
   pie: '<button class="btn btn-orange" data-ok>Guardar</button>' }, (caja, cerrar) => {
-    $('[data-ok]', caja).onclick = () => cerrar({ uid: u?.uid, nombre: $('#u-nom', caja).value.trim(), email: $('#u-mail', caja).value.trim(),
+    $('[data-ok]', caja).onclick = () => {
+      const clave = $('#u-clave', caja)?.value ?? '';
+      if (clave && clave.length < minima) {
+        const ayuda = $('#u-clave-ayuda', caja);
+        ayuda.textContent = `La clave inicial tiene que tener al menos ${minima} caracteres (tiene ${clave.length}).`;
+        ayuda.classList.add('field-error');
+        $('#u-clave', caja).focus();
+        return;
+      }
+      cerrar({ uid: u?.uid, nombre: $('#u-nom', caja).value.trim(), email: $('#u-mail', caja).value.trim(),
       clave_inicial: $('#u-clave', caja)?.value || undefined, activo: $('#u-activo', caja).checked,
       opus_habilitado: $('#u-opus', caja).checked,
       roles: $$('.seg input', caja).filter((x) => x.checked).map((x) => x.value) });
+    };
   });
   if (!d) return;
   try { await api('POST', '/api/usuarios', d); toast('Usuario guardado.', 'ok'); usuarios(); } catch (e) { toast(/** @type {any} */ (e).message, 'err'); }

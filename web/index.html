@@ -39,9 +39,9 @@
   <script type="module">
     import { $, esc, iniciarSesion, entrar, pantallaDe, sesion, toast } from '/js/comun.js';
     const alerta = (m, t = 'error') => { $('#alerta').innerHTML = `<div class="alert alert-${t}">${esc(m)}</div>`; };
-    const cfg = window.INVOKE_CONFIG;
+    const cfg = window.INVOKE_CONFIG || { firebase: {} };
     const dev = new URLSearchParams(location.search).get('dev_uid');
-    if (!dev && cfg.firebase.apiKey === 'TU_API_KEY') {
+    if (!dev && (!cfg.firebase.apiKey || cfg.firebase.apiKey === 'TU_API_KEY')) {
       alerta('Falta configurar Firebase en /js/config.js (ver docs/despliegue.html).', 'warn');
     }
     const yo = await iniciarSesion().catch(() => null);

@@ -10,6 +10,8 @@ functions/schemas/
 functions/venv/
 .firebase/
 .firebaserc
+# Configuración de la web de cada entorno (C6): se copia de web/js/config.ejemplo.js.
+web/js/config.js
 *.sav
 node_modules/
 .DS_Store

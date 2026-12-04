@@ -45,6 +45,11 @@ def usuarios_listar(p):
         return usuarios.listar(cur)
 
 
+@app.ruta("GET", "/api/usuarios/requisitos", *ADMIN)
+def usuarios_requisitos(p):
+    return usuarios.requisitos()
+
+
 @app.ruta("POST", "/api/usuarios", *ADMIN)
 def usuarios_guardar(p):
     with db.transaccion() as cur:
