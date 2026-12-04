@@ -1,15 +1,17 @@
 # Servicio systemd del PBX de INVOKE 2 en la VM (Ubuntu 26.04).
 # Instalar en /etc/systemd/system/invoke-pbx.service (docs/despliegue.md, paso 8).
 #
+# - Llega a la base por el Cloud SQL Auth Proxy de la VM (invoke-sqlproxy.service,
+#   DI-38): sin el proxy no arranca, y systemd lo dice («Dependency failed»).
 # - Antes de arrancar, trae los secretos de Secret Manager a /run/invoke-pbx.env
 #   (tmpfs, no queda en disco).
 # - Red del host: SIP, WSS y el rango RTP se exponen sin NAT de Docker de por medio.
 # - Los certificados y las grabaciones pendientes de subir viven en el host.
 [Unit]
 Description=PBX de INVOKE 2 (Asterisk)
-After=network-online.target docker.service
+After=network-online.target docker.service invoke-sqlproxy.service
 Wants=network-online.target
-Requires=docker.service
+Requires=docker.service invoke-sqlproxy.service
 
 [Service]
 Type=simple

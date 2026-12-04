@@ -1,6 +1,6 @@
 # Registro de decisiones — INVOKE 2
 
-Nov 20, 2026 · @Equipos · actualizado con el encargo de cierre de la Fase 1 y la validación contra Asterisk
+Nov 20, 2026 · @Equipos · actualizado con el encargo de cierre de la Fase 1, la validación contra Asterisk y las correcciones del primer despliegue (Dec 4, 2026)
 
 ## Cómo leer este registro
 
@@ -132,7 +132,7 @@ Postgres decide; Cloud Run reacciona. Ningún componente le pregunta a Asterisk 
 
 ### ADR-013 — El PBX: Asterisk 22 LTS de Ubuntu 26.04, en Docker bajo systemd, configurado como código
 
-**Estado:** implementada y validada con la prueba de laboratorio (44 de 44 en Asterisk 22.5.2). El procedimiento está en `docs/despliegue.md`, pasos 6 a 8.
+**Estado:** implementada, validada con la prueba de laboratorio (46 de 46 en Asterisk 22.5.2, contra una base que exige TLS) y desplegada por primera vez el 3 de diciembre de 2026; las correcciones de ese despliegue están en DI-37 a DI-39. El procedimiento está en `docs/despliegue.md`, pasos 6 a 8.
 
 - **Contexto.** El PRD decide *qué* (Asterisk 20 o superior con ARI, ADR-003) pero no *cómo se instala y opera*. El PBX es parte del alcance: lo despliega y lo opera Equipos, así que su configuración se versiona y se prueba como el resto.
 - **Versión y origen.** Asterisk 22 LTS, del paquete de Ubuntu 26.04 LTS (`asterisk`, `asterisk-modules`, `asterisk-core-sounds-es`; 22.5.2 al momento de escribir esto). Trae todo lo que el sistema usa (`chan_pjsip`, `res_ari`, `res_stasis_snoop`, `app_amd`, `res_config_pgsql`), verificado módulo por módulo, e incluye `codec_opus_open_source`: Asterisk oficial no trae un Opus libre (el de Sangoma es un binario cerrado), y sin él no hay Opus por encuestador (H4).
@@ -141,9 +141,10 @@ Postgres decide; Cloud Run reacciona. Ningún componente le pregunta a Asterisk 
 - **Empaquetado.** Una imagen Docker propia (`infra/asterisk/Dockerfile`, base `ubuntu:26.04`) con las plantillas `.conf` del repositorio; `entrypoint.sh` las completa con variables de entorno al arrancar y crea lo que en un contenedor nadie crea (el directorio del socket de control y el de grabaciones). El contenedor usa la red del host (sin NAT de Docker sobre 10.000 puertos RTP) y lo gobierna una unidad de systemd (`invoke-pbx.service`) en una VM Ubuntu 26.04 LTS. No se usó Container-Optimized OS porque el host necesita `gcloud` (secretos), `certbot` y systemd.
 - **Secretos.** `cargar_entorno.sh` los trae de Secret Manager a `/run` (tmpfs) en cada arranque, con una cuenta de servicio que solo lee esos tres secretos. No hay secretos en la imagen ni en el disco de la VM.
 - **Superficie.** Solo `chan_pjsip` (en Asterisk 22 ya no existe `chan_sip`), AMI apagado, CDR y CEL apagados (el registro es `invoke.evento`, ADR-002), sin MWI, música en espera, ADSI ni STIR/SHAKEN, ARI en la IP privada, SIP 5060 solo desde el proveedor, WSS con certificado de Let's Encrypt y renovación que espera a que no haya canales. Lo que se carga está en `modules.conf` con el motivo de cada exclusión, y el arranque no deja errores ni advertencias en el log.
+- **Conexión a la base.** Asterisk llega a Cloud SQL por el Cloud SQL Auth Proxy de su VM: en claro por loopback hasta el proxy, y con TLS y la identidad de la cuenta de servicio desde el proxy hasta la base, que exige cifrado (DI-38).
 - **Endpoints.** Los de los puestos son realtime desde Postgres, con un usuario de solo lectura, porque la API rota la credencial en cada sesión (DI-12) y Asterisk no tiene que recargar nada. El trunk y los transportes van en archivo: no cambian en operación.
 - **NAT.** GCE hace NAT 1:1, así que el PBX declara su IP pública (`external_media_address` y `external_signaling_address` hacia afuera de `10.0.0.0/8`) y publica como candidato ICE de host la IP pública mapeada (`rtp.conf`). No hace falta STUN en el PBX (se quitó `STUN_HOST`).
-- **Prueba.** Hay un dialplan de laboratorio (`laboratorio/extensions_laboratorio.conf`) que simula la PSTN con canales Local: persona, ocupado, no contesta, contestador e inexistente. Con él, `scripts/probar_pbx.py` recorre los flujos de ARI contra la misma imagen. Se activa solo con `INVOKE_PBX_LABORATORIO=1`, nunca en producción. Se corre antes de cada cambio en `infra/asterisk` o en `services/ari`, y después de cada reconstrucción de la imagen.
+- **Prueba.** Hay un dialplan de laboratorio (`laboratorio/extensions_laboratorio.conf`) que simula la PSTN con canales Local: persona, ocupado, no contesta, contestador e inexistente. Con él, `scripts/probar_pbx.py` recorre los flujos de ARI contra la misma imagen. Se activa solo con `INVOKE_PBX_LABORATORIO=1`, nunca en producción. La base del laboratorio exige TLS y Asterisk entra por un proxy local, como en producción (DI-38). Se corre antes de cada cambio en `infra/asterisk` o en `services/ari`, y después de cada reconstrucción de la imagen. Lo que corre en la VM y no en el contenedor (`cargar_entorno.sh`) tiene su propia prueba (DI-37).
 - **Alternativas descartadas.** Quedarse en Asterisk 20: obliga a migrar en pleno piloto. Compilar Asterisk 22 oficial: parches más rápidos, pero un proceso de construcción que mantener y sin Opus libre; queda como salida si un aviso de seguridad no llega al paquete. Asterisk instalado directo en la VM sin contenedor: la configuración quedaría fuera del ciclo de versiones del repositorio. Un PBX administrado de terceros: contradice ADR-003 (control por ARI) y el costo de licencia que motiva el proyecto.
 
 ## Decisiones de implementación
@@ -188,6 +189,9 @@ Lo que los documentos dejaron sin precisar y el código resolvió. Las provisori
 | DI-34 | Un encuestador con un caso sin clasificar no puede tomar casos de otro estudio ni iniciar sesión en otro estudio hasta clasificarlo. Antes, el caso pendiente "cruzaba" de estudio. | `0012_caso_pendiente_de_otro_estudio.sql`, `estacion.iniciar_sesion` | Tomada |
 | DI-35 | `ari` solo trata como llamada a los canales cuyo id es un UUID (los que origina con `channelId = llamada_id`). Los demás canales (patas de puesto, snoop, Local del laboratorio) nunca generan hechos de llamada. | `services/ari/main.py` (`es_llamada`) | Tomada |
 | DI-36 | Las plantillas se completan con una lista explícita de variables: sin ella, `envsubst` vaciaba las variables del dialplan (`${EXTEN:5}`, `${CHANNEL(endpoint)}`, `${LLAMADA}`) y el PBX arrancaba roto sin avisar. El contenedor no arranca si falta una variable o el certificado. | `entrypoint.sh` | Tomada |
+| DI-37 | `cargar_entorno.sh` no termina en una lista `&&`: en producción la condición del laboratorio es falsa, la lista devuelve 1, el script sale con 1 y systemd nunca llegaba al `docker run` (C1 del primer despliegue). Se usa `if`, no un `exit 0` al final, que dejaría la trampa para la próxima línea. Los secretos se leen a variables antes de escribir el archivo: un `$(…)` dentro de un `echo` escondía la falla de `gcloud` y dejaba la clave vacía. `tests/test_infra_pbx.py` corre el script en los dos modos con `gcloud` simulado y verifica el código de salida. | `infra/asterisk/cargar_entorno.sh`, `tests/test_infra_pbx.py` | Tomada |
+| DI-38 | **Asterisk llega a la base por el Cloud SQL Auth Proxy, no directo** (C2 del primer despliegue). Con la base en `ENCRYPTED_ONLY`, `res_config_pgsql` no completa el TLS desde el proceso de Asterisk: el handshake muere del lado del cliente (`could not accept SSL connection: EOF detected`) y el reintento en claro se rechaza (`no encryption`). La misma cadena desde `psql` en la misma VM conecta. Se reprodujo idéntico en el laboratorio con una base que exige TLS. La causa probable es un choque de inicialización de OpenSSL dentro del proceso; no hace falta confirmarla, porque la solución la esquiva: Asterisk se conecta en claro a `127.0.0.1:5432` (fijo en `res_pgsql.conf`, con `PGSSLMODE=disable`) y el proxy pone el TLS hacia la IP privada, autenticado con la cuenta de servicio (`roles/cloudsql.client`, un permiso de IAM y no de Postgres: no va en `db/accesos_esperados.txt`). El proxy corre como servicio de systemd (`invoke-sqlproxy`, binario con versión y hash fijos, avisa cuando escucha) y `invoke-pbx` lo exige (`Requires=` y `After=`): sin proxy no hay PBX, y el log dice por qué. Si el proxy se cae solo, systemd lo reinicia y Asterisk reconecta en la consulta siguiente (verificado en el laboratorio). **Descartado:** dejar la base en `ALLOW_UNENCRYPTED_AND_ENCRYPTED`. Funciona y la base solo tiene IP privada, pero por esa conexión viajan las credenciales SIP de todos los puestos, y como solución definitiva es una regresión que nadie recuerda a los seis meses. Para diagnosticar: el log de Asterisk no dice por qué falla una conexión a Postgres (P-16); el motivo está en el log del proxy y en el de Cloud SQL. | `infra/asterisk/invoke-sqlproxy.service`, `instalar_sqlproxy.sh`, `invoke-pbx.service`, `res_pgsql.conf`, `cargar_entorno.sh`, `scripts/proxy_tls_laboratorio.py`, `docs/despliegue.md` (4, 5.2 y 8.4) | Tomada |
+| DI-39 | **Los comandos de `docs/despliegue.md` se pegan tal cual en bash y en zsh** (C3 y C4 del primer despliegue). Los valores que hay que escribir a mano son PALABRAS_EN_MAYÚSCULAS, nunca `<…>`, que el shell lee como redirección; donde se puede, el valor sale del archivo de valores o de `/etc/invoke/pbx.conf` y no se escribe. No se usa `read -p`, que en zsh lee de un coproceso. En zsh hace falta `setopt interactivecomments`: sin eso, zsh interactivo no reconoce los `#` y un comentario al final de una línea le llega al comando como argumentos (encontrado al probar C3). `tests/test_despliegue_doc.py` pasa cada bloque `bash` por `bash -n` y `zsh -n` y rechaza marcadores `<…>` y `read -p`. | `docs/despliegue.md`, `tests/test_despliegue_doc.py`, `.github/workflows/ci.yml` | Tomada |
 
 ### Hallazgos de la validación contra Asterisk real
 
@@ -213,6 +217,12 @@ El código de telefonía se había escrito contra la documentación de ARI. Se c
 | El paquete de Ubuntu 26.04 no trae `/var/spool/asterisk/recording` | ARI respondía 500 al grabar: llamadas sin grabación | Lo crea `entrypoint.sh` |
 | `res_pjsip_mwi` consulta la columna `mailboxes` de los endpoints realtime al arrancar | Error de la base en cada arranque | MWI fuera (no hay buzones) |
 | El paquete ya no trae música en espera; `users.conf`, ADSI y STIR/SHAKEN generan advertencias | Ruido en el log | Módulos fuera y `users.conf` borrado en la imagen. El arranque queda sin errores ni advertencias |
+| **Primer despliegue en Google Cloud (3 de diciembre de 2026)** | | |
+| `cargar_entorno.sh` salía con 1 en modo producción | El servicio del PBX no arrancaba nunca | DI-37 |
+| Asterisk no completa el TLS con una base que lo exige | Realtime no conectaba; se bajó el cifrado de la base como provisorio | DI-38 |
+| `read -rsp` en zsh y marcadores `<…>` en los comandos | Un secreto sin crear y comandos que fallan al pegarlos | DI-39 |
+
+Las cuatro del primer despliegue tienen la misma causa: el laboratorio corría siempre en modo laboratorio y contra una base sin TLS, y nadie probaba los comandos del documento. Ahora la base del laboratorio exige TLS, `cargar_entorno.sh` tiene su prueba en los dos modos y los bloques del documento se revisan en CI.
 | La prueba usaba la CLI de Asterisk del host | No servía con el PBX en un contenedor | `LAB_ASTERISK_CLI` en `scripts/probar_pbx.py` |
 
 
@@ -220,7 +230,7 @@ Ninguno bloquea arrancar la prueba de audio; algunos sí bloquean el piloto.
 
 | # | Pendiente | Quién | Bloquea |
 | --- | --- | --- | --- |
-| P-01 | Integración con Asterisk: **validada en el laboratorio** (originar, timbre, AMD, puentes, snoop, grabación y subida, abandono, reinicio de `ari`: 44 de 44). Falta lo que el laboratorio no puede simular: el trunk del proveedor (0.3 de la guía de despliegue) y el audio de un navegador real (SIP.js, ICE, DTLS-SRTP, TURN y Opus negociado), con los puntos 8 a 10 del paso 14 de la guía de despliegue. | Sistemas | Piloto |
+| P-01 | Integración con Asterisk: **validada en el laboratorio** (originar, timbre, AMD, puentes, snoop, grabación y subida, abandono, reinicio de `ari`: 46 de 46, con la base exigiendo TLS como Cloud SQL). Falta lo que el laboratorio no puede simular: el trunk del proveedor (0.3 de la guía de despliegue) y el audio de un navegador real (SIP.js, ICE, DTLS-SRTP, TURN y Opus negociado), con los puntos 8 a 10 del paso 14 de la guía de despliegue. | Sistemas | Piloto |
 | P-02 | Prueba de audio de una semana con 3 o 4 encuestadores: medir pérdida, jitter y proporción por TURN (ya se registran en `calidad_red`) y decidir el codec de ADR-004. | Sistemas y campo | Piloto |
 | P-03 | Valores por defecto de investigación: topes de intentos (DI-06), tratamiento de la abandonada (DI-05), clasificación de "No aplica" (DI-07) y tasa de contacto (DI-19). | Investigación | Reporte al cliente |
 | P-04 | Columna de equivalencias con el CDR actual: se completa en `disposicion_*.equivalente_cdr` listando los valores distintos del CDR de estudios reales. | Sistemas | Tablero unificado |
@@ -235,6 +245,7 @@ Ninguno bloquea arrancar la prueba de audio; algunos sí bloquean el piloto.
 | P-13 | Confirmar cómo se declara al cliente un «No volver a llamar»: el diccionario lo clasifica como elegibilidad desconocida (UD) y no como rechazo; con `e = 1` la tasa de respuesta no cambia, pero la de rechazo sí. Está implementado según el documento de fórmulas. | Investigación | Primer informe con tasas |
 | P-14 | La política de casos fuera de marco (control 3) todavía dice que las completas derivadas "entran con prioridad al muestreo de grabación". Con H2 ya no hay muestreo: conviene actualizar el texto a "revisión prioritaria de su grabación", que es lo que hace el sistema. | Investigación | — |
 | P-15 | ~~Pasar el PBX a Asterisk 22 LTS.~~ **Cerrado**: el PBX usa Asterisk 22 de Ubuntu 26.04 (ADR-013), validado 44 de 44. | — | — |
+| P-16 | Reportar al proyecto Asterisk el defecto de `res/res_config_pgsql.c`: al fallar una conexión registra `PQresultErrorMessage(NULL)`, que siempre es una cadena vacía, en lugar de `PQerrorMessage(pgsqlConn)`. Deja sin diagnóstico cualquier falla de conexión a Postgres. No bloquea nada (DI-38). | Sistemas | — |
 
 ## Encargo de cierre de la Fase 1
 
@@ -251,6 +262,18 @@ Estado de los puntos de `specs/INVOKE 2 — Encargo de cierre de la Fase 1.md`.
 | D4 | Tres rutas del puesto sin control de propiedad | Cerrado (y una cuarta: evaluar cuotas) | `estacion._exigir_caso_propio` | `test_el_puesto_no_toca_casos_ajenos` |
 | D5 | Los reportes no leían el diccionario | Cerrado | `0011` | `test_los_reportes_leen_el_diccionario_del_estudio`, `test_literales_que_quedan` |
 | M1–M5 | Menores | Cerrados | ver DI-30; `.DS_Store` fuera del repositorio | `test_definicion_anidada_de_mas_da_error_y_no_revienta`, casos de profundidad en la batería compartida, `test_errores_inesperados_y_pool_agotado_son_respuestas`, `test_sala_solo_recalcula_los_estudios_que_cambiaron` |
+
+## Correcciones del primer despliegue
+
+Estado de los puntos de `specs/INVOKE 2 — Correcciones del primer despliegue.md`.
+
+| # | Punto | Estado | Dónde | Verificación |
+| --- | --- | --- | --- | --- |
+| C1 | `cargar_entorno.sh` sale con 1 en producción | Cerrado | DI-37 | `tests/test_infra_pbx.py` (los dos modos, código de salida, secreto ilegible o vacío) |
+| C2 | El PBX no habla TLS con Cloud SQL | Cerrado en el repositorio; falta aplicarlo en la VM desplegada (`docs/despliegue.md`, «Una sola vez: PBX desplegado antes del proxy de Cloud SQL») | DI-38 | Laboratorio con base que exige TLS: 46 de 46, con las comprobaciones «la base exige TLS» y «Asterisk conectado por el proxy local». En GCP: 8.4 y 8.6 |
+| C3 | `read -rsp` no funciona en zsh | Cerrado | DI-39 | `tests/test_despliegue_doc.py` |
+| C4 | Marcadores `<…>` leídos como redirección | Cerrado | DI-39 | `tests/test_despliegue_doc.py` |
+| Pruebas | Laboratorio con TLS obligatorio y prueba de `cargar_entorno.sh` | Cerrado, y también la revisión de los bloques del documento (que el encargo dejaba para después) | Apéndice A, `tests/` | — |
 
 ## Trazabilidad por fase
 

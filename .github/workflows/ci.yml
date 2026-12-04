@@ -22,6 +22,8 @@ jobs:
       - uses: actions/setup-node@v4
         with: { node-version: "22" }
       - run: pip install -r requirements-dev.txt
+      # zsh: los bloques de docs/despliegue.md se revisan también en zsh (DI-39)
+      - run: sudo apt-get install -y zsh
       - name: Tests Python (incluye invariantes en la base y verificador de accesos)
         run: pytest -q
       - name: Tests JS (baterías compartidas con Python)
