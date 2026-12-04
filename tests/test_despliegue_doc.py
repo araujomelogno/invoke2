@@ -1,4 +1,4 @@
-"""Los bloques de comandos de docs/despliegue.md se pegan tal cual en bash y en zsh (DI-39).
+"""Los bloques de comandos de las guías de despliegue se pegan tal cual en bash y en zsh (DI-39).
 
 C3 y C4 del primer despliegue fueron comandos del documento que fallaban al pegarlos:
 `read -rsp` (en zsh, `-p` lee de un coproceso) y marcadores `<…>` (el shell los lee
@@ -15,7 +15,8 @@ import textwrap
 
 import pytest
 
-DOC = pathlib.Path(__file__).resolve().parent.parent / "docs" / "despliegue.md"
+DOCS = pathlib.Path(__file__).resolve().parent.parent / "docs"
+GUIAS = [DOCS / "despliegue.md", DOCS / "aplicar-correcciones-primer-despliegue.md"]
 
 # Un marcador <algo>: `<` pegado a una letra y cerrado en la misma línea. No toca
 # los heredocs (<<EOF), las redirecciones (< archivo, </dev/null) ni <(…).
@@ -23,44 +24,46 @@ MARCADOR = re.compile(r"(?<![<\w])<[A-Za-zÁÉÍÓÚáéíóúñ][^<>\n]*>")
 READ_CON_PROMPT = re.compile(r"\bread\s+(-\w*\s+)*-\w*p")
 
 
-def bloques() -> list[tuple[int, str]]:
-    texto = DOC.read_text()
+def bloques(guia: pathlib.Path) -> list[tuple[str, str]]:
+    texto = guia.read_text()
     encontrados = []
     for m in re.finditer(r"^([ \t]*)```bash\n(.*?)^\1```$", texto, re.M | re.S):
         linea = texto.count("\n", 0, m.start()) + 1
-        encontrados.append((linea, textwrap.dedent(m.group(2))))
+        encontrados.append((f"{guia.name}:{linea}", textwrap.dedent(m.group(2))))
     return encontrados
 
 
-BLOQUES = bloques()
+BLOQUES = [b for guia in GUIAS for b in bloques(guia)]
 
 
-def test_hay_bloques():
-    assert len(BLOQUES) > 30
+@pytest.mark.parametrize("guia,minimo", [(GUIAS[0], 30), (GUIAS[1], 15)], ids=lambda g: getattr(g, "name", g))
+def test_hay_bloques(guia, minimo):
+    assert len(bloques(guia)) >= minimo
 
 
-@pytest.mark.parametrize("linea,bloque", BLOQUES, ids=[f"línea {n}" for n, _ in BLOQUES])
+@pytest.mark.parametrize("linea,bloque", BLOQUES, ids=[n for n, _ in BLOQUES])
 def test_sin_marcadores_ni_read_p(linea, bloque):
     assert not MARCADOR.search(bloque), (
-        f"marcador <…> en el bloque de la línea {linea}: usar PALABRA_EN_MAYÚSCULAS")
+        f"marcador <…> en el bloque {linea}: usar PALABRA_EN_MAYÚSCULAS")
     assert not READ_CON_PROMPT.search(bloque), (
-        f"`read -p` en el bloque de la línea {linea}: en zsh lee de un coproceso")
+        f"`read -p` en el bloque {linea}: en zsh lee de un coproceso")
 
 
 @pytest.mark.parametrize("shell", ["bash", "zsh"])
-@pytest.mark.parametrize("linea,bloque", BLOQUES, ids=[f"línea {n}" for n, _ in BLOQUES])
+@pytest.mark.parametrize("linea,bloque", BLOQUES, ids=[n for n, _ in BLOQUES])
 def test_sintaxis(shell, linea, bloque, tmp_path):
     if not shutil.which(shell):
         pytest.skip(f"{shell} no está instalado")
     archivo = tmp_path / "bloque.sh"
     archivo.write_text(bloque)
     r = subprocess.run([shell, "-n", str(archivo)], capture_output=True, text=True, timeout=10)
-    assert r.returncode == 0, f"{shell} -n falla en el bloque de la línea {linea}:\n{r.stderr}"
+    assert r.returncode == 0, f"{shell} -n falla en el bloque {linea}:\n{r.stderr}"
 
 
-def test_zsh_con_comentarios_esta_explicado():
+@pytest.mark.parametrize("guia", GUIAS, ids=lambda g: g.name)
+def test_zsh_con_comentarios_esta_explicado(guia):
     # zsh interactivo no reconoce `#` sin esta opción, y los bloques tienen comentarios.
-    assert "setopt interactivecomments" in DOC.read_text()
+    assert "setopt interactivecomments" in guia.read_text()
 
 
 @pytest.mark.parametrize("ejemplo", [
