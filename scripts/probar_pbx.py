@@ -17,8 +17,19 @@ trunk ni WebRTC. Lo que esta prueba NO cubre: el audio real del navegador
 (SIP.js, ICE, TURN, códec negociado) y el trunk del proveedor; eso se verifica
 con un puesto real (docs/despliegue.md, paso 14).
 
+Segunda tanda de correcciones del despliegue:
+- C8: el dialplan de [invoke-puesto] tiene que existir para puestos de uno, dos y tres
+  dígitos, y rechazar con Hangup(21) a quien marca una sala ajena. La base del
+  laboratorio tiene que ser nueva, para que la encuestadora sea el puesto 1.
+- C9: la muestra trae los números como los escribe un cliente (espacios, +598, 00598)
+  y la red simulada solo atiende en E.164: si el discado no usa el número normalizado
+  con el +598 de la plantilla, ninguna llamada llega a destino.
+- C10: una recarga del PBX no deja ningún ERROR en el log.
+Para leer el log, la prueba agrega un canal de log temporal (invoke-lab.log) por la CLI
+y lo lee con `cat` por el mismo camino que la CLI (en el contenedor, con docker exec).
+
 Requisitos: Asterisk con la configuración de infra/asterisk + el archivo de
-laboratorio, `services/ari/main.py` corriendo con INVOKE_TRUNK=Local/{numero}@invoke-lab-pstn,
+laboratorio, `services/ari/main.py` corriendo con INVOKE_TRUNK=Local/+598{numero}@invoke-lab-pstn,
 y las mismas variables de entorno (DATABASE_URL, ARI_URL, ARI_USUARIO, ARI_CLAVE).
 Opcionales: LAB_ASTERISK_CLI (cómo llegar a la CLI de Asterisk; por defecto
 `asterisk`) y LAB_REINICIO_ARI (comando que reinicia el servicio ari).
@@ -41,13 +52,17 @@ import httpx  # noqa: E402
 from invoke import db  # noqa: E402
 from invoke.config import config  # noqa: E402
 from invoke.enrutador import Usuario  # noqa: E402
-from invoke.servicios import estacion, supervision  # noqa: E402
+from invoke.servicios import estacion, muestra, supervision  # noqa: E402
 
 CUESTIONARIO = {"formato": 1, "id": "lab", "nombre": "Laboratorio", "bloques": [{"id": "B", "pantallas": [
     {"id": "S1", "preguntas": [{"id": "P1", "tipo": "simple", "texto": "¿Sí o no?",
                                 "opciones": [{"codigo": "1", "texto": "Sí"}, {"codigo": "2", "texto": "No"}]}]}]}]}
 
-HUMANO, OCUPADO, NO_CONTESTA, CONTESTADOR, INEXISTENTE = "0990000001", "0990000002", "0990000003", "0990000004", "0990009999"
+# Como los escribe un cliente (C9). La red simulada atiende en +59899000001 a +59899000004.
+HUMANO, OCUPADO, NO_CONTESTA, CONTESTADOR, INEXISTENTE = (
+    "099 000 001", "+598 99 000 002", "0059899000003", "099000004", "099 009 999")
+LOG_LAB = "/var/log/asterisk/invoke-lab.log"   # temporal, con VERBOSE; `core reload` lo quita
+LOG_PBX = "/var/log/asterisk/messages.log"    # el del paquete: NOTICE, WARNING y ERROR
 
 resultados: list[tuple[str, bool, str]] = []
 
@@ -102,11 +117,10 @@ def estudio(modo: str, numeros: list[str], encuestadores: list[Usuario]) -> dict
         cur.execute("""INSERT INTO invoke.cuestionario (estudio_id, version, definicion, publicado_en)
                        VALUES (%s, 1, %s, now())""", (e["id"], db.Jsonb(CUESTIONARIO)))
         cur.execute("UPDATE invoke.estudio SET estado = 'activo' WHERE id = %s", (e["id"],))
-        g = db.uno(cur, "INSERT INTO invoke.guia (estudio_id, nombre, semilla) VALUES (%s, 'lab', 1) RETURNING id", (e["id"],))
-        for n in numeros:
-            c = db.uno(cur, "INSERT INTO invoke.caso (estudio_id, guia_id, identificador) VALUES (%s, %s, %s) RETURNING id",
-                       (e["id"], g["id"], n))
-            cur.execute("INSERT INTO invoke.telefono (caso_id, estudio_id, numero) VALUES (%s, %s, %s)", (c["id"], e["id"], n))
+        # Por la carga de muestra real: la que normaliza y rechaza lo que no se puede discar.
+        csv = "telefono;identificador\n" + "".join(f"{n};{n}\n" for n in numeros)
+        r = muestra.cargar_guia(cur, e["id"], "lab", csv, "lab", semilla=1)
+        assert r["casos"] == len(numeros), r
         for u in encuestadores:
             cur.execute("INSERT INTO invoke.estudio_usuario VALUES (%s, %s)", (e["id"], u.uid))
     return e
@@ -152,6 +166,78 @@ def cli_asterisk(comando: str) -> str | None:
     return subprocess.run([*base, "-rx", comando], capture_output=True, text=True, timeout=10).stdout
 
 
+def abrir_log() -> int | None:
+    """Canal de log temporal con VERBOSE (el messages.log del PBX no lo tiene). Devuelve
+    cuántas líneas tiene ya, para leer solo lo nuevo; None si no hay CLI."""
+    if cli_asterisk(f"logger add channel {LOG_LAB.rsplit('/', 1)[1]} verbose,notice,warning,error") is None:
+        return None
+    cli_asterisk("core set verbose 3")
+    return len(leer_log() or [])
+
+
+def leer_log(desde: int = 0, archivo: str = LOG_LAB) -> list[str] | None:
+    """Líneas de un log del PBX, con `cat` por el mismo camino que la CLI."""
+    import os
+    import shlex
+    import subprocess
+
+    base = shlex.split(os.environ.get("LAB_ASTERISK_CLI", "asterisk"))[:-1]
+    r = subprocess.run([*base, "cat", archivo], capture_output=True, text=True, timeout=10, check=False)
+    return r.stdout.splitlines()[desde:] if r.returncode == 0 else None
+
+
+def dialplan_de_puestos(enc: Usuario) -> None:
+    """C8: _sala-X. rechazaba a los puestos 1 a 9. Se mira el dialplan cargado, no el archivo."""
+    for puesto in ("1", "12", "123"):
+        salida = cli_asterisk(f"dialplan show sala-{puesto}@invoke-puesto") or ""
+        comprobar(f"dialplan: sala-{puesto}@invoke-puesto existe (puesto de {len(puesto)} dígito{'s' if len(puesto) > 1 else ''})",
+                  "'_sala-.' =>" in salida and "Stasis(invoke,puesto," in salida,
+                  "" if "'_sala-.'" in salida else salida.strip().splitlines()[-1] if salida.strip() else "sin salida")
+    desde = len(leer_log() or [])
+    # Un canal Local no tiene endpoint PJSIP: como un p7 que marca sala-9, tiene que caer en el rechazo.
+    cli_asterisk("channel originate Local/sala-9@invoke-puesto application Wait 1")
+    time.sleep(2)
+    nuevas = [l for l in (leer_log(desde) or []) if "@invoke-puesto:" in l and "sala-9" in l]
+    comprobar("dialplan: quien no es p9 y marca sala-9 cae en Hangup(21), sin entrar a Stasis",
+              any('Hangup("' in l and '"21")' in l for l in nuevas) and not any("Stasis(" in l for l in nuevas),
+              f"{len(nuevas)} pasos en el log")
+    # La pata del laboratorio entra a Stasis por ARI, sin pasar por [invoke-puesto] (un Local no
+    # tiene CHANNEL(endpoint)); el camino con un endpoint PJSIP real se verifica en el paso 14.
+    comprobar(f"la encuestadora es un puesto de un dígito (p{enc.participante_id})", enc.participante_id < 10,
+              "" if enc.participante_id < 10 else "la base del laboratorio no es nueva: recreala (apéndice A)")
+
+
+def recarga_sin_errores() -> None:
+    """C10: Asterisk consulta columnas de ps_aors en un WHERE (al enumerar contactos busca
+    los AOR con `contact != ''`); si falta una, la consulta entera falla con un ERROR.
+    Se lee el messages.log del PBX, que sobrevive a la recarga (el canal temporal no)."""
+    log = leer_log(archivo=LOG_PBX)
+    if log is None:
+        comprobar("una recarga del PBX no deja ningún ERROR en el log", False, f"no se pudo leer {LOG_PBX}")
+        return
+    cli_asterisk("core reload")
+    time.sleep(3)
+    for comando in ("pjsip show aors", "pjsip show contacts", "pjsip show endpoints", "pjsip show auths"):
+        cli_asterisk(comando)
+    time.sleep(2)
+    errores = [l for l in (leer_log(len(log), LOG_PBX) or []) if "ERROR[" in l]
+    comprobar("una recarga y `pjsip show aors|contacts|endpoints|auths` no dejan ningún ERROR en el log",
+              not errores, next((l for l in errores if "because" in l), errores[0]).split("] ", 1)[-1][:160] if errores else "")
+    abrir_log()  # la recarga se llevó el canal temporal
+
+
+def discado_normalizado(ll: str, numero: str, esperado: str, desde: int) -> None:
+    """C9: el número de la muestra sale al trunk normalizado y con el +598 de la plantilla."""
+    with db.transaccion() as cur:
+        datos = db.uno(cur, "SELECT datos FROM invoke.evento WHERE llamada_id = %s AND tipo = 'llamada_originada'", (ll,))["datos"]
+    destino = config().trunk.format(numero=datos.get("numero_normalizado"))
+    log = leer_log(desde) or []
+    llego = any(f"Executing [{esperado}@invoke-lab-pstn:1]" in l for l in log)
+    comprobar(f"discado: «{numero}» de la muestra sale como {esperado}",
+              datos["numero"] == numero and " " not in destino and f"/{esperado}@" in destino and llego,
+              f"destino {destino}{'' if llego else ', no llegó a la red simulada'}")
+
+
 def base_como_produccion() -> None:
     """La base exige TLS (Cloud SQL con ENCRYPTED_ONLY) y Asterisk entra por el proxy local."""
     import psycopg
@@ -186,12 +272,14 @@ def disposicion(llamada: str, segundos: float = 45) -> int | None:
 def preview_humano_con_escucha_y_grabacion(enc: Usuario, sup: Usuario) -> None:
     e = estudio("preview", [HUMANO], [enc])
     conectar_puesto(enc, e)
+    desde = len(leer_log() or [])
     caso, ll = llamar_preview(enc)
     comprobar("preview: el sistema origina", evento("llamada_originada", ll) is not None)
     comprobar("preview: «timbrando» llega (D3)", evento("llamada_timbrando", ll, segundos=10) is not None)
     comprobar("preview: el respondente atiende", evento("llamada_atendida", ll) is not None)
     con = evento("llamada_conectada", ll)
     comprobar("preview: se puentea con el puesto", con is not None and con["participante_id"] == enc.participante_id)
+    discado_normalizado(ll, HUMANO, "+59899000001", desde)
     with ari() as a:
         puente = a.get(f"/bridges/puesto-{enc.participante_id}").json()
     comprobar("el puente del puesto tiene la pata del puesto y la del respondente", len(puente.get("channels", [])) == 2,
@@ -271,7 +359,8 @@ def power(enc: Usuario, numero: str, con_agente: bool, nombre: str, esperado: st
         with db.transaccion() as cur:
             r = db.uno(cur, "SELECT * FROM invoke.reservar_casos_pacer(%s, 1)", (e["id"],))
             cur.execute("""INSERT INTO invoke.comando_telefonia (tipo, llamada_id, datos, autor) VALUES ('originar', %s, %s, 'lab')""",
-                        (r["llamada_id"], db.Jsonb({"numero": r["numero"], "amd": True, "timeout": 25})))
+                        (r["llamada_id"], db.Jsonb({"numero": r["numero"], "numero_normalizado": r["numero_normalizado"],
+                                                    "amd": True, "timeout": 25})))
         ll = str(r["llamada_id"])
     else:
         pacer.ciclo_estudio(est)
@@ -339,7 +428,11 @@ def reinicio_con_llamada_en_curso(enc: Usuario) -> None:
 def main() -> None:
     print(f"Asterisk: {config().ari_url} · trunk: {config().trunk}\n", flush=True)
     base_como_produccion()
+    # La primera en crearse: en una base nueva es el participante 1 (C8).
     enc, sup = usuario("Encuestadora lab", ["encuestador"]), usuario("Supervisor lab", ["supervisor"])
+    if abrir_log() is not None:
+        dialplan_de_puestos(enc)
+        recarga_sin_errores()
     con_opus = usuario("Encuestador con Opus", ["encuestador"])
     with db.transaccion() as cur:
         cur.execute("UPDATE invoke.participante SET opus_habilitado = true WHERE id = %s", (con_opus.participante_id,))
@@ -355,6 +448,7 @@ def main() -> None:
     power(enc, HUMANO, False, "power sin encuestadores", "30")
     power(enc, CONTESTADOR, True, "contestador", "31")
     reinicio_con_llamada_en_curso(enc)
+    cli_asterisk(f"logger remove channel {LOG_LAB.rsplit('/', 1)[1]}")
     malos = [r for r in resultados if not r[1]]
     print(f"\n{len(resultados) - len(malos)} de {len(resultados)} comprobaciones bien")
     sys.exit(1 if malos else 0)

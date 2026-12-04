@@ -196,8 +196,9 @@ async function muestra() {
       const r = await api('POST', `/api/estudios/${e.id}/guias`, { nombre: $('#g-nombre').value.trim(), csv: await archivo.text(),
         origen: $('#g-origen').value, prioridad: Number($('#g-prio').value || 0), semilla: $('#g-semilla').value || null, tope_fuera_marco: $('#g-tope').value === '' ? null : Number($('#g-tope').value) });
       $('#g-res').innerHTML = `<div class="alert alert-success">${r.casos} casos y ${r.telefonos} teléfonos cargados (semilla ${r.semilla}).
-        ${r.total_rechazadas ? ` ${r.total_rechazadas} líneas rechazadas.` : ''}${r.casos_con_numero_en_lista_negra ? ` ${r.casos_con_numero_en_lista_negra} casos tienen un número en la lista de no llamar.` : ''}</div>
-        ${r.rechazadas.length ? `<div class="small muted">${r.rechazadas.slice(0, 20).map((/** @type {any} */ x) => `línea ${x.linea}: ${esc(x.motivo)}`).join('<br>')}</div>` : ''}`;
+        ${r.total_rechazadas ? ` ${r.total_rechazadas} líneas rechazadas.` : ''}${r.total_telefonos_invalidos ? ` ${r.total_telefonos_invalidos} teléfonos no discables quedaron afuera.` : ''}${r.casos_con_numero_en_lista_negra ? ` ${r.casos_con_numero_en_lista_negra} casos tienen un número en la lista de no llamar.` : ''}</div>
+        ${r.rechazadas.length ? `<div class="small muted">${r.rechazadas.slice(0, 20).map((/** @type {any} */ x) => `línea ${x.linea}: ${esc(x.motivo)}`).join('<br>')}</div>` : ''}
+        ${r.telefonos_invalidos?.length ? `<div class="small muted">${r.telefonos_invalidos.slice(0, 20).map((/** @type {any} */ x) => `línea ${x.linea}: ${esc(x.numero)}, ${esc(x.motivo)}`).join('<br>')}</div>` : ''}`;
       setTimeout(muestra, 2500);
     } catch (err) { toast(/** @type {any} */ (err).message, 'err'); }
     $('#g-cargar').disabled = false;

@@ -77,7 +77,8 @@ def ciclo_estudio(est: dict) -> pc.Decision:
             for r in db.todos(cur, "SELECT * FROM invoke.reservar_casos_pacer(%s, %s)", (est["id"], d.a_originar)):
                 cur.execute("""INSERT INTO invoke.comando_telefonia (tipo, llamada_id, datos, autor)
                                VALUES ('originar', %s, %s, 'pacer')""",
-                            (r["llamada_id"], db.Jsonb({"numero": r["numero"], "amd": True, "timeout": 25})))
+                            (r["llamada_id"], db.Jsonb({"numero": r["numero"], "numero_normalizado": r["numero_normalizado"],
+                                      "amd": True, "timeout": 25})))
         elif o.agentes_disponibles == 0 and o.llamadas_en_curso > 0:
             # La sala se vació (pausas): se descartan las que todavía timbran.
             for r in db.todos(cur, """

@@ -204,3 +204,28 @@ def test_ciclo_pacer(cur, esc):
     assert db.uno(cur, "SELECT count(*) AS n FROM invoke.comando_telefonia WHERE autor = 'pacer' AND tipo = 'originar'")["n"] == 4
     # Con 4 en curso y los mismos 2 agentes, el próximo ciclo no origina más.
     assert pacer.ciclo_estudio(est).a_originar == 0
+
+
+def test_puente_del_puesto_se_reusa_si_ya_existe():
+    """Con ari reiniciado, Asterisk conserva el puente puesto-<id>: crearlo de nuevo da 409
+    y el puesto tiene que poder reconectar su pata igual (encontrado en el laboratorio)."""
+    import httpx
+
+    from services.ari.main import PuertoReal
+
+    existentes = {"puesto-1"}
+
+    def ari(pedido: httpx.Request) -> httpx.Response:
+        bid = pedido.url.path.rsplit("/", 1)[-1]
+        if pedido.url.path.startswith("/ari/bridges/") and bid.startswith("puesto-"):
+            if bid in existentes:
+                return httpx.Response(409, json={"message": "Bridge with the same bridgeId already exists"})
+            existentes.add(bid)
+            return httpx.Response(200, json={"id": bid})
+        return httpx.Response(500)
+
+    puerto = PuertoReal(httpx.Client(base_url="http://ari/ari", transport=httpx.MockTransport(ari)))
+    assert puerto.puente_de(1) == "puesto-1"
+    assert puerto.puente_de(2) == "puesto-2" and "puesto-2" in existentes
+    with pytest.raises(httpx.HTTPStatusError):
+        PuertoReal(httpx.Client(base_url="http://ari/ari", transport=httpx.MockTransport(lambda _: httpx.Response(500)))).puente_de(3)
