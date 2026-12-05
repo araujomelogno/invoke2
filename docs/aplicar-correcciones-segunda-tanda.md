@@ -28,7 +28,7 @@ Supone aplicada la primera tanda (`docs/aplicar-correcciones-primer-despliegue.m
 | --- | --- | --- | --- |
 | A | Tu máquina: versión nueva, `config.js` e imágenes de Cloud Run | No | 15 minutos (las imágenes tardan en construirse) |
 | B | VM `pbx`: migraciones, dialplan e imagen nueva | **Sí, alrededor de un minuto.** Fuera del horario de campo | 15 minutos |
-| C | Functions, Hosting, `pacer` y `ari` | Un instante en `ari`. Fuera del horario de campo | 10 minutos |
+| C | Functions, Hosting, `pacer` y `ari` | Un instante, al cambiar la revisión de `ari`. Fuera del horario de campo | 10 minutos |
 | D | Prueba de punta a punta | — | 10 minutos |
 
 B y C van en la misma ventana, una después de la otra, en ese orden: el `ari` nuevo exige el número normalizado, que lo mandan la base, Functions y el `pacer` nuevos.
@@ -229,14 +229,52 @@ El script verifica el proyecto, `python3.12`, `functions/.env.$PROYECTO` y `web/
 
 ### C3. `pacer` y `ari`
 
-Los comandos de `pacer` y de `ari` del paso 11.2 de `docs/despliegue.md`, **en ese orden** y con la etiqueta de A2: el bloque arranca con `ETIQUETA=$(git rev-parse --short HEAD)` y `COMUN=(…)`, que también hacen falta. `sala` no cambia en esta versión; desplegarla con la misma etiqueta no hace daño.
+**Dónde:** tu máquina, en la raíz del repositorio, en la misma versión de A1 (la etiqueta de las imágenes es el commit). Primero `pacer` y después `ari`: el `ari` nuevo no disca un comando sin el número normalizado, y el `pacer` viejo no lo manda. `sala` no cambia en esta versión y no hace falta tocarla.
 
-`ari` va último, y con el `INVOKE_TRUNK` nuevo: el comando de 11.2 lo toma de `~/invoke-despliegue.env`.
+**1. Valores y etiqueta.**
+
+```bash
+source ~/invoke-despliegue.env
+ETIQUETA=$(git rev-parse --short HEAD)
+IMG=$REGION-docker.pkg.dev/$PROYECTO/invoke
+COMUN=(--region=$REGION --service-account=invoke-run@$PROYECTO.iam.gserviceaccount.com
+       --vpc-connector=invoke-vpc --vpc-egress=private-ranges-only)
+echo "proyecto=$PROYECTO etiqueta=$ETIQUETA trunk=$INVOKE_TRUNK"
+gcloud artifacts docker images list $IMG --include-tags --filter="tags:$ETIQUETA" --format='value(package)'
+```
+
+**Comprobá:** la línea del `echo` muestra `proyecto=invoke-equipos`, la etiqueta de A2 y `trunk=PJSIP/+598{numero}@trunk`; la lista trae las tres imágenes (`ari`, `pacer`, `sala`). Si la lista sale vacía, las imágenes no están construidas con esa etiqueta: repetí A2.
+
+**2. `pacer`.**
+
+```bash
+gcloud run deploy pacer --image=$IMG/pacer:$ETIQUETA "${COMUN[@]}" \
+  --min-instances=1 --max-instances=1 --no-cpu-throttling --ingress=internal --no-allow-unauthenticated \
+  --set-secrets=DATABASE_URL=DATABASE_URL:latest
+```
+
+**Comprobá:** termina con `Service [pacer] revision [pacer-…] has been deployed`, y `gcloud run services logs read pacer --region=$REGION --limit=20` no muestra errores de conexión a la base.
+
+**3. `ari`, con el `INVOKE_TRUNK` nuevo.**
+
+```bash
+gcloud run deploy ari --image=$IMG/ari:$ETIQUETA "${COMUN[@]}" \
+  --min-instances=1 --max-instances=1 --no-cpu-throttling --ingress=internal --no-allow-unauthenticated \
+  --set-secrets=DATABASE_URL=DATABASE_URL:latest,ARI_CLAVE=ARI_CLAVE:latest \
+  --set-env-vars="ARI_URL=http://$PBX_IP_PRIVADA:8088/ari,INVOKE_TRUNK=$INVOKE_TRUNK,INVOKE_CALLER_ID=$INVOKE_CALLER_ID,GRABACIONES_BUCKET=$PROYECTO-grabaciones"
+```
+
+Son los mismos comandos del paso 11.2 de `docs/despliegue.md`. Durante el cambio de revisión de `ari`, los puestos pierden la pata un instante y la recuperan solos.
 
 **Comprobá:**
 
-- `gcloud run services describe ari --region=$REGION --format=yaml | grep -A1 INVOKE_TRUNK` muestra `PJSIP/+598{numero}@trunk`.
-- `gcloud run services logs read ari --region=$REGION --limit=30` muestra `conectado a ARI`.
+```bash
+gcloud run services describe ari --region=$REGION --format=yaml | grep -A1 'name: INVOKE_TRUNK'
+gcloud run services logs read ari --region=$REGION --limit=30
+```
+
+- El primero muestra `value: PJSIP/+598{numero}@trunk`.
+- Los logs muestran `conectado a ARI`, y ningún `409 Conflict` ni `comando sin numero_normalizado`.
 - Los puestos que estaban conectados recuperan el audio solos: `ari` reusa su puente (DI-46).
 
 ---

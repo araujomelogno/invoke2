@@ -17,7 +17,7 @@ import pytest
 
 DOCS = pathlib.Path(__file__).resolve().parent.parent / "docs"
 GUIAS = [DOCS / "despliegue.md", DOCS / "aplicar-correcciones-primer-despliegue.md",
-         DOCS / "aplicar-correcciones-segunda-tanda.md"]
+         DOCS / "aplicar-correcciones-segunda-tanda.md", DOCS / "apagar-y-prender.md"]
 
 # Un marcador <algo>: `<` pegado a una letra y cerrado en la misma línea. No toca
 # los heredocs (<<EOF), las redirecciones (< archivo, </dev/null) ni <(…).
@@ -37,7 +37,7 @@ def bloques(guia: pathlib.Path) -> list[tuple[str, str]]:
 BLOQUES = [b for guia in GUIAS for b in bloques(guia)]
 
 
-@pytest.mark.parametrize("guia,minimo", [(GUIAS[0], 30), (GUIAS[1], 15), (GUIAS[2], 15)], ids=lambda g: getattr(g, "name", g))
+@pytest.mark.parametrize("guia,minimo", [(GUIAS[0], 30), (GUIAS[1], 15), (GUIAS[2], 15), (GUIAS[3], 6)], ids=lambda g: getattr(g, "name", g))
 def test_hay_bloques(guia, minimo):
     assert len(bloques(guia)) >= minimo
 
@@ -63,8 +63,9 @@ def test_sintaxis(shell, linea, bloque, tmp_path):
 
 @pytest.mark.parametrize("guia", GUIAS, ids=lambda g: g.name)
 def test_zsh_con_comentarios_esta_explicado(guia):
-    # zsh interactivo no reconoce `#` sin esta opción, y los bloques tienen comentarios.
-    assert "setopt interactivecomments" in guia.read_text()
+    # zsh interactivo no reconoce `#` sin esta opción: toda guía con comentarios en sus bloques lo explica.
+    if any(re.search(r"(^|\s)#", b, re.M) for _, b in bloques(guia)):
+        assert "setopt interactivecomments" in guia.read_text()
 
 
 @pytest.mark.parametrize("ejemplo", [

@@ -947,6 +947,48 @@ Una grabación ocupa unos 0,96 MB por minuto. Con 30 llamadas conversando todo e
 | Certificados | Automático | certbot renueva 30 días antes del vencimiento. Comprobar con `sudo certbot certificates` |
 | Copias de la base | Automático | Backup diario y recuperación a un punto en el tiempo (paso 4). Como el log de eventos es inmutable, recuperar a un instante reproduce exactamente los reportes de ese instante |
 
+### Apagar entre pruebas
+
+Mientras no hay campo, la infraestructura se puede apagar y prender desde tu máquina, en la raíz del repositorio. El paso a paso, con qué hacer si algo falla y los comandos sin el script, está en `docs/apagar-y-prender.md`; los costos, en `docs/costos.md`.
+
+```bash
+source ~/invoke-despliegue.env
+```
+
+```bash
+bash scripts/infra.sh estado
+```
+
+```bash
+bash scripts/infra.sh apagar
+```
+
+```bash
+bash scripts/infra.sh prender
+```
+
+| Qué | Apagado | Sigue cobrando |
+| --- | --- | --- |
+| `ari`, `pacer` y `sala` | Sin instancias mínimas: Cloud Run cierra la última en unos 15 minutos | Nada |
+| VM `pbx` y `turn` | Detenidas | Los discos y las dos IP públicas fijas |
+| Cloud SQL | Detenida | El almacenamiento y los backups |
+| Conector de VPC | No se apaga: solo se puede borrar | Sus dos instancias |
+| Functions, Hosting, Auth | No se tocan: no tienen costo fijo | — |
+| Bucket de grabaciones | No se toca | El almacenamiento |
+
+Apagado cuesta unos 40 USD por mes, contra unos 300 prendido (lo medido en la facturación: 10 USD por día). Cada hora prendida suma unos 0,36 USD.
+
+Cómo se comporta:
+
+- **Apagar** pregunta primero al PBX si hay llamadas por el trunk y, si hay, se niega: cortarlas dejaría llamadas sin el evento de cierre. Si no puede preguntar (por ejemplo, falla `gcloud compute ssh pbx`), también se niega.
+- Apaga `pacer` primero y `ari` al final, 20 segundos después: un comando de `invoke.comando_telefonia` pendiente no vence, y si `ari` se apagara con uno en la cola lo discaría al prender, horas después. Después detiene las VM y la base. Tarda unos 5 minutos, casi todo en Cloud SQL.
+- **Prender** va en el orden inverso: base, VM y Cloud Run. Tarda unos 5 minutos. Asterisk arranca solo con la VM (`invoke-pbx` está habilitado en systemd) y `turn` también (`--restart always`); `ari` reintenta hasta conectarse.
+- Ninguno de los dos borra nada: discos, base, IP fijas y grabaciones quedan. Las IP públicas no cambian, así que no hay que tocar el DNS ni `web/js/config.js`.
+
+**Comprobá, después de prender:** `gcloud run services logs read ari --region=$REGION --limit=20` muestra `conectado a ARI`, y un puesto entra y escucha el audio.
+
+Con todo apagado, la web abre pero no puede iniciar sesión en la sala ni cargar datos: es lo esperado. No apagues con encuestadores conectados. Mientras la base está detenida no corre el backup diario; la recuperación a un punto en el tiempo cubre hasta el momento en que se apagó.
+
 ### Rotar una clave
 
 | Clave | Pasos |
