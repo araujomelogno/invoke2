@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Apaga y prende la infraestructura de INVOKE 2 entre pruebas: docs/despliegue.md, «Apagar entre pruebas».
+# Apaga y prende la infraestructura de INVOKE 2 entre pruebas: docs/apagar-y-prender.md.
 #
 #   source ~/invoke-despliegue.env
 #   bash scripts/infra.sh estado    # qué está prendido
@@ -8,7 +8,7 @@
 #
 # Apagado: Cloud Run sin instancias mínimas, las VM `pbx` y `turn` detenidas y Cloud SQL detenido.
 # No se borra nada: los discos, la base, las IP fijas, las grabaciones y el conector de VPC quedan
-# (y se siguen cobrando: unos 45 USD por mes). Functions y Hosting no tienen costo fijo y no se tocan.
+# (y se siguen cobrando: unos 40 USD por mes, docs/costos.md). Functions y Hosting no tienen costo fijo y no se tocan.
 #
 # El orden importa:
 # - Al apagar, primero `pacer` (deja de encolar llamadas) y al final `ari`, que así alcanza a

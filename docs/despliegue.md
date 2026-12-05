@@ -949,7 +949,7 @@ Una grabación ocupa unos 0,96 MB por minuto. Con 30 llamadas conversando todo e
 
 ### Apagar entre pruebas
 
-Mientras no hay campo, la infraestructura se puede apagar y prender desde tu máquina, en la raíz del repositorio:
+Mientras no hay campo, la infraestructura se puede apagar y prender desde tu máquina, en la raíz del repositorio. El paso a paso, con qué hacer si algo falla y los comandos sin el script, está en `docs/apagar-y-prender.md`; los costos, en `docs/costos.md`.
 
 ```bash
 source ~/invoke-despliegue.env
@@ -976,7 +976,7 @@ bash scripts/infra.sh prender
 | Functions, Hosting, Auth | No se tocan: no tienen costo fijo | — |
 | Bucket de grabaciones | No se toca | El almacenamiento |
 
-Apagado cuesta unos 45 USD por mes, contra unos 420 de piso prendido: cada hora prendida suma unos 0,55 USD.
+Apagado cuesta unos 40 USD por mes, contra unos 300 prendido (lo medido en la facturación: 10 USD por día). Cada hora prendida suma unos 0,36 USD.
 
 Cómo se comporta:
 
