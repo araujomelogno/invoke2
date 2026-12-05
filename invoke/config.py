@@ -58,7 +58,7 @@ def config() -> Config:
         ari_app=_env("ARI_APP", "invoke"),
         sip_wss=_env("SIP_WSS", "wss://pbx.invoke.local:8089/ws"),
         sip_dominio=_env("SIP_DOMINIO", "pbx.invoke.local"),
-        trunk=_env("INVOKE_TRUNK", "PJSIP/{numero}@trunk"),
+        trunk=_env("INVOKE_TRUNK", "PJSIP/+598{numero}@trunk"),
         caller_id=_env("INVOKE_CALLER_ID"),
         turn_urls=_lista("TURN_URLS"),
         turn_secreto=_env("TURN_SECRETO"),

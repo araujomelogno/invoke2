@@ -124,11 +124,23 @@ def clasificar_numero(cur, u: Usuario, numero: str, caso_actual_id: int | None) 
                   (pe["estudio_id"], numero, caso_actual_id))["r"]
 
 
+def _discable(cur, numero: str) -> str:
+    """Normaliza con la función de la base y corta con un 400 si no se puede discar (C9)."""
+    r = db.uno(cur, """SELECT invoke.normalizar_telefono(%s) AS n,
+                              invoke.telefono_discable(invoke.normalizar_telefono(%s)) AS ok""", (numero, numero))
+    if not r["ok"]:
+        raise ErrorHttp(400, f"«{numero}» no es un número uruguayo discable: tiene que quedar en ocho dígitos "
+                             "que empiecen con 2, 4 o 9 (sin el 0 ni el 598)")
+    return r["n"]
+
+
 def resolver_numero(cur, u: Usuario, datos: dict) -> dict:
     """Diálogo de tres opciones (política de casos fuera de marco). No se puede saltear."""
     pid = _participante(cur, u)
     opcion = datos.get("opcion")
     numero = (datos.get("numero") or "").strip()
+    if opcion in ("mismo_caso", "derivado", "reemplazo_manual", "administrativa"):
+        _discable(cur, numero)
     if opcion == "mismo_caso":
         caso = db.uno(cur, "SELECT caso_id FROM invoke.caso_estado WHERE asignado_a = %s", (pid,))
         if not caso:
@@ -174,29 +186,37 @@ def llamar(cur, u: Usuario, datos: dict) -> dict:
         numero = (datos.get("numero") or "").strip()
         if est["modo_discado"] != "manual":
             raise ErrorHttp(409, "las llamadas administrativas se hacen en estudios con discado manual")
+        normalizado = _discable(cur, numero)
         db.evento(cur, "llamada_originada", estudio_id=est["id"], llamada_id=llamada, participante_id=pid,
-                  datos={"numero": numero, "modo": "manual", "tipo": "administrativa", "grabar": False})
+                  datos={"numero": numero, "numero_normalizado": normalizado, "modo": "manual",
+                         "tipo": "administrativa", "grabar": False})
     else:
         caso_id = int(datos["caso_id"])
         ce = db.uno(cur, "SELECT * FROM invoke.caso_estado WHERE caso_id = %s", (caso_id,))
         if not ce or ce["asignado_a"] != pid:
             raise ErrorHttp(409, "ese caso no está asignado a vos")
-        tel = db.uno(cur, """SELECT t.*, EXISTS (SELECT 1 FROM invoke.lista_negra l WHERE l.numero_normalizado = t.numero_normalizado) AS bloqueado
+        tel = db.uno(cur, """SELECT t.*, EXISTS (SELECT 1 FROM invoke.lista_negra l WHERE l.numero_normalizado = t.numero_normalizado) AS bloqueado,
+                                    invoke.telefono_discable(t.numero_normalizado) AS discable
                              FROM invoke.telefono t WHERE t.id = %s AND t.caso_id = %s""",
                      (datos.get("telefono_id"), caso_id))
         if not tel:
             raise ErrorHttp(409, "el número no pertenece al caso: clasificalo primero")
         if tel["bloqueado"]:
             raise ErrorHttp(409, "ese número está en la lista de no volver a llamar")
-        numero = tel["numero"]
+        if not tel["discable"]:
+            # Solo un teléfono cargado antes de la 0013: los nuevos no entran a la base.
+            raise ErrorHttp(409, f"«{tel['numero']}» no es un número uruguayo discable (ocho dígitos)")
+        numero, normalizado = tel["numero"], tel["numero_normalizado"]
         db.evento(cur, "llamada_originada", estudio_id=est["id"], caso_id=caso_id, llamada_id=llamada,
                   participante_id=pid,
-                  datos={"telefono_id": tel["id"], "numero": numero, "modo": est["modo_discado"], "tipo": "encuesta",
+                  datos={"telefono_id": tel["id"], "numero": numero, "numero_normalizado": normalizado,
+                         "modo": est["modo_discado"], "tipo": "encuesta",
                          # Encargo de cierre H2: se graban todas las llamadas de encuesta.
                          "grabar": True})
     cur.execute("""INSERT INTO invoke.comando_telefonia (tipo, participante_id, llamada_id, datos)
                    VALUES ('originar', %s, %s, %s)""",
-                (pid, llamada, db.Jsonb({"numero": numero, "canal_participante": pe["canal_audio"]})))
+                (pid, llamada, db.Jsonb({"numero": numero, "numero_normalizado": normalizado,
+                                         "canal_participante": pe["canal_audio"]})))
     return {"llamada_id": llamada, "numero": numero}
 
 

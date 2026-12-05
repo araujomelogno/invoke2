@@ -83,6 +83,7 @@ textarea.finput { resize: vertical; min-height: 68px; }
 .form-row { display: grid; grid-template-columns: 1fr 1fr; gap: 1rem; }
 @media (max-width: 640px) { .form-row { grid-template-columns: 1fr; } }
 .field-hint { font-size: 0.72rem; color: var(--gray); font-weight: 500; margin-top: 0.35rem; }
+.field-hint.field-error { color: var(--red); }
 
 /* ══ BUTTONS ══ */
 button { cursor: pointer; font-family: 'Montserrat', sans-serif; }

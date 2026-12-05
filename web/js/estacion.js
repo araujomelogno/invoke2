@@ -380,6 +380,7 @@ async function marcarManual(numero, administrativa = false) {
   try {
     if (administrativa) return await llamarAdministrativa(numero);
     const c = await api('POST', '/api/estacion/numero/clasificar', { numero, caso_actual: S.caso?.id ?? null });
+    if (c.situacion === 'no_discable') return toast('Ese número no se puede discar: un número uruguayo queda en ocho dígitos que empiezan con 2, 4 o 9.', 'err');
     if (c.situacion === 'lista_negra') return toast('Ese número pidió no ser llamado nunca más.', 'err');
     if (c.situacion === 'en_caso_actual') {
       const t = S.caso.telefonos.find((/** @type {any} */ x) => x.numero.replace(/\D/g, '').endsWith(numero.replace(/\D/g, '').replace(/^0+/, '')));

@@ -107,7 +107,12 @@ class PuertoReal:
     def puente_de(self, participante_id):
         if participante_id not in self.puentes:
             bid = f"puesto-{participante_id}"
-            self._post(f"/bridges/{bid}", type="mixing", name=bid)
+            r = self.http.post(f"/bridges/{bid}", params={"type": "mixing", "name": bid})
+            # 409: el puente ya existe en Asterisk. Pasa cuando este proceso se reinició y el
+            # puesto vuelve a conectar su pata: se reusa (sin esto, el puesto quedaba sin
+            # audio_conectado hasta reiniciar Asterisk; lo encontró el laboratorio con C8).
+            if r.status_code != 409:
+                r.raise_for_status()
             self.puentes[participante_id] = bid
         return self.puentes[participante_id]
 
@@ -143,7 +148,13 @@ def ejecutar_comando(puerto: PuertoReal, cmd: dict, traductor: Traductor | None 
     tipo = cmd["tipo"]
     if tipo == "originar":
         llamada = str(cmd["llamada_id"])
-        endpoint = cfg.trunk.format(numero=d["numero"])
+        # Se disca el número que normalizó la base (C9): solo dígitos, sin 0 ni 598. El
+        # prefijo internacional lo pone la plantilla (INVOKE_TRUNK=PJSIP/+598{numero}@trunk).
+        # «numero» es el texto de la muestra y queda para mostrar: con espacios ni siquiera
+        # se arma el INVITE.
+        if not d.get("numero_normalizado"):
+            raise ValueError(f"comando sin numero_normalizado (numero={d.get('numero')!r}): no se disca texto crudo")
+        endpoint = cfg.trunk.format(numero=d["numero_normalizado"])
         params = {"endpoint": endpoint, "channelId": llamada, "timeout": d.get("timeout", 30)}
         if cfg.caller_id:
             params["callerId"] = cfg.caller_id

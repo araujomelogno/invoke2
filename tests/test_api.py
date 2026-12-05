@@ -128,3 +128,25 @@ def test_sala_solo_recalcula_los_estudios_que_cambiaron():
     s.supervisores = {"ws1": 1, "ws2": 2, "ws3": None, "ws4": 1}
     assert dict(s.destinatarios({1})) == {1: ["ws1", "ws4"], None: ["ws3"]}
     assert dict(s.destinatarios(set())) == {None: ["ws3"]}
+
+
+def test_clave_inicial_corta_da_400_sin_tocar_firebase(conn, esc, monkeypatch):
+    """C7 (segunda tanda): la clave corta salía como «error interno» (ValueError de Firebase)."""
+    from invoke.servicios import usuarios
+
+    llamadas = []
+    monkeypatch.setattr(usuarios, "_uid_firebase", lambda *a: llamadas.append(a) or "uid-nuevo")
+    adm = esc.usuario("Adm", roles=("administrador",))
+    st, req = pedir("GET", "/api/usuarios/requisitos", adm.uid)
+    assert st == 200 and req == {"clave_minima": usuarios.CLAVE_MINIMA} and usuarios.CLAVE_MINIMA >= 6
+    nuevo = {"email": "nueva@equipos.test", "nombre": "Nueva", "roles": ["encuestador"]}
+    for clave in ("1234", "x" * (usuarios.CLAVE_MINIMA - 1)):
+        st, r = pedir("POST", "/api/usuarios", adm.uid, {**nuevo, "clave_inicial": clave})
+        assert st == 400 and f"al menos {usuarios.CLAVE_MINIMA} caracteres" in r["error"]
+    assert llamadas == [], "con la clave corta no se llega a Firebase"
+    st, r = pedir("POST", "/api/usuarios", adm.uid, {**nuevo, "clave_inicial": "x" * usuarios.CLAVE_MINIMA})
+    assert st == 200 and r["uid"] == "uid-nuevo" and len(llamadas) == 1
+    # Editar un usuario existente no pide clave.
+    st, _ = pedir("POST", "/api/usuarios", adm.uid, {**nuevo, "uid": "uid-nuevo", "nombre": "Nueva B"})
+    assert st == 200 and len(llamadas) == 1
+    assert pedir("GET", "/api/usuarios/requisitos", esc.usuario().uid)[0] == 403

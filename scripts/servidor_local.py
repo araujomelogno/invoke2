@@ -17,7 +17,7 @@ sys.path.insert(0, str(RAIZ))
 
 from starlette.applications import Starlette  # noqa: E402
 from starlette.requests import Request  # noqa: E402
-from starlette.responses import Response  # noqa: E402
+from starlette.responses import FileResponse, Response  # noqa: E402
 from starlette.routing import Mount, Route, WebSocketRoute  # noqa: E402
 from starlette.staticfiles import StaticFiles  # noqa: E402
 
@@ -35,9 +35,18 @@ async def api(request: Request) -> Response:
     return Response(r.cuerpo, r.estado, r.cabeceras, media_type=r.tipo)
 
 
+async def config_web(_request: Request) -> Response:
+    """web/js/config.js es propio de cada entorno y no está en el repositorio (C6). En
+    desarrollo, si no existe, se sirve el de ejemplo: la web arranca y avisa que falta."""
+    propio = RAIZ / "web" / "js" / "config.js"
+    archivo = propio if propio.exists() else RAIZ / "web" / "js" / "config.ejemplo.js"
+    return FileResponse(archivo, media_type="text/javascript", headers={"Cache-Control": "no-cache"})
+
+
 app = Starlette(
     routes=[
         Route("/api/{ruta:path}", api, methods=["GET", "POST", "PUT", "PATCH", "DELETE"]),
+        Route("/js/config.js", config_web),
         WebSocketRoute("/sala", ws_sala),
         Mount("/", StaticFiles(directory=RAIZ / "web", html=True)),
     ],

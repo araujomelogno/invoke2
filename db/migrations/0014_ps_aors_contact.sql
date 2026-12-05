@@ -1,0 +1,22 @@
+-- 0014 — asterisk.ps_aors tiene la columna `contact` que Asterisk consulta
+-- (Correcciones del despliegue, segunda tanda, C10).
+--
+-- La 0005 creó las tablas realtime «solo con las columnas que INVOKE usa; las demás toman
+-- el valor por defecto del template en pjsip.conf». El supuesto vale para lo que Asterisk
+-- lee como atributo, no para lo que pone en un WHERE: al enumerar los AOR (cada recarga,
+-- cada `pjsip show aors`, cada ciclo de qualify) Asterisk 22 busca los de contacto estático
+-- con
+--     SELECT * FROM asterisk.ps_aors WHERE contact != '' ORDER BY contact
+-- y sin la columna la consulta entera falla con un ERROR de res_config_pgsql.
+--
+-- Verificación contra Asterisk 22.5.2 (laboratorio del apéndice A, con log_statement=all
+-- en el rol de realtime): después de `core reload`, `module reload res_pjsip.so`,
+-- `pjsip show endpoints|aors|auths`, el registro de un puesto y su qualify, las únicas
+-- columnas que aparecen en un WHERE u ORDER BY son `id` (en las tres tablas) y `contact`
+-- (en ps_aors). Las demás las lee del SELECT *, y si faltan toma el valor del template.
+--
+-- La columna queda vacía: los puestos registran dinámicamente (sus contactos los guarda
+-- Asterisk, sorcery.conf no mapea `contact` a realtime) y el trunk tiene su contacto en
+-- pjsip.conf. Los GRANT de la 0005 son de tabla y alcanzan a la columna nueva.
+
+ALTER TABLE asterisk.ps_aors ADD COLUMN contact text;

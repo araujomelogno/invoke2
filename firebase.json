@@ -1,7 +1,7 @@
 {
   "hosting": {
     "public": "web",
-    "ignore": ["package.json", "tipos.d.ts", "**/.*"],
+    "ignore": ["package.json", "tipos.d.ts", "js/config.ejemplo.js", "**/.*"],
     "cleanUrls": false,
     "rewrites": [
       { "source": "/api/**", "function": { "functionId": "api", "region": "southamerica-east1" } }

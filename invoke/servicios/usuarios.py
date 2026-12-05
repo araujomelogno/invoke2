@@ -6,6 +6,18 @@ from ..enrutador import ErrorHttp
 
 ROLES = ("encuestador", "supervisor", "administrador", "investigador")
 
+# Largo mínimo de la clave inicial (C7 de la segunda tanda). Firebase Auth exige 6 y, si no
+# se valida acá, su ValueError llega a la pantalla como «error interno». Se pide más porque
+# esa clave la usa una persona real para entrar al sistema. Es el único lugar donde está el
+# número: la web lo lee de GET /api/usuarios/requisitos.
+CLAVE_MINIMA = 12
+assert CLAVE_MINIMA >= 6, "Firebase Auth rechaza claves de menos de 6 caracteres"
+MENSAJE_CLAVE = f"la clave inicial tiene que tener al menos {CLAVE_MINIMA} caracteres"
+
+
+def requisitos() -> dict:
+    return {"clave_minima": CLAVE_MINIMA}
+
 
 def listar(cur) -> list[dict]:
     return db.todos(cur, """SELECT u.*, p.id AS participante_id, COALESCE(p.opus_habilitado, false) AS opus_habilitado
@@ -23,7 +35,7 @@ def _uid_firebase(email: str, nombre: str, clave: str | None) -> str:
         return fb.get_user_by_email(email).uid
     except fb.UserNotFoundError:
         if not clave:
-            raise ErrorHttp(400, "el usuario no existe en Firebase: indicá una clave inicial") from None
+            raise ErrorHttp(400, f"el usuario no existe en Firebase: indicá una clave inicial de al menos {CLAVE_MINIMA} caracteres") from None
         return fb.create_user(email=email, password=clave, display_name=nombre).uid
 
 
@@ -33,7 +45,11 @@ def guardar(cur, datos: dict) -> dict:
     roles = [r for r in datos.get("roles", []) if r in ROLES]
     if not email or not nombre or not roles:
         raise ErrorHttp(400, "email, nombre y al menos un rol")
-    uid = datos.get("uid") or _uid_firebase(email, nombre, datos.get("clave_inicial"))
+    clave = datos.get("clave_inicial") or None
+    if not datos.get("uid") and clave is not None and (not isinstance(clave, str) or len(clave) < CLAVE_MINIMA):
+        # Antes de tocar Firebase: nada queda a medias.
+        raise ErrorHttp(400, MENSAJE_CLAVE)
+    uid = datos.get("uid") or _uid_firebase(email, nombre, clave)
     u = db.uno(cur, """
         INSERT INTO invoke.usuario (uid, email, nombre, roles, activo) VALUES (%s, %s, %s, %s, %s)
         ON CONFLICT (uid) DO UPDATE SET email = EXCLUDED.email, nombre = EXCLUDED.nombre,

@@ -25,6 +25,30 @@ def _telefonos(fila: dict[str, str]) -> list[str]:
     return [fila[k].strip() for k in claves if fila.get(k) and fila[k].strip()]
 
 
+def _discables(cur, tels: list[str]) -> tuple[list[str], list[dict]]:
+    """Separa los teléfonos de una fila en discables (sin repetir el mismo número escrito de
+    dos formas) y no discables, con el motivo. Normaliza la base, no Python (regla 3)."""
+    filas = db.todos(cur, """
+        SELECT t.numero, invoke.normalizar_telefono(t.numero) AS normalizado,
+               invoke.telefono_discable(invoke.normalizar_telefono(t.numero)) AS discable
+        FROM unnest(%s::text[]) WITH ORDINALITY AS t(numero, i) ORDER BY t.i""", (tels,))
+    buenos: dict[str, str] = {}
+    malos: list[dict] = []
+    for f in filas:
+        if f["discable"]:
+            buenos.setdefault(f["normalizado"], f["numero"])
+            continue
+        norm = f["normalizado"]
+        if not norm:
+            motivo = "no tiene dígitos"
+        elif len(norm) != 8:
+            motivo = f"queda en {len(norm)} dígitos ({norm}); un número uruguayo tiene 8"
+        else:
+            motivo = f"{norm} no empieza con 2, 4 o 9"
+        malos.append({"numero": f["numero"], "motivo": motivo})
+    return list(buenos.values()), malos
+
+
 def cargar_guia(cur, estudio_id: int, nombre: str, contenido_csv: str, autor: str, *,
                 prioridad: int = 0, tope_fuera_marco: float | None = None,
                 origen: str = "marco", separador: str | None = None, semilla: int | None = None) -> dict:
@@ -48,6 +72,7 @@ def cargar_guia(cur, estudio_id: int, nombre: str, contenido_csv: str, autor: st
                   (estudio_id, nombre, prioridad, tope_fuera_marco, int(semilla)))
     casos = telefonos = 0
     rechazadas: list[dict] = []
+    invalidos: list[dict] = []
     for n, fila in enumerate(lector, start=2):
         fila = {(k or "").strip().lower(): (v or "").strip() for k, v in fila.items()}
         tels = _telefonos(fila)
@@ -57,6 +82,14 @@ def cargar_guia(cur, estudio_id: int, nombre: str, contenido_csv: str, autor: st
         if bool(fila.get("sustituto")) != bool(fila.get("grupo_sustituto")):
             rechazadas.append({"linea": n, "motivo": "sustituto sin grupo (o al revés)"})
             continue
+        # C9: un teléfono que no normaliza a algo discable se informa acá, al cargar, y no
+        # gasta un intento después. La regla es de la base (invoke.telefono_discable).
+        tels, malos = _discables(cur, tels)
+        if not tels:
+            rechazadas.append({"linea": n, "motivo": "ningún teléfono discable: "
+                               + "; ".join(f"{m['numero']} ({m['motivo']})" for m in malos)})
+            continue
+        invalidos.extend({"linea": n, **m} for m in malos)
         props = {k: v for k, v in fila.items() if k and not k.startswith("telefono") and k not in RESERVADAS}
         cur.execute("SAVEPOINT fila")
         try:
@@ -68,7 +101,7 @@ def cargar_guia(cur, estudio_id: int, nombre: str, contenido_csv: str, autor: st
                  fila.get("identificador") or None, db.Jsonb(props), fila.get("estrato") or None,
                  fila.get("area") or None, fila.get("sustituto") or None,
                  int(fila["grupo_sustituto"]) if fila.get("grupo_sustituto") else None, n))
-            for orden, t in enumerate(dict.fromkeys(tels), start=1):
+            for orden, t in enumerate(tels, start=1):
                 cur.execute("""INSERT INTO invoke.telefono (caso_id, estudio_id, numero, orden)
                                VALUES (%s, %s, %s, %s)""", (caso["id"], estudio_id, t, orden))
                 telefonos += 1
@@ -84,9 +117,11 @@ def cargar_guia(cur, estudio_id: int, nombre: str, contenido_csv: str, autor: st
         WHERE c.guia_id = %s""", (guia["id"],))["n"]
     resumen = {"guia_id": guia["id"], "semilla": int(semilla), "casos": casos, "telefonos": telefonos,
                "rechazadas": rechazadas[:200], "total_rechazadas": len(rechazadas),
+               "telefonos_invalidos": invalidos[:200], "total_telefonos_invalidos": len(invalidos),
                "casos_con_numero_en_lista_negra": en_lista_negra}
     db.evento(cur, "muestra_cargada", estudio_id=estudio_id, autor=autor,
-              datos={k: v for k, v in resumen.items() if k != "rechazadas"} | {"nombre": nombre, "origen": origen})
+              datos={k: v for k, v in resumen.items() if k not in ("rechazadas", "telefonos_invalidos")}
+              | {"nombre": nombre, "origen": origen})
     return resumen
 
 
