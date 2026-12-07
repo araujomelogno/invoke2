@@ -237,6 +237,7 @@ function otrasPantallas(yo) {
   if (yo.roles.includes('administrador') || yo.roles.includes('investigador')) l.push(['/admin.html', 'Admin']);
   if (yo.roles.some((/** @type {string} */ r) => r === 'supervisor' || r === 'administrador')) l.push(['/supervision.html', 'Sala']);
   if (yo.roles.includes('administrador') || yo.roles.includes('investigador')) l.push(['/editor.html', 'Editor']);
+  if (yo.roles.some((/** @type {string} */ r) => r === 'administrador' || r === 'supervisor' || r === 'investigador')) l.push(['/tablero.html', 'Tablero']);
   if (yo.roles.includes('encuestador') || yo.roles.includes('supervisor')) l.push(['/estacion.html', 'Puesto']);
   return l.filter(([u]) => u !== location.pathname).map(([u, t]) => `<a class="badge badge-user" style="text-decoration:none" href="${u}">${t}</a>`).join('');
 }

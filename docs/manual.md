@@ -15,7 +15,9 @@ Todos entran a la misma dirección con su correo y contraseña. Cada uno llega d
 | Administrador | Administración | Crea estudios, elige el modo de discado, carga la muestra, define cuotas y da de alta usuarios |
 | Investigador | Administración y editor | Diseña el cuestionario, sigue el avance de cuotas, lee los reportes y exporta |
 
-Una persona puede tener varios roles. En ese caso, la barra lateral muestra accesos a las demás pantallas (Admin, Sala, Editor, Puesto).
+Una persona puede tener varios roles. En ese caso, la barra lateral muestra accesos a las demás pantallas (Admin, Sala, Editor, Tablero, Puesto).
+
+**Tablero de operativos.** Administración, supervisión e investigación tienen además el **Tablero** (`/tablero.html`), cada uno con sus vistas: se describe en el capítulo de cada rol. Un encuestador que lo abre ve un aviso de acceso denegado (403).
 
 **Opus por encuestador.** En **Administración → Usuarios** se puede marcar «Habilitar Opus en su puesto». Por defecto ningún puesto lo tiene: hablan G.711 y el servidor solo puentea el audio. Opus es para una conexión doméstica que lo justifique, porque obliga al servidor a transcodificar. Toma efecto en el próximo inicio de turno.
 
@@ -165,6 +167,18 @@ En los estudios con sobre-discado, arriba de los puestos aparecen los indicadore
 
 **Revisión prioritaria de grabaciones.** En la misma pantalla están las completas de origen fuera de marco, con su grabación: se escuchan antes que el resto.
 
+### Tablero: vista Sala
+
+La consola es para el momento; el **Tablero** es para mirar después qué pasó con la gente. Entrá por el acceso **Tablero** de la barra lateral: el supervisor ve la vista **Sala**.
+
+Arriba se elige el **estudio** y el **período**: hoy, los últimos 7 días, el operativo completo (lo que se abre por defecto) o entre dos fechas. Los días son los del estudio, en su zona horaria, y los dos extremos entran.
+
+- **Productividad por encuestador**: horas de sesión, ocupación, intentos, contactos, completas, **cooperación** y **completas por hora** en la misma fila. Son exactamente los números del reporte de productividad para ese período. Como en los reportes, se miran juntas: una sola de las dos empuja a la sala en la dirección equivocada. Con menos de 30 casos, la cooperación aparece como «x de y».
+- **Calidad de audio**: de las muestras de red tomadas durante los turnos del estudio, cuántas tuvieron red degradada (con los mismos umbrales que la consola), cuántas fueron por TURN y cuántas en Opus, que obliga al servidor a transcodificar.
+- **Parciales** y **casos fuera de marco por encuestador**: las mismas listas de la consola, para revisar sin apuro.
+
+El tablero no es en vivo: cada vez que cambiás el estudio o el período lee lo registrado hasta ese momento.
+
 ## Administrador
 
 ### Crear y configurar un estudio
@@ -222,6 +236,28 @@ telefono;telefono2;identificador;estrato;area;nombre;segmento
 
 **Cuotas.** Una cuota es **por pregunta** (códigos de respuesta), **por propiedad de la ficha** (ej. segmento = Privado) o **por área**, con un objetivo absoluto o un % del objetivo del estudio. Las de ficha y área evitan que el sistema entregue casos que ya no sirven. Las de pregunta se controlan en cada pantalla durante la entrevista. Los casos derivados cuentan para la cuota.
 
+### Tablero: Operativo y Resumen
+
+El administrador ve las cuatro vistas del **Tablero**. Las de supervisión y de investigación están descritas en sus capítulos; estas dos son propias.
+
+![Tablero, vista Operativo](img/tablero.jpg)
+
+**Operativo** responde «¿el estudio rinde?», con estudio y período elegibles como en la vista Sala:
+
+- **Completas** acumuladas contra el objetivo, las del período y la **fecha estimada de cierre**. La estimación toma el ritmo de los últimos 5 días de campo (días con llamadas; hoy no cuenta porque está a medias) y supone que se mantiene, con la misma frecuencia de días de campo. Es una referencia, no un compromiso.
+- **Abandono real y reportado, siempre juntos.** El real suma los falsos positivos del detector de contestador; el reportado no. Al lado, el objetivo del estudio.
+- **Descartadas**, en su propia tarjeta: son llamadas que el discador soltó antes de que atendieran porque no había encuestador. No son intentos ni abandonos y no se suman a nada.
+- **Contactabilidad** (contactos humanos sobre intentos), total y por franja. Lo que se llama fuera de toda franja aparece como «Fuera de franja».
+- **N vigente del discador**, en escalones: N no cambia gradualmente, salta en cada ajuste. Cada salto tiene una marca; pasando el mouse se ve cuándo fue, de cuánto a cuánto, si lo hizo el pacer o un supervisor y el motivo. Debajo está la misma lista en una tabla.
+- **Abandono por día y franja**, en una grilla: verde por debajo del objetivo, rojo por encima, gris cuando la base es chica para un porcentaje.
+- **Detector de contestador** (detectadas y falsos positivos) y **reparto de frescos** efectivo contra el configurado.
+
+Abandono, N, AMD y la grilla solo aparecen en estudios power o predictivo.
+
+**Resumen** tiene una fila por operativo abierto (activo o pausado): días de campo, completas contra objetivo, tasa de respuesta parcial, abandono real y fecha estimada. No tiene nombres de encuestadores y los estudios marcados como prueba o capacitación no aparecen. Las filas **no se comparan entre sí**: cada estudio tiene su marco, y una tasa de un estudio de base de clientes no es comparable con una de población general.
+
+Todos los números del tablero son los mismos que dan los reportes y la consola para el mismo período: salen de los hechos registrados, con las mismas funciones.
+
 ## Investigador
 
 ### Editor de cuestionario
@@ -273,6 +309,18 @@ Con menos de 30 casos en el denominador, la tasa se muestra como «x de y» y no
 **Fuera de marco.** Las completas de casos derivados o de listas externas **se entregan**, pero no participan de las tasas del marco ni del análisis ponderado. El reporte las muestra aparte, por origen, y alerta cuando un estrato supera el umbral de composición derivada.
 
 **Exportar.** SPSS (.sav), Excel o CSV. Cada registro trae `origen`, `caso_origen`, el grupo de cálculo, las disposiciones y la variable `ponderable` (0 para fuera de marco). Las preguntas múltiples salen como una variable 0/1 por opción y las grillas como una variable por fila. El .sav lleva etiquetas de variable y de valor.
+
+### Tablero: vista Muestra y cuotas
+
+En el **Tablero**, el investigador ve **Muestra y cuotas**, que responde «¿la muestra se comporta?». No tiene selector de período: es un corte parcial al momento en que se abre, igual que la ficha técnica parcial.
+
+- **Tamaño del marco, casos trabajados, completas entregadas y completas fuera de marco**, idénticos a la ficha técnica.
+- **Cuotas**, con su objetivo, las logradas (y cuántas de origen fuera de marco) y el avance.
+- **Tasas parciales** AAPOR (variante conservadora, e = 1), con la regla de los 30 casos, y la **distribución de disposiciones finales** con la etiqueta del diccionario del estudio.
+- **Agotamiento de la muestra**: cuántos casos siguen en proceso (y cuántos nunca se discaron), cuántas completas rinde cada caso resuelto, cuántas completas se esperan del pool si los casos en proceso rinden igual, y si eso **alcanza** para llegar al objetivo. Si no alcanza, es momento de pedir más muestra, no de insistir más sobre la misma.
+- **Fuera de marco** por origen y la **composición derivada por estrato**, con la alerta cuando un estrato supera el umbral.
+
+Si el estudio está marcado como prueba o capacitación, la vista lo avisa arriba: sus tasas no van a ningún informe.
 
 ## Glosario de disposiciones
 

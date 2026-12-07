@@ -5,7 +5,7 @@ Falla (código 1) si:
     figura en db/accesos_esperados.txt (o figura y ya no existe),
   * PUBLIC tiene cualquier privilegio en esos esquemas,
   * algún rol puede modificar una tabla de hechos (evento, respuesta, calidad_red)
-    o escribir una proyección (caso_estado, participante_estado, lista_negra).
+    o escribir una proyección (caso_estado, participante_estado, lista_negra, tablero_dia, tablero_marca).
 
 Uso:
     python scripts/verificar_accesos.py --dsn postgresql://...
@@ -26,7 +26,7 @@ ROLES = ("invoke_app", "invoke_lectura", "asterisk_rt")
 ESQUEMAS = ("invoke", "asterisk")
 
 HECHOS = {"evento", "respuesta", "calidad_red"}
-PROYECCIONES = {"caso_estado", "participante_estado", "lista_negra"}
+PROYECCIONES = {"caso_estado", "participante_estado", "lista_negra", "tablero_dia", "tablero_marca"}
 ESCRITURA = {"INSERT", "UPDATE", "DELETE", "TRUNCATE"}
 
 SQL_TABLAS = """
