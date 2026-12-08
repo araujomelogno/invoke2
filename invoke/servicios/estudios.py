@@ -4,6 +4,7 @@ from __future__ import annotations
 from typing import Any
 
 from .. import db
+from ..dominio.cuestionario import claves_guia
 from ..enrutador import ErrorHttp
 
 # Campos que el administrador puede editar. Las versiones de diccionario y
@@ -70,8 +71,9 @@ def actualizar(cur, estudio_id: int, datos: dict[str, Any], autor: str) -> dict:
     if cambios:
         sets = ", ".join(f"{k} = %s" for k in cambios)
         cur.execute(f"UPDATE invoke.estudio SET {sets} WHERE id = %s", (*cambios.values(), estudio_id))
+    avisos: list[str] = []
     if "estado" in datos and datos["estado"] != actual["estado"]:
-        cambiar_estado(cur, estudio_id, datos["estado"], autor)
+        avisos = cambiar_estado(cur, estudio_id, datos["estado"], autor)
         cambios["estado"] = datos["estado"]
     if "franjas" in datos:
         _franjas(cur, estudio_id, datos["franjas"])
@@ -82,7 +84,7 @@ def actualizar(cur, estudio_id: int, datos: dict[str, Any], autor: str) -> dict:
     if cambios:
         db.evento(cur, "estudio_modificado", estudio_id=estudio_id, autor=autor,
                   datos={"accion": "parametros", "cambios": {k: _json(v) for k, v in cambios.items()}})
-    return obtener(cur, estudio_id)
+    return {**obtener(cur, estudio_id), "avisos": avisos}
 
 
 def _json(v):
@@ -91,17 +93,40 @@ def _json(v):
     return float(v) if isinstance(v, decimal.Decimal) else v
 
 
-def cambiar_estado(cur, estudio_id: int, estado: str, autor: str) -> None:
+def cambiar_estado(cur, estudio_id: int, estado: str, autor: str) -> list[str]:
+    """Cambia el estado. Devuelve los avisos que no bloquean el cambio."""
     if estado not in ESTADOS:
         raise ErrorHttp(400, "estado inválido")
+    avisos: list[str] = []
     if estado == "activo":
-        vig = db.uno(cur, "SELECT 1 FROM invoke.cuestionario_vigente WHERE estudio_id = %s", (estudio_id,))
+        vig = db.uno(cur, "SELECT definicion FROM invoke.cuestionario_vigente WHERE estudio_id = %s", (estudio_id,))
         if not vig:
             raise ErrorHttp(409, "no se activa un estudio sin cuestionario publicado")
+        avisos = propiedades_sin_cargar(cur, estudio_id, vig["definicion"])
     cur.execute(
         """UPDATE invoke.estudio SET estado = %s,
                cerrado_en = CASE WHEN %s = 'cerrado' THEN now() ELSE NULL END
            WHERE id = %s""", (estado, estado, estudio_id))
+    return avisos
+
+
+def propiedades_sin_cargar(cur, estudio_id: int, definicion: dict) -> list[str]:
+    """C13, P1: propiedades que el cuestionario cita y ninguna guía del estudio carga.
+
+    Avisa y no bloquea: puede ser una guía que todavía no se cargó.
+    """
+    claves = claves_guia(definicion)
+    if not claves:
+        return []
+    faltan = db.todos(cur, """
+        SELECT k.clave FROM unnest(%s::text[]) WITH ORDINALITY AS k(clave, n)
+        WHERE NOT EXISTS (SELECT 1 FROM invoke.caso_propiedad v
+                          JOIN invoke.propiedad_guia p ON p.id = v.propiedad_id
+                          JOIN invoke.caso c ON c.id = v.caso_id
+                          WHERE p.clave = k.clave AND c.estudio_id = %s)
+        ORDER BY k.n""", (claves, estudio_id))
+    return [f"El cuestionario usa {{guia.{f['clave']}}} y ninguna guía del estudio carga esa propiedad: "
+            "el speech la va a mostrar vacía hasta que se cargue." for f in faltan]
 
 
 def _franjas(cur, estudio_id: int, franjas: list[dict]) -> None:

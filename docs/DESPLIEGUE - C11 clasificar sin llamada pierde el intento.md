@@ -2,7 +2,7 @@
 
 Dec 8, 2026 · @Equipos
 
-Instrucciones paso a paso para llevar el entorno ya desplegado (`invoke-equipos`) a la versión con el pedido `specs/INVOKE 2 — C11 clasificar sin llamada pierde el intento.md`: **C11** (DI-55, DI-56) y **C12, el catálogo de propiedades de guía** (DI-57 a DI-60). Se siguen en orden. Para un despliegue nuevo, de cero, no hace falta este documento: `docs/despliegue.md` ya incluye todo.
+Instrucciones paso a paso para llevar el entorno ya desplegado (`invoke-equipos`) a la versión con el pedido `specs/INVOKE 2 — C11 clasificar sin llamada pierde el intento.md`: **C11** (DI-55, DI-56), **C12, el catálogo de propiedades de guía** (DI-57 a DI-60) y **C13, las referencias del cuestionario** (DI-61 a DI-63). Se siguen en orden. Para un despliegue nuevo, de cero, no hace falta este documento: `docs/despliegue.md` ya incluye todo.
 
 Supone aplicado el tablero (`docs/DESPLIEGUE - tablero de operativos.md`), es decir, la base en la migración `0016`.
 
@@ -26,6 +26,16 @@ Y con C12, los datos de la muestra dejan de entrar como texto suelto:
 | Functions | Rutas del catálogo (`/api/propiedades`, `/api/categorias/{id}`), el análisis de una guía sin cargarla (`POST /api/estudios/{id}/guias/analizar`) y `GET /api/regla-telefono`. La carga de guía acepta el mapeo; sin mapeo hace lo de siempre |
 | Hosting | Administración → **Propiedades de guía**. La carga de guía pasa a tres pasos: el formato del teléfono antes de elegir el archivo, el mapeo de columnas y la revisión antes de confirmar. La ficha del puesto muestra las propiedades de guía del caso |
 
+Y con C13, el cuestionario cita los datos de la guía de una sola forma, y se verifica antes de publicar:
+
+| Dónde | Qué |
+| --- | --- |
+| Base | Nada: C13 no trae migración |
+| Functions | `{guia.clave}` reemplaza a `{ficha.x}`. **Guardar borrador** devuelve las referencias rotas con su ubicación y guarda igual; **Publicar** responde 422 si hay una sola, y una versión publicada no se vuelve a publicar (409). Al activar un estudio, avisa de cada propiedad citada que ninguna guía del estudio carga. La ficha del caso trae los valores de guía para el motor |
+| Hosting | En el editor, **+ Propiedad de guía** y **+ Respuesta** al lado de cada texto, y la lista de referencias rotas. En el puesto, la ayuda, las opciones y las filas de grilla también reemplazan las referencias |
+
+**`{ficha.x}` deja de mostrarse.** Una versión **ya publicada** que use `{ficha.nombre}` sigue funcionando, pero desde C esa llave sale vacía en el puesto. El paso B4 lista las que hay; el encargo parte de que no hay cuestionarios en uso real.
+
 **No cambia:** el PBX (`infra/asterisk`), los servicios de Cloud Run (`ari`, `pacer`, `sala`), los secretos ni `web/js/config.js`. El flujo normal (llamar, hablar, colgar, clasificar) es el mismo, y la clasificación automática de las llamadas que no conectan tampoco cambia. Las guías ya cargadas no se tocan: sus columnas siguen «solo para la ficha», y el catálogo arranca vacío.
 
 **Los intentos ya perdidos no se recuperan.** No quedó el evento ni la llamada, y nadie sabe qué disposición se eligió. El paso B2 mide cuántos casos afectó; no se escriben eventos retroactivos para «taparlos», porque un intento inventado entraría en las tasas que se le declaran al cliente.
@@ -35,9 +45,9 @@ Y con C12, los datos de la muestra dejan de entrar como texto suelto:
 | Parte | Qué | Corta llamadas | Tiempo |
 | --- | --- | --- | --- |
 | A | Tu máquina: versión nueva | No | 2 minutos |
-| B | VM `pbx`: medir el alcance y migrar | No. La migración tarda menos de un segundo | 10 minutos |
+| B | VM `pbx`: medir el alcance, migrar y listar los cuestionarios con `{ficha.x}` | No. La migración tarda menos de un segundo | 10 minutos |
 | C | Functions y Hosting | No, pero un encuestador con un caso abierto tiene que recargar el puesto después | 10 minutos |
-| D | Prueba en el puesto y en la supervisión | — | 10 minutos |
+| D | Prueba en el puesto, la supervisión, la administración y el editor | — | 20 minutos |
 
 Conviene hacerlo **fuera del horario de campo**, o con la sala avisada: en C, los puestos abiertos siguen con la página vieja hasta que recargan, y la API nueva ya les rechaza la clasificación sin llamada (con el mensaje que dice cuál es la salida).
 
@@ -70,10 +80,10 @@ setopt interactivecomments
 git fetch
 git checkout VERSION
 git status --short
-ls web/js/config.js web/js/estacion-reglas.js web/js/guia-mapeo.js db/migrations/0017_telefono_no_discable.sql db/migrations/0018_propiedades_guia.sql
+ls web/js/config.js web/js/estacion-reglas.js web/js/guia-mapeo.js web/js/referencias.js db/migrations/0017_telefono_no_discable.sql db/migrations/0018_propiedades_guia.sql
 ```
 
-**Comprobá:** `git status` no muestra cambios, y el `ls` lista los cinco archivos sin error. Si falta `web/js/config.js`, reponelo con `cp ~/invoke-config.js web/js/config.js`: está fuera del repositorio y `git checkout` no lo trae.
+**Comprobá:** `git status` no muestra cambios, y el `ls` lista los seis archivos sin error. Si falta `web/js/config.js`, reponelo con `cp ~/invoke-config.js web/js/config.js`: está fuera del repositorio y `git checkout` no lo trae.
 
 ---
 
@@ -95,6 +105,7 @@ VERSION=COMMIT_DEL_MERGE     # el mismo de A1
 sudo git -C /opt/invoke fetch
 sudo git -C /opt/invoke cat-file -e $VERSION:db/migrations/0017_telefono_no_discable.sql && echo "la versión trae C11"
 sudo git -C /opt/invoke cat-file -e $VERSION:db/migrations/0018_propiedades_guia.sql && echo "la versión trae C12"
+sudo git -C /opt/invoke cat-file -e $VERSION:web/js/referencias.js && echo "la versión trae C13"
 sudo git -C /opt/invoke rev-parse HEAD | sudo tee /root/invoke-antes-c11.commit
 sudo git -C /opt/invoke status --short
 sudo git -C /opt/invoke diff --stat HEAD $VERSION -- infra/asterisk
@@ -102,7 +113,7 @@ sudo git -C /opt/invoke diff --stat HEAD $VERSION -- infra/asterisk
 
 **Comprobá:**
 
-- Imprime `la versión trae C11` y `la versión trae C12`.
+- Imprime `la versión trae C11`, `la versión trae C12` y `la versión trae C13`.
 - `status` no muestra nada. Si muestra archivos modificados, alguien tocó la VM a mano: pará y averiguá qué antes de seguir.
 - El último comando **no muestra nada**: no cambia nada del PBX.
 
@@ -151,7 +162,6 @@ sudo docker run --rm --network host postgres:16 psql "$ADMIN_DSN" -Atc \
   "SELECT invoke.espera_no_discable(), (SELECT count(*) FROM invoke.casos_no_discables)"
 sudo docker run --rm --network host postgres:16 psql "$ADMIN_DSN" -Atc \
   "SELECT invoke.regla_telefono(), (SELECT count(*) FROM invoke.propiedad_guia)"
-gcloud auth revoke --all
 ```
 
 **Comprobá:**
@@ -161,6 +171,23 @@ gcloud auth revoke --all
 - La segunda imprime `{"largos": [8], "primeros": ["2", "4", "9"]}|0`: la regla del teléfono que va a mostrar la pantalla de carga, y el catálogo vacío.
 
 Las dos migraciones son aditivas para la versión que sigue corriendo: las Functions viejas nunca mandan el motivo nuevo ni leen el catálogo, así que para ellas nada cambia.
+
+### B4. Cuestionarios vigentes que todavía usan `{ficha.x}`
+
+**Dónde:** la VM `pbx`, en la misma sesión de B2 y B3 (usa `ADMIN_DSN`). Al final cierra la sesión de `gcloud`.
+
+```bash
+sudo docker run --rm --network host postgres:16 psql "$ADMIN_DSN" -c \
+  "SELECT e.codigo, e.estado, q.version
+   FROM invoke.cuestionario_vigente q JOIN invoke.estudio e ON e.id = q.estudio_id
+   WHERE q.definicion::text LIKE '%{ficha.%' ORDER BY 1"
+gcloud auth revoke --all
+```
+
+**Comprobá y anotá el resultado.**
+
+- **Ninguna fila, o solo estudios de prueba o cerrados:** seguí.
+- **Un estudio activo de un operativo real:** desde la parte C, su speech muestra vacío donde decía `{ficha.x}`. Antes de seguir, coordiná con quien lo diseñó: después del despliegue hay que crear esas propiedades en el catálogo, volver a cargar la guía con el mapeo y publicar una versión con `{guia.x}`. El editor no deja publicar mientras quede un `{ficha.x}`.
 
 Salí de la VM con `exit`.
 
@@ -188,6 +215,7 @@ curl -s -o /dev/null -w '%{http_code}\n' https://$PROYECTO.web.app/js/estacion-r
 curl -s -w '\n%{http_code}\n' https://$PROYECTO.web.app/api/supervision/estudios/1/no-discables
 curl -s -o /dev/null -w '%{http_code}\n' https://$PROYECTO.web.app/js/guia-mapeo.js
 curl -s -w '\n%{http_code}\n' https://$PROYECTO.web.app/api/propiedades
+curl -s -o /dev/null -w '%{http_code}\n' https://$PROYECTO.web.app/js/referencias.js
 ```
 
 Lo que tiene que dar, en orden:
@@ -197,6 +225,7 @@ Lo que tiene que dar, en orden:
 3. `{"error": "falta el token de sesión"}` y `401`: la ruta nueva existe y exige sesión. Si da `404`, Functions quedó en la versión anterior.
 4. `200`: la administración nueva está publicada.
 5. `{"error": "falta el token de sesión"}` y `401`: las rutas del catálogo existen.
+6. `200`: el editor nuevo está publicado.
 
 **Avisale a la sala** que recarguen el puesto (Ctrl+Shift+R, o Cmd+Shift+R en macOS).
 
@@ -229,7 +258,15 @@ Para C12, como administrador, en Administración:
    En el mapeo, `Departamento` aparece **propuesto** hacia la propiedad, con `Montevideo` → Montevideo y `Salto` → «no mapear». **Siguiente: revisar** muestra la línea 4 con el teléfono de 9 dígitos y una fila sin valor en «Departamento» (`Salto`). **Confirmar carga** está apagado hasta tildar «Revisé lo que va a quedar mal…». Confirmá: el resumen repite las mismas cuentas.
 8. **Lo que no se puede.** Volvé a **Propiedades de guía**: «Departamento» tiene valores cargados. En **Editar**, la clave y el tipo están bloqueados y no hay botón **Borrar**; se puede desactivar.
 
-Si los ocho puntos dan bien, el pedido está desplegado hasta C12. El estudio de prueba se puede cerrar; la propiedad queda en el catálogo (desactivala si no se va a usar).
+Si los ocho puntos dan bien, C12 está desplegado.
+
+Para C13, como investigador, en el **Editor** con el mismo estudio de prueba (o uno con borrador):
+
+9. **Pegar, no escribir.** En una pantalla, poné el cursor en el medio del **Speech** y tocá **+ Propiedad de guía**. Buscá `depar`, elegí «Departamento»: se pega `{guia.departamento}` donde estaba el cursor. Probá **+ Respuesta** en una opción: lista las variables con «Código» y «Etiqueta».
+10. **Lo roto se lista y no se publica.** Escribí a mano `{guia.departamento }` (con un espacio antes de la llave) y `{ficha.nombre}` en el speech, **Aplicar** y **Guardar borrador**: el borrador se guarda y arriba aparece «2 referencias rotas» con el bloque, la pantalla y el campo de cada una. **Publicar** dice «No se publicó». Corregí las dos y publicá.
+11. **En el puesto.** Activá el estudio de prueba y pedí un caso de la guía del punto 7 con departamento Montevideo: donde dice `{guia.departamento}` el puesto muestra «Montevideo», la etiqueta.
+
+Si los once puntos dan bien, el pedido está desplegado hasta C13. El estudio de prueba se puede cerrar; la propiedad queda en el catálogo (desactivala si no se va a usar).
 
 ## Si algo falla
 
@@ -244,6 +281,9 @@ Si los ocho puntos dan bien, el pedido está desplegado hasta C12. El estudio de
 | D4: la pestaña dice «error interno; quedó registrado» | Logs de Functions (`firebase functions:log --only invoke --project "$PROYECTO"`). Si dicen `relation "invoke.casos_no_discables" does not exist`, la migración no se aplicó: B3 |
 | D6: «un cambio en el catálogo de propiedades necesita autor» | Functions viejas contra la base nueva no pueden escribir el catálogo: repetí C1 |
 | D6: **Propiedades de guía** no aparece en el menú | Hosting viejo o caché: recargá forzando |
+| D10: guarda sin listar nada, o publica con `{ficha.nombre}` | Functions viejas: repetí C1. El editor nuevo contra Functions viejas no recibe la lista |
+| D11: el puesto muestra `{guia.departamento}` tal cual, o vacío | Tal cual: Hosting viejo, recargá forzando. Vacío: el caso no tiene valor en esa propiedad (una categoría sin mapear no tiene valor), o es de una guía cargada sin mapeo |
+| Al activar aparece «ninguna guía del estudio carga esa propiedad» | Es un aviso, no un error: el estudio quedó activo. Cargá la guía con esa columna mapeada a la propiedad |
 | D7: la carga va directo, sin mapeo | Hosting viejo: recargá forzando. La API nueva sin mapeo carga como antes, así que no hay daño, pero las columnas quedan «solo para la ficha» |
 
 ## Volver atrás
@@ -262,5 +302,7 @@ Las migraciones no se deshacen. La `0017` solo agrega una función, una vista y 
 
    `web/js/config.js` no se pierde: está fuera del repositorio.
 3. **VM `pbx`.** No hace falta: el PBX no cambió. Si querés dejar el repositorio de la VM como estaba, `sudo git -C /opt/invoke checkout $(sudo cat /root/invoke-antes-c11.commit)`.
+
+Con Functions viejas, **Publicar** vuelve a aceptar referencias rotas, y una versión publicada con `{guia.x}` muestra esas llaves vacías en el puesto: el motor viejo no las conoce.
 
 Volver atrás reabre el defecto: los intentos clasificados sin llamada vuelven a perderse. Hacelo solo si la versión nueva impide trabajar. Con la versión anterior, una guía cargada con la nueva se sigue trabajando; su ficha en el puesto muestra solo lo que fue «solo para la ficha».

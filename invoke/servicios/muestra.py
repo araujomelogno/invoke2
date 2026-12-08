@@ -409,6 +409,46 @@ def actualizar_guia(cur, guia_id: int, datos: dict) -> dict:
     return g
 
 
+def propiedades_del_caso(cur, caso_id: int) -> list[dict]:
+    """Las filas de caso_propiedad de un caso, en la forma que usa guia_del_caso."""
+    return db.todos(cur, """
+        SELECT p.clave, p.tipo, v.valor_crudo AS crudo, c.clave AS categoria, c.etiqueta AS etiqueta_categoria,
+               v.valor_texto, v.valor_num
+        FROM invoke.caso_propiedad v JOIN invoke.propiedad_guia p ON p.id = v.propiedad_id
+        LEFT JOIN invoke.propiedad_categoria c ON c.id = v.categoria_id
+        WHERE v.caso_id = %s""", (caso_id,))
+
+
+def guia_del_caso(filas: list[dict]) -> tuple[dict, dict]:
+    """Lo que el motor del cuestionario recibe de la guía (C13), en sus dos formas.
+
+    - valores, para las expresiones: la clave de la categoría, el número o el texto.
+    - textos, para {guia.clave}: la etiqueta de la categoría, el número como vino, el texto.
+    Un valor categórico sin mapear o un número ilegible no tienen valor: muestran vacío.
+    """
+    valores: dict = {}
+    textos: dict = {}
+    for f in filas:
+        if f["tipo"] == "categorica":
+            if f.get("categoria") is None:
+                continue
+            valores[f["clave"]] = f["categoria"]
+            textos[f["clave"]] = f.get("etiqueta_categoria") or f.get("valor") or f["categoria"]
+        elif f["tipo"] == "numerica":
+            n = f.get("valor_num")
+            if n is None:
+                continue
+            valores[f["clave"]] = int(n) if n == int(n) else float(n)
+            textos[f["clave"]] = f["crudo"]
+        else:
+            t = f.get("valor_texto")
+            if t is None:
+                continue
+            valores[f["clave"]] = t
+            textos[f["clave"]] = t
+    return valores, textos
+
+
 def ficha_caso(cur, caso_id: int) -> dict:
     caso = db.uno(cur, """
         SELECT c.*, ce.estado, ce.intentos, ce.ultima_disp_tel, ce.ultima_disp_enc, ce.agenda_desde, ce.agenda_hasta,
@@ -421,10 +461,11 @@ def ficha_caso(cur, caso_id: int) -> dict:
     # de la categoría; sin mapear o ilegible, el valor tal como vino.
     caso["propiedades_guia"] = db.todos(cur, """
         SELECT p.clave, p.etiqueta, p.tipo, v.valor_crudo AS crudo, c.clave AS categoria,
-               COALESCE(c.etiqueta, v.valor_texto, v.valor_crudo) AS valor, v.valor_num
+               COALESCE(c.etiqueta, v.valor_texto, v.valor_crudo) AS valor, v.valor_num, v.valor_texto
         FROM invoke.caso_propiedad v JOIN invoke.propiedad_guia p ON p.id = v.propiedad_id
         LEFT JOIN invoke.propiedad_categoria c ON c.id = v.categoria_id
         WHERE v.caso_id = %s ORDER BY p.orden, p.etiqueta""", (caso_id,))
+    caso["guia"], caso["guia_textos"] = guia_del_caso(caso["propiedades_guia"])
     caso["telefonos"] = db.todos(cur, """
         SELECT t.id, t.numero, t.orden, EXISTS (SELECT 1 FROM invoke.lista_negra l WHERE l.numero_normalizado = t.numero_normalizado) AS bloqueado
         FROM invoke.telefono t WHERE t.caso_id = %s ORDER BY t.orden""", (caso_id,))

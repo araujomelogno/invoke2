@@ -283,7 +283,7 @@ async function mostrarCaso(caso, conectada = false) {
   S.ultimoCaso = caso.id;
   S.fin = null;
   S.respuestas = await api('GET', `/api/estacion/casos/${caso.id}/respuestas`);
-  S.motor = new Motor(S.cuestionario.definicion, caso.propiedades || {}, caso.id);
+  S.motor = new Motor(S.cuestionario.definicion, caso.guia || {}, caso.id, caso.guia_textos || {});
   S.historial = [];
   pintarFicha();
   pintarLlamada();
@@ -316,7 +316,7 @@ function pintarPrevia() {
   $('#entrevista').innerHTML = `<div class="card-header"><span class="card-header-title">Caso ${esc(S.caso.identificador || S.caso.id)}</span>
       <button class="btn btn-outline btn-sm" id="saltar">Devolver a la cola</button></div>
     <div class="card-body"><div class="speech">${esc(S.motor.texto(S.cuestionario.definicion.presentacion?.texto, S.respuestas)) || 'Revisá la ficha y llamá.'}</div>
-    ${S.cuestionario.definicion.presentacion?.ayuda ? `<div class="ayuda">${esc(S.cuestionario.definicion.presentacion.ayuda)}</div>` : ''}
+    ${S.cuestionario.definicion.presentacion?.ayuda ? `<div class="ayuda">${esc(S.motor.texto(S.cuestionario.definicion.presentacion.ayuda, S.respuestas))}</div>` : ''}
     <p class="muted small mt">Cuando atiendan, tocá «Empezar encuesta». Si no corresponde encuestar, clasificá el intento.</p>
     <div class="row mt"><button class="btn btn-orange" id="empezar">Empezar encuesta</button><button class="btn btn-outline" id="clasificar">Clasificar</button></div>
     <div class="field-hint hidden" id="sin-llamada">${esc(SIN_LLAMADA)}</div></div>`;
@@ -494,7 +494,7 @@ function mostrarPantalla(pid) {
     <div class="progreso"><div style="width:${Math.round(((idx + 1) / m.secuencia.length) * 100)}%"></div></div>
     <div class="card-body">
       ${p.texto ? `<div class="speech">${esc(m.texto(p.texto, S.respuestas))}</div>` : ''}
-      ${p.ayuda ? `<div class="ayuda">${esc(p.ayuda)}</div>` : ''}
+      ${p.ayuda ? `<div class="ayuda">${esc(m.texto(p.ayuda, S.respuestas))}</div>` : ''}
       <div id="preguntas">${preguntas.map((/** @type {any} */ q) => pregunta(q)).join('')}</div>
       <div id="err-pantalla"></div>
       <div class="row between mt">
@@ -530,7 +530,7 @@ function pregunta(q) {
   const m = S.motor;
   const r = S.respuestas;
   const v = r[q.id];
-  const cab = `<div class="q-id">${esc(q.id)}</div><div class="q-texto">${esc(m.texto(q.texto, r))}</div>${q.ayuda ? `<div class="ayuda">${esc(q.ayuda)}</div>` : ''}`;
+  const cab = `<div class="q-id">${esc(q.id)}</div><div class="q-texto">${esc(m.texto(q.texto, r))}</div>${q.ayuda ? `<div class="ayuda">${esc(m.texto(q.ayuda, r))}</div>` : ''}`;
   let cuerpo = '';
   if (q.tipo === 'simple' || q.tipo === 'multiple') {
     const tipo = q.tipo === 'simple' ? 'radio' : 'checkbox';

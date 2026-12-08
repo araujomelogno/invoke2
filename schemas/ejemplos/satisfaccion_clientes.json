@@ -3,8 +3,8 @@
   "id": "satisfaccion_clientes",
   "nombre": "Satisfacción de clientes — ejemplo",
   "presentacion": {
-    "texto": "Buenas {ficha.saludo}, mi nombre es ___ y le llamo de Equipos Consultores por un estudio sobre la atención de {ficha.empresa}.",
-    "ayuda": "Si pregunta por la duración: unos 8 minutos."
+    "texto": "Buenas {guia.saludo}, mi nombre es ___ y le llamo de Equipos Consultores por un estudio sobre la atención de {guia.empresa}.",
+    "ayuda": "Si pregunta por la duración: unos 8 minutos. Segmento del cliente: {guia.segmento}."
   },
   "bloques": [
     {
@@ -12,7 +12,7 @@
       "pantallas": [
         {
           "id": "S_FILTRO",
-          "texto": "¿Usted es {ficha.nombre}?",
+          "texto": "¿Usted es {guia.nombre}?",
           "preguntas": [
             {"id": "F1", "tipo": "simple", "texto": "¿Habla con el titular?",
              "opciones": [{"codigo": "1", "texto": "Sí"}, {"codigo": "2", "texto": "No"}]},
@@ -49,7 +49,7 @@
           "texto": "Usted dijo que la sucursal le parece «{P_SUC.texto}».",
           "preguntas": [
             {"id": "CANALES", "tipo": "multiple", "texto": "¿Qué canales usó en el último mes?", "max_respuestas": 3,
-             "opciones": [{"codigo": "1", "texto": "Sucursal"}, {"codigo": "2", "texto": "Web"}, {"codigo": "3", "texto": "App"},
+             "opciones": [{"codigo": "1", "texto": "Sucursal de {guia.empresa}"}, {"codigo": "2", "texto": "Web"}, {"codigo": "3", "texto": "App"},
                           {"codigo": "4", "texto": "Otro", "otro": true}, {"codigo": "9", "texto": "Ninguno", "exclusiva": true}]},
             {"id": "N_CANALES", "tipo": "formula", "expresion": {"op": "cantidad", "args": [{"var": "CANALES"}]}}
           ]
@@ -59,7 +59,7 @@
           "mostrar_si": {"op": ">", "args": [{"var": "N_CANALES"}, 1]},
           "preguntas": [
             {"id": "G", "tipo": "grilla", "texto": "¿Qué tan de acuerdo está?", "aleatorizar_filas": true,
-             "filas": [{"codigo": "a", "texto": "Me atienden rápido"}, {"codigo": "b", "texto": "Me resuelven"}],
+             "filas": [{"codigo": "a", "texto": "En {guia.empresa} me atienden rápido"}, {"codigo": "b", "texto": "Me resuelven"}],
              "opciones": [{"codigo": "1", "texto": "De acuerdo"}, {"codigo": "2", "texto": "En desacuerdo"}]}
           ]
         },

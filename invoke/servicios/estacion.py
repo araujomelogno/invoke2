@@ -357,12 +357,13 @@ def finalizar(cur, u: Usuario, datos: dict) -> dict:
 
 def _validar_completa(cur, caso_id: int) -> None:
     """El servidor no confía en el navegador: rehace el recorrido con el motor Python."""
-    c = db.uno(cur, """SELECT c.id, c.propiedades, q.definicion FROM invoke.caso c
+    c = db.uno(cur, """SELECT c.id, q.definicion FROM invoke.caso c
                        JOIN invoke.cuestionario_vigente q ON q.estudio_id = c.estudio_id WHERE c.id = %s""", (caso_id,))
     if not c:
         raise ErrorHttp(409, "el estudio no tiene cuestionario publicado")
+    guia, guia_textos = muestra.guia_del_caso(muestra.propiedades_del_caso(cur, caso_id))
     try:
-        res = Motor(c["definicion"], c["propiedades"], caso_id).recorrer(respuestas_vigentes(cur, caso_id))
+        res = Motor(c["definicion"], guia, caso_id, guia_textos).recorrer(respuestas_vigentes(cur, caso_id))
     except ErrorExpresion as e:
         raise ErrorHttp(422, f"el cuestionario tiene una expresión inválida: {e}") from e
     if res["errores"]:

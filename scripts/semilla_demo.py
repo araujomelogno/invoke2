@@ -24,6 +24,30 @@ NOMBRES = ["Ana Pérez", "Luis Gómez", "María Rodríguez", "Jorge Fernández",
            "Diego Pereira", "Valentina Núñez", "Martín Castro"]
 
 
+def catalogo_demo(cur) -> dict:
+    """Las propiedades de guía que cita el cuestionario de ejemplo (C12, C13).
+
+    En producción el catálogo arranca vacío; esto es solo para desarrollo.
+    Devuelve clave → (id, {crudo: id de categoría}).
+    """
+    cur.execute("SELECT set_config('invoke.autor', 'dev-admin', true)")
+    definiciones = [("nombre", "Nombre", "texto", []), ("empresa", "Empresa", "texto", []),
+                    ("saludo", "Saludo", "categorica", [("dias", "días"), ("tarde", "tardes"), ("noche", "noches")]),
+                    ("segmento", "Segmento", "categorica", [("premium", "Premium"), ("privado", "Privado")])]
+    props = {}
+    for orden, (clave, etiqueta, tipo, categorias) in enumerate(definiciones):
+        p = db.uno(cur, """INSERT INTO invoke.propiedad_guia (clave, etiqueta, tipo, orden) VALUES (%s, %s, %s, %s)
+                           ON CONFLICT (clave) DO UPDATE SET etiqueta = EXCLUDED.etiqueta RETURNING id""", (clave, etiqueta, tipo, orden))
+        cats = {}
+        for i, (cc, ce) in enumerate(categorias):
+            c = db.uno(cur, """INSERT INTO invoke.propiedad_categoria (propiedad_id, clave, etiqueta, orden) VALUES (%s, %s, %s, %s)
+                               ON CONFLICT (propiedad_id, clave) DO UPDATE SET etiqueta = EXCLUDED.etiqueta RETURNING id""",
+                       (p["id"], cc, ce, i))
+            cats[ce] = c["id"]
+        props[clave] = (p["id"], cats)
+    return props
+
+
 def main() -> None:
     random.seed(7)
     with db.transaccion() as cur:
@@ -42,6 +66,7 @@ def main() -> None:
                                                      fuera_marco_habilitado, umbral_alerta_derivados)
                            VALUES ('DEMO-BCO', 'Satisfacción clientes alto valor', 'Banco Ejemplo', 'base_cliente', 120, 'preview', true, 0.2)
                            RETURNING *""")
+        props = catalogo_demo(cur)
         definicion = json.loads((RAIZ / "schemas/ejemplos/satisfaccion_clientes.json").read_text())
         cur.execute("INSERT INTO invoke.cuestionario (estudio_id, version, definicion, publicado_en) VALUES (%s, 1, %s, now())",
                     (e["id"], db.Jsonb(definicion)))
@@ -52,11 +77,15 @@ def main() -> None:
         casos = []
         for i in range(40):
             n = NOMBRES[i % len(NOMBRES)]
+            segmento = random.choice(["Premium", "Privado"])
             c = db.uno(cur, """INSERT INTO invoke.caso (estudio_id, guia_id, identificador, propiedades, estrato)
                                VALUES (%s, %s, %s, %s, %s) RETURNING id""",
-                       (e["id"], g["id"], f"CLI-{1000 + i}", db.Jsonb({"nombre": n, "saludo": "tardes", "empresa": "Banco Ejemplo",
-                                                                      "segmento": random.choice(["Premium", "Privado"])}),
+                       (e["id"], g["id"], f"CLI-{1000 + i}", db.Jsonb({"segmento": segmento}),  # solo para la cuota por propiedad, hasta C14
                         random.choice(["Montevideo", "Interior"])))
+            for clave, crudo in (("nombre", n), ("saludo", "tardes"), ("empresa", "Banco Ejemplo"), ("segmento", segmento)):
+                pid, cats = props[clave]
+                cur.execute("""INSERT INTO invoke.caso_propiedad (caso_id, propiedad_id, categoria_id, valor_texto, valor_crudo)
+                               VALUES (%s, %s, %s, %s, %s)""", (c["id"], pid, cats.get(crudo), None if cats else crudo, crudo))
             cur.execute("INSERT INTO invoke.telefono (caso_id, estudio_id, numero) VALUES (%s, %s, %s)",
                         (c["id"], e["id"], f"09{random.randint(1000000, 9999999)}"))
             casos.append(c["id"])

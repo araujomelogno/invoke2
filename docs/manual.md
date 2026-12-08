@@ -68,7 +68,7 @@ Lo que ves en el puesto:
 ### Durante la entrevista
 
 1. Cuando atiendan y corresponda encuestar, tocá **Empezar encuesta**. En power y predictivo empieza sola.
-2. Leé el recuadro naranja tal cual: es el speech, con los datos de la ficha ya reemplazados.
+2. Leé el recuadro naranja tal cual: es el speech, con los datos de la guía ya reemplazados. La ayuda, las opciones y las filas de una grilla también los traen.
 3. Marcá la respuesta y tocá **Siguiente**. Si falta algo o está fuera de rango, aparece en rojo debajo de la pregunta. Algunas preguntas aparecen solo según lo que respondiste antes en la misma pantalla.
 4. **Atrás** vuelve a la pantalla anterior sin perder lo respondido. Cambiar una respuesta no borra la anterior: queda registrado el cambio.
 5. Al llegar al final, el sistema dice cómo termina la entrevista (por ejemplo **Completa** o **Filtrada**). Confirmalo.
@@ -197,6 +197,7 @@ El tablero no es en vivo: cada vez que cambiás el estudio o el período lee lo 
 4. El investigador publica el **cuestionario** en el editor.
 5. **Encuestadores asignados**: marcá quiénes trabajan en el estudio.
 6. **Activar**. Un estudio sin cuestionario publicado no se puede activar. Al activarse, quedan fijas las versiones del diccionario y de las fórmulas con las que se va a reportar.
+   Si el cuestionario usa `{guia.ciudad}` y ninguna guía del estudio carga esa propiedad, la activación lo avisa: el speech la mostraría vacía. No la bloquea, porque puede ser una guía que todavía no se cargó.
 
 ![Parámetros del estudio](img/parametros.jpg)
 
@@ -268,7 +269,7 @@ La carga tiene tres pasos. Elegís el archivo y tocás **Siguiente: mapear colum
 | Teléfono | `telefono`, `telefono2`… Uno o más números del mismo caso |
 | Columna reservada | `identificador`, `estrato`, `area`, `sustituto`, `grupo_sustituto`, que tienen uso propio |
 | Propiedad del catálogo | El dato entra como esa propiedad de guía. Solo se ofrecen las activas |
-| Solo para la ficha | El encuestador lo ve en la ficha, y nada más |
+| Solo para la ficha | El encuestador lo ve en la ficha, y nada más: el cuestionario no lo puede citar |
 | Ignorar | No entra |
 
 **Todo lo que el cuestionario o una cuota vayan a usar tiene que estar en el catálogo.** Lo demás, si se quiere ver, va «solo para la ficha».
@@ -349,15 +350,33 @@ El editor produce el mismo documento que ejecuta el puesto. La vista previa usa 
 ```json
 {"op": "and", "args": [
   {"op": ">=", "args": [{"var": "EDAD"}, 18]},
-  {"op": "in", "args": [{"ficha": "segmento"}, "Premium", "Privado"]}
+  {"op": "in", "args": [{"ficha": "segmento"}, "premium", "privado"]}
 ]}
 ```
 
+`{"ficha": "segmento"}` lee la propiedad de guía `segmento` del caso. En una categórica vale la **clave** de la categoría (`privado`), que no cambia aunque se corrija la etiqueta.
+
 Operadores: `== != < <= > >= and or not in contiene vacio cantidad si min max redondear concat + - * /`. No se puede escribir JavaScript: el lenguaje es chico a propósito, para que el navegador y el servidor lo evalúen igual.
 
-**Textos con datos.** En cualquier texto, `{ficha.nombre}` pone un dato cargado «solo para la ficha», `{P1}` el código respondido y `{P1.texto}` la etiqueta de la opción elegida.
+**Textos con datos.** El speech, el texto de la pregunta, la ayuda, las opciones y las filas de una grilla admiten tres referencias:
 
-**Guardar y publicar.** **Guardar borrador** valida contra el esquema y guarda sin afectar al campo. **Publicar** crea una versión que ya no se modifica: las entrevistas quedan atadas a ella, y los cambios posteriores abren una versión nueva. También se puede importar y exportar el JSON.
+| Referencia | Pone |
+| --- | --- |
+| `{guia.ciudad}` | El valor de esa propiedad de guía para el caso. En una categórica, la **etiqueta** de la categoría («Montevideo», no `mvd`). Sin valor, vacío |
+| `{P1}` | El código respondido en P1. En una grilla, `{G.a}` es la respuesta de la fila `a`; con una opción «otro», `{P1.otro}` es lo que se especificó |
+| `{P1.texto}` | La etiqueta de la opción elegida en P1 (solo preguntas simples y múltiples) |
+
+**No las escribas a mano: pegalas.** Al lado de cada uno de esos campos están **+ Propiedad de guía**, que abre el catálogo con buscador, y **+ Respuesta**, que lista las variables del cuestionario con «Código» o «Etiqueta». La referencia se pega donde está el cursor; en las opciones, en la última que tocaste. `{ficha.x}` ya no existe: lo que el cuestionario cita tiene que estar en el catálogo.
+
+![Insertar respuesta: la variable con su código o su etiqueta](img/editor-referencias.jpg)
+
+En la vista previa, cada `{guia.x}` aparece como la etiqueta de la propiedad entre corchetes, por ejemplo «[Nombre]», porque todavía no hay un caso.
+
+**Guardar y publicar.** **Guardar borrador** valida contra el esquema y guarda sin afectar al campo. Además revisa cada llave `{…}` de los textos: que esté bien escrita (sin espacios ni tildes), que la propiedad exista y esté activa en el catálogo, y que la variable esté definida. Si algo falla, **guarda igual** y lista dónde: bloque, pantalla, pregunta y campo.
+
+![Guardar con referencias rotas: el borrador se guarda y la lista dice dónde está cada una](img/editor-referencias-rotas.jpg)
+
+**Publicar** no publica si queda una sola referencia rota. Una versión publicada ya no se modifica: las entrevistas quedan atadas a ella, y los cambios posteriores abren una versión nueva. También se puede importar y exportar el JSON; uno importado se valida igual al guardarlo.
 
 ### Reportes
 

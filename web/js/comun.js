@@ -144,8 +144,8 @@ export async function exigir(roles) {
 // ───────────────────────────── API ─────────────────────────────
 
 export class ErrorApi extends Error {
-  /** @param {string} m @param {number} estado */
-  constructor(m, estado) { super(m); this.estado = estado; }
+  /** @param {string} m @param {number} estado @param {any} [detalle] lo que la API agrega para mostrar el error en su lugar */
+  constructor(m, estado, detalle) { super(m); this.estado = estado; this.detalle = detalle; }
 }
 
 /**
@@ -164,7 +164,7 @@ export async function api(metodo, ruta, cuerpo) {
     return r.blob();
   }
   const datos = await r.json();
-  if (!r.ok) throw new ErrorApi(datos.error || `Error ${r.status}`, r.status);
+  if (!r.ok) throw new ErrorApi(datos.error || `Error ${r.status}`, r.status, datos.detalle);
   return datos;
 }
 

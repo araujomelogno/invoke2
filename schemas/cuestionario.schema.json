@@ -61,7 +61,7 @@
       "additionalProperties": false,
       "properties": {
         "id": {"$ref": "#/$defs/identificador"},
-        "texto": {"type": "string", "description": "Speech. Admite {ficha.prop}, {VAR} y {VAR.texto}."},
+        "texto": {"type": "string", "description": "Speech. Admite {guia.clave}, {VAR} y {VAR.texto}, igual que la ayuda, las opciones y las filas (C13)."},
         "ayuda": {"type": "string"},
         "mostrar_si": {"$ref": "#/$defs/expresion"},
         "preguntas": {"type": "array", "items": {"$ref": "#/$defs/pregunta"}},

@@ -14,7 +14,13 @@ sys.path.insert(0, str(RAIZ))
 from invoke.dominio.cuestionario import Motor, barajar  # noqa: E402
 
 DEF = json.loads((RAIZ / "schemas/ejemplos/satisfaccion_clientes.json").read_text())
-FICHA = {"nombre": "Ana Pérez", "saludo": "tardes", "empresa": "Banco Ejemplo"}
+# La guía del caso en sus dos formas (C13): valores para las expresiones (la clave de la
+# categoría) y textos para {guia.clave} (su etiqueta). «edad» no tiene texto: muestra el valor.
+GUIA = {"nombre": "Ana Pérez", "saludo": "tarde", "empresa": "Banco Ejemplo", "segmento": "privado", "edad": 42}
+GUIA_TEXTOS = {"nombre": "Ana Pérez", "saludo": "tardes", "empresa": "Banco Ejemplo", "segmento": "Privado"}
+TEXTO = "Sucursal: {P_SUC.texto}; canales {CANALES} ({CANALES.texto}); {guia.nombre}"
+# Lo que el reemplazo deja tal cual: el validador impide publicarlo (no se vuelve tolerante).
+TEXTO_RARO = "{guia.edad} años · {guia.saludo} · [{guia.ciudad}] · {guia.ciudad } · {ficha.nombre} · {CANALES.otro}"
 
 ENTRADAS = [
     {"nombre": "filtrado por no titular", "semilla": 7, "respuestas": {"F1": "2"}},
@@ -39,10 +45,15 @@ ENTRADAS = [
 ]
 
 
+def _pregunta(qid):
+    return next(q for b in DEF["bloques"] for p in b["pantallas"] for q in p["preguntas"] if q["id"] == qid)
+
+
 def main():
     casos = []
     for e in ENTRADAS:
-        m = Motor(DEF, FICHA, e["semilla"])
+        m = Motor(DEF, GUIA, e["semilla"], GUIA_TEXTOS)
+        sin_textos = Motor(DEF, GUIA, e["semilla"])
         res = m.recorrer(e["respuestas"])
         res.pop("respuestas", None)
         primera = m.primera(e["respuestas"]).pantalla
@@ -50,12 +61,19 @@ def main():
             **res,
             "secuencia": m.secuencia,
             "opciones_P_SUC": [o["codigo"] for o in m.opciones(DEF["bloques"][1]["pantallas"][0]["preguntas"][0], {})],
-            "texto_canales": m.texto("Sucursal: {P_SUC.texto}; canales {CANALES}; {ficha.nombre}", e["respuestas"]),
+            "texto_canales": m.texto(TEXTO, e["respuestas"]),
+            # C13: el reemplazo llega a la presentación, la ayuda, las opciones y las filas.
+            "presentacion": m.texto(DEF["presentacion"]["texto"], e["respuestas"]),
+            "ayuda": m.texto(DEF["presentacion"]["ayuda"], e["respuestas"]),
+            "opciones_CANALES": [o["texto"] for o in m.opciones(_pregunta("CANALES"), e["respuestas"])],
+            "filas_G": [f["texto"] for f in m.filas(_pregunta("G"), e["respuestas"])],
+            "texto_raro": m.texto(TEXTO_RARO, e["respuestas"]),
+            "texto_raro_sin_textos": sin_textos.texto(TEXTO_RARO, e["respuestas"]),
             "primera": primera,
         }})
     barajados = [{"semilla": s, "clave": k, "orden": barajar(list(range(10)), s, k)}
                  for s in (0, 1, 42, 2**31 + 5) for k in ("B1", "P1:opciones", "ñandú")]
-    salida = {"ficha": FICHA, "definicion": "schemas/ejemplos/satisfaccion_clientes.json",
+    salida = {"guia": GUIA, "guia_textos": GUIA_TEXTOS, "texto": TEXTO, "texto_raro": TEXTO_RARO, "definicion": "schemas/ejemplos/satisfaccion_clientes.json",
               "casos": casos, "barajar": barajados}
     (RAIZ / "tests/compartidos/cuestionario.json").write_text(json.dumps(salida, ensure_ascii=False, indent=1) + "\n")
     print(f"{len(casos)} casos")

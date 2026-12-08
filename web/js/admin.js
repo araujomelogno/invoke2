@@ -164,8 +164,17 @@ function leerParametros() {
 
 /** @param {any} d */
 async function guardarParametros(d) {
-  try { S.estudio = await api('PATCH', `/api/estudios/${S.estudio.id}`, d); toast('Estudio actualizado.', 'ok'); parametros(); }
-  catch (e) { toast(/** @type {any} */ (e).message, 'err'); }
+  try {
+    S.estudio = await api('PATCH', `/api/estudios/${S.estudio.id}`, d);
+    toast('Estudio actualizado.', 'ok');
+    parametros();
+    // C13, P1: avisos que no bloquean, como una propiedad de guía que ninguna guía cargó todavía.
+    if (S.estudio.avisos?.length) {
+      await modal({ titulo: 'Se activó, con avisos', cuerpo: `<div class="alert alert-warn"><div>${S.estudio.avisos.map((/** @type {string} */ a) => esc(a)).join('<br>')}</div></div>
+        <p class="small muted">No bloquea la activación: puede ser una guía que todavía no se cargó.</p>`, pie: '<button class="btn btn-dark" data-ok>Entendido</button>' },
+      (caja, cerrar) => { $('[data-ok]', caja).onclick = () => cerrar(true); });
+    }
+  } catch (e) { toast(/** @type {any} */ (e).message, 'err'); }
 }
 
 // ───────────────────────────── muestra ─────────────────────────────

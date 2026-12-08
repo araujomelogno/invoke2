@@ -92,6 +92,8 @@ def validar_definicion(definicion: Mapping[str, Any]) -> list[str]:
             for q in p["preguntas"]:
                 if q["id"] in ids_variable:
                     errores.append(f"pregunta duplicada: {q['id']}")
+                if q["id"] == "guia":
+                    errores.append("una pregunta no puede llamarse guia: {guia.x} es una propiedad de guía")
                 ids_variable.add(q["id"])
                 codigos = [o["codigo"] for o in q.get("opciones", [])]
                 if len(codigos) != len(set(codigos)):
@@ -149,6 +151,113 @@ def _expresiones(definicion: Mapping[str, Any]):
                         yield f"{q['id']}.{o['codigo']}.mostrar_si", o["mostrar_si"]
 
 
+# ─────────────────────────── referencias en los textos (C13) ───────────────────────────
+
+_LLAVE = re.compile(r"\{([^{}]*)\}")
+_REF_GUIA = re.compile(r"guia\.([a-z][a-z0-9_]*)")
+_REF_VAR = re.compile(r"([A-Za-z_][A-Za-z0-9_]*)(?:\.([A-Za-z0-9_]+))?")
+_FORMA = "se escribe {guia.clave}, {VARIABLE} o {VARIABLE.texto}, sin espacios ni tildes"
+
+
+def textos(definicion: Mapping[str, Any]):
+    """Cada texto que el puesto muestra con referencias reemplazadas: (ubicación, campo, texto)."""
+    pres = definicion.get("presentacion") or {}
+    for k, campo in (("texto", "speech"), ("ayuda", "ayuda")):
+        if pres.get(k):
+            yield "Presentación", campo, pres[k]
+    for b in definicion.get("bloques", []):
+        for p in b.get("pantallas", []):
+            lugar = f"Bloque {b['id']} › Pantalla {p['id']}"
+            for k, campo in (("texto", "speech"), ("ayuda", "ayuda")):
+                if p.get(k):
+                    yield lugar, campo, p[k]
+            for q in p.get("preguntas", []):
+                lq = f"{lugar} › Pregunta {q['id']}"
+                for k, campo in (("texto", "texto de la pregunta"), ("ayuda", "ayuda")):
+                    if q.get(k):
+                        yield lq, campo, q[k]
+                nombre = "columna" if q.get("tipo") == "grilla" else "opción"
+                for o in q.get("opciones", []):
+                    if o.get("texto"):
+                        yield lq, f"{nombre} {o['codigo']}", o["texto"]
+                for f in q.get("filas", []):
+                    if f.get("texto"):
+                        yield lq, f"fila {f['codigo']}", f["texto"]
+
+
+def _variables(definicion: Mapping[str, Any]) -> tuple[set[str], set[str]]:
+    """Lo que {X} puede nombrar —preguntas, filas de grilla y «otro»— y lo que admite {X.texto}."""
+    nombres: set[str] = set()
+    con_texto: set[str] = set()
+    for b in definicion.get("bloques", []):
+        for p in b.get("pantallas", []):
+            for q in p.get("preguntas", []):
+                nombres.add(q["id"])
+                if q.get("tipo") in ("simple", "multiple"):
+                    con_texto.add(q["id"])
+                if any(o.get("otro") for o in q.get("opciones", [])):
+                    nombres.add(f"{q['id']}.otro")
+                if q.get("tipo") == "grilla":
+                    nombres.update(f"{q['id']}.{f['codigo']}" for f in q.get("filas", []))
+    return nombres, con_texto
+
+
+def claves_guia(definicion: Mapping[str, Any]) -> list[str]:
+    """Las propiedades de guía que el cuestionario cita, en orden de aparición."""
+    vistas: dict[str, None] = {}
+    for _, _, t in textos(definicion):
+        for m in _LLAVE.finditer(t):
+            g = _REF_GUIA.fullmatch(m.group(1))
+            if g:
+                vistas.setdefault(g.group(1), None)
+    return list(vistas)
+
+
+def validar_referencias(definicion: Mapping[str, Any], catalogo: Mapping[str, bool]) -> list[dict]:
+    """Toda llave de un texto contra la gramática y contra lo que existe (C13).
+
+    `catalogo` es clave → activa. Devuelve un error por referencia, con dónde está.
+    """
+    nombres, con_texto = _variables(definicion)
+    errores: list[dict] = []
+    for lugar, campo, t in textos(definicion):
+        def error(ref: str, msg: str) -> None:
+            errores.append({"ubicacion": lugar, "campo": campo, "referencia": ref, "error": msg})  # noqa: B023
+
+        for m in _LLAVE.finditer(t):
+            ref, cuerpo = m.group(0), m.group(1)
+            g = _REF_GUIA.fullmatch(cuerpo)
+            v = _REF_VAR.fullmatch(cuerpo)
+            if g:
+                clave = g.group(1)
+                if clave not in catalogo:
+                    error(ref, f"la propiedad de guía «{clave}» no existe en el catálogo")
+                elif not catalogo[clave]:
+                    error(ref, f"la propiedad de guía «{clave}» está desactivada")
+            elif cuerpo.strip().startswith("ficha."):
+                error(ref, f"{{ficha.x}} ya no existe: usá {{guia.{cuerpo.strip()[6:].strip()}}} con una propiedad del catálogo")
+            elif v and v.group(1) != "guia":
+                var, sufijo = v.group(1), v.group(2)
+                if sufijo == "texto":
+                    if var not in nombres:
+                        error(ref, f"la variable «{var}» no está definida en el cuestionario")
+                    elif var not in con_texto:
+                        error(ref, f"«{var}» no es una pregunta simple o múltiple: {{{var}.texto}} no tiene etiqueta que mostrar")
+                elif cuerpo not in nombres:
+                    error(ref, f"la variable «{cuerpo}» no está definida en el cuestionario")
+            else:
+                error(ref, f"no es una referencia válida: {_FORMA}")
+        resto = _LLAVE.sub("", t)
+        if "{" in resto or "}" in resto:
+            error("{" if "{" in resto else "}", "hay una llave sin cerrar o sin abrir")
+    return errores
+
+
+def describir(error: Mapping[str, str]) -> str:
+    """Un error de referencia en una línea, para mensajes de texto."""
+    return f"{error['ubicacion']} · {error['campo']}: {error['referencia']} — {error['error']}"
+
+
 # ──────────────────────────────────── motor ────────────────────────────────────
 
 def _vacio(v: Any) -> bool:
@@ -170,8 +279,12 @@ class Resultado:
 @dataclass
 class Motor:
     definicion: Mapping[str, Any]
-    ficha: Mapping[str, Any] = field(default_factory=dict)
+    # Valores de las propiedades de guía del caso (C13): la clave de la categoría en una
+    # categórica, el número en una numérica. Es lo que ven las expresiones.
+    guia: Mapping[str, Any] = field(default_factory=dict)
     semilla: int = 0
+    # Lo que se muestra de cada propiedad en un texto: la etiqueta de la categoría, no su clave.
+    guia_textos: Mapping[str, str] = field(default_factory=dict)
 
     def __post_init__(self) -> None:
         self._pantallas: dict[str, dict] = {}
@@ -196,18 +309,22 @@ class Motor:
         ops = list(pregunta.get("opciones", []))
         if pregunta.get("aleatorizar_opciones"):
             ops = barajar(ops, self.semilla, pregunta["id"] + ":opciones", fijo=lambda o: o.get("fija", False))
-        return [o for o in ops if self._visible(o, respuestas)]
+        return [self._con_texto(o, respuestas) for o in ops if self._visible(o, respuestas)]
 
     def filas(self, pregunta: Mapping[str, Any], respuestas: Mapping[str, Any]) -> list[dict]:
         fs = list(pregunta.get("filas", []))
         if pregunta.get("aleatorizar_filas"):
             fs = barajar(fs, self.semilla, pregunta["id"] + ":filas", fijo=lambda o: o.get("fija", False))
-        return [f for f in fs if self._visible(f, respuestas)]
+        return [self._con_texto(f, respuestas) for f in fs if self._visible(f, respuestas)]
+
+    def _con_texto(self, item: Mapping[str, Any], respuestas: Mapping[str, Any]) -> dict:
+        """Opción o fila con las referencias de su texto ya reemplazadas (C13)."""
+        return {**item, "texto": self.texto(item.get("texto"), respuestas)}
 
     def _visible(self, nodo: Mapping[str, Any], respuestas: Mapping[str, Any]) -> bool:
         if "mostrar_si" not in nodo:
             return True
-        return ex.verdadero(ex.evaluar(nodo["mostrar_si"], respuestas, self.ficha))
+        return ex.verdadero(ex.evaluar(nodo["mostrar_si"], respuestas, self.guia))
 
     def pantalla_visible(self, pid: str, respuestas: Mapping[str, Any]) -> bool:
         return self._visible(self._bloque_de[pid], respuestas) and self._visible(self._pantallas[pid], respuestas)
@@ -228,18 +345,23 @@ class Motor:
 
     # ── texto ──
 
-    def texto(self, plantilla: str | None, respuestas: Mapping[str, Any]) -> str:
+    def texto(self, plantilla: str | None, respuestas: Mapping[str, Any], anidado: bool = False) -> str:
+        """Reemplaza {guia.clave}, {VAR} y {VAR.texto}. Lo que no reconoce queda tal cual:
+        el validador (validar_referencias) es el que impide publicarlo, no el reemplazo."""
         if not plantilla:
             return ""
 
         def reemplazo(m: re.Match) -> str:
             clave = m.group(1)
-            if clave.startswith("ficha."):
-                v = self.ficha.get(clave[6:])
+            if clave.startswith("guia."):
+                prop = clave[5:]
+                if prop in self.guia_textos:
+                    return self.guia_textos[prop]
+                v = self.guia.get(prop)
                 return "" if v is None else str(v)
             var, _, sufijo = clave.partition(".")
             if sufijo == "texto":
-                return self._etiqueta(var, respuestas)
+                return self._etiqueta(var, respuestas, anidado)
             v = respuestas.get(clave)
             if isinstance(v, list):
                 return ", ".join(str(x) for x in v)
@@ -247,12 +369,15 @@ class Motor:
 
         return _PIPE.sub(reemplazo, plantilla)
 
-    def _etiqueta(self, var: str, respuestas: Mapping[str, Any]) -> str:
+    def _etiqueta(self, var: str, respuestas: Mapping[str, Any], anidado: bool = False) -> str:
         v = respuestas.get(var)
         for p in self._pantallas.values():
             for q in p["preguntas"]:
                 if q["id"] == var:
-                    textos = {o["codigo"]: o["texto"] for o in q.get("opciones", [])}
+                    # La etiqueta de una opción también lleva sus referencias reemplazadas, un
+                    # solo nivel: un {X.texto} dentro de una etiqueta citada no se vuelve a expandir.
+                    textos = {o["codigo"]: o["texto"] if anidado else self.texto(o["texto"], respuestas, True)
+                              for o in q.get("opciones", [])}
                     vals = v if isinstance(v, list) else ([] if v is None else [v])
                     return ", ".join(textos.get(str(x), str(x)) for x in vals)
         return ""
@@ -263,7 +388,7 @@ class Motor:
         r = dict(respuestas)
         for q in self.preguntas(pid, r):
             if q["tipo"] == "formula":
-                r[q["id"]] = ex.evaluar(q["expresion"], r, self.ficha)
+                r[q["id"]] = ex.evaluar(q["expresion"], r, self.guia)
         return r
 
     # ── validación ──
@@ -277,7 +402,7 @@ class Motor:
                 errores[q["id"]] = error
         if not errores:
             for v in self._pantallas[pid].get("validaciones", []):
-                if ex.verdadero(ex.evaluar(v["si"], respuestas, self.ficha)):
+                if ex.verdadero(ex.evaluar(v["si"], respuestas, self.guia)):
                     errores["*"] = v["error"]
                     break
         return errores
@@ -384,7 +509,7 @@ class Motor:
                     if o["codigo"] == str(elegida) and o.get("ir_a"):
                         return Resultado(pantalla=o["ir_a"])
         for regla in p.get("siguiente", []):
-            if "si" in regla and not ex.verdadero(ex.evaluar(regla["si"], respuestas, self.ficha)):
+            if "si" in regla and not ex.verdadero(ex.evaluar(regla["si"], respuestas, self.guia)):
                 continue
             if "fin" in regla:
                 return Resultado(fin=int(regla["fin"]))

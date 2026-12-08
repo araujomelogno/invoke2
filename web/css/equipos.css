@@ -72,7 +72,7 @@ h1, h2, h3, h4 { font-weight: 800; letter-spacing: -0.02em; color: var(--dark); 
 
 /* ══ FORM ══ */
 label { display: block; font-size: 0.72rem; font-weight: 700; letter-spacing: 0.08em; text-transform: uppercase; color: var(--dark); margin-bottom: 0.5rem; }
-input[type=email], input[type=password], input[type=text], input[type=date], input[type=time], input[type=number], select.fselect, textarea.finput {
+input[type=email], input[type=password], input[type=text], input[type=date], input[type=time], input[type=number], input[type=search], select.fselect, textarea.finput {
   width: 100%; padding: 0.75rem 1rem; border: 1.5px solid var(--border); border-radius: 3px;
   font-family: 'Montserrat', sans-serif; font-size: 0.9rem; font-weight: 500; color: var(--dark2);
   background: var(--white); outline: none; transition: all 0.2s;
@@ -412,8 +412,17 @@ tbody tr:hover td { background: #FAFAFA; }
 .tabla-mini input[type=text] { padding: 0.35rem 0.6rem; font-size: 0.8rem; }
 .mapeo-valores { background: var(--gray-light); border-radius: 6px; padding: 0.7rem 0.9rem; margin: 0 0 0.4rem 1rem; }
 .mapeo-valores .fselect { min-width: 200px; }
-.buscar-destino { display: block; margin-bottom: 0.3rem; padding: 0.35rem 0.6rem; font-size: 0.78rem; }
+input.buscar-destino { display: block; margin-bottom: 0.3rem; padding: 0.35rem 0.6rem; font-size: 0.78rem; }
 .revision-item { padding: 0.55rem 0; border-bottom: 1px solid var(--border); font-size: 0.85rem; }
 .revision-item:last-child { border-bottom: 0; }
 .cat-nueva { display: flex; gap: 0.5rem; align-items: center; }
 .cat-nueva input { flex: 1; }
+
+/* C13: referencias del cuestionario. */
+.ins-ref { display: inline-flex; gap: 0.1rem; }
+.ins-ref .btn { font-size: 0.75rem; }
+.lista-ref { max-height: 340px; overflow-y: auto; margin-top: 0.6rem; display: flex; flex-direction: column; gap: 0.25rem; }
+.item-ref { display: flex; align-items: center; gap: 0.6rem; flex-wrap: wrap; text-align: left; width: 100%; padding: 0.45rem 0.6rem;
+  border: 1px solid var(--border); border-radius: 6px; background: transparent; font: inherit; color: inherit; }
+button.item-ref { cursor: pointer; }
+button.item-ref:hover, button.item-ref:focus { border-color: var(--orange); }
