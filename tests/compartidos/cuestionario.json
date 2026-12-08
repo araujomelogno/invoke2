@@ -1,9 +1,19 @@
 {
- "ficha": {
+ "guia": {
+  "nombre": "Ana Pérez",
+  "saludo": "tarde",
+  "empresa": "Banco Ejemplo",
+  "segmento": "privado",
+  "edad": 42
+ },
+ "guia_textos": {
   "nombre": "Ana Pérez",
   "saludo": "tardes",
-  "empresa": "Banco Ejemplo"
+  "empresa": "Banco Ejemplo",
+  "segmento": "Privado"
  },
+ "texto": "Sucursal: {P_SUC.texto}; canales {CANALES} ({CANALES.texto}); {guia.nombre}",
+ "texto_raro": "{guia.edad} años · {guia.saludo} · [{guia.ciudad}] · {guia.ciudad } · {ficha.nombre} · {CANALES.otro}",
  "definicion": "schemas/ejemplos/satisfaccion_clientes.json",
  "casos": [
   {
@@ -34,7 +44,22 @@
      "4",
      "99"
     ],
-    "texto_canales": "Sucursal: ; canales ; Ana Pérez",
+    "texto_canales": "Sucursal: ; canales  (); Ana Pérez",
+    "presentacion": "Buenas tardes, mi nombre es ___ y le llamo de Equipos Consultores por un estudio sobre la atención de Banco Ejemplo.",
+    "ayuda": "Si pregunta por la duración: unos 8 minutos. Segmento del cliente: Privado.",
+    "opciones_CANALES": [
+     "Sucursal de Banco Ejemplo",
+     "Web",
+     "App",
+     "Otro",
+     "Ninguno"
+    ],
+    "filas_G": [
+     "Me resuelven",
+     "En Banco Ejemplo me atienden rápido"
+    ],
+    "texto_raro": "42 años · tardes · [] · {guia.ciudad } ·  · ",
+    "texto_raro_sin_textos": "42 años · tarde · [] · {guia.ciudad } ·  · ",
     "primera": "S_FILTRO"
    }
   },
@@ -70,7 +95,22 @@
      "4",
      "99"
     ],
-    "texto_canales": "Sucursal: ; canales ; Ana Pérez",
+    "texto_canales": "Sucursal: ; canales  (); Ana Pérez",
+    "presentacion": "Buenas tardes, mi nombre es ___ y le llamo de Equipos Consultores por un estudio sobre la atención de Banco Ejemplo.",
+    "ayuda": "Si pregunta por la duración: unos 8 minutos. Segmento del cliente: Privado.",
+    "opciones_CANALES": [
+     "Sucursal de Banco Ejemplo",
+     "Web",
+     "App",
+     "Otro",
+     "Ninguno"
+    ],
+    "filas_G": [
+     "Me resuelven",
+     "En Banco Ejemplo me atienden rápido"
+    ],
+    "texto_raro": "42 años · tardes · [] · {guia.ciudad } ·  · ",
+    "texto_raro_sin_textos": "42 años · tarde · [] · {guia.ciudad } ·  · ",
     "primera": "S_FILTRO"
    }
   },
@@ -107,7 +147,22 @@
      "4",
      "99"
     ],
-    "texto_canales": "Sucursal: ; canales ; Ana Pérez",
+    "texto_canales": "Sucursal: ; canales  (); Ana Pérez",
+    "presentacion": "Buenas tardes, mi nombre es ___ y le llamo de Equipos Consultores por un estudio sobre la atención de Banco Ejemplo.",
+    "ayuda": "Si pregunta por la duración: unos 8 minutos. Segmento del cliente: Privado.",
+    "opciones_CANALES": [
+     "Sucursal de Banco Ejemplo",
+     "Web",
+     "App",
+     "Otro",
+     "Ninguno"
+    ],
+    "filas_G": [
+     "Me resuelven",
+     "En Banco Ejemplo me atienden rápido"
+    ],
+    "texto_raro": "42 años · tardes · [] · {guia.ciudad } ·  · ",
+    "texto_raro_sin_textos": "42 años · tarde · [] · {guia.ciudad } ·  · ",
     "primera": "S_FILTRO"
    }
   },
@@ -149,7 +204,22 @@
      "2",
      "99"
     ],
-    "texto_canales": "Sucursal: Buena; canales 2; Ana Pérez",
+    "texto_canales": "Sucursal: Buena; canales 2 (Web); Ana Pérez",
+    "presentacion": "Buenas tardes, mi nombre es ___ y le llamo de Equipos Consultores por un estudio sobre la atención de Banco Ejemplo.",
+    "ayuda": "Si pregunta por la duración: unos 8 minutos. Segmento del cliente: Privado.",
+    "opciones_CANALES": [
+     "Sucursal de Banco Ejemplo",
+     "Web",
+     "App",
+     "Otro",
+     "Ninguno"
+    ],
+    "filas_G": [
+     "Me resuelven",
+     "En Banco Ejemplo me atienden rápido"
+    ],
+    "texto_raro": "42 años · tardes · [] · {guia.ciudad } ·  · ",
+    "texto_raro_sin_textos": "42 años · tarde · [] · {guia.ciudad } ·  · ",
     "primera": "S_FILTRO"
    }
   },
@@ -199,7 +269,22 @@
      "3",
      "99"
     ],
-    "texto_canales": "Sucursal: Muy buena; canales 1, 3; Ana Pérez",
+    "texto_canales": "Sucursal: Muy buena; canales 1, 3 (Sucursal de Banco Ejemplo, App); Ana Pérez",
+    "presentacion": "Buenas tardes, mi nombre es ___ y le llamo de Equipos Consultores por un estudio sobre la atención de Banco Ejemplo.",
+    "ayuda": "Si pregunta por la duración: unos 8 minutos. Segmento del cliente: Privado.",
+    "opciones_CANALES": [
+     "Sucursal de Banco Ejemplo",
+     "Web",
+     "App",
+     "Otro",
+     "Ninguno"
+    ],
+    "filas_G": [
+     "En Banco Ejemplo me atienden rápido",
+     "Me resuelven"
+    ],
+    "texto_raro": "42 años · tardes · [] · {guia.ciudad } ·  · ",
+    "texto_raro_sin_textos": "42 años · tarde · [] · {guia.ciudad } ·  · ",
     "primera": "S_FILTRO"
    }
   },
@@ -247,7 +332,22 @@
      "1",
      "99"
     ],
-    "texto_canales": "Sucursal: Muy buena; canales 1, 9; Ana Pérez",
+    "texto_canales": "Sucursal: Muy buena; canales 1, 9 (Sucursal de Banco Ejemplo, Ninguno); Ana Pérez",
+    "presentacion": "Buenas tardes, mi nombre es ___ y le llamo de Equipos Consultores por un estudio sobre la atención de Banco Ejemplo.",
+    "ayuda": "Si pregunta por la duración: unos 8 minutos. Segmento del cliente: Privado.",
+    "opciones_CANALES": [
+     "Sucursal de Banco Ejemplo",
+     "Web",
+     "App",
+     "Otro",
+     "Ninguno"
+    ],
+    "filas_G": [
+     "En Banco Ejemplo me atienden rápido",
+     "Me resuelven"
+    ],
+    "texto_raro": "42 años · tardes · [] · {guia.ciudad } ·  · ",
+    "texto_raro_sin_textos": "42 años · tarde · [] · {guia.ciudad } ·  · ",
     "primera": "S_FILTRO"
    }
   },
@@ -294,7 +394,22 @@
      "1",
      "99"
     ],
-    "texto_canales": "Sucursal: Muy buena; canales 4; Ana Pérez",
+    "texto_canales": "Sucursal: Muy buena; canales 4 (Otro); Ana Pérez",
+    "presentacion": "Buenas tardes, mi nombre es ___ y le llamo de Equipos Consultores por un estudio sobre la atención de Banco Ejemplo.",
+    "ayuda": "Si pregunta por la duración: unos 8 minutos. Segmento del cliente: Privado.",
+    "opciones_CANALES": [
+     "Sucursal de Banco Ejemplo",
+     "Web",
+     "App",
+     "Otro",
+     "Ninguno"
+    ],
+    "filas_G": [
+     "En Banco Ejemplo me atienden rápido",
+     "Me resuelven"
+    ],
+    "texto_raro": "42 años · tardes · [] · {guia.ciudad } ·  · ",
+    "texto_raro_sin_textos": "42 años · tarde · [] · {guia.ciudad } ·  · ",
     "primera": "S_FILTRO"
    }
   },
@@ -346,7 +461,22 @@
      "2",
      "99"
     ],
-    "texto_canales": "Sucursal: Regular; canales 1, 2; Ana Pérez",
+    "texto_canales": "Sucursal: Regular; canales 1, 2 (Sucursal de Banco Ejemplo, Web); Ana Pérez",
+    "presentacion": "Buenas tardes, mi nombre es ___ y le llamo de Equipos Consultores por un estudio sobre la atención de Banco Ejemplo.",
+    "ayuda": "Si pregunta por la duración: unos 8 minutos. Segmento del cliente: Privado.",
+    "opciones_CANALES": [
+     "Sucursal de Banco Ejemplo",
+     "Web",
+     "App",
+     "Otro",
+     "Ninguno"
+    ],
+    "filas_G": [
+     "Me resuelven",
+     "En Banco Ejemplo me atienden rápido"
+    ],
+    "texto_raro": "42 años · tardes · [] · {guia.ciudad } ·  · ",
+    "texto_raro_sin_textos": "42 años · tarde · [] · {guia.ciudad } ·  · ",
     "primera": "S_FILTRO"
    }
   },
@@ -395,7 +525,22 @@
      "2",
      "99"
     ],
-    "texto_canales": "Sucursal: Regular; canales 2; Ana Pérez",
+    "texto_canales": "Sucursal: Regular; canales 2 (Web); Ana Pérez",
+    "presentacion": "Buenas tardes, mi nombre es ___ y le llamo de Equipos Consultores por un estudio sobre la atención de Banco Ejemplo.",
+    "ayuda": "Si pregunta por la duración: unos 8 minutos. Segmento del cliente: Privado.",
+    "opciones_CANALES": [
+     "Sucursal de Banco Ejemplo",
+     "Web",
+     "App",
+     "Otro",
+     "Ninguno"
+    ],
+    "filas_G": [
+     "Me resuelven",
+     "En Banco Ejemplo me atienden rápido"
+    ],
+    "texto_raro": "42 años · tardes · [] · {guia.ciudad } ·  · ",
+    "texto_raro_sin_textos": "42 años · tarde · [] · {guia.ciudad } ·  · ",
     "primera": "S_FILTRO"
    }
   },
@@ -444,7 +589,22 @@
      "2",
      "99"
     ],
-    "texto_canales": "Sucursal: Regular; canales 2; Ana Pérez",
+    "texto_canales": "Sucursal: Regular; canales 2 (Web); Ana Pérez",
+    "presentacion": "Buenas tardes, mi nombre es ___ y le llamo de Equipos Consultores por un estudio sobre la atención de Banco Ejemplo.",
+    "ayuda": "Si pregunta por la duración: unos 8 minutos. Segmento del cliente: Privado.",
+    "opciones_CANALES": [
+     "Sucursal de Banco Ejemplo",
+     "Web",
+     "App",
+     "Otro",
+     "Ninguno"
+    ],
+    "filas_G": [
+     "Me resuelven",
+     "En Banco Ejemplo me atienden rápido"
+    ],
+    "texto_raro": "42 años · tardes · [] · {guia.ciudad } ·  · ",
+    "texto_raro_sin_textos": "42 años · tarde · [] · {guia.ciudad } ·  · ",
     "primera": "S_FILTRO"
    }
   },
@@ -481,7 +641,22 @@
      "2",
      "99"
     ],
-    "texto_canales": "Sucursal: ; canales ; Ana Pérez",
+    "texto_canales": "Sucursal: ; canales  (); Ana Pérez",
+    "presentacion": "Buenas tardes, mi nombre es ___ y le llamo de Equipos Consultores por un estudio sobre la atención de Banco Ejemplo.",
+    "ayuda": "Si pregunta por la duración: unos 8 minutos. Segmento del cliente: Privado.",
+    "opciones_CANALES": [
+     "Sucursal de Banco Ejemplo",
+     "Web",
+     "App",
+     "Otro",
+     "Ninguno"
+    ],
+    "filas_G": [
+     "En Banco Ejemplo me atienden rápido",
+     "Me resuelven"
+    ],
+    "texto_raro": "42 años · tardes · [] · {guia.ciudad } ·  · ",
+    "texto_raro_sin_textos": "42 años · tarde · [] · {guia.ciudad } ·  · ",
     "primera": "S_FILTRO"
    }
   }

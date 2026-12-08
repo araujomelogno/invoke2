@@ -347,6 +347,41 @@ def preview_sin_respuesta(enc: Usuario, numero: str, esperado: int, nombre: str)
     comprobar(f"{nombre}: disposición automática {esperado}", codigo == esperado, f"obtenida {codigo}")
 
 
+def clasificar_sin_llamada(enc: Usuario) -> None:
+    """C11: sin llamada no hay intento. Clasificar se rechaza con 400 sin escribir nada, y
+    «teléfono no discable» devuelve el caso empujado unas horas y listado para la coordinación."""
+    from invoke.enrutador import ErrorHttp
+
+    e = estudio("preview", [HUMANO, OCUPADO], [enc])
+    conectar_puesto(enc, e)
+    with db.transaccion() as cur:
+        caso = estacion.siguiente_caso(cur, enc)
+        antes = db.uno(cur, "SELECT count(*) AS n FROM invoke.evento WHERE caso_id = %s", (caso["id"],))["n"]
+    try:
+        with db.transaccion() as cur:
+            estacion.finalizar(cur, enc, {"caso_id": caso["id"], "disposicion_telefono": 6})
+        estado = None
+    except ErrorHttp as err:
+        estado = err.estado
+    with db.transaccion() as cur:
+        despues = db.uno(cur, "SELECT count(*) AS n FROM invoke.evento WHERE caso_id = %s", (caso["id"],))["n"]
+        ce = db.uno(cur, "SELECT * FROM invoke.caso_estado WHERE caso_id = %s", (caso["id"],))
+    comprobar("clasificar sin llamada: 400 y ningún evento (C11)",
+              estado == 400 and despues == antes and ce["asignado_a"] == enc.participante_id,
+              f"estado={estado}, eventos {antes}→{despues}")
+    with db.transaccion() as cur:
+        estacion.saltar_caso(cur, enc, caso["id"], estacion.NO_DISCABLE, "laboratorio")
+        ce = db.uno(cur, """SELECT ce.intentos, ce.disponible_desde > clock_timestamp() + interval '3 hours' AS empujado
+                            FROM invoke.caso_estado ce WHERE caso_id = %s""", (caso["id"],))
+        listado = [f["caso_id"] for f in supervision.no_discables(cur, e["id"])]
+        otro = estacion.siguiente_caso(cur, enc)
+    comprobar("teléfono no discable: empujado, sin intento, en la lista y el pedido trae otro caso",
+              ce["empujado"] and ce["intentos"] == 0 and listado == [caso["id"]] and otro and otro["id"] != caso["id"],
+              f"{dict(ce)}, lista={listado}")
+    with db.transaccion() as cur:
+        estacion.saltar_caso(cur, enc, otro["id"], "fin de la prueba")
+
+
 def power(enc: Usuario, numero: str, con_agente: bool, nombre: str, esperado: str) -> None:
     from services.pacer import main as pacer
 
@@ -444,6 +479,7 @@ def main() -> None:
     preview_sin_respuesta(enc, OCUPADO, 3, "ocupado")
     preview_sin_respuesta(enc, INEXISTENTE, 7, "número inexistente")
     preview_sin_respuesta(enc, NO_CONTESTA, 6, "no contesta")
+    clasificar_sin_llamada(enc)
     power(enc, HUMANO, True, "power con humano", "conectada")
     power(enc, HUMANO, False, "power sin encuestadores", "30")
     power(enc, CONTESTADOR, True, "contestador", "31")

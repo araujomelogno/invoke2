@@ -72,7 +72,7 @@ h1, h2, h3, h4 { font-weight: 800; letter-spacing: -0.02em; color: var(--dark); 
 
 /* ══ FORM ══ */
 label { display: block; font-size: 0.72rem; font-weight: 700; letter-spacing: 0.08em; text-transform: uppercase; color: var(--dark); margin-bottom: 0.5rem; }
-input[type=email], input[type=password], input[type=text], input[type=date], input[type=time], input[type=number], select.fselect, textarea.finput {
+input[type=email], input[type=password], input[type=text], input[type=date], input[type=time], input[type=number], input[type=search], select.fselect, textarea.finput {
   width: 100%; padding: 0.75rem 1rem; border: 1.5px solid var(--border); border-radius: 3px;
   font-family: 'Montserrat', sans-serif; font-size: 0.9rem; font-weight: 500; color: var(--dark2);
   background: var(--white); outline: none; transition: all 0.2s;
@@ -369,11 +369,14 @@ tbody tr:hover td { background: #FAFAFA; }
 .puesto.p-preview::before { background: var(--blue); }
 .puesto.p-clasificando::before { background: var(--amber); }
 .puesto.red-mala { box-shadow: inset 0 0 0 2px var(--red); }
+/* C16: una llamada de power entregada a un puesto que no la atendió; la supervisión interviene. */
+.puesto.no-atendio { box-shadow: inset 0 0 0 2px var(--amber); }
+.puesto .p-aviso { font-size: 0.74rem; font-weight: 700; color: #7A5310; margin-top: 0.4rem; }
 .puesto .p-nombre { font-weight: 800; color: var(--dark); font-size: 0.92rem; }
 .puesto .p-meta { font-size: 0.74rem; color: var(--gray); margin-top: 0.2rem; }
 .puesto .p-red { display: flex; gap: 0.7rem; font-size: 0.72rem; font-weight: 700; margin-top: 0.6rem; color: var(--gray); font-variant-numeric: tabular-nums; }
 .puesto .p-red .mal { color: var(--red); }
-.puesto .p-acciones { margin-top: 0.75rem; display: flex; gap: 0.4rem; }
+.puesto .p-acciones { margin-top: 0.75rem; display: flex; flex-wrap: wrap; gap: 0.4rem; }
 .medidor { height: 8px; background: var(--gray-light); border-radius: 4px; overflow: hidden; margin-top: 0.5rem; position: relative; }
 .medidor > div { height: 100%; background: var(--green); }
 .medidor.alto > div { background: var(--red); }
@@ -402,3 +405,63 @@ tbody tr:hover td { background: #FAFAFA; }
 .check-inline { display: inline-flex; align-items: center; gap: 0.35rem; text-transform: none; letter-spacing: 0; font-size: 0.78rem; font-weight: 600; color: var(--dark2); margin: 0; }
 .check-inline input { accent-color: var(--orange); }
 .grid-2 > .card + .card, .grid-3 > .card + .card, .estacion > .card + .card { margin-top: 0; }
+
+/* C12: catálogo de propiedades de guía y mapeo de la carga */
+.btn-ghost { background: transparent; border: 0; color: var(--gray); padding-left: 0.5rem; padding-right: 0.5rem; }
+.btn-ghost:not(:disabled):hover { color: var(--orange); }
+.fila-inactiva td { opacity: 0.55; }
+.tabla-mini { width: auto; border-collapse: collapse; }
+.tabla-mini td { padding: 0.25rem 0.6rem 0.25rem 0; border: 0; vertical-align: middle; }
+.tabla-mini input[type=text] { padding: 0.35rem 0.6rem; font-size: 0.8rem; }
+.mapeo-valores { background: var(--gray-light); border-radius: 6px; padding: 0.7rem 0.9rem; margin: 0 0 0.4rem 1rem; }
+.mapeo-valores .fselect { min-width: 200px; }
+input.buscar-destino { display: block; margin-bottom: 0.3rem; padding: 0.35rem 0.6rem; font-size: 0.78rem; }
+.revision-item { padding: 0.55rem 0; border-bottom: 1px solid var(--border); font-size: 0.85rem; }
+.revision-item:last-child { border-bottom: 0; }
+.cat-nueva { display: flex; gap: 0.5rem; align-items: center; }
+.cat-nueva input { flex: 1; }
+
+/* C13: referencias del cuestionario. */
+.ins-ref { display: inline-flex; gap: 0.1rem; }
+.ins-ref .btn { font-size: 0.75rem; }
+.lista-ref { max-height: 340px; overflow-y: auto; margin-top: 0.6rem; display: flex; flex-direction: column; gap: 0.25rem; }
+.item-ref { display: flex; align-items: center; gap: 0.6rem; flex-wrap: wrap; text-align: left; width: 100%; padding: 0.45rem 0.6rem;
+  border: 1px solid var(--border); border-radius: 6px; background: transparent; font: inherit; color: inherit; }
+button.item-ref { cursor: pointer; }
+button.item-ref:hover, button.item-ref:focus { border-color: var(--orange); }
+
+/* C14: armador de condiciones */
+.armador { display: block; }
+.arm-grupo { border-left: 3px solid var(--orange); background: var(--gray-xlight); border-radius: 4px; padding: 0.45rem 0.6rem; margin: 0.35rem 0; }
+.arm-grupo .arm-grupo { background: var(--white); border-left-color: var(--blue); }
+.arm-grupo.arm-neg { border-left-color: var(--red); background: var(--red-light); }
+.arm-cab, .arm-acc, .arm-cond { display: flex; flex-wrap: wrap; align-items: center; gap: 0.35rem; }
+.arm-cab select.fselect, select.fselect.arm-op, select.fselect.arm-valor { width: auto; }
+.arm-hijos { margin: 0.35rem 0; }
+.arm-cond { padding: 0.3rem 0; border-bottom: 1px dashed var(--border); }
+.arm-cond:last-child { border-bottom: none; }
+.arm-huerfana .arm-operando { border-color: var(--red); color: var(--red); }
+input.arm-num { width: 96px; }
+input.arm-texto { width: auto; flex: 1 1 160px; }
+.arm-casillas { display: flex; flex-wrap: wrap; gap: 0.15rem 0.8rem; }
+.arm-quitar { margin-left: auto; }
+.arm-lectura { font-size: 0.85rem; background: var(--blue-light); border-radius: 4px; padding: 0.4rem 0.6rem; margin-top: 0.35rem; }
+.arm-pie { justify-content: space-between; margin-top: 0.25rem; }
+.arm-momento { font-size: 0.8rem; color: var(--dark); }
+.arm-json { font-size: 0.75rem; max-height: 220px; overflow: auto; background: var(--gray-xlight); border: 1px solid var(--border); padding: 0.5rem; white-space: pre-wrap; }
+.arm-origen { font-size: 0.7rem; text-transform: uppercase; letter-spacing: 0.04em; color: var(--gray); margin: 0.5rem 0 0.15rem; }
+.regla { border: 1px solid var(--border); border-radius: 6px; padding: 0.5rem 0.7rem; margin-bottom: 0.5rem; background: var(--white); }
+
+/* C15: filtro de los listados (comun.js crearFiltro) */
+/* `hidden` gana siempre: el filtro de encuestadores oculta etiquetas que tienen display: flex. */
+[hidden] { display: none !important; }
+.filtro { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem; margin-bottom: 0.75rem; flex: 1 1 100%; width: 100%; }
+.filtro input.filtro-texto { flex: 0 1 340px; width: auto; min-width: 160px; margin: 0; }
+.filtro select.fselect.filtro-sel { width: auto; flex: 0 1 auto; margin: 0; }
+.filtro .filtro-cuenta { margin-left: auto; font-size: 0.75rem; color: var(--gray); white-space: nowrap; }
+.card-header .filtro, .filtro-arbol .filtro { margin-bottom: 0; }
+.filtro-arbol { padding-bottom: 0; }
+.filtro-vacio .btn { margin-left: 0.5rem; }
+mark { background: #ffe08a; color: inherit; padding: 0 1px; border-radius: 2px; }
+.arbol .item.preg.fuera { opacity: 0.55; }
+.arbol .preg-texto { display: block; font-size: 0.72rem; font-weight: 400; margin-top: 0.15rem; white-space: normal; }

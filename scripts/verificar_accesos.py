@@ -4,7 +4,8 @@ Falla (código 1) si:
   * algún privilegio de tabla o de función en los esquemas invoke/asterisk no
     figura en db/accesos_esperados.txt (o figura y ya no existe),
   * PUBLIC tiene cualquier privilegio en esos esquemas,
-  * algún rol puede modificar una tabla de hechos (evento, respuesta, calidad_red)
+  * algún rol puede modificar una tabla de hechos (evento, respuesta, calidad_red,
+    propiedad_guia_cambio)
     o escribir una proyección (caso_estado, participante_estado, lista_negra, tablero_dia, tablero_marca).
 
 Uso:
@@ -25,7 +26,7 @@ ESPERADOS = RAIZ / "db" / "accesos_esperados.txt"
 ROLES = ("invoke_app", "invoke_lectura", "asterisk_rt")
 ESQUEMAS = ("invoke", "asterisk")
 
-HECHOS = {"evento", "respuesta", "calidad_red"}
+HECHOS = {"evento", "respuesta", "calidad_red", "propiedad_guia_cambio"}
 PROYECCIONES = {"caso_estado", "participante_estado", "lista_negra", "tablero_dia", "tablero_marca"}
 ESCRITURA = {"INSERT", "UPDATE", "DELETE", "TRUNCATE"}
 

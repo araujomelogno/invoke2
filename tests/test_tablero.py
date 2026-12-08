@@ -352,7 +352,7 @@ def test_sala_coincide_con_productividad(cur, operativo):
 
 def test_muestra_coincide_con_la_ficha_y_las_cuotas(cur, operativo):
     e = operativo["estudio"]
-    cuotas.crear(cur, e["id"], {"nombre": "Mujeres", "tipo": "pregunta", "pregunta": "SEXO", "valores": ["2"], "objetivo": 20})
+    cuotas.crear(cur, e["id"], {"nombre": "Mujeres", "condicion": {"op": "==", "args": [{"var": "SEXO"}, "2"]}, "objetivo": 20})
     r = tablero.muestra(cur, e["id"])
     ficha = reportes.ficha_tecnica(cur, e["id"], "parcial", r["hasta"].isoformat())
     assert r["tasas"] == ficha["tasas"]

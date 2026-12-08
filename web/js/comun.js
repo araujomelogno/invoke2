@@ -5,6 +5,9 @@
  * estética de Equipos (toast, modal, encabezados).
  */
 
+import { crearLatido, INTERVALO_MS as LATIDO_MS } from './latido.js';
+import { aplicarFiltro, filtroActivo, textoCuenta } from './filtro.js';
+
 const CFG = /** @type {any} */ (window).INVOKE_CONFIG || {};
 const FB_VER = '10.12.2';
 
@@ -62,12 +65,12 @@ export function encabezado(titulo, acento, sub) {
 /** @param {string|Date|null|undefined} t */
 export function hora(t) {
   if (!t) return '—';
-  return new Date(t).toLocaleTimeString('es-UY', { hour: '2-digit', minute: '2-digit', timeZone: CFG.zonaHoraria });
+  return new Date(t).toLocaleTimeString('es-UY', { hour: '2-digit', minute: '2-digit', hourCycle: 'h23', timeZone: CFG.zonaHoraria });
 }
 /** @param {string|Date|null|undefined} t */
 export function fechaHora(t) {
   if (!t) return '—';
-  return new Date(t).toLocaleString('es-UY', { dateStyle: 'short', timeStyle: 'short', timeZone: CFG.zonaHoraria });
+  return new Date(t).toLocaleString('es-UY', { dateStyle: 'short', timeStyle: 'short', hourCycle: 'h23', timeZone: CFG.zonaHoraria });
 }
 /** @param {number} s */
 export function duracion(s) {
@@ -144,8 +147,8 @@ export async function exigir(roles) {
 // ───────────────────────────── API ─────────────────────────────
 
 export class ErrorApi extends Error {
-  /** @param {string} m @param {number} estado */
-  constructor(m, estado) { super(m); this.estado = estado; }
+  /** @param {string} m @param {number} estado @param {any} [detalle] lo que la API agrega para mostrar el error en su lugar */
+  constructor(m, estado, detalle) { super(m); this.estado = estado; this.detalle = detalle; }
 }
 
 /**
@@ -164,7 +167,7 @@ export async function api(metodo, ruta, cuerpo) {
     return r.blob();
   }
   const datos = await r.json();
-  if (!r.ok) throw new ErrorApi(datos.error || `Error ${r.status}`, r.status);
+  if (!r.ok) throw new ErrorApi(datos.error || `Error ${r.status}`, r.status, datos.detalle);
   return datos;
 }
 
@@ -182,21 +185,33 @@ export async function descargar(ruta, nombre) {
 
 /**
  * Conexión con reconexión automática al gateway de sala.
+ *
+ * Con `latido` (C16), la pestaña manda cada 30 s el latido con los segundos desde la última
+ * interacción en ella; sin latido, la base cierra la sesión del participante a los 90 s. El puesto
+ * late siempre; la consola, solo mientras tiene abierta una sesión de escucha (`latir(true)`).
  * @param {{rol?: string, estudio?: number|null}} hola
  * @param {(m: any) => void} alMensaje
  * @param {(vivo: boolean) => void} [alEstado]
+ * @param {{latido?: boolean}} [opciones]
  */
-export function conectarSala(hola, alMensaje, alEstado) {
+export function conectarSala(hola, alMensaje, alEstado, opciones = {}) {
   let ws = /** @type {WebSocket|null} */ (null);
   let cerrado = false;
   let espera = 1000;
+  let latiendo = !!opciones.latido;
   const url = CFG.salaWs || `${location.protocol === 'https:' ? 'wss' : 'ws'}://${location.host}/sala`;
+  const enviar = (/** @type {any} */ m) => ws?.readyState === 1 && ws.send(JSON.stringify(m));
+  const latido = crearLatido({ enviar: (m) => { if (latiendo) enviar(m); } });
+  const interaccion = () => latido.interaccion();
+  const eventos = ['pointerdown', 'pointermove', 'keydown', 'touchstart', 'wheel'];
+  eventos.forEach((t) => document.addEventListener(t, interaccion, { passive: true, capture: true }));
   const abrir = async () => {
     ws = new WebSocket(url);
     ws.onopen = async () => {
       espera = 1000;
       const token = sesion.devUid ? null : await sesion.token();
       ws?.send(JSON.stringify({ ...hola, token, dev_uid: sesion.devUid }));
+      latido.latir();
       alEstado?.(true);
     };
     ws.onmessage = (e) => { try { alMensaje(JSON.parse(e.data)); } catch { /* mensaje inválido */ } };
@@ -207,12 +222,118 @@ export function conectarSala(hola, alMensaje, alEstado) {
   };
   abrir();
   const ping = setInterval(() => ws?.readyState === 1 && ws.send('{"tipo":"ping"}'), 25000);
+  const pulso = setInterval(latido.latir, LATIDO_MS);
   return {
-    /** @param {any} m */
-    enviar: (m) => ws?.readyState === 1 && ws.send(JSON.stringify(m)),
-    cerrar: () => { cerrado = true; clearInterval(ping); ws?.close(); },
+    enviar,
+    cerrar: () => {
+      cerrado = true; clearInterval(ping); clearInterval(pulso);
+      eventos.forEach((t) => document.removeEventListener(t, interaccion, { capture: true }));
+      ws?.close();
+    },
+    /** Una llamada acaba de llegar: la próxima interacción se informa en el momento. */
+    urgente: () => latido.urgente(),
+    /** @param {boolean} si */
+    latir: (si) => { latiendo = si; if (si) latido.latir(); },
   };
 }
+
+// ───────────────────────────── filtro de listados (C15) ─────────────────────────────
+
+/** @type {Map<string, {texto: string, sel: Record<string, string>}>} Vive mientras la página está abierta. */
+const ESTADOS_FILTRO = new Map();
+/** @type {Map<string, any>} El filtro vigente de cada listado (el último que se pintó). */
+const FILTROS = new Map();
+
+/**
+ * C15: el filtro de todos los listados. Una caja que busca en las columnas que el listado declara
+ * (sin mayúsculas ni tildes, mientras se escribe), hasta dos desplegables para los campos con valores
+ * cerrados, la cuenta «12 de 48», y el aviso con «Limpiar filtro» cuando no queda nada. El filtro se
+ * conserva mientras la página está abierta (también entre vistas y en cada actualización de la sala);
+ * al recargar se limpia.
+ *
+ * Uso: `const f = crearFiltro({...})`; la barra (`f.barra()`) se pinta una vez, arriba del listado, y
+ * cada vez que se pinta el listado se pasa por `f.aplicar(items)`. Si no queda nada, `f.vacio()`.
+ * `alCambiar` vuelve a pintar el listado (no la barra, para no perder el foco).
+ *
+ * @param {{
+ *   id: string,
+ *   buscarEn: (x: any) => unknown[],
+ *   placeholder?: string,
+ *   desplegables?: { clave: string, etiqueta: string, valor: (x: any) => unknown, opciones: [string, string][] }[],
+ *   alCambiar: () => void,
+ * }} def
+ */
+export function crearFiltro(def) {
+  const estado = ESTADOS_FILTRO.get(def.id) || { texto: '', sel: {} };
+  ESTADOS_FILTRO.set(def.id, estado);
+  let total = 0, visibles = 0;
+  const pintarCuenta = () => {
+    const c = $(`[data-filtro="${def.id}"] .filtro-cuenta`);
+    if (c) c.textContent = textoCuenta(visibles, total);
+  };
+  const f = {
+    id: def.id,
+    estado,
+    /** La barra: se pinta una vez arriba del listado. */
+    barra() {
+      const sel = (def.desplegables || []).map((d) => `<select class="fselect filtro-sel" data-filtro-sel="${esc(def.id)}" data-clave="${esc(d.clave)}" aria-label="${esc(d.etiqueta)}">
+        <option value="">${esc(d.etiqueta)}: todos</option>${d.opciones.map(([v, t]) =>
+          `<option value="${esc(v)}" ${estado.sel[d.clave] === v ? 'selected' : ''}>${esc(t)}</option>`).join('')}</select>`).join('');
+      return `<div class="filtro" data-filtro="${esc(def.id)}">
+        <input class="finput filtro-texto" type="search" data-filtro-texto="${esc(def.id)}" value="${esc(estado.texto)}"
+          placeholder="${esc(def.placeholder || 'Buscar…')}" aria-label="${esc(def.placeholder || 'Buscar')}" autocomplete="off">
+        ${sel}<span class="filtro-cuenta" aria-live="polite">${textoCuenta(visibles, total)}</span></div>`;
+    },
+    /** @template T @param {T[]} items @returns {T[]} */
+    aplicar(items) {
+      const r = aplicarFiltro(items, def, estado);
+      total = items.length; visibles = r.length;
+      pintarCuenta();
+      return r;
+    },
+    activo: () => filtroActivo(estado),
+    /** Vuelve a aplicar el filtro guardado (lo mismo que tocar la barra). */
+    refrescar: () => def.alCambiar(),
+    /** Lo que se muestra cuando el filtro no deja nada. @param {number} [columnas] para ir dentro de un tbody */
+    vacio(columnas) {
+      const h = `<div class="empty-state filtro-vacio"><span class="ei">🔍</span>Ningún resultado con este filtro.
+        <button class="btn btn-outline btn-sm" data-limpiar-filtro="${esc(def.id)}">Limpiar filtro</button></div>`;
+      return columnas ? `<tr><td colspan="${columnas}">${h}</td></tr>` : h;
+    },
+    limpiar() {
+      estado.texto = ''; estado.sel = {};
+      $$(`[data-filtro="${def.id}"] input, [data-filtro="${def.id}"] select`).forEach((/** @type {any} */ e) => { e.value = ''; });
+      def.alCambiar();
+    },
+    /** P2: lo mismo, para pasárselo a la API cuando un listado deje de cargarse entero. */
+    consulta: () => ({ q: estado.texto, ...estado.sel }),
+  };
+  FILTROS.set(def.id, { ...f, __alCambiar: def.alCambiar });
+  return f;
+}
+
+// Un solo juego de escuchas para todos los filtros: los listados se vuelven a pintar y no hay que
+// enlazar nada en cada uno.
+document.addEventListener('input', (e) => {
+  const t = /** @type {any} */ (e.target);
+  const id = t?.dataset?.filtroTexto;
+  if (!id || !FILTROS.has(id)) return;
+  const f = FILTROS.get(id);
+  f.estado.texto = t.value;
+  f.__alCambiar();
+});
+document.addEventListener('change', (e) => {
+  const t = /** @type {any} */ (e.target);
+  const id = t?.dataset?.filtroSel;
+  if (!id || !FILTROS.has(id)) return;
+  const f = FILTROS.get(id);
+  f.estado.sel[t.dataset.clave] = t.value;
+  f.__alCambiar();
+});
+document.addEventListener('click', (e) => {
+  const b = /** @type {any} */ (e.target)?.closest?.('[data-limpiar-filtro]');
+  if (b && FILTROS.has(b.dataset.limpiarFiltro)) FILTROS.get(b.dataset.limpiarFiltro).limpiar();
+});
 
 /** Barra lateral oscura con logo, secciones y usuario. */
 /** @param {any} yo @param {{id: string, icono: string, texto: string, seccion?: string}[]} items @param {string} activo */

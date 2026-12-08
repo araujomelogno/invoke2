@@ -8,6 +8,13 @@ Cada PACER_INTERVALO_S segundos, por cada estudio activo en power o predictivo:
   4. si sobran llamadas timbrando porque la sala se vació, las descarta antes
      de que atiendan (llamada_descartada: no es intento ni abandono).
 Los ajustes de N quedan en el log como 'pacer_ajuste' (como mucho uno por minuto).
+
+C16, la sesión del encuestador. El pacer es el único proceso que cierra sesiones solas:
+  * cada INVOKE_CIERRES_INTERVALO_S (30 s), para todos los estudios activos, cierra las
+    sesiones sin latido (90 s) o sin uso (20 min), a la hora real (invoke.sesiones_vencidas);
+  * en cada ciclo de un estudio en power o predictivo, pasa a pausa al puesto que recibió
+    una llamada y no interactuó en 15 s (motivo no_atendio);
+  * un puesto sin latido no cuenta como agente disponible.
 """
 from __future__ import annotations
 
@@ -24,6 +31,7 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspa
 from invoke import db  # noqa: E402
 from invoke.config import config  # noqa: E402
 from invoke.dominio import pacer as pc  # noqa: E402
+from invoke.servicios import sesiones  # noqa: E402
 
 log = logging.getLogger("invoke.pacer")
 DIAS_CONTACTO = 14
@@ -35,7 +43,9 @@ def observar(cur, est: dict) -> pc.Observacion:
     agentes = db.uno(cur, """
         SELECT count(*) AS n, COALESCE(avg(EXTRACT(epoch FROM clock_timestamp() - desde)), 0) AS ocio
         FROM invoke.participante_estado
-        WHERE estudio_id = %s AND estado = 'disponible' AND canal_audio IS NOT NULL AND caso_id IS NULL""", (est["id"],))
+        WHERE estudio_id = %s AND estado = 'disponible' AND canal_audio IS NOT NULL AND caso_id IS NULL
+          AND invoke.participante_vivo(participante_id, make_interval(secs => %s))""",
+                     (est["id"], config().sesion_sin_latido_s))
     en_curso = db.uno(cur, """
         SELECT count(*) AS n FROM invoke.llamada
         WHERE estudio_id = %s AND participante_id IS NULL AND atendida_en IS NULL AND finalizada_en IS NULL
@@ -63,6 +73,7 @@ def parametros(est: dict) -> pc.ParametrosEstudio:
 
 def ciclo_estudio(est: dict) -> pc.Decision:
     with db.transaccion() as cur:
+        sesiones.marcar_no_atendidas(cur, est["id"], config().no_atendio_s)
         o = observar(cur, est)
         n_actual = float(est["n_vigente"]) if est["n_vigente"] is not None else None
         d = pc.decidir(parametros(est), o, n_actual)
@@ -92,9 +103,22 @@ def ciclo_estudio(est: dict) -> pc.Decision:
         return d
 
 
+def cierres(cfg) -> None:
+    for c in sesiones.cerrar_vencidas(cfg.sesion_sin_latido_s, cfg.sesion_inactividad_s):
+        log.info("sesión del participante %s cerrada: %s (%s)", c["participante_id"], c["motivo"], c["cerrada_en"])
+
+
 def bucle() -> None:
-    intervalo = config().pacer_intervalo_s
+    cfg = config()
+    intervalo = cfg.pacer_intervalo_s
+    ultimo_cierre = 0.0
     while True:
+        if time.monotonic() - ultimo_cierre >= cfg.cierres_intervalo_s:
+            ultimo_cierre = time.monotonic()
+            try:
+                cierres(cfg)
+            except Exception:  # noqa: BLE001
+                log.exception("los cierres de sesión fallaron")
         try:
             with db.transaccion() as cur:
                 estudios = db.todos(cur, """SELECT * FROM invoke.estudio

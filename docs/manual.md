@@ -21,6 +21,15 @@ Una persona puede tener varios roles. En ese caso, la barra lateral muestra acce
 
 **Opus por encuestador.** En **Administración → Usuarios** se puede marcar «Habilitar Opus en su puesto». Por defecto ningún puesto lo tiene: hablan G.711 y el servidor solo puentea el audio. Opus es para una conexión doméstica que lo justifique, porque obliga al servidor a transcodificar. Toma efecto en el próximo inicio de turno.
 
+**Filtrar un listado.** Arriba de cada listado que crece con el uso (estudios, encuestadores, guías, cuotas, usuarios, propiedades de guía, puestos de la sala, parciales, revisión de AMD, casos fuera de marco, teléfonos no discables, productividad, el resumen y la sala del tablero, la estructura del cuestionario y la lista de estudios del puesto) hay una caja de búsqueda y, donde sirve, uno o dos desplegables (estado, modo, rol, tipo…). Funciona igual en todas las pantallas:
+
+- Busca mientras escribís, sin distinguir mayúsculas ni tildes: «nunez» encuentra «Núñez» y «montevideo» encuentra «Montevideo». Con varias palabras, tienen que aparecer todas.
+- A la derecha, la cuenta de lo que se ve: «12 de 48».
+- Si nada coincide, lo dice y ofrece **Limpiar filtro**. Una lista vacía sin ese aviso significa que de verdad no hay nada.
+- El filtro se conserva mientras la página esté abierta, aunque cambies de sección y vuelvas. Al recargar la página se limpia.
+
+![Un filtro sin resultados ofrece limpiarlo](img/filtro-sin-resultados.jpg)
+
 **Olvidé la contraseña.** Escribí tu correo en el ingreso y tocá «Olvidé mi contraseña»: llega un enlace para crear una nueva. Si tu cuenta existe pero no está habilitada en INVOKE 2, pedí el alta a la coordinación.
 
 ## Encuestador
@@ -35,7 +44,7 @@ Cero instalación: alcanza con el navegador, un auricular USB con micrófono y u
 
 Para empezar:
 
-1. Al entrar ves los estudios activos en los que estás asignado. Tocá el del día.
+1. Al entrar ves los estudios activos en los que estás asignado. Tocá el del día. Si tenés muchos, escribí parte del código, del nombre o del cliente en la caja de búsqueda.
 2. **Escuchar tono**: confirmá que lo oís por el auricular.
 3. **Probar micrófono**: decí tu nombre en voz normal. Si aparece «No se oyó tu voz», subí el volumen del micrófono en el sistema y repetí.
 4. **Empezar el turno**: el puesto conecta el audio. En la barra superior tiene que aparecer **Audio OK**.
@@ -59,16 +68,35 @@ El modo lo elige la administración para cada estudio y figura al lado del nombr
 Lo que ves en el puesto:
 
 - **Barra de llamada** (oscura, arriba a la izquierda): estado, número, tiempo, y los botones **Colgar**, **Mudo** y **Pausa al terminar**.
-- **Ficha del contacto**: los datos de la base del cliente y los teléfonos del caso. Un número marcado **No llamar** pidió no ser llamado nunca más, en ningún estudio.
+- **Ficha del contacto**: las propiedades de guía del caso, los datos que se cargaron «solo para la ficha» y los teléfonos. Un número marcado **No llamar** pidió no ser llamado nunca más, en ningún estudio.
 - **Historial**: los intentos anteriores, con su resultado, quién llamó y la nota si la hubo.
 - Si el caso dice **derivado**, alguien lo agregó fuera de la muestra original.
 
 **Pausas.** Con **Pausa** dejás de recibir casos. En medio de una llamada no se puede: usá **Pausa al terminar** y quedás en pausa apenas clasifiques. Las horas de sesión se cuentan desde que empezás el turno hasta que salís, así que salí con **Salir** al terminar.
 
+### Cuándo se cierra la sesión sin que toques «Salir»
+
+El puesto le avisa al sistema cada 30 segundos que sigue abierto, y cuándo fue la última vez que tocaste el mouse, el teclado o la pantalla. Con eso, la sesión se cierra sola en dos casos:
+
+| Qué pasó | Cuándo se cierra | A qué hora queda cerrada |
+| --- | --- | --- |
+| Cerraste la pestaña o se cortó internet | A los 90 segundos sin aviso del puesto | La del último aviso |
+| Dejaste el puesto abierto sin usarlo | A los 20 minutos sin tocar nada y sin llamada en curso | La de tu última actividad |
+
+Una llamada larga no cierra la sesión: mientras estás en una llamada no corre la inactividad, y el reloj vuelve a empezar cuando termina. La supervisión también puede cerrar tu sesión desde la sala; en ese caso el puesto te lo dice en el momento («La supervisión cerró tu sesión») y vuelve a la elección de estudio.
+
+En los tres casos, si tenías un caso en pantalla vuelve a la cola sin contar intento, y si había una llamada en curso se corta. Cuando volvés a entrar, arriba de la lista de estudios ves por qué y a qué hora se cerró:
+
+![Al volver, el motivo y la hora del cierre](img/puesto-sesion-cerrada.jpg)
+
+**En power y predictivo, atendé enseguida.** La llamada llega ya conectada. Si en los 15 segundos siguientes no tocás nada en el puesto, el puesto pasa a **pausa** para que el discador no te mande otra, y la supervisión lo ve marcado. La llamada sigue siendo tuya: atendé a la persona y, al clasificar, el puesto vuelve a disponible.
+
+**Una sola pestaña.** Si abrís el puesto en otra pestaña o en otro equipo, la sesión anterior se cierra y esa pestaña deja de trabajar.
+
 ### Durante la entrevista
 
 1. Cuando atiendan y corresponda encuestar, tocá **Empezar encuesta**. En power y predictivo empieza sola.
-2. Leé el recuadro naranja tal cual: es el speech, con los datos de la ficha ya reemplazados.
+2. Leé el recuadro naranja tal cual: es el speech, con los datos de la guía ya reemplazados. La ayuda, las opciones y las filas de una grilla también los traen.
 3. Marcá la respuesta y tocá **Siguiente**. Si falta algo o está fuera de rango, aparece en rojo debajo de la pregunta. Algunas preguntas aparecen solo según lo que respondiste antes en la misma pantalla.
 4. **Atrás** vuelve a la pantalla anterior sin perder lo respondido. Cambiar una respuesta no borra la anterior: queda registrado el cambio.
 5. Al llegar al final, el sistema dice cómo termina la entrevista (por ejemplo **Completa** o **Filtrada**). Confirmalo.
@@ -86,6 +114,10 @@ Lo que ves en el puesto:
 Cada intento tiene dos respuestas: qué pasó con la línea y, si contestaron, qué pasó con el caso.
 
 ![Clasificación de un intento que termina en agenda](img/clasificar.jpg)
+
+**No se puede clasificar sin haber llamado.** Un intento es una llamada: mientras no llamaste, **Clasificar** y **Empezar encuesta** están apagados y al lado dice por qué. Después de colgar se clasifica como siempre. Si el teléfono **no se puede discar** (le faltan dígitos, es de otro país, está mal cargado), no lo clasifiques: tocá **Devolver a la cola** y elegí **El teléfono no se puede discar**. El caso no vuelve a salir por unas horas, no cuenta como intento y le aparece a la supervisión para que corrija el número.
+
+![Sin llamada, «Clasificar» está apagado y la salida es «Devolver a la cola»](img/sin-llamada.jpg)
 
 Si la llamada **no llegó a conectarse** (no contesta, ocupado, fuera de servicio, contestador detectado), el sistema la clasifica solo y vos no hacés nada. Si **atendió alguien**, elegí así:
 
@@ -127,6 +159,10 @@ Con la sala 100% remota, esta consola es el único mecanismo de control. Se actu
 
 ![Sala en vivo: una tarjeta por puesto](img/sala.jpg)
 
+**Buscar un puesto.** Arriba de las tarjetas podés escribir el nombre del encuestador o elegir un estado (por ejemplo, solo los que están clasificando). La sala se sigue actualizando sola y el filtro **sigue aplicado** en cada actualización: no hace falta volver a escribirlo. La cuenta «1 de 3» dice cuántos puestos del estudio quedan a la vista.
+
+![La sala filtrada por encuestador](img/sala-filtro.jpg)
+
 | Color del borde | Estado |
 | --- | --- |
 | Verde | Disponible, esperando caso o llamada |
@@ -139,10 +175,25 @@ Con la sala 100% remota, esta consola es el único mecanismo de control. Se actu
 
 **Escuchar y susurrar.**
 
-1. Tocá **Conectar audio de escucha** una vez por turno.
+1. Tocá **Conectar audio de escucha** una vez por turno. Esa conexión abre una sesión de escucha que no se cierra por inactividad, pero sí si cerrás la consola: dejala abierta mientras escuchás.
 2. En una tarjeta en llamada, **Escuchar** te deja oír a las dos partes sin que nadie lo note.
 3. **Susurrar** te deja hablarle solo al encuestador; el respondente no te oye.
 4. **Dejar** corta la escucha.
+
+**Puestos que se fueron.** Si una tarjeta dice «sin señal hace…», el puesto dejó de avisar que está abierto: probablemente cerraron la pestaña o se cortó la conexión. A los 90 segundos la sesión se cierra sola y la tarjeta desaparece; el caso que tenía vuelve a la cola sin contar intento. Un puesto que pasa 20 minutos sin que nadie lo toque y sin llamada en curso también se cierra solo.
+
+**«No atendió la llamada».** En power y predictivo, si a un puesto le llega una llamada ya conectada y el encuestador no toca nada en 15 segundos, el puesto pasa a pausa para que el discador no le mande otra, y la tarjeta se marca con un borde ámbar y ese aviso. La persona sigue en línea con ese puesto: intervení (escuchá, o avisale al encuestador por otro medio). Cuando el encuestador clasifica, el puesto vuelve a disponible y la marca desaparece.
+
+**Cerrar la sesión de un puesto.** Cada tarjeta tiene **Cerrar sesión**. Pide confirmación y, al confirmar:
+
+1. si hay una llamada en curso, se cuelga;
+2. si el puesto tiene un caso, vuelve a la cola sin contar intento;
+3. queda registrado que la cerraste vos, y a qué hora;
+4. el encuestador ve «La supervisión cerró tu sesión» y vuelve a la elección de estudio.
+
+Si la llamada ya terminó pero el encuestador todavía no la clasificó, la confirmación lo advierte: ese intento queda sin disposición.
+
+![Cerrar sesión con un intento sin clasificar](img/sala-cerrar-sesion.jpg)
 
 **Reparto de frescos y reintentos.** Arriba de los puestos se ve cuántos casos del pool se entregaron hoy, cuántos fueron frescos (nunca llamados) y cuántos reintentos, junto a la proporción configurada en el estudio. Se sortea en cada pedido, así que el efectivo puede diferir del configurado; si se aleja mucho, una de las dos poblaciones se está agotando.
 
@@ -161,11 +212,15 @@ En los estudios con sobre-discado, arriba de los puestos aparecen los indicadore
 
 **Promover una parcial.** En **Parciales** están las entrevistas interrumpidas. Una parcial nunca cuenta sola como completa: solo vos podés promoverla, con un motivo, y queda registrado quién lo hizo y cuándo.
 
-**Revisión del detector de contestador (AMD).** El detector a veces confunde a una persona con un contestador y le corta la llamada: es un abandono que no se ve. En **Revisión de AMD** se listan llamadas grabadas que el detector marcó como máquina. Tocá **Escuchar** (la grabación se abre en la consola) y, si era una persona, tocá **Era una persona**. La tasa de error se recalcula y entra en el abandono real. Conviene hacerlo todas las semanas, no una sola vez.
+**Revisión del detector de contestador (AMD).** El detector a veces confunde a una persona con un contestador y le corta la llamada: es un abandono que no se ve. En **Revisión de AMD** se listan llamadas grabadas que el detector marcó como máquina, con el identificador del caso (se puede buscar por él o por el número, y elegir solo las pendientes o solo las que ya marcaste como persona). Tocá **Escuchar** (la grabación se abre en la consola) y, si era una persona, tocá **Era una persona**. La tasa de error se recalcula y entra en el abandono real. Conviene hacerlo todas las semanas, no una sola vez.
 
 **Casos fuera de marco por encuestador.** Muestra cuántos casos derivados creó cada encuestador y cuántos terminaron en completa, y marca a quien se desvía mucho del resto de la sala. No implica mala fe: es el control normal sobre un procedimiento que crea casos.
 
 **Revisión prioritaria de grabaciones.** En la misma pantalla están las completas de origen fuera de marco, con su grabación: se escuchan antes que el resto.
+
+Las listas de esta sección tienen el mismo filtro: en **Parciales** y en la revisión prioritaria se busca por encuestador o por identificador del caso; en **Casos fuera de marco**, por encuestador; en **Teléfonos no discables**, por caso, número o quien lo reportó.
+
+**Teléfonos no discables.** Cuando un encuestador devuelve un caso porque el número no se puede discar, el caso aparece en **Teléfonos no discables** con el número, quién lo reportó y su comentario. No es un intento y no entra en ninguna tasa. El caso vuelve a salir solo a las 4 horas, así que conviene resolverlo antes: con **Agregar teléfono** cargás el número correcto (el viejo queda en la muestra, pero el discado ya no lo elige) o con **Cerrar caso** le aplicás un estado extendido, con motivo. En los dos casos sale de la lista.
 
 ### Tablero: vista Sala
 
@@ -189,8 +244,9 @@ El tablero no es en vivo: cada vez que cambiás el estudio o el período lee lo 
 2. **Parámetros**: completá el objetivo de completas, los topes de intentos, los reintentos y las franjas.
 3. **Muestra**: cargá la guía.
 4. El investigador publica el **cuestionario** en el editor.
-5. **Encuestadores asignados**: marcá quiénes trabajan en el estudio.
+5. **Encuestadores asignados**: marcá quiénes trabajan en el estudio. Con muchos encuestadores, buscá por nombre o elegí **Asignación: asignados** para ver solo los tildados (cuenta lo que está tildado en pantalla, aunque todavía no guardaste).
 6. **Activar**. Un estudio sin cuestionario publicado no se puede activar. Al activarse, quedan fijas las versiones del diccionario y de las fórmulas con las que se va a reportar.
+   Si el cuestionario usa `{guia.ciudad}` y ninguna guía del estudio carga esa propiedad, la activación lo avisa: el speech la mostraría vacía. No la bloquea, porque puede ser una guía que todavía no se cargó.
 
 ![Parámetros del estudio](img/parametros.jpg)
 
@@ -220,6 +276,28 @@ La **alerta de composición derivada** (por estrato) es del estudio. El **tope d
 
 **Reintentos y franjas.** Cada resultado reintentable tiene su **espera**, un **tope** opcional y una **ventana**: *misma* (reintenta en la misma franja), *rotar* (siempre en otra franja) o *cualquiera*. Los valores de partida son los del sistema anterior: ocupado 30 min, no contesta y contestador 120 min, fuera de servicio y desconectado 180 min. Además está el tope de intentos por caso y por franja: al alcanzarlo, el caso pasa a no-contacto definitivo.
 
+### Propiedades de guía
+
+Una **propiedad de guía** es un dato de cada caso que viene en la muestra: departamento, segmento, edad, nombre. Se define una sola vez, en **Propiedades de guía** (en el menú, bajo «Casa»), y la usan todos los estudios. Así «segmento» significa lo mismo en todos lados, y un cuestionario o una cuota se pueden reutilizar.
+
+![El catálogo de propiedades de guía](img/propiedades-guia.jpg)
+
+Cada propiedad tiene:
+
+- **Etiqueta**: el nombre que ve la gente («Nivel educativo»).
+- **Clave**: el nombre que usan el cuestionario y las cuotas (`nivel_educativo`). Minúsculas sin tildes, números y guión bajo, empezando con una letra. Al escribir la etiqueta, el sistema propone una.
+- **Tipo**: **categórica** (un valor de una lista cerrada de categorías: departamento, sexo), **numérica** (edad, antigüedad) o **texto** (nombre).
+- **Descripción**, opcional.
+
+Las categóricas tienen sus **categorías**, cada una con etiqueta y clave. Se agregan, se renombran y se ordenan desde «Editar».
+
+Lo que no se puede hacer, y por qué:
+
+- **Cambiar la clave o el tipo de una propiedad con valores cargados.** Es lo que referencian los cuestionarios y las cuotas. La etiqueta y la descripción sí cambian siempre.
+- **Borrar una propiedad o una categoría con valores.** Se **desactiva**: deja de ofrecerse en cargas nuevas, selectores y condiciones, y lo ya cargado queda. Una que nunca se usó se puede borrar.
+
+Cada alta, cambio, desactivación o baja queda registrada con quién y cuándo: **Ver historial**, en la columna «Último cambio». El catálogo lo administra el rol administrador; el investigador lo ve en modo lectura. El sistema arranca con el catálogo vacío.
+
 ### Muestra y cuotas
 
 La guía se carga como un CSV con encabezado, separado por coma o punto y coma:
@@ -229,14 +307,65 @@ telefono;telefono2;identificador;estrato;area;nombre;segmento
 099123456;24001234;CLI-1001;Montevideo;2;Ana Pérez;Premium
 ```
 
-- `telefono` es obligatorio. `telefono2`, `telefono3`… son otros números del mismo caso.
-- `identificador`, `estrato` y `area` tienen uso propio. `sustituto` y `grupo_sustituto` arman los grupos de sustitutos.
-- Cualquier otra columna va a la **ficha**: se muestra al encuestador, se puede usar en el cuestionario como `{ficha.columna}` y sirve para cuotas por propiedad.
+**El formato del teléfono** está arriba del formulario, antes de elegir el archivo, con ejemplos de lo que se acepta y lo que no. Después de quitar espacios, puntos, guiones, paréntesis, el prefijo del país (+598 o 00598) y el 0 inicial, el número tiene que tener **8 dígitos y empezar con 2, 4 o 9**: `099 123 456`, `+598 99 123 456` y `2400 1234` sirven; uno de 7 o 9 dígitos, o de otro país, no. Ese texto sale de la misma regla que aplica el sistema al discar.
+
+La carga tiene tres pasos. Elegís el archivo y tocás **Siguiente: mapear columnas**.
+
+**1. El mapeo.** Cada columna del archivo va a exactamente un destino:
+
+| Destino | Qué hace |
+| --- | --- |
+| Teléfono | `telefono`, `telefono2`… Uno o más números del mismo caso |
+| Columna reservada | `identificador`, `estrato`, `area`, `sustituto`, `grupo_sustituto`, que tienen uso propio |
+| Propiedad del catálogo | El dato entra como esa propiedad de guía. Solo se ofrecen las activas |
+| Solo para la ficha | El encuestador lo ve en la ficha, y nada más: el cuestionario no lo puede citar |
+| Ignorar | No entra |
+
+**Todo lo que el cuestionario o una cuota vayan a usar tiene que estar en el catálogo.** Lo demás, si se quiere ver, va «solo para la ficha».
+
+Cuando el encabezado coincide con la clave o la etiqueta de una propiedad, sin importar mayúsculas, tildes ni espacios, el destino aparece **propuesto**. Una columna `Departamento` propone la propiedad `departamento`. Es solo una propuesta: no se aplica hasta que confirmás la carga, y la podés cambiar.
+
+![Mapeo de columnas: destinos propuestos y valores de una categórica](img/carga-mapeo.jpg)
+
+Una columna que va a una **propiedad categórica** se mapea **valor por valor**: cada valor distinto del archivo, con cuántas filas lo tienen, va a una categoría o a **«no mapear»**. Si el valor coincide con una categoría también viene propuesto («montevideo » va a Montevideo). Un valor sin mapear deja al caso **sin valor** en esa propiedad; no se inventa una categoría. Las categorías se crean en el catálogo, nunca desde la carga.
+
+Las **numéricas** aceptan coma o punto decimal (`29,5` o `29.5`), sin separador de miles.
+
+**2. La revisión.** **Siguiente: revisar** muestra, antes de cargar nada, todo lo que va a quedar mal, con la cantidad y las líneas:
+
+- teléfonos no discables, con el motivo, y las líneas que no van a entrar porque no tienen ninguno discable;
+- valores categóricos sin mapear, por propiedad;
+- valores numéricos ilegibles, por propiedad;
+- columnas ignoradas.
+
+![La revisión antes de confirmar](img/carga-revision.jpg)
+
+Si cambiás algo en el mapeo, la revisión se vuelve a pedir.
+
+**3. Confirmar.** Si la revisión encontró problemas, se puede cargar igual (un código de no respuesta sin mapear es una decisión válida), pero hay que tildar «Revisé lo que va a quedar mal y quiero cargar igual». El resumen de la carga repite las mismas cuentas.
+
+En todos los casos:
+
+- El valor **tal como vino en el archivo** se guarda siempre, mapeado o no.
 - Las líneas con problemas se informan con su número y el resto se carga igual. También se informa cuántos casos tienen un número en la lista de no llamar.
 - Origen **Lista externa**: un agregado que no es parte del diseño. Queda fuera de las tasas del marco y se declara aparte.
 - **Semilla del orden aleatorio**: el orden en que se trabajan los casos sale de la semilla y de la fila del archivo. Si la dejás vacía se genera una; queda registrada en la guía. Con la misma semilla y el mismo archivo, el orden es el mismo: sirve para auditar cómo se trabajó la muestra.
+- Un caso derivado o reemplazo creado desde el puesto hereda las propiedades de guía de su caso origen.
 
-**Cuotas.** Una cuota es **por pregunta** (códigos de respuesta), **por propiedad de la ficha** (ej. segmento = Privado) o **por área**, con un objetivo absoluto o un % del objetivo del estudio. Las de ficha y área evitan que el sistema entregue casos que ya no sirven. Las de pregunta se controlan en cada pantalla durante la entrevista. Los casos derivados cuentan para la cuota.
+Las guías cargadas antes de que existiera el catálogo quedaron con todas sus columnas «solo para la ficha». Eran de prueba: se vuelven a cargar con el mapeo.
+
+**Cuotas.** Una cuota es un nombre, un objetivo (absoluto, o un % del objetivo del estudio) y **qué casos caen en ella**: una condición armada con el mismo armador del editor (ver «Editor de cuestionario»). Puede mirar propiedades de guía, `estrato`, `area` y respuestas, combinadas: «Segmento es Privado», «EDAD entre 18 y 29», «Departamento es Montevideo y CANALES contiene Web». Las completas, incluidos los casos derivados, cuentan para la cuota.
+
+Dónde se controla sale de la condición, y el formulario lo dice:
+
+- **Antes de discar**, si solo mira propiedades de guía, `estrato` o `area`. Cuando se llena, el sistema deja de entregar los casos que la cumplen: nadie llama a quien ya no sirve.
+- **Durante la entrevista**, si mira al menos una respuesta. Cuando está llena, el caso que cae en ella con sus respuestas recibe el aviso **Fuera de cuota**. Se mira recién cuando todas las preguntas que usa tienen respuesta, así una condición con «no es» o «no contiene» no corta a nadie por una pregunta que todavía no se hizo. Una cuota mixta (guía y respuestas) se controla acá: no saca a nadie del pool.
+
+![Nueva cuota: la condición, dónde se controla y la vista previa](img/cuota-vista-previa.jpg)
+
+Mientras armás una cuota que se controla antes de discar, la **vista previa** dice cuántos casos de la muestra cargada caen en ella. Si el objetivo es mayor, avisa «Cuota imposible con la muestra cargada» (se puede guardar igual, por ejemplo si falta cargar otra guía).
+
+La tabla de cuotas muestra cada condición en castellano, dónde se controla y el avance. Las cuotas que existían antes de este cambio se convirtieron solas a su condición: una por área pasó a «Área es alguna de…», una por propiedad a «Propiedad es alguna de…» (con las categorías del catálogo) y una por pregunta a «Pregunta contiene…».
 
 ### Tablero: Operativo y Resumen
 
@@ -272,24 +401,58 @@ El editor produce el mismo documento que ejecuta el puesto. La vista previa usa 
 
 **Estructura.**
 
+**Buscar en la estructura.** Arriba del árbol hay una caja de búsqueda por variable o por texto de la pregunta. No esconde el contexto: quedan las pantallas que tienen alguna coincidencia, enteras y dentro de su bloque, con lo que coincide resaltado y debajo el texto de la pregunta; las demás preguntas de esas pantallas se ven atenuadas. La cuenta dice cuántas preguntas coinciden del total. Elegir una pregunta no borra la búsqueda.
+
+![La estructura filtrada por «edad»](img/editor-filtro.jpg)
+
 - **Bloques**: agrupan pantallas. Un bloque con **Aleatorizar** baraja el orden de sus pantallas.
 - **Pantallas**: un speech y una o más preguntas. Pueden tener reglas de **flujo** (ir a otra pantalla o terminar con una disposición) y **validaciones** que cruzan respuestas.
 - **Preguntas**: simple, múltiple, grilla, texto, número, código, fecha, hora y fórmula. Las opciones pueden ser «otro» (pide especificar), «exclusiva» (como Ns/Nc en una múltiple) o «fija» (no se baraja).
 
-**Condiciones.** «Mostrar solo si» acepta una condición simple (`EDAD >= 18`, `CANALES contiene 1`) o, para lo compuesto, el árbol en JSON:
+**Condiciones.** «Mostrar solo si», las reglas de **flujo** de una pantalla y sus **validaciones** se arman con el mismo **armador**, sin escribir nada. Es el mismo que usan las cuotas.
 
-```json
-{"op": "and", "args": [
-  {"op": ">=", "args": [{"var": "EDAD"}, 18]},
-  {"op": "in", "args": [{"ficha": "segmento"}, "Premium", "Privado"]}
-]}
-```
+![El armador: «EDAD entre 18 y 29» y un grupo O negado](img/armador.jpg)
 
-Operadores: `== != < <= > >= and or not in contiene vacio cantidad si min max redondear concat + - * /`. No se puede escribir JavaScript: el lenguaje es chico a propósito, para que el navegador y el servidor lo evalúen igual.
+- **+ Condición** agrega una fila. El botón de la izquierda abre, con buscador, todo lo que se puede preguntar: las **preguntas** del cuestionario, cada **fila de una grilla** (`G.a`), el texto de un «otro» (`P1.otro`), las **propiedades de guía** activas del catálogo y las columnas `estrato` y `area` del caso. Después se elige el operador y el valor; si es una categoría o una opción, se elige de la lista.
+- Los operadores dependen de lo que elegiste:
 
-**Textos con datos.** En cualquier texto, `{ficha.nombre}` pone un dato de la ficha, `{P1}` el código respondido y `{P1.texto}` la etiqueta de la opción elegida.
+| Qué es | Operadores |
+| --- | --- |
+| Pregunta simple, fila de grilla o propiedad categórica | es, no es, es alguna de, no es ninguna de, está vacía |
+| Número, código, fórmula o propiedad numérica | =, ≠, <, ≤, >, ≥, **entre** (incluye los dos extremos: entre 18 y 29 incluye al de 18 y al de 29), está vacía |
+| Texto, «otro», fecha, hora o propiedad de texto | es, no es, es alguna de, no es ninguna de, está vacía |
+| Pregunta múltiple | contiene (una o varias opciones: alcanza con que tenga alguna), no contiene (ninguna), cantidad elegida (=, <, ≥…), está vacía |
 
-**Guardar y publicar.** **Guardar borrador** valida contra el esquema y guarda sin afectar al campo. **Publicar** crea una versión que ya no se modifica: las entrevistas quedan atadas a ella, y los cambios posteriores abren una versión nueva. También se puede importar y exportar el JSON.
+- **+ Grupo** agrega un grupo dentro del grupo. Cada grupo dice si se tienen que cumplir **todas (Y)** o **alguna (O)**, y se puede **negar (NO)**. Así se arma, por ejemplo, «EDAD entre 18 y 29 **y no** (Segmento es Premium **o** CANALES contiene Web)».
+- Debajo, la condición se lee **en castellano**, como en el ejemplo. Es la forma de revisar que dice lo que querés.
+- **Ver JSON** muestra el árbol que se guarda, para quien lo necesite. **Editar como texto** permite pegarlo o escribirlo; una condición escrita a mano que el armador no sabe dibujar (por ejemplo, con una cuenta adentro) se muestra como JSON de solo lectura y se puede seguir editando como texto.
+- Una condición incompleta (sin pregunta, sin valor) no se aplica: el editor dice qué le falta.
+
+Una propiedad de guía categórica se compara por la **clave** de la categoría (`privado`), que no cambia aunque se corrija la etiqueta. El armador muestra la etiqueta.
+
+**Flujo y validaciones.** En las propiedades de la pantalla, **+ Regla** agrega una regla de flujo: una condición y qué hacer si se cumple, **ir a la pantalla** elegida o **terminar con la disposición** indicada. Las reglas se miran en orden, de arriba abajo (↑ sube una), y se aplica la primera que se cumple. **+ Validación** agrega una condición que tiene que cumplirse para seguir, con el mensaje que ve el encuestador si no se cumple.
+
+Por debajo, las condiciones son un lenguaje chico, en JSON, que evalúan igual el navegador, el servidor y, para las cuotas, la base. No se puede escribir JavaScript.
+
+**Textos con datos.** El speech, el texto de la pregunta, la ayuda, las opciones y las filas de una grilla admiten tres referencias:
+
+| Referencia | Pone |
+| --- | --- |
+| `{guia.ciudad}` | El valor de esa propiedad de guía para el caso. En una categórica, la **etiqueta** de la categoría («Montevideo», no `mvd`). Sin valor, vacío |
+| `{P1}` | El código respondido en P1. En una grilla, `{G.a}` es la respuesta de la fila `a`; con una opción «otro», `{P1.otro}` es lo que se especificó |
+| `{P1.texto}` | La etiqueta de la opción elegida en P1 (solo preguntas simples y múltiples) |
+
+**No las escribas a mano: pegalas.** Al lado de cada uno de esos campos están **+ Propiedad de guía**, que abre el catálogo con buscador, y **+ Respuesta**, que lista las variables del cuestionario con «Código» o «Etiqueta». La referencia se pega donde está el cursor; en las opciones, en la última que tocaste. `{ficha.x}` ya no existe: lo que el cuestionario cita tiene que estar en el catálogo.
+
+![Insertar respuesta: la variable con su código o su etiqueta](img/editor-referencias.jpg)
+
+En la vista previa, cada `{guia.x}` aparece como la etiqueta de la propiedad entre corchetes, por ejemplo «[Nombre]», porque todavía no hay un caso.
+
+**Guardar y publicar.** **Guardar borrador** valida contra el esquema y guarda sin afectar al campo. Además revisa cada llave `{…}` de los textos: que esté bien escrita (sin espacios ni tildes), que la propiedad exista y esté activa en el catálogo, y que la variable esté definida. Si algo falla, **guarda igual** y lista dónde: bloque, pantalla, pregunta y campo.
+
+![Guardar con referencias rotas: el borrador se guarda y la lista dice dónde está cada una](img/editor-referencias-rotas.jpg)
+
+**Publicar** no publica si queda una sola referencia rota. Una versión publicada ya no se modifica: las entrevistas quedan atadas a ella, y los cambios posteriores abren una versión nueva. También se puede importar y exportar el JSON; uno importado se valida igual al guardarlo.
 
 ### Reportes
 
@@ -362,12 +525,18 @@ Grupos: C completas · I interrumpidas no promovidas · R rechazos · NC elegibl
 
 ## Preguntas frecuentes
 
-**¿Por qué no me llega ningún caso?** Puede que estés en pausa, que el estudio ya haya llegado a su objetivo, que todos los casos estén esperando su próximo reintento o que las cuotas de la ficha estén llenas. La supervisión ve el estado de tu puesto en la sala.
+**¿Por qué no me llega ningún caso?** Puede que estés en pausa, que el estudio ya haya llegado a su objetivo, que todos los casos estén esperando su próximo reintento o que las cuotas que se controlan antes de discar estén llenas y los casos que quedan caigan en ellas. La supervisión ve el estado de tu puesto en la sala.
 
 **¿Puedo cambiar una disposición que puse mal?** No desde el puesto: lo registrado es un hecho y no se edita. Avisale a la supervisión, que puede aplicar los estados extendidos (Recall, Retomar, Corregir) o promover una parcial.
 
 **¿Por qué el reporte de hoy dice otra cosa que el de ayer?** Si el estudio sigue abierto, es un reporte parcial y cambia a medida que se resuelven casos. Si pedís el mismo corte en el tiempo, el número es exactamente el mismo.
 
-**¿Qué pasa si se cae mi conexión en medio de una llamada?** El audio se corta y el puesto reconecta solo. El caso sigue asignado a vos: al volver, clasificá el intento.
+**¿Qué pasa si se cae mi conexión en medio de una llamada?** El audio se corta y el puesto reconecta solo. Si volvés antes de 90 segundos, el caso sigue siendo tuyo: clasificá el intento. Si tardás más, la sesión se cierra, la llamada se corta y el caso vuelve a la cola sin contar intento; al volver a entrar ves a qué hora se cerró.
+
+**¿Por qué se cerró mi sesión?** Arriba de la lista de estudios está el motivo: se perdió la conexión (90 segundos sin señal del puesto), no hubo actividad durante 20 minutos, o la cerró la supervisión. Ver «Cuándo se cierra la sesión sin que toques "Salir"».
+
+**¿Por qué «Clasificar» está apagado?** Porque todavía no llamaste. Un intento sin llamada no existe: si se pudiera clasificar, no quedaría registrado en ningún reporte y el caso te volvería enseguida. Llamá, o si el número no sirve, tocá **Devolver a la cola** → **El teléfono no se puede discar**.
+
+**No encuentro un estudio, un puesto o un usuario que sé que está.** Mirá la cuenta del filtro: si dice «3 de 40», hay un filtro puesto (texto o desplegable). Tocá **Limpiar filtro** o recargá la página.
 
 **¿Por qué no puedo entrar a otro estudio?** Porque te quedó una llamada sin clasificar en el estudio anterior. Volvé a ese estudio, clasificá el intento y después cambiá. Así ningún caso queda colgado entre dos estudios.

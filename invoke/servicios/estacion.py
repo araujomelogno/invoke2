@@ -10,10 +10,11 @@ import uuid
 from typing import Any
 
 from .. import db
+from ..config import config
 from ..dominio.cuestionario import COMPLETA, Motor
 from ..dominio.expresiones import ErrorExpresion
 from ..enrutador import ErrorHttp, Usuario
-from . import credenciales, cuestionarios, estudios, muestra
+from . import credenciales, cuestionarios, estudios, muestra, sesiones
 
 ESTADOS_ELEGIBLES = ("disponible", "pausa")
 
@@ -40,7 +41,7 @@ def estudios_disponibles(cur, u: Usuario) -> list[dict]:
         WHERE eu.usuario_uid = %s AND e.estado = 'activo' ORDER BY e.nombre""", (u.uid,))
 
 
-def iniciar_sesion(cur, u: Usuario, estudio_id: int) -> dict:
+def iniciar_sesion(cur, u: Usuario, estudio_id: int, escucha: bool = False) -> dict:
     # El supervisor abre sesión en cualquier estudio activo: su "puesto" es el audio de escucha.
     asignado = db.uno(cur, """SELECT 1 FROM invoke.estudio e
                               WHERE e.id = %s AND e.estado = 'activo'
@@ -55,11 +56,13 @@ def iniciar_sesion(cur, u: Usuario, estudio_id: int) -> dict:
     if pendiente and pendiente["estudio_id"] != estudio_id and pendiente["estado"] == "en_llamada":
         raise ErrorHttp(409, f"tenés el caso {pendiente['caso_id']} de {pendiente['codigo']} sin clasificar: "
                              "volvé a ese estudio y clasificalo antes de cambiar")
-    actual = _estado(cur, pid)
-    if actual["estado"] != "desconectado":
-        _cerrar(cur, pid, actual, motivo="nueva_sesion")
+    sesiones.cerrar(cur, pid, "nueva_sesion")
     sesion = str(uuid.uuid4())
-    db.evento(cur, "sesion_iniciada", estudio_id=estudio_id, participante_id=pid, datos={"sesion_id": sesion})
+    datos = {"sesion_id": sesion}
+    if escucha and u.tiene("supervisor", "administrador"):
+        # C16: la sesión de escucha de la consola no se cierra por inactividad (sí sin latido).
+        datos["escucha"] = True
+    db.evento(cur, "sesion_iniciada", estudio_id=estudio_id, participante_id=pid, datos=datos)
     est = estudios.obtener(cur, estudio_id)
     cq = cuestionarios.vigente(cur, estudio_id)
     return {
@@ -104,15 +107,26 @@ def caso_actual(cur, u: Usuario) -> dict | None:
     return muestra.ficha_caso(cur, fila["caso_id"]) if fila else None
 
 
-def saltar_caso(cur, u: Usuario, caso_id: int, motivo: str) -> None:
-    """Devuelve a la cola un caso asignado que todavía no se llamó (preview)."""
+NO_DISCABLE = "telefono_no_discable"
+
+
+def saltar_caso(cur, u: Usuario, caso_id: int, motivo: str, detalle: str = "") -> None:
+    """Devuelve a la cola un caso asignado que todavía no se llamó (preview).
+
+    Con motivo «teléfono no discable» (C11) no es un salteo común: la base empuja
+    `disponible_desde` unas horas y el caso queda en la lista de la coordinación
+    (migración 0017). No es un intento y no cuenta como tal.
+    """
     pid = _participante(cur, u)
     ce = db.uno(cur, "SELECT * FROM invoke.caso_estado WHERE caso_id = %s", (caso_id,))
     if not ce or ce["asignado_a"] != pid:
         raise ErrorHttp(409, "ese caso no está asignado a vos")
     if ce["estado"] == "en_llamada":
         raise ErrorHttp(409, "el caso ya tiene una llamada: clasificalo")
-    db.evento(cur, "caso_liberado", caso_id=caso_id, participante_id=pid, datos={"motivo": motivo or "saltado"})
+    datos = {"motivo": (motivo or "").strip() or "saltado"}
+    if (detalle or "").strip():
+        datos["detalle"] = detalle.strip()
+    db.evento(cur, "caso_liberado", caso_id=caso_id, participante_id=pid, datos=datos)
 
 
 # ─────────────────────────────── discado ───────────────────────────────
@@ -287,8 +301,8 @@ def evaluar_cuotas(cur, u: Usuario, caso_id: int, respuestas: dict) -> list[dict
     from . import cuotas
 
     _exigir_caso_propio(cur, _participante(cur, u), caso_id)
-    combinadas = respuestas_vigentes(cur, caso_id) | respuestas
-    return cuotas.evaluar(cur, caso_id, combinadas)
+    # La base suma las respuestas vigentes a las en curso (0019).
+    return cuotas.evaluar(cur, caso_id, respuestas)
 
 
 def finalizar(cur, u: Usuario, datos: dict) -> dict:
@@ -296,20 +310,24 @@ def finalizar(cur, u: Usuario, datos: dict) -> dict:
     pid = _participante(cur, u)
     caso_id = int(datos["caso_id"])
     llamada_id = datos.get("llamada_id")
+    # Una disposición de teléfono es el resultado de una llamada: sin llamada no hay
+    # intento, y sin intento no hay nada que clasificar (C11). Antes esto se salteaba el
+    # registro en silencio y liberaba el caso intacto, que volvía a entregarse enseguida.
+    if not llamada_id:
+        raise ErrorHttp(400, "no se puede clasificar un intento sin llamada: devolvé el caso a la cola")
     _exigir_caso_propio(cur, pid, caso_id, llamada_id)
     disp_tel = datos.get("disposicion_telefono")
     disp_enc = datos.get("disposicion_encuesta")
 
-    if llamada_id:
-        ya = db.uno(cur, "SELECT (datos ->> 'codigo')::int AS c FROM invoke.evento WHERE llamada_id = %s AND tipo = 'disposicion_telefono'",
-                    (llamada_id,))
-        if ya is None:
-            if disp_tel is None:
-                raise ErrorHttp(400, "falta la disposición de teléfono")
-            db.evento(cur, "disposicion_telefono", caso_id=caso_id, llamada_id=llamada_id, participante_id=pid,
-                      datos={"codigo": int(disp_tel), "automatica": False})
-        else:
-            disp_tel = ya["c"]
+    ya = db.uno(cur, "SELECT (datos ->> 'codigo')::int AS c FROM invoke.evento WHERE llamada_id = %s AND tipo = 'disposicion_telefono'",
+                (llamada_id,))
+    if ya is None and disp_tel is None:
+        raise ErrorHttp(400, "falta la disposición de teléfono")
+    if ya is None:
+        db.evento(cur, "disposicion_telefono", caso_id=caso_id, llamada_id=llamada_id, participante_id=pid,
+                  datos={"codigo": int(disp_tel), "automatica": False})
+    else:
+        disp_tel = ya["c"]
 
     if disp_enc is not None:
         disp_enc = int(disp_enc)
@@ -328,7 +346,8 @@ def finalizar(cur, u: Usuario, datos: dict) -> dict:
     elif disp_tel == 4:
         raise ErrorHttp(400, "si contestó, la encuesta necesita su disposición")
 
-    # Si el caso quedó asignado sin acción pendiente, se libera.
+    # Si el caso quedó asignado sin acción pendiente, se libera. Con la guardia de arriba solo
+    # se llega acá con el intento registrado, que es cuando corresponde liberar.
     ce = db.uno(cur, "SELECT estado, asignado_a FROM invoke.caso_estado WHERE caso_id = %s", (caso_id,))
     if ce["asignado_a"] == pid and disp_tel != 4:
         db.evento(cur, "caso_liberado", caso_id=caso_id, participante_id=pid, datos={"motivo": "clasificado"})
@@ -341,12 +360,13 @@ def finalizar(cur, u: Usuario, datos: dict) -> dict:
 
 def _validar_completa(cur, caso_id: int) -> None:
     """El servidor no confía en el navegador: rehace el recorrido con el motor Python."""
-    c = db.uno(cur, """SELECT c.id, c.propiedades, q.definicion FROM invoke.caso c
+    c = db.uno(cur, """SELECT c.id, c.estrato, c.area, q.definicion FROM invoke.caso c
                        JOIN invoke.cuestionario_vigente q ON q.estudio_id = c.estudio_id WHERE c.id = %s""", (caso_id,))
     if not c:
         raise ErrorHttp(409, "el estudio no tiene cuestionario publicado")
+    guia, guia_textos = muestra.guia_del_caso(muestra.propiedades_del_caso(cur, caso_id), c)
     try:
-        res = Motor(c["definicion"], c["propiedades"], caso_id).recorrer(respuestas_vigentes(cur, caso_id))
+        res = Motor(c["definicion"], guia, caso_id, guia_textos).recorrer(respuestas_vigentes(cur, caso_id))
     except ErrorExpresion as e:
         raise ErrorHttp(422, f"el cuestionario tiene una expresión inválida: {e}") from e
     if res["errores"]:
@@ -373,16 +393,13 @@ def prueba_audio(cur, u: Usuario, resultado: dict) -> None:
 
 
 def cerrar_sesion(cur, u: Usuario) -> None:
-    pid = _participante(cur, u)
-    _cerrar(cur, pid, _estado(cur, pid), motivo="cierre")
+    sesiones.cerrar(cur, _participante(cur, u), "cierre")
 
 
-def _cerrar(cur, pid: int, pe: dict, motivo: str) -> None:
-    caso = db.uno(cur, "SELECT caso_id, estado FROM invoke.caso_estado WHERE asignado_a = %s", (pid,))
-    if caso and caso["estado"] == "asignado":
-        db.evento(cur, "caso_liberado", caso_id=caso["caso_id"], participante_id=pid, datos={"motivo": motivo})
-    if pe.get("canal_audio"):
-        cur.execute("""INSERT INTO invoke.comando_telefonia (tipo, participante_id, datos) VALUES ('colgar', %s, %s)""",
-                    (pid, db.Jsonb({"canal": pe["canal_audio"]})))
-    db.evento(cur, "sesion_finalizada", estudio_id=pe.get("estudio_id"), participante_id=pid,
-              datos={"sesion_id": str(pe["sesion_id"]) if pe.get("sesion_id") else None, "motivo": motivo})
+def ultimo_cierre(cur, u: Usuario) -> dict:
+    """C16: si la última sesión la cerró otro (la supervisión, la conexión, la inactividad), por qué y cuándo."""
+    c = sesiones.ultimo_cierre(cur, _participante(cur, u))
+    if c:
+        # El umbral de inactividad es de la configuración: el texto del puesto no lo inventa.
+        c = {**c, "inactividad_min": round(config().sesion_inactividad_s / 60)}
+    return {"cierre": c}

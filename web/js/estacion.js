@@ -9,9 +9,10 @@
  *   preview  pide el caso y el sistema disca
  *   power / predictivo   el caso llega por la sala cuando alguien atiende
  */
-import { $, $$, api, conectarSala, duracion, esc, exigir, fechaHora, modal, salir, toast } from './comun.js';
+import { $, $$, api, conectarSala, crearFiltro, duracion, esc, exigir, fechaHora, hora, modal, salir, toast } from './comun.js';
 import { Motor, COMPLETA, FUERA_DE_CUOTA } from './motor.js';
 import { vigilar } from './calidad.js';
+import { NO_ATENDIO, NO_DISCABLE, SIN_LLAMADA, cuerpoSalteo, puedeClasificar, textoCierre, tipoDeCierre } from './estacion-reglas.js';
 
 /** @type {any} */
 const S = {
@@ -33,23 +34,35 @@ pintarEstado();
 await elegirEstudio();
 
 async function elegirEstudio() {
-  const estudios = await api('GET', '/api/estacion/estudios');
-  main().innerHTML = `<div class="ficha-wrap" style="max-width:720px">
+  const [estudios, { cierre }] = await Promise.all([api('GET', '/api/estacion/estudios'), api('GET', '/api/estacion/ultimo-cierre')]);
+  // C16: si la sesión anterior la cerró otro (la supervisión, la conexión, la inactividad), se dice por qué y cuándo.
+  const aviso = cierre ? `<div class="alert alert-warn" id="aviso-cierre">${esc(textoCierre(cierre, hora(cierre.cerrada_en)))}</div>` : '';
+  main().innerHTML = `<div class="ficha-wrap" style="max-width:720px">${aviso}
     <div class="clock-hero"><div class="accent-bar"></div>
       <div class="greet">Hola, ${esc(S.yo.nombre.split(' ')[0])}</div>
       <div class="today-date">¿En qué estudio trabajás hoy?</div>
       <p class="ficha-note">Antes de empezar se hace una prueba de audio de unos segundos.</p>
-      <div class="mt" id="lista-estudios"></div>
+      <div class="mt" id="barra-estudios"></div><div class="mt" id="lista-estudios"></div>
     </div></div>`;
   const lista = $('#lista-estudios');
   if (!estudios.length) {
     lista.innerHTML = '<div class="empty-state"><span class="ei">📭</span>No tenés estudios activos asignados. Avisale a la coordinación.</div>';
     return;
   }
-  lista.innerHTML = estudios.map((/** @type {any} */ e) => `<button class="opcion-grande" data-id="${e.id}">
+  // C15: la lista crece con cada estudio al que lo asignan; la coordinación no siempre lo saca.
+  const modos = [...new Set(estudios.map((/** @type {any} */ e) => String(e.modo_discado)))];
+  const f = crearFiltro({ id: 'puesto-estudios', placeholder: 'Buscar por código, nombre o cliente', buscarEn: (e) => [e.codigo, e.nombre, e.cliente],
+    desplegables: modos.length > 1 ? [{ clave: 'modo', etiqueta: 'Modo', valor: (e) => e.modo_discado, opciones: modos.map((m) => /** @type {[string, string]} */ ([m, m])) }] : [],
+    alCambiar: () => opciones() });
+  $('#barra-estudios').innerHTML = f.barra();
+  const opciones = () => {
+    const vis = f.aplicar(estudios);
+    lista.innerHTML = !vis.length ? f.vacio() : vis.map((/** @type {any} */ e) => `<button class="opcion-grande" data-id="${e.id}">
       <b>${esc(e.nombre)} <span class="badge badge-modo" style="margin-left:.4rem">${esc(e.modo_discado)}</span></b>
       <span>${esc(e.codigo)}${e.cliente ? ' · ' + esc(e.cliente) : ''}</span></button>`).join('');
-  $$('[data-id]', lista).forEach((b) => { b.onclick = () => pruebaAudio(Number(b.dataset.id)); });
+    $$('[data-id]', lista).forEach((b) => { b.onclick = () => pruebaAudio(Number(b.dataset.id)); });
+  };
+  opciones();
 }
 
 /** @param {number} estudioId */
@@ -100,7 +113,13 @@ async function abrirTurno(estudioId, prueba) {
   S.catalogo = S.sesion.catalogo;
   S.cuestionario = S.sesion.cuestionario;
   $('#tb-estudio').innerHTML = `${esc(S.sesion.estudio.nombre)} <span class="badge badge-modo">${esc(S.modo)}</span>`;
-  S.sala = conectarSala({ rol: 'encuestador' }, alMensajeSala);
+  let reconexion = false;
+  S.sala = conectarSala({ rol: 'encuestador' }, alMensajeSala, (vivo) => {
+    // Una conexión que vuelve después de un corte largo puede encontrar la sesión ya cerrada por
+    // falta de latido: el aviso de ese cierre no llegó, así que se pregunta.
+    if (vivo && reconexion) revisarCierre();
+    if (vivo) reconexion = true;
+  }, { latido: true });
   S.estado = 'pausa';
   pintarEstado();
   pintarPuesto();
@@ -114,7 +133,10 @@ async function conectarAudio() {
   const { Telefono } = await import('./telefono.js');
   S.telefono = new Telefono(S.sesion.sip, S.sesion.ice, /** @type {HTMLAudioElement} */ ($('#audio-remoto')), {
     alConectar: () => pintarAudio(true),
-    alCaer: () => { pintarAudio(false); toast('Se cortó el audio del puesto. Reconectando…', 'err'); setTimeout(reconectarAudio, 2000); },
+    alCaer: () => {
+      if (!S.sesion) return; // el cierre de la sesión cuelga la pata de audio
+      pintarAudio(false); toast('Se cortó el audio del puesto. Reconectando…', 'err'); setTimeout(reconectarAudio, 2000);
+    },
   });
   try {
     await Promise.race([S.telefono.conectar(), new Promise((_, no) => setTimeout(() => no(new Error('tiempo agotado')), 10000))]);
@@ -148,8 +170,42 @@ function pintarEstado() {
 async function terminarTurno() {
   if (!S.sesion) return;
   try { await api('DELETE', '/api/estacion/sesion'); } catch { /* ya cerrada */ }
+  await soltarPuesto();
+}
+
+/** Deja el puesto sin sesión: sin sala, sin audio, sin caso. */
+async function soltarPuesto() {
+  S.sesion = null;
   S.sala?.cerrar();
-  await S.telefono?.desconectar();
+  S.sala = null;
+  const tel = S.telefono;
+  S.telefono = null;
+  await tel?.desconectar().catch(() => { /* ya colgada */ });
+  Object.assign(S, { caso: null, llamada: null, conectada: false, respuestas: {}, historial: [], fin: null, estado: 'desconectado' });
+  $('#tb-estudio').textContent = '';
+  pintarAudio(false);
+  pintarEstado();
+}
+
+/**
+ * C16: la sesión de este puesto la cerró otro. Con la supervisión se avisa en el momento; en todos
+ * los casos la elección de estudio muestra el motivo y la hora.
+ * @param {any} datos
+ */
+async function sesionCerrada(datos) {
+  const tipo = tipoDeCierre(datos?.motivo);
+  if (tipo === 'propio' || !S.sesion) return;
+  await soltarPuesto();
+  if (tipo === 'otra') toast('Abriste el puesto en otra pestaña o dispositivo: esta dejó de trabajar.', 'err');
+  else if (datos.motivo === 'supervisor') toast('La supervisión cerró tu sesión.', 'err');
+  await elegirEstudio(); // con el motivo y la hora arriba
+}
+
+/** Al reconectar la sala: ¿la sesión se cerró mientras no había conexión? */
+async function revisarCierre() {
+  if (!S.sesion) return;
+  const { cierre } = await api('GET', '/api/estacion/ultimo-cierre').catch(() => ({ cierre: null }));
+  if (cierre) await sesionCerrada({ motivo: cierre.motivo });
 }
 
 // ───────────────────────────── sala ─────────────────────────────
@@ -162,6 +218,8 @@ async function alMensajeSala(m) {
       S.conectada = true;
       S.llamada = m.llamada_id;
       S.llamadaDesde = Date.now();
+      // C16: si no hay interacción en 15 s el puesto pasa a pausa; la primera se informa ya.
+      S.sala?.urgente();
       S.estado = 'en_llamada';
       if (m.caso && (!S.caso || S.caso.id !== m.caso.id)) await mostrarCaso(m.caso, true);
       else { pintarLlamada(); iniciarEntrevista(); }
@@ -189,6 +247,17 @@ async function alMensajeSala(m) {
       break;
     case 'escucha_iniciada':
       break; // el encuestador no se entera de la escucha
+    case 'sesion_finalizada':
+      // Solo la de esta pestaña: una sesión nueva en otra cierra la anterior con «nueva_sesion».
+      if (S.sesion && m.datos?.sesion_id === S.sesion.sesion_id) await sesionCerrada(m.datos);
+      break;
+    case 'estado_participante':
+      if (m.datos?.motivo === 'no_atendio') {
+        S.estado = 'pausa';
+        pintarEstado();
+        toast(NO_ATENDIO, 'err');
+      }
+      break;
     default:
       break;
   }
@@ -282,7 +351,7 @@ async function mostrarCaso(caso, conectada = false) {
   S.ultimoCaso = caso.id;
   S.fin = null;
   S.respuestas = await api('GET', `/api/estacion/casos/${caso.id}/respuestas`);
-  S.motor = new Motor(S.cuestionario.definicion, caso.propiedades || {}, caso.id);
+  S.motor = new Motor(S.cuestionario.definicion, caso.guia || {}, caso.id, caso.guia_textos || {});
   S.historial = [];
   pintarFicha();
   pintarLlamada();
@@ -296,6 +365,7 @@ function pintarFicha() {
   const props = Object.entries(c.propiedades || {});
   $('#ficha-origen').innerHTML = c.origen !== 'marco' ? `<span class="badge badge-warn">${esc(c.origen)}</span>` : '';
   $('#ficha').innerHTML = `<dl>${c.identificador ? `<dt>Id</dt><dd>${esc(c.identificador)}</dd>` : ''}
+      ${(c.propiedades_guia || []).map((/** @type {any} */ p) => `<dt>${esc(p.etiqueta)}</dt><dd>${esc(p.valor)}</dd>`).join('')}
       ${props.map(([k, v]) => `<dt>${esc(k)}</dt><dd>${esc(v)}</dd>`).join('')}
       ${c.estrato ? `<dt>Estrato</dt><dd>${esc(c.estrato)}</dd>` : ''}
       <dt>Intentos</dt><dd>${c.intentos}</dd>
@@ -314,16 +384,41 @@ function pintarPrevia() {
   $('#entrevista').innerHTML = `<div class="card-header"><span class="card-header-title">Caso ${esc(S.caso.identificador || S.caso.id)}</span>
       <button class="btn btn-outline btn-sm" id="saltar">Devolver a la cola</button></div>
     <div class="card-body"><div class="speech">${esc(S.motor.texto(S.cuestionario.definicion.presentacion?.texto, S.respuestas)) || 'Revisá la ficha y llamá.'}</div>
-    ${S.cuestionario.definicion.presentacion?.ayuda ? `<div class="ayuda">${esc(S.cuestionario.definicion.presentacion.ayuda)}</div>` : ''}
+    ${S.cuestionario.definicion.presentacion?.ayuda ? `<div class="ayuda">${esc(S.motor.texto(S.cuestionario.definicion.presentacion.ayuda, S.respuestas))}</div>` : ''}
     <p class="muted small mt">Cuando atiendan, tocá «Empezar encuesta». Si no corresponde encuestar, clasificá el intento.</p>
-    <div class="row mt"><button class="btn btn-orange" id="empezar">Empezar encuesta</button><button class="btn btn-outline" id="clasificar">Clasificar</button></div></div>`;
-  $('#saltar').onclick = async () => {
-    const motivo = prompt('¿Por qué lo devolvés a la cola?') || '';
-    try { await api('POST', `/api/estacion/casos/${S.caso.id}/saltar`, { motivo }); await siguienteOEsperar(); }
-    catch (e) { toast(/** @type {any} */ (e).message, 'err'); }
-  };
+    <div class="row mt"><button class="btn btn-orange" id="empezar">Empezar encuesta</button><button class="btn btn-outline" id="clasificar">Clasificar</button></div>
+    <div class="field-hint hidden" id="sin-llamada">${esc(SIN_LLAMADA)}</div></div>`;
+  // «Devolver a la cola» queda siempre habilitado: es la única salida sin llamada (C11).
+  $('#saltar').onclick = devolverALaCola;
   $('#empezar').onclick = iniciarEntrevista;
   $('#clasificar').onclick = () => clasificar();
+  habilitarClasificar();
+}
+
+/** C11: sin llamada no hay intento que clasificar ni entrevista que empezar. */
+function habilitarClasificar() {
+  const ok = puedeClasificar(S.llamada);
+  for (const id of ['#clasificar', '#empezar']) { const b = $(id); if (b) b.disabled = !ok; }
+  $('#sin-llamada')?.classList.toggle('hidden', ok);
+}
+
+async function devolverALaCola() {
+  const r = await modal({
+    titulo: 'Devolver a la cola', ancho: 520,
+    cuerpo: `<div class="form-group"><label class="check-inline"><input type="radio" name="por" value="nd" /> El teléfono no se puede discar</label>
+        <div class="field-hint">Mal cargado o de otro país. El caso no vuelve a salir por unas horas y queda en la lista de la coordinación para que corrijan el número. No cuenta como intento.</div></div>
+      <div class="form-group"><label class="check-inline"><input type="radio" name="por" value="otro" checked /> Otro motivo</label></div>
+      <div class="form-group"><label>Contá brevemente por qué</label><textarea class="finput" id="sal-texto"></textarea></div>`,
+    pie: '<button class="btn btn-orange" data-ok>Devolver</button>',
+  }, (caja, cerrar) => {
+    $('[data-ok]', caja).onclick = () => cerrar(cuerpoSalteo($('input[name="por"]:checked', caja).value === 'nd', $('#sal-texto', caja).value));
+  });
+  if (!r) return;
+  try {
+    await api('POST', `/api/estacion/casos/${S.caso.id}/saltar`, r);
+    if (r.motivo === NO_DISCABLE) toast('Caso devuelto: queda para que la coordinación corrija el teléfono.', 'ok');
+    await siguienteOEsperar();
+  } catch (e) { toast(/** @type {any} */ (e).message, 'err'); }
 }
 
 // ───────────────────────────── llamada ─────────────────────────────
@@ -352,6 +447,7 @@ function pintarLlamada(terminada = false) {
     S.pausaAlTerminar = !S.pausaAlTerminar;
     toast(S.pausaAlTerminar ? 'Quedás en pausa al clasificar este caso.' : 'Seguís disponible al terminar.');
   };
+  habilitarClasificar();
   clearInterval(S.reloj);
   if (en) S.reloj = setInterval(() => { const t = $('#cb-timer'); if (t) t.textContent = duracion((Date.now() - S.llamadaDesde) / 1000); }, 500);
 }
@@ -466,7 +562,7 @@ function mostrarPantalla(pid) {
     <div class="progreso"><div style="width:${Math.round(((idx + 1) / m.secuencia.length) * 100)}%"></div></div>
     <div class="card-body">
       ${p.texto ? `<div class="speech">${esc(m.texto(p.texto, S.respuestas))}</div>` : ''}
-      ${p.ayuda ? `<div class="ayuda">${esc(p.ayuda)}</div>` : ''}
+      ${p.ayuda ? `<div class="ayuda">${esc(m.texto(p.ayuda, S.respuestas))}</div>` : ''}
       <div id="preguntas">${preguntas.map((/** @type {any} */ q) => pregunta(q)).join('')}</div>
       <div id="err-pantalla"></div>
       <div class="row between mt">
@@ -502,7 +598,7 @@ function pregunta(q) {
   const m = S.motor;
   const r = S.respuestas;
   const v = r[q.id];
-  const cab = `<div class="q-id">${esc(q.id)}</div><div class="q-texto">${esc(m.texto(q.texto, r))}</div>${q.ayuda ? `<div class="ayuda">${esc(q.ayuda)}</div>` : ''}`;
+  const cab = `<div class="q-id">${esc(q.id)}</div><div class="q-texto">${esc(m.texto(q.texto, r))}</div>${q.ayuda ? `<div class="ayuda">${esc(m.texto(q.ayuda, r))}</div>` : ''}`;
   let cuerpo = '';
   if (q.tipo === 'simple' || q.tipo === 'multiple') {
     const tipo = q.tipo === 'simple' ? 'radio' : 'checkbox';

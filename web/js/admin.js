@@ -1,10 +1,14 @@
 // @ts-check
 /**
  * Administración: estudios (modo de discado y sus parámetros, reintentos,
- * franjas, fuera de marco), muestra, cuotas, encuestadores, reportes del
- * piloto, exportación y usuarios.
+ * franjas, fuera de marco), muestra (carga de guía con mapeo de columnas),
+ * cuotas, encuestadores, reportes del piloto, exportación, usuarios y el
+ * catálogo de propiedades de guía.
  */
-import { $, $$, api, barraLateral, descargar, encabezado, esc, exigir, fechaHora, modal, salir, toast } from './comun.js';
+import { $, $$, api, barraLateral, crearFiltro, descargar, encabezado, esc, exigir, fechaHora, modal, salir, toast } from './comun.js';
+import { CLAVE_VALIDA, claveSugerida, destinoDe, hayProblemas, mapeoInicial, opcionDe, valoresPropuestos } from './guia-mapeo.js';
+import { montarArmador } from './armador.js';
+import { desdeArbol, leer, operandos } from './condiciones.js';
 
 /** @type {any} */
 const S = { yo: null, vista: 'estudios', estudio: null };
@@ -22,16 +26,21 @@ function pintar() {
       { id: 'reportes', icono: '📊', texto: 'Reportes', seccion: 'Resultados' },
       { id: 'exportar', icono: '⬇️', texto: 'Exportar' },
     ] : []),
-    ...(ADMIN ? [{ id: 'usuarios', icono: '👥', texto: 'Usuarios', seccion: 'Casa' }] : []),
+    { id: 'propiedades', icono: '🏷️', texto: 'Propiedades de guía', seccion: 'Casa' },
+    ...(ADMIN ? [{ id: 'usuarios', icono: '👥', texto: 'Usuarios' }] : []),
   ];
   $('#app').innerHTML = barraLateral(S.yo, items, S.vista) + '<main class="main" id="main"></main>';
   $$('[data-nav]').forEach((b) => { b.onclick = () => { S.vista = b.dataset.nav; pintar(); }; });
   $('#salir').onclick = salir;
-  const f = /** @type {Record<string, () => Promise<void>>} */ ({ estudios, parametros, muestra, cuotas, reportes, exportar, usuarios })[S.vista];
+  const f = /** @type {Record<string, () => Promise<void>>} */ ({ estudios, parametros, muestra, cuotas, reportes, exportar, usuarios, propiedades })[S.vista];
   f().catch((e) => { $('#main').innerHTML += `<div class="alert alert-error">${esc(e.message)}</div>`; });
 }
 
 const nombreEstudio = () => S.estudio ? `${S.estudio.codigo} · ${S.estudio.nombre}` : '';
+/** @type {[string, string][]} */
+const ESTADOS_ESTUDIO = [['activo', 'activo'], ['borrador', 'borrador'], ['pausado', 'pausado'], ['cerrado', 'cerrado']];
+/** @type {[string, string][]} */
+const MODOS = [['preview', 'preview'], ['manual', 'manual'], ['power', 'power'], ['predictivo', 'predictivo']];
 /** @param {string} estado */
 const badgeEstado = (estado) => `<span class="est est-${{ activo: 'completa', borrador: 'no_correspondia', pausado: 'sin_salida', cerrado: 'inactivo' }[estado] || 'inactivo'}">${esc(estado)}</span>`;
 
@@ -39,18 +48,27 @@ const badgeEstado = (estado) => `<span class="est est-${{ activo: 'completa', bo
 
 async function estudios() {
   const lista = await api('GET', '/api/estudios');
+  const f = crearFiltro({ id: 'admin-estudios', placeholder: 'Buscar por código, nombre o cliente', buscarEn: (e) => [e.codigo, e.nombre, e.cliente],
+    desplegables: [{ clave: 'estado', etiqueta: 'Estado', valor: (e) => e.estado, opciones: ESTADOS_ESTUDIO },
+      { clave: 'modo', etiqueta: 'Modo', valor: (e) => e.modo_discado, opciones: MODOS }],
+    alCambiar: () => filas() });
   $('#main').innerHTML = encabezado('Estudios', '', 'Elegí un estudio para configurarlo, cargar muestra o ver sus reportes.') +
-    `<div class="card"><div class="card-body tight"><div class="table-wrap"><table><thead><tr><th>Código</th><th>Nombre</th><th>Estado</th><th>Modo</th><th>Casos</th><th>Completas</th><th>Marco</th><th></th></tr></thead><tbody>
-    ${lista.map((/** @type {any} */ e) => `<tr><td class="td-strong">${esc(e.codigo)}</td><td>${esc(e.nombre)}${e.es_estudio ? '' : ' <span class="badge badge-user">prueba</span>'}</td>
+    `<div class="card"><div class="card-header">${f.barra()}</div><div class="card-body tight"><div class="table-wrap"><table><thead><tr><th>Código</th><th>Nombre</th><th>Estado</th><th>Modo</th><th>Casos</th><th>Completas</th><th>Marco</th><th></th></tr></thead>
+    <tbody id="t-estudios"></tbody></table></div></div></div>`;
+  function filas() {
+    const vis = f.aplicar(lista);
+    $('#t-estudios').innerHTML = !lista.length ? '<tr><td colspan="8" class="empty-state">Todavía no hay estudios.</td></tr>' : !vis.length ? f.vacio(8)
+      : vis.map((/** @type {any} */ e) => `<tr><td class="td-strong">${esc(e.codigo)}</td><td>${esc(e.nombre)}${e.es_estudio ? '' : ' <span class="badge badge-user">prueba</span>'}${e.cliente ? `<div class="small muted">${esc(e.cliente)}</div>` : ''}</td>
       <td>${badgeEstado(e.estado)}</td><td><span class="badge badge-modo">${esc(e.modo_discado)}</span></td><td>${e.casos}</td>
       <td>${e.completas}${e.objetivo_completas ? ` / ${e.objetivo_completas}` : ''}</td><td class="td-muted">${esc(e.tipo_marco)}</td>
-      <td><button class="btn btn-outline btn-sm" data-abrir="${e.id}">Abrir</button></td></tr>`).join('') || '<tr><td colspan="8" class="empty-state">Todavía no hay estudios.</td></tr>'}
-    </tbody></table></div></div></div>`;
+      <td><button class="btn btn-outline btn-sm" data-abrir="${e.id}">Abrir</button></td></tr>`).join('');
+    $$('[data-abrir]').forEach((b) => { b.onclick = async () => { S.estudio = await api('GET', `/api/estudios/${b.dataset.abrir}`); S.vista = 'parametros'; pintar(); }; });
+  }
+  filas();
   if (ADMIN) {
     $('#ph-acciones').innerHTML = '<button class="btn btn-orange" id="nuevo">Nuevo estudio</button>';
     $('#nuevo').onclick = nuevoEstudio;
   }
-  $$('[data-abrir]').forEach((b) => { b.onclick = async () => { S.estudio = await api('GET', `/api/estudios/${b.dataset.abrir}`); S.vista = 'parametros'; pintar(); }; });
 }
 
 async function nuevoEstudio() {
@@ -85,6 +103,16 @@ async function parametros() {
   const e = S.estudio = await api('GET', `/api/estudios/${S.estudio.id}`);
   const usuarios = ADMIN ? await api('GET', '/api/usuarios') : [];
   const asignados = new Set(e.encuestadores.map((/** @type {any} */ u) => u.uid));
+  const encuestadores = usuarios.filter((/** @type {any} */ u) => u.roles.includes('encuestador'));
+  // Lo asignado es lo tildado ahora, no lo guardado: el filtro mira la casilla.
+  const tildado = (/** @type {any} */ u) => !!$(`[data-uid="${CSS.escape(u.uid)}"]`)?.checked;
+  const fEnc = crearFiltro({ id: 'admin-encuestadores', placeholder: 'Buscar encuestador', buscarEn: (u) => [u.nombre, u.email],
+    desplegables: [{ clave: 'asignado', etiqueta: 'Asignación', valor: (u) => (tildado(u) ? 'si' : 'no'), opciones: [['si', 'asignados'], ['no', 'sin asignar']] }],
+    alCambiar: () => {
+      const vis = new Set(fEnc.aplicar(encuestadores).map((/** @type {any} */ u) => u.uid));
+      $$('[data-pick]').forEach((l) => { l.hidden = !vis.has(l.dataset.pick); });
+      $('#enc-vacio').innerHTML = encuestadores.length && !vis.size ? fEnc.vacio() : '';
+    } });
   $('#main').innerHTML = encabezado(e.nombre, '', `${e.codigo} · creado ${fechaHora(e.creado_en)} · diccionario v${e.version_diccionario} · fórmulas v${e.version_formulas}`) +
     `<div class="grid-2">
       <div class="card"><div class="card-header"><span class="card-header-title">Discado</span></div><div class="card-body">
@@ -120,7 +148,8 @@ async function parametros() {
         <div class="card-body" id="franjas">${e.franjas.map((/** @type {any} */ f) => filaFranja(f)).join('')}</div></div>
     </div>
     ${ADMIN ? `<div class="card mt"><div class="card-header"><span class="card-header-title">Encuestadores asignados</span></div><div class="card-body">
-      <div class="pick-list">${usuarios.filter((/** @type {any} */ u) => u.roles.includes('encuestador')).map((/** @type {any} */ u) => `<label class="pick">
+      ${encuestadores.length ? fEnc.barra() : ''}<div id="enc-vacio"></div>
+      <div class="pick-list">${encuestadores.map((/** @type {any} */ u) => `<label class="pick" data-pick="${esc(u.uid)}">
         <input type="checkbox" data-uid="${esc(u.uid)}" ${asignados.has(u.uid) ? 'checked' : ''} /><div class="pick-avatar">${esc(u.nombre[0])}</div>
         <div><div class="pick-name">${esc(u.nombre)}</div><div class="pick-email">${esc(u.email)}</div></div></label>`).join('') || '<div class="empty-state">No hay encuestadores dados de alta.</div>'}</div>
       <button class="btn btn-outline btn-sm mt" id="guardar-enc">Guardar asignación</button></div></div>` : ''}`;
@@ -130,6 +159,9 @@ async function parametros() {
     $$('[data-estado]').forEach((b) => { b.onclick = () => guardarParametros({ estado: b.dataset.estado }); });
     $('#guardar').onclick = () => guardarParametros(leerParametros());
     $('#franja-mas').onclick = () => $('#franjas').insertAdjacentHTML('beforeend', filaFranja({ nombre: '', desde: '', hasta: '' }));
+    // El filtro que quedó de antes se aplica al abrir; al tildar no se vuelve a filtrar, para que
+    // la casilla no desaparezca bajo el cursor.
+    fEnc.refrescar();
     $('#guardar-enc').onclick = async () => {
       await api('PUT', `/api/estudios/${e.id}/encuestadores`, { uids: $$('[data-uid]').filter((x) => x.checked).map((x) => x.dataset.uid) });
       toast('Asignación guardada.', 'ok');
@@ -161,22 +193,32 @@ function leerParametros() {
 
 /** @param {any} d */
 async function guardarParametros(d) {
-  try { S.estudio = await api('PATCH', `/api/estudios/${S.estudio.id}`, d); toast('Estudio actualizado.', 'ok'); parametros(); }
-  catch (e) { toast(/** @type {any} */ (e).message, 'err'); }
+  try {
+    S.estudio = await api('PATCH', `/api/estudios/${S.estudio.id}`, d);
+    toast('Estudio actualizado.', 'ok');
+    parametros();
+    // C13, P1: avisos que no bloquean, como una propiedad de guía que ninguna guía cargó todavía.
+    if (S.estudio.avisos?.length) {
+      await modal({ titulo: 'Se activó, con avisos', cuerpo: `<div class="alert alert-warn"><div>${S.estudio.avisos.map((/** @type {string} */ a) => esc(a)).join('<br>')}</div></div>
+        <p class="small muted">No bloquea la activación: puede ser una guía que todavía no se cargó.</p>`, pie: '<button class="btn btn-dark" data-ok>Entendido</button>' },
+      (caja, cerrar) => { $('[data-ok]', caja).onclick = () => cerrar(true); });
+    }
+  } catch (e) { toast(/** @type {any} */ (e).message, 'err'); }
 }
 
 // ───────────────────────────── muestra ─────────────────────────────
 
 async function muestra() {
   const e = S.estudio = await api('GET', `/api/estudios/${S.estudio.id}`);
-  $('#main').innerHTML = encabezado('Muestra', nombreEstudio(), 'Guías cargadas (phonebooks). Columnas: telefono, telefono2…, identificador, estrato, area, sustituto, grupo_sustituto; el resto va a la ficha.') +
-    `<div class="card"><div class="card-body tight"><div class="table-wrap"><table><thead><tr><th>Guía</th><th>Casos</th><th>Fuera de marco</th><th>Tope fuera de marco</th><th>Prioridad</th><th>Semilla</th><th>Activa</th><th>Cargada</th></tr></thead><tbody>
-    ${e.guias.map((/** @type {any} */ g) => `<tr><td class="td-strong">${esc(g.nombre)}</td><td>${g.casos}</td><td>${g.fuera_marco}</td>
-      <td>${g.tope_fuera_marco != null ? `${(g.tope_fuera_marco * 100).toFixed(0)}%` : 'sin tope'}</td><td>${g.prioridad}</td><td class="td-muted mono">${esc(g.semilla)}</td>
-      <td>${ADMIN ? `<button class="btn btn-outline btn-sm" data-guia="${g.id}" data-activa="${g.activa}">${g.activa ? 'Desactivar' : 'Activar'}</button>` : g.activa ? 'sí' : 'no'}</td>
-      <td class="td-muted">${fechaHora(g.cargada_en)}</td></tr>`).join('') || '<tr><td colspan="8" class="empty-state">Sin guías cargadas.</td></tr>'}
-    </tbody></table></div></div></div>
+  // La guía no tiene un «origen»: el campo cerrado que tiene es si está activa (decisiones, C15).
+  const fGuias = crearFiltro({ id: 'admin-guias', placeholder: 'Buscar guía', buscarEn: (g) => [g.nombre],
+    desplegables: [{ clave: 'activa', etiqueta: 'Activa', valor: (g) => (g.activa ? 'si' : 'no'), opciones: [['si', 'activas'], ['no', 'desactivadas']] }],
+    alCambiar: () => filasGuias() });
+  $('#main').innerHTML = encabezado('Muestra', nombreEstudio(), 'Guías cargadas (phonebooks). Al cargar, cada columna va a un teléfono, a una columna reservada, a una propiedad de guía, solo a la ficha o se ignora.') +
+    `<div class="card"><div class="card-header">${fGuias.barra()}</div><div class="card-body tight"><div class="table-wrap"><table><thead><tr><th>Guía</th><th>Casos</th><th>Fuera de marco</th><th>Tope fuera de marco</th><th>Prioridad</th><th>Semilla</th><th>Activa</th><th>Cargada</th></tr></thead>
+    <tbody id="t-guias"></tbody></table></div></div></div>
     ${ADMIN ? `<div class="card mt"><div class="card-header"><span class="card-header-title">Cargar guía</span></div><div class="card-body">
+      <div id="g-regla" class="mb"></div>
       <div class="form-row"><div class="form-group"><label>Nombre</label><input type="text" id="g-nombre" /></div>
         <div class="form-group"><label>Origen</label><select class="fselect" id="g-origen"><option value="marco">Marco (muestra del diseño)</option>
           <option value="lista_externa">Lista externa (agregado, fuera de marco)</option></select></div></div>
@@ -185,59 +227,438 @@ async function muestra() {
       <div class="form-group"><label>Semilla del orden aleatorio</label><input type="number" id="g-semilla" placeholder="vacío = se genera una" />
         <div class="field-hint">El orden en que se trabajan los casos sale de la semilla y la fila del archivo: con la misma semilla, el mismo orden.</div></div>
       <div class="form-group"><label>Archivo CSV</label><input type="file" id="g-archivo" accept=".csv,text/csv" /></div>
-      <button class="btn btn-orange" id="g-cargar">Cargar</button><div id="g-res" class="mt"></div></div></div>` : ''}`;
-  $$('[data-guia]').forEach((b) => { b.onclick = async () => { await api('PATCH', `/api/guias/${b.dataset.guia}`, { activa: b.dataset.activa !== 'true' }); muestra(); }; });
+      <button class="btn btn-orange" id="g-analizar">Siguiente: mapear columnas</button>
+      <div id="g-mapeo" class="mt"></div><div id="g-res" class="mt"></div></div></div>` : ''}`;
+  function filasGuias() {
+    const vis = fGuias.aplicar(e.guias);
+    $('#t-guias').innerHTML = !e.guias.length ? '<tr><td colspan="8" class="empty-state">Sin guías cargadas.</td></tr>' : !vis.length ? fGuias.vacio(8)
+      : vis.map((/** @type {any} */ g) => `<tr><td class="td-strong">${esc(g.nombre)}</td><td>${g.casos}</td><td>${g.fuera_marco}</td>
+      <td>${g.tope_fuera_marco != null ? `${(g.tope_fuera_marco * 100).toFixed(0)}%` : 'sin tope'}</td><td>${g.prioridad}</td><td class="td-muted mono">${esc(g.semilla)}</td>
+      <td>${ADMIN ? `<button class="btn btn-outline btn-sm" data-guia="${g.id}" data-activa="${g.activa}">${g.activa ? 'Desactivar' : 'Activar'}</button>` : g.activa ? 'sí' : 'no'}</td>
+      <td class="td-muted">${fechaHora(g.cargada_en)}</td></tr>`).join('');
+    $$('[data-guia]').forEach((b) => { b.onclick = async () => { await api('PATCH', `/api/guias/${b.dataset.guia}`, { activa: b.dataset.activa !== 'true' }); muestra(); }; });
+  }
+  filasGuias();
   if (!ADMIN) return;
-  $('#g-cargar').onclick = async () => {
+  // El formato del teléfono, antes de elegir el archivo. Sale de invoke.telefono_discable.
+  const regla = await api('GET', '/api/regla-telefono');
+  $('#g-regla').innerHTML = reglaTelefono(regla);
+  $('#g-analizar').onclick = async () => {
     const archivo = $('#g-archivo').files[0];
     if (!archivo || !$('#g-nombre').value.trim()) return toast('Nombre y archivo.', 'err');
+    $('#g-analizar').disabled = true;
+    try {
+      const csv = await archivo.text();
+      const an = await api('POST', `/api/estudios/${e.id}/guias/analizar`, { csv });
+      $('#g-res').innerHTML = '';
+      pasoMapeo(e, csv, an);
+    } catch (err) { toast(/** @type {any} */ (err).message, 'err'); }
+    $('#g-analizar').disabled = false;
+  };
+}
+
+/** La regla del teléfono, en palabras y con ejemplos que pasaron por la función de la base. @param {any} r */
+function reglaTelefono(r) {
+  const fila = (/** @type {any} */ x) => `<tr><td class="mono">${esc(x.numero)}</td><td class="td-muted">→</td><td class="mono">${esc(x.normalizado || 'sin dígitos')}</td>
+    <td>${x.discable ? '<span class="badge badge-ok">se acepta</span>' : '<span class="badge badge-err">se rechaza</span>'}</td></tr>`;
+  return `<div class="alert alert-info"><div><b>Formato de los teléfonos.</b> ${esc(r.texto)}
+    <table class="tabla-mini mt"><tbody>${r.acepta.map(fila).join('')}${r.rechaza.map(fila).join('')}</tbody></table>
+    <div class="small mt">Un número que no cumple se muestra en la revisión, antes de confirmar la carga; una línea sin ningún teléfono discable no entra.</div></div></div>`;
+}
+
+/** «1 fila», «2 filas». @param {number} n @param {string} uno @param {string} [varios] */
+const pl = (n, uno, varios = `${uno}s`) => `${n} ${n === 1 ? uno : varios}`;
+
+const NOMBRE_DESTINO = /** @type {Record<string, string>} */ ({ telefono: 'Teléfono', ficha: 'Solo para la ficha', ignorar: 'Ignorar' });
+const TIPO_PROP = /** @type {Record<string, string>} */ ({ categorica: 'categórica', numerica: 'numérica', texto: 'texto' });
+
+/**
+ * Paso de mapeo: cada columna con exactamente un destino, propuesto y no aplicado; las
+ * categóricas valor por valor; la revisión antes de confirmar (C12).
+ * @param {any} e @param {string} csv @param {any} an
+ */
+function pasoMapeo(e, csv, an) {
+  const mapeo = mapeoInicial(an);
+  const props = /** @type {Record<string, any>} */ (Object.fromEntries(an.catalogo.map((/** @type {any} */ p) => [p.clave, p])));
+  /** @type {any} */
+  let revision = null;
+  const opciones = (/** @type {any} */ col) => {
+    const actual = opcionDe(mapeo[col.columna]);
+    const op = (/** @type {string} */ v, /** @type {string} */ t) => `<option value="${esc(v)}" ${v === actual ? 'selected' : ''}>${esc(t)}${v === opcionDe(col.sugerido) ? ' · propuesto' : ''}</option>`;
+    return `${op('telefono', 'Teléfono')}
+      <optgroup label="Columna reservada">${an.reservadas.map((/** @type {string} */ r) => op(`reservada:${r}`, r)).join('')}</optgroup>
+      <optgroup label="Propiedad del catálogo">${an.catalogo.map((/** @type {any} */ p) => op(`propiedad:${p.clave}`, `${p.etiqueta} (${p.clave}, ${TIPO_PROP[p.tipo]})`)).join('')
+        || '<option disabled>El catálogo está vacío</option>'}</optgroup>
+      ${op('ficha', 'Solo para la ficha')}${op('ignorar', 'Ignorar')}`;
+  };
+  const pintarValores = (/** @type {any} */ col) => {
+    const m = mapeo[col.columna];
+    const p = m.destino === 'propiedad' ? props[m.propiedad || ''] : null;
+    if (!p || p.tipo !== 'categorica') return '';
+    m.valores = m.valores || valoresPropuestos(col, p.clave);
+    const sug = col.categorias_sugeridas?.[p.clave] || {};
+    return `<div class="mapeo-valores"><div class="small muted mb">Cada valor de «${esc(col.columna)}» va a una categoría de «${esc(p.etiqueta)}» o a ninguna.
+        Un valor sin mapear deja al caso sin valor en esa propiedad.${col.distintos > col.valores.length ? ` Se muestran los ${col.valores.length} más frecuentes de ${col.distintos}; el resto queda sin mapear.` : ''}</div>
+      <table class="tabla-mini"><tbody>${col.valores.map((/** @type {any} */ v) => `<tr><td class="mono">${esc(v.valor)}</td><td class="td-muted">${pl(v.filas, 'fila')}</td>
+        <td><select class="fselect" data-valor="${esc(col.columna)}" data-v="${esc(v.valor)}">
+          <option value="">— no mapear —</option>${p.categorias.map((/** @type {any} */ c) => `<option value="${esc(c.clave)}" ${m.valores?.[v.valor] === c.clave ? 'selected' : ''}>${esc(c.etiqueta)}${sug[v.valor] === c.clave ? ' · propuesto' : ''}</option>`).join('')}
+        </select></td></tr>`).join('')}</tbody></table></div>`;
+  };
+  const pintar = () => {
+    $('#g-mapeo').innerHTML = `<div class="card"><div class="card-header"><span class="card-header-title">Mapeo de columnas</span>
+        <span class="muted small">${an.filas} líneas · separador «${esc(an.separador)}»</span></div><div class="card-body">
+      <div class="alert alert-info mb">Todo lo que el cuestionario o una cuota vayan a usar tiene que estar en el catálogo de propiedades de guía. Lo demás, si se quiere ver, es «solo para la ficha»: el encuestador lo ve y nada más.
+        El sistema propone un destino cuando el encabezado coincide con una propiedad; no se aplica hasta que confirmás la carga.</div>
+      <div class="table-wrap"><table><thead><tr><th>Columna</th><th>Ejemplo</th><th>Valores distintos</th><th>Destino</th></tr></thead><tbody>
+      ${an.columnas.map((/** @type {any} */ c) => `<tr><td class="td-strong">${esc(c.columna)}</td><td class="td-muted mono">${esc(c.ejemplo)}</td>
+        <td class="td-muted">${c.distintos}${c.vacios ? ` · ${c.vacios} vacías` : ''}</td>
+        <td>${an.catalogo.length > 8 ? `<input type="search" class="buscar-destino" data-buscar="${esc(c.columna)}" placeholder="Buscar propiedad…" />` : ''}
+          <select class="fselect" data-col="${esc(c.columna)}">${opciones(c)}</select></td></tr>
+        ${pintarValores(c) ? `<tr><td colspan="4">${pintarValores(c)}</td></tr>` : ''}`).join('')}
+      </tbody></table></div>
+      <button class="btn btn-orange mt" id="g-revisar">Siguiente: revisar</button><div id="g-revision" class="mt"></div></div></div>`;
+    $$('[data-col]').forEach((sel) => {
+      sel.onchange = () => {
+        const col = an.columnas.find((/** @type {any} */ c) => c.columna === sel.dataset.col);
+        mapeo[col.columna] = destinoDe(sel.value);
+        revision = null;
+        pintar();
+      };
+    });
+    $$('[data-buscar]').forEach((inp) => {
+      inp.oninput = () => {
+        const q = inp.value.normalize('NFKD').replace(/[̀-ͯ]/g, '').toLowerCase();
+        $$('optgroup[label="Propiedad del catálogo"] option', /** @type {HTMLElement} */ (inp.parentElement)).forEach((o) => {
+          /** @type {HTMLOptionElement} */ (o).hidden = !!q && !o.textContent?.normalize('NFKD').replace(/[̀-ͯ]/g, '').toLowerCase().includes(q);
+        });
+      };
+    });
+    $$('[data-valor]').forEach((sel) => {
+      sel.onchange = () => {
+        const m = mapeo[sel.dataset.valor];
+        m.valores = { ...m.valores, [sel.dataset.v]: sel.value || null };
+        revision = null;
+        $('#g-revision').innerHTML = '';
+      };
+    });
+    $('#g-revisar').onclick = revisar;
+  };
+  const revisar = async () => {
+    try {
+      revision = (await api('POST', `/api/estudios/${e.id}/guias/analizar`, { csv, mapeo })).revision;
+    } catch (err) { return toast(/** @type {any} */ (err).message, 'err'); }
+    const malos = hayProblemas(revision);
+    $('#g-revision').innerHTML = `<div class="card"><div class="card-header"><span class="card-header-title">Revisión antes de confirmar</span></div><div class="card-body">
+      ${pintarRevision(revision)}
+      ${malos ? `<label class="check-inline mt"><input type="checkbox" id="g-consciente" /> Revisé lo que va a quedar mal y quiero cargar igual</label><br>` : ''}
+      <button class="btn btn-orange mt" id="g-cargar" ${malos ? 'disabled' : ''}>Confirmar carga</button></div></div>`;
+    if (malos) $('#g-consciente').onchange = () => { $('#g-cargar').disabled = !$('#g-consciente').checked; };
+    $('#g-cargar').onclick = cargar;
+  };
+  const cargar = async () => {
+    if (!revision) return;
     $('#g-cargar').disabled = true;
     try {
-      const r = await api('POST', `/api/estudios/${e.id}/guias`, { nombre: $('#g-nombre').value.trim(), csv: await archivo.text(),
+      const r = await api('POST', `/api/estudios/${e.id}/guias`, { nombre: $('#g-nombre').value.trim(), csv, mapeo,
         origen: $('#g-origen').value, prioridad: Number($('#g-prio').value || 0), semilla: $('#g-semilla').value || null, tope_fuera_marco: $('#g-tope').value === '' ? null : Number($('#g-tope').value) });
-      $('#g-res').innerHTML = `<div class="alert alert-success">${r.casos} casos y ${r.telefonos} teléfonos cargados (semilla ${r.semilla}).
-        ${r.total_rechazadas ? ` ${r.total_rechazadas} líneas rechazadas.` : ''}${r.total_telefonos_invalidos ? ` ${r.total_telefonos_invalidos} teléfonos no discables quedaron afuera.` : ''}${r.casos_con_numero_en_lista_negra ? ` ${r.casos_con_numero_en_lista_negra} casos tienen un número en la lista de no llamar.` : ''}</div>
+      $('#g-mapeo').innerHTML = '';
+      $('#g-res').innerHTML = `<div class="alert alert-success">${r.casos} casos y ${r.telefonos} teléfonos cargados (semilla ${r.semilla}); ${r.valores_de_propiedades} valores de propiedades de guía.
+        ${r.total_rechazadas ? ` ${pl(r.total_rechazadas, 'línea rechazada', 'líneas rechazadas')}.` : ''}${r.total_telefonos_invalidos ? ` ${r.total_telefonos_invalidos} teléfonos no discables quedaron afuera.` : ''}${r.casos_con_numero_en_lista_negra ? ` ${r.casos_con_numero_en_lista_negra} casos tienen un número en la lista de no llamar.` : ''}</div>
+        ${resumenCuentas(r.revision)}
         ${r.rechazadas.length ? `<div class="small muted">${r.rechazadas.slice(0, 20).map((/** @type {any} */ x) => `línea ${x.linea}: ${esc(x.motivo)}`).join('<br>')}</div>` : ''}
-        ${r.telefonos_invalidos?.length ? `<div class="small muted">${r.telefonos_invalidos.slice(0, 20).map((/** @type {any} */ x) => `línea ${x.linea}: ${esc(x.numero)}, ${esc(x.motivo)}`).join('<br>')}</div>` : ''}`;
-      setTimeout(muestra, 2500);
-    } catch (err) { toast(/** @type {any} */ (err).message, 'err'); }
-    $('#g-cargar').disabled = false;
+        <button class="btn btn-outline btn-sm mt" id="g-listo">Ver las guías</button>`;
+      $('#g-listo').onclick = muestra;
+    } catch (err) { toast(/** @type {any} */ (err).message, 'err'); $('#g-cargar').disabled = false; }
   };
+  pintar();
+}
+
+/** Lo que va a quedar mal, con cantidades y líneas de ejemplo. @param {any} rev */
+function pintarRevision(rev) {
+  const lineas = (/** @type {number[]} */ xs) => xs.length ? ` (línea${xs.length > 1 ? 's' : ''} ${xs.join(', ')}${xs.length >= 5 ? '…' : ''})` : '';
+  const bloques = [];
+  if (rev.telefonos_no_discables.total) {
+    bloques.push(`<div class="revision-item"><b>${pl(rev.telefonos_no_discables.total, 'teléfono no discable', 'teléfonos no discables')}</b> en ${pl(rev.telefonos_no_discables.filas, 'línea')}.
+      <div class="small muted">${rev.telefonos_no_discables.ejemplos.slice(0, 15).map((/** @type {any} */ x) => `línea ${x.linea}: ${esc(x.numero)}, ${esc(x.motivo)}`).join('<br>')}</div></div>`);
+  }
+  if (rev.lineas_que_no_entran.total) {
+    bloques.push(`<div class="revision-item"><b>${rev.lineas_que_no_entran.total === 1 ? '1 línea no va a entrar' : `${rev.lineas_que_no_entran.total} líneas no van a entrar`}</b>: sin ningún teléfono discable.
+      <div class="small muted">${rev.lineas_que_no_entran.ejemplos.slice(0, 15).map((/** @type {any} */ x) => `línea ${x.linea}: ${esc(x.motivo)}`).join('<br>')}</div></div>`);
+  }
+  for (const c of rev.categoricas_sin_mapear) {
+    bloques.push(`<div class="revision-item"><b>${pl(c.filas, 'fila')} sin valor en «${esc(c.etiqueta)}»</b>: valores de «${esc(c.columna)}» sin mapear.
+      <div class="small muted">${c.valores.slice(0, 15).map((/** @type {any} */ v) => `«${esc(v.valor)}»: ${pl(v.filas, 'fila')}${lineas(v.lineas)}`).join('<br>')}</div></div>`);
+  }
+  for (const n of rev.numericas_ilegibles) {
+    bloques.push(`<div class="revision-item"><b>${pl(n.filas, 'valor ilegible', 'valores ilegibles')} en «${esc(n.etiqueta)}»</b> (se acepta coma o punto decimal, sin separador de miles).
+      <div class="small muted">${n.ejemplos.slice(0, 15).map((/** @type {any} */ x) => `línea ${x.linea}: «${esc(x.valor)}»`).join('<br>')}</div></div>`);
+  }
+  if (rev.columnas_ignoradas.length) {
+    bloques.push(`<div class="revision-item"><b>Columnas ignoradas</b>: ${rev.columnas_ignoradas.map((/** @type {string} */ c) => `«${esc(c)}»`).join(', ')}.</div>`);
+  }
+  return bloques.length ? `<div class="alert alert-warn">Esto va a quedar mal si confirmás. Podés volver al mapeo y corregirlo, o cargar igual a sabiendas.</div>${bloques.join('')}`
+    : `<div class="alert alert-success">${rev.filas} líneas sin problemas: todos los teléfonos son discables, todos los valores están mapeados y no se ignora ninguna columna.</div>`;
+}
+
+/** Las cuentas de la revisión repetidas en el resumen de la carga. @param {any} c */
+function resumenCuentas(c) {
+  const partes = [];
+  for (const [p, n] of Object.entries(c.categoricas_sin_mapear)) partes.push(`${pl(Number(n), 'fila')} sin valor en «${esc(p)}» (sin mapear)`);
+  for (const [p, n] of Object.entries(c.numericas_ilegibles)) partes.push(`${pl(Number(n), 'valor ilegible', 'valores ilegibles')} en «${esc(p)}»`);
+  if (c.columnas_ignoradas.length) partes.push(`columnas ignoradas: ${c.columnas_ignoradas.map((/** @type {string} */ x) => `«${esc(x)}»`).join(', ')}`);
+  return partes.length ? `<div class="small mt">${partes.join(' · ')}</div>` : '';
+}
+
+// ───────────────────────────── propiedades de guía ─────────────────────────────
+
+async function propiedades() {
+  const lista = await api('GET', '/api/propiedades');
+  const f = crearFiltro({ id: 'admin-propiedades', placeholder: 'Buscar por clave o etiqueta', buscarEn: (p) => [p.clave, p.etiqueta],
+    desplegables: [{ clave: 'tipo', etiqueta: 'Tipo', valor: (p) => p.tipo, opciones: /** @type {[string, string][]} */ (Object.entries(TIPO_PROP)) },
+      { clave: 'activa', etiqueta: 'Estado', valor: (p) => (p.activa ? 'si' : 'no'), opciones: [['si', 'activas'], ['no', 'desactivadas']] }],
+    alCambiar: () => filas() });
+  $('#main').innerHTML = encabezado('Propiedades de guía', '', 'El vocabulario de los datos de la muestra, común a todos los estudios. Lo que el cuestionario o una cuota usen tiene que estar acá.') +
+    `${ADMIN ? '' : '<div class="alert alert-info mb">Modo lectura: el catálogo lo administra el rol administrador.</div>'}
+    <div class="card"><div class="card-header">${f.barra()}</div><div class="card-body tight"><div class="table-wrap"><table><thead><tr>${ADMIN ? '<th></th>' : ''}<th>Propiedad</th><th>Tipo</th><th>Categorías</th><th>Valores</th><th>Estado</th><th>Último cambio</th><th></th></tr></thead>
+    <tbody id="t-propiedades"></tbody></table></div></div></div>`;
+  function filas() {
+    const vis = f.aplicar(lista);
+    // Con un filtro puesto no se reordena: subir o bajar movería contra una fila que no se ve.
+    const ordenar = ADMIN && !f.activo();
+    $('#t-propiedades').innerHTML = !lista.length ? `<tr><td colspan="8" class="empty-state">El catálogo está vacío.${ADMIN ? ' Creá la primera propiedad con «Nueva propiedad».' : ''}</td></tr>`
+      : !vis.length ? f.vacio(8) : vis.map((/** @type {any} */ p) => { const i = lista.indexOf(p); return `<tr class="${p.activa ? '' : 'fila-inactiva'}">
+      ${ADMIN ? `<td class="nowrap">${ordenar ? `<button class="btn btn-ghost btn-sm" data-subir="${i}" ${i ? '' : 'disabled'} aria-label="Subir">↑</button><button class="btn btn-ghost btn-sm" data-bajar="${i}" ${i < lista.length - 1 ? '' : 'disabled'} aria-label="Bajar">↓</button>` : ''}</td>` : ''}
+      <td><span class="td-strong">${esc(p.etiqueta)}</span><div class="small"><span class="kbd" data-clave>${esc(p.clave)}</span></div>${p.descripcion ? `<div class="small muted">${esc(p.descripcion)}</div>` : ''}</td>
+      <td>${TIPO_PROP[p.tipo]}</td>
+      <td class="small">${p.tipo === 'categorica' ? p.categorias.map((/** @type {any} */ c) => `<span class="badge ${c.activa ? 'badge-user' : 'badge-off'}">${esc(c.etiqueta)}</span>`).join(' ') || '<span class="muted">ninguna</span>' : '—'}</td>
+      <td>${p.valores}</td><td><span class="badge ${p.activa ? 'badge-on' : 'badge-off'}">${p.activa ? 'activa' : 'desactivada'}</span></td>
+      <td class="td-muted small">${esc(p.modificada_por_nombre || p.creada_por)}<br><span class="nowrap">${fechaHora(p.modificada_en || p.creada_en)}</span>
+        <br><a href="#" data-historial="${p.id}">Ver historial</a></td>
+      <td><button class="btn btn-outline btn-sm" data-ver="${p.id}">${ADMIN ? 'Editar' : 'Ver'}</button></td></tr>`; }).join('');
+    enlazarFilas();
+  }
+  if (ADMIN) {
+    $('#ph-acciones').innerHTML = '<button class="btn btn-orange" id="nueva-prop">Nueva propiedad</button>';
+    $('#nueva-prop').onclick = () => editarPropiedad(null);
+  }
+  const mover = async (/** @type {number} */ i, /** @type {number} */ j) => {
+    // Reordenar es reescribir el orden de toda la lista: queda consecutivo y sin empates.
+    const orden = lista.map((/** @type {any} */ p) => p.id);
+    [orden[i], orden[j]] = [orden[j], orden[i]];
+    try {
+      for (const [k, id] of orden.entries()) {
+        if (lista.find((/** @type {any} */ p) => p.id === id).orden !== k + 1) await api('PATCH', `/api/propiedades/${id}`, { orden: k + 1 });
+      }
+    } catch (err) { toast(/** @type {any} */ (err).message, 'err'); }
+    propiedades();
+  };
+  function enlazarFilas() {
+    $$('[data-subir]').forEach((b) => { b.onclick = () => mover(Number(b.dataset.subir), Number(b.dataset.subir) - 1); });
+    $$('[data-bajar]').forEach((b) => { b.onclick = () => mover(Number(b.dataset.bajar), Number(b.dataset.bajar) + 1); });
+    $$('[data-ver]').forEach((b) => { b.onclick = () => editarPropiedad(lista.find((/** @type {any} */ p) => p.id === Number(b.dataset.ver))); });
+    $$('[data-historial]').forEach((b) => {
+      b.onclick = (/** @type {Event} */ ev) => { ev.preventDefault(); historialPropiedad(lista.find((/** @type {any} */ p) => p.id === Number(b.dataset.historial))); };
+    });
+  }
+  filas();
+}
+
+/** Alta o edición de una propiedad, con sus categorías. @param {any} p */
+async function editarPropiedad(p) {
+  const fija = p && p.valores > 0;
+  const lectura = !ADMIN;
+  const dis = lectura ? 'disabled' : '';
+  const cuerpo = `<div class="form-group"><label>Etiqueta</label><input type="text" id="p-etq" value="${esc(p?.etiqueta ?? '')}" ${dis} /></div>
+    <div class="form-row"><div class="form-group"><label>Clave</label><input type="text" id="p-clave" class="mono" value="${esc(p?.clave ?? '')}" ${fija || lectura ? 'disabled' : ''} />
+      <div class="field-hint" id="p-clave-ayuda">${fija ? 'Tiene valores cargados: la clave ya no cambia, porque es lo que referencian cuestionarios y cuotas.' : 'Minúsculas, números y guión bajo; empieza con una letra. Es lo que va a referenciar el cuestionario.'}</div></div>
+      <div class="form-group"><label>Tipo</label><select class="fselect" id="p-tipo" ${fija || lectura || (p?.categorias?.length) ? 'disabled' : ''}>
+        ${Object.entries(TIPO_PROP).map(([v, t]) => `<option value="${v}" ${p?.tipo === v ? 'selected' : ''}>${t}</option>`).join('')}</select>
+        ${fija ? '<div class="field-hint">Con valores cargados, el tipo tampoco cambia.</div>' : ''}</div></div>
+    <div class="form-group"><label>Descripción</label><textarea id="p-desc" rows="2" style="width:100%" ${dis}>${esc(p?.descripcion ?? '')}</textarea></div>
+    ${p ? `<label class="check-inline"><input type="checkbox" id="p-activa" ${p.activa ? 'checked' : ''} ${dis} /> Activa: se ofrece en cargas, selectores y condiciones</label>` : ''}
+    <div id="p-cats" class="mt"></div>`;
+  const pie = lectura ? '' : `${p && !fija ? '<button class="btn btn-ghost" data-borrar>Borrar</button>' : ''}<button class="btn btn-orange" data-ok>${p ? 'Guardar' : 'Crear'}</button>`;
+  const r = await modal({ titulo: p ? `Propiedad «${p.etiqueta}»` : 'Nueva propiedad', ancho: 720, cuerpo, pie }, (caja, cerrar) => {
+    const tipo = () => $('#p-tipo', caja).value;
+    /** @type {{etiqueta: string}[]} */
+    const nuevas = [];
+    const pintarCats = () => {
+      if (tipo() !== 'categorica') { $('#p-cats', caja).innerHTML = ''; return; }
+      const cats = p?.categorias || [];
+      $('#p-cats', caja).innerHTML = `<label>Categorías</label>
+        <table class="tabla-mini"><tbody>${cats.map((/** @type {any} */ c) => `<tr class="${c.activa ? '' : 'fila-inactiva'}">
+          <td><input type="text" value="${esc(c.etiqueta)}" data-cat-etq="${c.id}" ${dis} /></td><td class="mono small">${esc(c.clave)}</td>
+          <td class="td-muted small">${c.valores} valores</td>
+          <td class="nowrap">${lectura ? (c.activa ? '' : 'desactivada') : `<button class="btn btn-ghost btn-sm" data-cat-act="${c.id}">${c.activa ? 'Desactivar' : 'Activar'}</button>
+            ${c.valores ? '' : `<button class="btn btn-ghost btn-sm" data-cat-borrar="${c.id}">Borrar</button>`}`}</td></tr>`).join('')}
+          ${nuevas.map((n, i) => `<tr><td><input type="text" value="${esc(n.etiqueta)}" data-nueva="${i}" /></td><td class="mono small">${esc(claveSugerida(n.etiqueta).replace(/^p_/, ''))}</td><td class="td-muted small">nueva</td><td></td></tr>`).join('')}
+        </tbody></table>
+        ${lectura ? '' : '<div class="cat-nueva mt"><input type="text" id="p-cat-nueva" placeholder="Etiqueta de la categoría nueva" /><button class="btn btn-outline btn-sm" id="p-cat-agregar">Agregar</button></div>'}`;
+      $$('[data-nueva]', caja).forEach((i) => { i.oninput = () => { nuevas[Number(i.dataset.nueva)].etiqueta = i.value; }; });
+      if (lectura) return;
+      $('#p-cat-agregar', caja).onclick = () => {
+        const v = $('#p-cat-nueva', caja).value.trim();
+        if (v) { nuevas.push({ etiqueta: v }); pintarCats(); $('#p-cat-nueva', caja).focus(); }
+      };
+      $('#p-cat-nueva', caja).onkeydown = (/** @type {KeyboardEvent} */ ev) => { if (ev.key === 'Enter') $('#p-cat-agregar', caja).click(); };
+      $$('[data-cat-act]', caja).forEach((b) => {
+        b.onclick = async () => {
+          const c = cats.find((/** @type {any} */ x) => x.id === Number(b.dataset.catAct));
+          try { Object.assign(c, await api('PATCH', `/api/categorias/${c.id}`, { activa: !c.activa })); pintarCats(); } catch (err) { toast(/** @type {any} */ (err).message, 'err'); }
+        };
+      });
+      $$('[data-cat-borrar]', caja).forEach((b) => {
+        b.onclick = async () => {
+          try { await api('DELETE', `/api/categorias/${b.dataset.catBorrar}`); p.categorias = cats.filter((/** @type {any} */ x) => x.id !== Number(b.dataset.catBorrar)); pintarCats(); }
+          catch (err) { toast(/** @type {any} */ (err).message, 'err'); }
+        };
+      });
+    };
+    pintarCats();
+    if (lectura) return;
+    $('#p-tipo', caja).onchange = pintarCats;
+    if (!p) {
+      // La clave se propone desde la etiqueta mientras nadie la toque.
+      let tocada = false;
+      $('#p-clave', caja).oninput = () => { tocada = true; };
+      $('#p-etq', caja).oninput = () => { if (!tocada) $('#p-clave', caja).value = claveSugerida($('#p-etq', caja).value); };
+    }
+    $('[data-borrar]', caja)?.addEventListener('click', () => cerrar({ borrar: true }));
+    $('[data-ok]', caja).onclick = () => {
+      const clave = $('#p-clave', caja).value.trim();
+      if (!fija && !CLAVE_VALIDA.test(clave)) {
+        const ayuda = $('#p-clave-ayuda', caja);
+        ayuda.textContent = `«${clave}» no sirve como clave: minúsculas sin tildes, números y guión bajo, empezando con una letra.`;
+        ayuda.classList.add('field-error');
+        return;
+      }
+      const etiquetas = Object.fromEntries($$('[data-cat-etq]', caja).map((i) => [i.dataset.catEtq, i.value.trim()]));
+      cerrar({ etiqueta: $('#p-etq', caja).value.trim(), descripcion: $('#p-desc', caja).value.trim(),
+        ...(fija ? {} : { clave, tipo: tipo() }), ...(p ? { activa: $('#p-activa', caja).checked } : {}),
+        nuevas: nuevas.filter((n) => n.etiqueta.trim()), etiquetas });
+    };
+  });
+  if (!r) return propiedades();
+  try {
+    if (r.borrar) {
+      await api('DELETE', `/api/propiedades/${p.id}`);
+      toast('Propiedad borrada.', 'ok');
+      return propiedades();
+    }
+    const { nuevas, etiquetas, ...datos } = r;
+    if (p) {
+      await api('PATCH', `/api/propiedades/${p.id}`, datos);
+      for (const c of p.categorias || []) {
+        if (etiquetas[c.id] && etiquetas[c.id] !== c.etiqueta) await api('PATCH', `/api/categorias/${c.id}`, { etiqueta: etiquetas[c.id] });
+      }
+      for (const n of nuevas) await api('POST', `/api/propiedades/${p.id}/categorias`, n);
+    } else {
+      await api('POST', '/api/propiedades', { ...datos, categorias: nuevas });
+    }
+    toast('Propiedad guardada.', 'ok');
+  } catch (err) { toast(/** @type {any} */ (err).message, 'err'); }
+  propiedades();
+}
+
+/** Quién cambió qué y cuándo. @param {any} p */
+async function historialPropiedad(p) {
+  const h = await api('GET', `/api/propiedades/${p.id}/historial`);
+  const ACCION = /** @type {Record<string, string>} */ ({ alta: 'Alta', cambio: 'Cambio', desactivacion: 'Desactivación', reactivacion: 'Reactivación', baja: 'Baja' });
+  const que = (/** @type {any} */ x) => {
+    const sujeto = x.categoria_id ? `categoría «${esc((x.despues || x.antes).etiqueta)}»` : 'propiedad';
+    if (x.accion !== 'cambio') return sujeto;
+    const campos = Object.keys(x.despues).filter((k) => JSON.stringify(x.despues[k]) !== JSON.stringify(x.antes[k]));
+    return `${sujeto}: ${campos.map((k) => `${esc(k)} «${esc(x.antes[k])}» → «${esc(x.despues[k])}»`).join(', ')}`;
+  };
+  await modal({ titulo: `Historial de «${p.etiqueta}»`, ancho: 720, cuerpo: `<div class="table-wrap"><table><thead><tr><th>Cuándo</th><th>Quién</th><th>Qué</th><th></th></tr></thead><tbody>
+    ${h.map((/** @type {any} */ x) => `<tr><td class="td-muted nowrap">${fechaHora(x.en)}</td><td>${esc(x.autor_nombre || x.autor)}</td><td>${ACCION[x.accion]}</td><td class="small">${que(x)}</td></tr>`).join('')}
+    </tbody></table></div>` });
 }
 
 // ───────────────────────────── cuotas ─────────────────────────────
 
 async function cuotas() {
-  const lista = await api('GET', `/api/estudios/${S.estudio.id}/cuotas`);
+  const [lista, ops] = await Promise.all([api('GET', `/api/estudios/${S.estudio.id}/cuotas`), operandosCuota()]);
+  /** @param {any} q */
+  const lectura = (q) => { const m = desdeArbol(q.condicion); return m ? leer(m, ops, { html: true }) : `<span class="mono small">${esc(JSON.stringify(q.condicion))}</span>`; };
+  const f = crearFiltro({ id: 'admin-cuotas', placeholder: 'Buscar cuota', buscarEn: (q) => [q.nombre],
+    desplegables: [{ clave: 'momento', etiqueta: 'Se controla', valor: (q) => q.momento, opciones: [['pool', 'antes de discar'], ['entrevista', 'en la entrevista']] }],
+    alCambiar: () => filas() });
   $('#main').innerHTML = encabezado('Cuotas', nombreEstudio(), 'Avance calculado sobre completas, incluidas las de origen fuera de marco (cuentan para cuota, no para la tasa de respuesta).') +
-    `<div class="card"><div class="card-body tight"><div class="table-wrap"><table><thead><tr><th>Cuota</th><th>Tipo</th><th>Condición</th><th>Avance</th><th>Fuera de marco</th><th></th></tr></thead><tbody>
-    ${lista.map((/** @type {any} */ q) => {
+    `<div class="card"><div class="card-header">${f.barra()}</div><div class="card-body tight"><div class="table-wrap"><table id="tabla-cuotas"><thead><tr><th>Cuota</th><th>Condición</th><th>Se controla</th><th>Avance</th><th>Fuera de marco</th><th></th></tr></thead>
+    <tbody id="t-cuotas"></tbody></table></div></div></div>`;
+  function filas() {
+    const vis = f.aplicar(lista);
+    $('#t-cuotas').innerHTML = !lista.length ? '<tr><td colspan="6" class="empty-state">Sin cuotas.</td></tr>' : !vis.length ? f.vacio(6) : vis.map((/** @type {any} */ q) => {
       const pct = q.objetivo ? Math.min(100, (q.logradas / q.objetivo) * 100) : 0;
-      return `<tr><td class="td-strong">${esc(q.nombre)}</td><td>${esc(q.tipo)}</td><td class="td-muted">${esc(q.pregunta || q.propiedad || 'área')} ∈ {${esc(q.valores.join(', '))}}</td>
+      return `<tr><td class="td-strong">${esc(q.nombre)}${q.activa ? '' : ' <span class="badge badge-user">inactiva</span>'}</td><td class="small">${lectura(q)}</td>
+        <td class="small">${q.momento === 'pool' ? 'antes de discar' : 'en la entrevista'}</td>
         <td style="min-width:180px">${q.logradas} / ${q.objetivo ?? '—'}<div class="medidor ${pct >= 100 ? 'alto' : ''}"><div style="width:${pct}%"></div></div></td>
-        <td>${q.logradas_fuera_marco}</td><td>${ADMIN ? `<button class="btn btn-outline btn-sm btn-del" data-borrar="${q.cuota_id}">Borrar</button>` : ''}</td></tr>`;
-    }).join('') || '<tr><td colspan="6" class="empty-state">Sin cuotas.</td></tr>'}</tbody></table></div></div></div>`;
+        <td>${q.logradas_fuera_marco}</td><td style="white-space:nowrap">${ADMIN ? `<button class="btn btn-outline btn-sm" data-editar="${q.cuota_id}">Editar</button>
+          <button class="btn btn-outline btn-sm btn-del" data-borrar="${q.cuota_id}">Borrar</button>` : ''}</td></tr>`;
+    }).join('');
+    $$('[data-borrar]').forEach((b) => { b.onclick = async () => { await api('DELETE', `/api/cuotas/${b.dataset.borrar}`); cuotas(); }; });
+    $$('[data-editar]').forEach((b) => { b.onclick = () => editarCuota(lista.find((/** @type {any} */ q) => String(q.cuota_id) === b.dataset.editar), ops); });
+  }
+  filas();
   if (!ADMIN) return;
   $('#ph-acciones').innerHTML = '<button class="btn btn-orange" id="nueva">Nueva cuota</button>';
-  $$('[data-borrar]').forEach((b) => { b.onclick = async () => { await api('DELETE', `/api/cuotas/${b.dataset.borrar}`); cuotas(); }; });
-  $('#nueva').onclick = async () => {
-    const d = await modal({ titulo: 'Nueva cuota', cuerpo: `<div class="form-group"><label>Nombre</label><input type="text" id="q-nom" /></div>
-      <div class="form-row"><div class="form-group"><label>Tipo</label><select class="fselect" id="q-tipo"><option value="pregunta">Por pregunta</option><option value="propiedad">Por propiedad de la ficha</option><option value="area">Por área</option></select></div>
-      <div class="form-group"><label>Pregunta o propiedad</label><input type="text" id="q-var" placeholder="SEXO / departamento" /></div></div>
-      <div class="form-group"><label>Valores (separados por coma)</label><input type="text" id="q-val" placeholder="1,2" /></div>
-      <div class="form-row"><div class="form-group"><label>Objetivo absoluto</label><input type="number" id="q-obj" /></div>
-      <div class="form-group"><label>o % del objetivo del estudio</label><input type="number" id="q-pct" /></div></div>`,
-    pie: '<button class="btn btn-orange" data-ok>Crear</button>' }, (caja, cerrar) => {
-      $('[data-ok]', caja).onclick = () => {
-        const tipo = $('#q-tipo', caja).value, v = $('#q-var', caja).value.trim();
-        cerrar({ nombre: $('#q-nom', caja).value.trim(), tipo, pregunta: tipo === 'pregunta' ? v : null, propiedad: tipo === 'propiedad' ? v : null,
-          valores: $('#q-val', caja).value, objetivo: $('#q-obj', caja).value ? Number($('#q-obj', caja).value) : null,
-          porcentaje: $('#q-pct', caja).value ? Number($('#q-pct', caja).value) : null });
-      };
-    });
-    if (!d) return;
-    try { await api('POST', `/api/estudios/${S.estudio.id}/cuotas`, d); cuotas(); } catch (e) { toast(/** @type {any} */ (e).message, 'err'); }
-  };
+  $('#nueva').onclick = () => editarCuota(null, ops);
+}
+
+/** Lo que una cuota puede usar: las preguntas del cuestionario del estudio, el catálogo y las reservadas. */
+async function operandosCuota() {
+  const [catalogo, versiones] = await Promise.all([
+    api('GET', '/api/propiedades?activas=1').catch(() => []),
+    api('GET', `/api/estudios/${S.estudio.id}/cuestionarios`).catch(() => []),
+  ]);
+  const v = versiones.find((/** @type {any} */ x) => x.publicado_en) ?? versiones[0];
+  const def = v ? (await api('GET', `/api/cuestionarios/${v.id}`).catch(() => null))?.definicion : null;
+  return operandos(def, catalogo);
+}
+
+/** Alta o edición de una cuota: nombre, objetivo y la condición armada, con su vista previa (P1). @param {any} q @param {any[]} ops */
+async function editarCuota(q, ops) {
+  /** @type {any} */ let arm = null;
+  /** @type {any} */ let reloj = null;
+  const d = await modal({ titulo: q ? `Cuota «${q.nombre}»` : 'Nueva cuota', ancho: 820, cuerpo: `<div class="form-group"><label>Nombre</label><input type="text" id="q-nom" value="${esc(q?.nombre ?? '')}" /></div>
+      <div class="form-row"><div class="form-group"><label>Objetivo absoluto</label><input type="number" id="q-obj" value="${esc(q?.objetivo_absoluto ?? '')}" /></div>
+      <div class="form-group"><label>o % del objetivo del estudio</label><input type="number" id="q-pct" value="${esc(q?.porcentaje ?? '')}" /></div></div>
+      ${q ? `<label class="check-inline mb"><input type="checkbox" id="q-activa" ${q.activa ? 'checked' : ''} /> Activa</label>` : ''}
+      <div class="form-group"><label>Qué casos caen en la cuota</label><div id="q-arm"></div></div>
+      <div id="q-previa" class="small"></div>`,
+  pie: `<button class="btn btn-orange" data-ok>${q ? 'Guardar' : 'Crear'}</button>` }, (caja, cerrar) => {
+    const datos = () => ({ nombre: $('#q-nom', caja).value.trim(), objetivo: $('#q-obj', caja).value ? Number($('#q-obj', caja).value) : null,
+      porcentaje: $('#q-pct', caja).value ? Number($('#q-pct', caja).value) : null, ...(q ? { activa: $('#q-activa', caja).checked } : {}) });
+    const previa = async () => {
+      const r = arm.valor();
+      const caj = $('#q-previa', caja);
+      if (!r.ok || !r.expr) { caj.innerHTML = ''; return; }
+      try {
+        const v = await api('POST', `/api/estudios/${S.estudio.id}/cuotas/vista-previa`, { ...datos(), condicion: r.expr });
+        caj.innerHTML = v.momento === 'pool'
+          ? `<div class="alert ${v.aviso ? 'alert-warn' : 'alert-info'}" id="q-previa-n"><div><b>${v.casos}</b> de ${v.muestra} casos de la muestra cargada caen en esta cuota.${v.aviso ? `<br>${esc(v.aviso)}` : ''}</div></div>`
+          : '<div class="muted">La vista previa cuenta casos de la muestra en las cuotas por propiedades de guía; esta se controla durante la entrevista.</div>';
+      } catch (e) { caj.innerHTML = `<div class="alert alert-error">${esc(/** @type {any} */ (e).message)}</div>`; }
+    };
+    const programar = () => { clearTimeout(reloj); reloj = setTimeout(previa, 350); };
+    arm = montarArmador($('#q-arm', caja), { expr: q?.condicion, operandos: ops, cuota: true, alCambiar: programar, vacio: 'Agregá al menos una condición.' });
+    $('#q-obj', caja).oninput = programar;
+    $('#q-pct', caja).oninput = programar;
+    $('[data-ok]', caja).onclick = () => {
+      const r = arm.valor();
+      if (!r.ok) { toast(`La condición está incompleta: ${r.error}`, 'err'); return; }
+      if (!r.expr) { toast('Agregá al menos una condición.', 'err'); return; }
+      cerrar({ ...datos(), condicion: r.expr });
+    };
+  });
+  clearTimeout(reloj);
+  if (!d) return;
+  try {
+    if (q) await api('PATCH', `/api/cuotas/${q.cuota_id}`, d);
+    else await api('POST', `/api/estudios/${S.estudio.id}/cuotas`, d);
+    cuotas();
+  } catch (e) { toast(/** @type {any} */ (e).message, 'err'); }
 }
 
 // ───────────────────────────── reportes ─────────────────────────────
@@ -255,6 +676,13 @@ async function reportes() {
     api('GET', `/api/estudios/${S.estudio.id}/reportes/fuera-de-marco`)]);
   const t = ficha.tasas;
   const g = ficha.conteos_por_grupo;
+  const fProd = crearFiltro({ id: 'admin-productividad', placeholder: 'Buscar encuestador', buscarEn: (p) => [p.nombre], alCambiar: () => filasProd() });
+  const filasProd = () => {
+    const vis = fProd.aplicar(prod);
+    $('#t-prod').innerHTML = !prod.length ? '<tr><td colspan="9" class="empty-state">Sin actividad en el período.</td></tr>' : !vis.length ? fProd.vacio(9)
+      : vis.map((/** @type {any} */ p) => `<tr><td class="td-strong">${esc(p.nombre)}</td><td>${p.horas_sesion}</td><td>${p.intentos}</td><td>${p.contactos}</td><td>${p.completas}</td>
+        <td class="td-strong">${p.completas_por_hora ?? '—'}</td><td>${esc(p.cooperacion.texto)}</td><td>${p.ocupacion != null ? (p.ocupacion * 100).toFixed(1) + '%' : '—'}</td><td>${p.fuera_marco_creados}</td></tr>`).join('');
+  };
   $('#rep').innerHTML = `${ficha.aviso_corte ? `<div class="alert alert-info">${esc(ficha.aviso_corte)}</div>` : ''}
     ${ficha.advertencia_comparabilidad ? `<div class="alert alert-warn">${esc(ficha.advertencia_comparabilidad)}</div>` : ''}
     <div class="stat-grid">
@@ -273,16 +701,15 @@ async function reportes() {
           ['NE', 'No elegibles'], ['UD', 'Elegibilidad desconocida'], ['EP', 'En proceso (fuera de las tasas)'], ['SC', 'Estado extendido sin clasificar']]
           .map(([k, n]) => `<tr><td><span class="kbd">${k}</span> ${n}</td><td class="right td-strong">${g[k] ?? 0}</td></tr>`).join('')}</tbody></table></div></div>
     </div>
-    <div class="card mt"><div class="card-header"><span class="card-header-title">Productividad · últimos 30 días</span></div><div class="card-body tight"><div class="table-wrap"><table>
-      <thead><tr><th>Encuestador</th><th>Horas de sesión</th><th>Intentos</th><th>Contactos</th><th>Completas</th><th>Completas/hora</th><th>Cooperación</th><th>Ocupación</th><th>Derivados creados</th></tr></thead><tbody>
-      ${prod.map((/** @type {any} */ p) => `<tr><td class="td-strong">${esc(p.nombre)}</td><td>${p.horas_sesion}</td><td>${p.intentos}</td><td>${p.contactos}</td><td>${p.completas}</td>
-        <td class="td-strong">${p.completas_por_hora ?? '—'}</td><td>${esc(p.cooperacion.texto)}</td><td>${p.ocupacion != null ? (p.ocupacion * 100).toFixed(1) + '%' : '—'}</td><td>${p.fuera_marco_creados}</td></tr>`).join('')
-        || '<tr><td colspan="9" class="empty-state">Sin actividad en el período.</td></tr>'}</tbody></table></div>
+    <div class="card mt"><div class="card-header"><span class="card-header-title">Productividad · últimos 30 días</span></div><div class="card-header">${fProd.barra()}</div><div class="card-body tight"><div class="table-wrap"><table>
+      <thead><tr><th>Encuestador</th><th>Horas de sesión</th><th>Intentos</th><th>Contactos</th><th>Completas</th><th>Completas/hora</th><th>Cooperación</th><th>Ocupación</th><th>Derivados creados</th></tr></thead>
+      <tbody id="t-prod"></tbody></table></div>
       <div class="card-body small muted">Los encuestadores se evalúan con cooperación y completas por hora juntas, nunca con la tasa de respuesta (documento de fórmulas).</div></div>
     <div class="card mt"><div class="card-header"><span class="card-header-title">Fuera de marco</span></div><div class="card-body tight"><table><tbody>
       ${fuera.por_origen.map((/** @type {any} */ o) => `<tr><td>${esc(o.origen)}</td><td>${o.casos} casos</td><td>${o.completas} completas</td></tr>`).join('')}
       ${fuera.alertas_por_estrato.filter((/** @type {any} */ a) => a.en_alerta).map((/** @type {any} */ a) => `<tr><td colspan="3"><span class="badge badge-err">Alerta</span> estrato ${esc(a.estrato || '—')}: ${(a.proporcion * 100).toFixed(1)}% de completas derivadas (umbral ${(a.umbral * 100).toFixed(0)}%)</td></tr>`).join('')}
     </tbody></table></div></div>`;
+  filasProd();
 }
 
 // ───────────────────────────── exportar ─────────────────────────────
@@ -304,15 +731,24 @@ async function exportar() {
 
 async function usuarios() {
   const lista = await api('GET', '/api/usuarios');
+  const f = crearFiltro({ id: 'admin-usuarios', placeholder: 'Buscar por nombre o correo', buscarEn: (u) => [u.nombre, u.email],
+    desplegables: [{ clave: 'rol', etiqueta: 'Rol', valor: (u) => u.roles,
+      opciones: [['encuestador', 'encuestador'], ['supervisor', 'supervisor'], ['administrador', 'administrador'], ['investigador', 'investigador']] }],
+    alCambiar: () => filas() });
   $('#main').innerHTML = encabezado('Usuarios', '', 'Firebase Auth autentica; los roles viven en INVOKE 2. Alta de encuestador: usuario, URL, auricular y prueba de audio automatizada.') +
-    `<div class="card"><div class="card-body tight"><div class="table-wrap"><table><thead><tr><th>Nombre</th><th>Correo</th><th>Roles</th><th>Estado</th><th></th></tr></thead><tbody>
-    ${lista.map((/** @type {any} */ u) => `<tr><td class="td-strong">${esc(u.nombre)}</td><td class="td-muted">${esc(u.email)}</td>
+    `<div class="card"><div class="card-header">${f.barra()}</div><div class="card-body tight"><div class="table-wrap"><table><thead><tr><th>Nombre</th><th>Correo</th><th>Roles</th><th>Estado</th><th></th></tr></thead>
+    <tbody id="t-usuarios"></tbody></table></div></div></div>`;
+  function filas() {
+    const vis = f.aplicar(lista);
+    $('#t-usuarios').innerHTML = !vis.length ? f.vacio(5) : vis.map((/** @type {any} */ u) => `<tr><td class="td-strong">${esc(u.nombre)}</td><td class="td-muted">${esc(u.email)}</td>
       <td>${u.roles.map((/** @type {string} */ r) => `<span class="badge ${r === 'administrador' ? 'badge-admin' : 'badge-user'}">${esc(r)}</span>`).join(' ')}</td>
       <td><span class="badge ${u.activo ? 'badge-on' : 'badge-off'}">${u.activo ? 'activo' : 'inactivo'}</span>${u.opus_habilitado ? ' <span class="badge badge-warn">Opus</span>' : ''}</td>
-      <td><button class="btn btn-outline btn-sm" data-u="${esc(u.uid)}">Editar</button></td></tr>`).join('')}</tbody></table></div></div></div>`;
+      <td><button class="btn btn-outline btn-sm" data-u="${esc(u.uid)}">Editar</button></td></tr>`).join('');
+    $$('[data-u]').forEach((b) => { b.onclick = () => editarUsuario(lista.find((/** @type {any} */ u) => u.uid === b.dataset.u)); });
+  }
+  filas();
   $('#ph-acciones').innerHTML = '<button class="btn btn-orange" id="nuevo">Nuevo usuario</button>';
   $('#nuevo').onclick = () => editarUsuario(null);
-  $$('[data-u]').forEach((b) => { b.onclick = () => editarUsuario(lista.find((/** @type {any} */ u) => u.uid === b.dataset.u)); });
 }
 
 /** @param {any} u */

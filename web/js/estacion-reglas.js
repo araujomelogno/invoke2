@@ -1,0 +1,65 @@
+// @ts-check
+/**
+ * Reglas puras del puesto, sin DOM, para probarlas con node --test.
+ *
+ * C11 (specs/INVOKE 2 — C11 clasificar sin llamada pierde el intento.md): una disposición de
+ * teléfono es el resultado de una llamada. Sin llamada no hay intento, y sin intento no hay nada
+ * que clasificar. La API lo garantiza con un 400; el puesto lo hace visible antes.
+ */
+
+/** La línea que va al lado de «Clasificar» mientras no hubo llamada. */
+export const SIN_LLAMADA = 'Para clasificar el intento hay que haber llamado. Si el teléfono no se puede discar, usá «Devolver a la cola».';
+
+/**
+ * Si se puede clasificar el caso en pantalla. La llamada se conserva después de colgar, así que
+ * llamar, hablar, colgar y clasificar sigue igual: solo se bloquea el caso que nunca se intentó.
+ * @param {string | null | undefined} llamada
+ */
+export function puedeClasificar(llamada) {
+  return !!llamada;
+}
+
+/** Motivo con el que la base empuja el caso y lo lista para la coordinación (migración 0017). */
+export const NO_DISCABLE = 'telefono_no_discable';
+
+/**
+ * Cuerpo de «Devolver a la cola».
+ * @param {boolean} noDiscable @param {string} texto
+ * @returns {{motivo: string, detalle?: string}}
+ */
+export function cuerpoSalteo(noDiscable, texto) {
+  const t = (texto || '').trim();
+  if (noDiscable) return t ? { motivo: NO_DISCABLE, detalle: t } : { motivo: NO_DISCABLE };
+  return { motivo: t };
+}
+
+/**
+ * C16: lo que ve el encuestador cuando vuelve después de un cierre que no hizo él, o en el momento
+ * en que la supervisión le cierra la sesión. `hora` ya viene formateada (HH:MM).
+ * @param {{motivo: string, inactividad_min?: number, cerrada_por?: string | null}} cierre @param {string} hora
+ */
+export function textoCierre(cierre, hora) {
+  const porque = {
+    sin_latido: 'porque se perdió la conexión',
+    inactividad: `porque no hubo actividad durante ${cierre.inactividad_min || 20} minutos`,
+    supervisor: `porque la cerró la supervisión${cierre.cerrada_por ? ` (${cierre.cerrada_por})` : ''}`,
+  }[cierre.motivo];
+  return porque ? `Tu sesión se cerró a las ${hora} ${porque}.` : `Tu sesión se cerró a las ${hora}.`;
+}
+
+/**
+ * Qué hace el puesto con un `sesion_finalizada` que le llega por la sala.
+ *   propio     lo cerró esta misma pestaña («Salir»): nada
+ *   otra       se abrió una sesión en otra pestaña o dispositivo: esta deja de trabajar
+ *   ajeno      la supervisión, la conexión o la inactividad: se avisa y se vuelve a elegir estudio
+ * @param {string | undefined} motivo
+ * @returns {'propio' | 'otra' | 'ajeno'}
+ */
+export function tipoDeCierre(motivo) {
+  if (motivo === 'nueva_sesion') return 'otra';
+  if (motivo === 'supervisor' || motivo === 'sin_latido' || motivo === 'inactividad') return 'ajeno';
+  return 'propio';
+}
+
+/** El aviso de la pausa por una llamada que no se atendió a tiempo (power y predictivo). */
+export const NO_ATENDIO = 'No interactuaste con la llamada a tiempo y el puesto pasó a pausa. Atendé a la persona: al clasificar, el puesto vuelve a disponible.';

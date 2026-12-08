@@ -5,7 +5,7 @@
  * tiempo en ese estado, la calidad de red de cada puesto, la escucha de llamadas
  * y, en power/predictivo, los indicadores del discador con el control de N.
  */
-import { $, $$, api, barraLateral, conectarSala, duracion, encabezado, esc, exigir, fechaHora, modal, salir, toast } from './comun.js';
+import { $, $$, api, barraLateral, conectarSala, crearFiltro, duracion, encabezado, esc, exigir, fechaHora, modal, salir, toast } from './comun.js';
 
 /** @type {any} */
 const S = { yo: null, estudios: [], estudio: null, foto: null, vista: 'sala', telefono: null, sala: null, vivo: false };
@@ -25,11 +25,12 @@ function pintar() {
     { id: 'parciales', icono: '✂️', texto: 'Parciales' },
     { id: 'amd', icono: '🤖', texto: 'Revisión de AMD' },
     { id: 'fuera', icono: '🔗', texto: 'Fuera de marco' },
+    { id: 'nodiscables', icono: '☎️', texto: 'Teléfonos no discables' },
   ];
   $('#app').innerHTML = barraLateral(S.yo, items, S.vista) + '<main class="main" id="main"></main>';
   $$('[data-nav]').forEach((b) => { b.onclick = () => { S.vista = b.dataset.nav; pintar(); }; });
   $('#salir').onclick = salir;
-  ({ sala: pintarSala, parciales: pintarParciales, amd: pintarAmd, fuera: pintarFuera })[S.vista]();
+  ({ sala: pintarSala, parciales: pintarParciales, amd: pintarAmd, fuera: pintarFuera, nodiscables: pintarNoDiscables })[S.vista]();
 }
 
 function selectorEstudio() {
@@ -44,12 +45,23 @@ function enlazarSelector(/** @type {() => void} */ despues) {
 
 // ───────────────────────────── sala ─────────────────────────────
 
+// C15: la sala se repinta sola cada segundo; el filtro se reaplica en cada pintada y no se pierde.
+// Se crea al primer uso: la primera pintada corre antes de que el módulo llegue hasta acá.
+function filtroPuestos() {
+  return S.fPuestos ??= crearFiltro({ id: 'sup-puestos', placeholder: 'Buscar encuestador', buscarEn: (p) => [p.nombre],
+    desplegables: [{ clave: 'estado', etiqueta: 'Estado', valor: (p) => p.estado, opciones: [['disponible', 'disponible'], ['preview', 'preview'],
+      ['en_llamada', 'en llamada'], ['clasificando', 'clasificando'], ['pausa', 'pausa']] }],
+    alCambiar: () => pintarSala() });
+}
+
 function pintarSala() {
   const m = $('#main');
+  const fPuestos = filtroPuestos();
   if (!$('#puestos')) {
     m.innerHTML = encabezado('Sala', 'en vivo', 'Estado, caso y calidad de red de cada puesto remoto.') +
       `<div id="reparto" class="mb"></div><div id="discador"></div><div class="card"><div class="card-header"><span class="card-header-title">Puestos</span>
-       <span class="row"><span id="resumen-codec" class="small muted"></span><span id="vivo" class="en-vivo ${S.vivo ? '' : 'off'}">en vivo</span></span></div><div class="card-body"><div class="puestos" id="puestos"></div></div></div>`;
+       <span class="row"><span id="resumen-codec" class="small muted"></span><span id="vivo" class="en-vivo ${S.vivo ? '' : 'off'}">en vivo</span></span></div>
+       <div class="card-header">${fPuestos.barra()}</div><div class="card-body"><div class="puestos" id="puestos"></div></div></div>`;
     $('#ph-acciones').innerHTML = selectorEstudio() + '<button class="btn btn-outline btn-sm" id="audio-sup">Conectar audio de escucha</button>';
     enlazarSelector(() => { $('#puestos').innerHTML = ''; });
     $('#audio-sup').onclick = conectarAudioSupervisor;
@@ -62,14 +74,19 @@ function pintarSala() {
   const enOpus = puestos.filter((/** @type {any} */ p) => p.transcodifica).length;
   $('#resumen-codec').innerHTML = enOpus
     ? `<span class="badge badge-warn">${enOpus} en Opus · Asterisk transcodifica</span>` : 'Todos los puestos en G.711';
-  $('#puestos').innerHTML = puestos.length ? puestos.map((/** @type {any} */ p) => {
+  const visibles = fPuestos.aplicar(puestos);
+  $('#puestos').innerHTML = !puestos.length ? '<div class="empty-state"><span class="ei">🪑</span>No hay encuestadores conectados en este estudio.</div>'
+    : !visibles.length ? fPuestos.vacio() : visibles.map((/** @type {any} */ p) => {
     const seg = p.segundos_en_estado + Math.floor((ahora - S.fotoEn) / 1000 || 0);
     const malP = p.perdida_pct != null && p.perdida_pct > 3, malJ = p.jitter_ms != null && p.jitter_ms > 30;
-    return `<div class="puesto p-${esc(p.estado)} ${p.red_degradada ? 'red-mala' : ''}">
+    // C16: sin latido hace más de 45 s el puesto probablemente se fue; a los 90 s se cierra solo.
+    const sinSenal = p.segundos_sin_latido != null && p.segundos_sin_latido > 45;
+    return `<div class="puesto p-${esc(p.estado)} ${p.red_degradada ? 'red-mala' : ''} ${p.no_atendio ? 'no-atendio' : ''}">
       <div class="row between"><span class="p-nombre">${esc(p.nombre)}</span><span class="est est-${esc(p.estado)}">${esc(p.estado.replace('_', ' '))}</span></div>
       <div class="p-meta">${duracion(seg)} en el estado${p.caso_id ? ` · caso ${esc(p.caso_identificador || p.caso_id)}` : ''}
         ${p.caso_origen && p.caso_origen !== 'marco' ? `<span class="badge badge-warn">${esc(p.caso_origen)}</span>` : ''}</div>
-      <div class="p-red">${p.audio_conectado ? '' : '<span class="mal">sin audio</span>'}
+      ${p.no_atendio ? '<div class="p-aviso">No atendió la llamada que le entregó el discador: quedó en pausa.</div>' : ''}
+      <div class="p-red">${sinSenal ? `<span class="mal">sin señal hace ${duracion(p.segundos_sin_latido)}</span>` : ''}${p.audio_conectado ? '' : '<span class="mal">sin audio</span>'}
         <span class="${malP ? 'mal' : ''}">pérdida ${p.perdida_pct ?? '—'}%</span>
         <span class="${malJ ? 'mal' : ''}">jitter ${p.jitter_ms ?? '—'} ms</span>
         ${p.relay ? '<span>TURN</span>' : ''}
@@ -77,11 +94,15 @@ function pintarSala() {
       <div class="p-acciones">${p.estado === 'en_llamada'
         ? `<button class="btn btn-dark btn-sm" data-escuchar="${p.participante_id}">Escuchar</button>
            <button class="btn btn-outline btn-sm" data-susurrar="${p.participante_id}">Susurrar</button>
-           <button class="btn btn-outline btn-sm" data-dejar="${p.participante_id}">Dejar</button>` : ''}</div></div>`;
-  }).join('') : '<div class="empty-state"><span class="ei">🪑</span>No hay encuestadores conectados en este estudio.</div>';
+           <button class="btn btn-outline btn-sm" data-dejar="${p.participante_id}">Dejar</button>` : ''}
+        <button class="btn btn-outline btn-sm btn-del" data-cerrar="${p.participante_id}" style="margin-left:auto">Cerrar sesión</button></div></div>`;
+  }).join('');
   $$('[data-escuchar]').forEach((b) => { b.onclick = () => escuchar(Number(b.dataset.escuchar), false); });
   $$('[data-susurrar]').forEach((b) => { b.onclick = () => escuchar(Number(b.dataset.susurrar), true); });
   $$('[data-dejar]').forEach((b) => { b.onclick = () => api('POST', `/api/supervision/dejar-de-escuchar/${b.dataset.dejar}`, {}).catch((e) => toast(e.message, 'err')); });
+  $$('[data-cerrar]').forEach((b) => {
+    b.onclick = () => cerrarSesionPuesto(puestos.find((/** @type {any} */ p) => p.participante_id === Number(b.dataset.cerrar)));
+  });
   pintarDiscador(f.discador);
   pintarReparto(f.reparto);
 }
@@ -130,7 +151,9 @@ function pintarDiscador(d) {
 async function conectarAudioSupervisor() {
   try {
     if (!S.estudio) return toast('Elegí un estudio.', 'err');
-    const ses = await api('POST', '/api/estacion/sesion', { estudio_id: S.estudio });
+    // C16: la sesión de escucha no se cierra por inactividad, pero sí sin latido: la consola late.
+    const ses = await api('POST', '/api/estacion/sesion', { estudio_id: S.estudio, escucha: true });
+    S.sala?.latir(true);
     const { Telefono } = await import('./telefono.js');
     S.telefono = new Telefono(ses.sip, ses.ice, /** @type {HTMLAudioElement} */ ($('#audio-remoto')), {
       alConectar: () => toast('Audio de escucha conectado.', 'ok'), alCaer: () => toast('Se cortó el audio de escucha.', 'err') });
@@ -138,6 +161,25 @@ async function conectarAudioSupervisor() {
     $('#audio-sup').textContent = 'Audio de escucha listo';
     $('#audio-sup').disabled = true;
   } catch (e) { toast(/** @type {any} */ (e).message || 'No se pudo conectar el audio.', 'err'); }
+}
+
+/**
+ * C16, P0: «Cerrar sesión» en la tarjeta. Cuelga la llamada en curso, devuelve el caso a la cola sin
+ * contar intento y registra quién la cerró. El encuestador lo ve en el momento.
+ * @param {any} p
+ */
+async function cerrarSesionPuesto(p) {
+  if (!p) return;
+  const advertencia = p.estado === 'clasificando'
+    ? '<div class="alert alert-warn">Hay un intento sin clasificar; si cerrás la sesión queda sin disposición.</div>'
+    : p.estado === 'en_llamada' ? '<div class="alert alert-warn">El puesto está en una llamada: se cuelga.</div>' : '';
+  const ok = await modal({ titulo: `Cerrar la sesión de ${p.nombre}`, cuerpo: `${advertencia}
+      <p>Si tiene un caso asignado, el caso vuelve a la cola sin contar intento. Queda registrado que la cerraste vos.</p>`,
+  pie: '<button class="btn btn-outline" data-no>Cancelar</button><button class="btn btn-danger" data-ok>Cerrar sesión</button>' },
+  (caja, cerrar) => { $('[data-ok]', caja).onclick = () => cerrar(true); $('[data-no]', caja).onclick = () => cerrar(false); });
+  if (!ok) return;
+  try { await api('POST', `/api/supervision/puestos/${p.participante_id}/cerrar`, {}); toast(`Sesión de ${p.nombre} cerrada.`, 'ok'); }
+  catch (e) { toast(/** @type {any} */ (e).message, 'err'); }
 }
 
 /** @param {number} pid @param {boolean} susurro */
@@ -154,11 +196,22 @@ async function pintarParciales() {
   $('#ph-acciones').innerHTML = selectorEstudio();
   enlazarSelector(pintarParciales);
   const filas = await api('GET', `/api/supervision/estudios/${S.estudio}/parciales`);
-  $('#tabla').innerHTML = filas.length ? `<div class="table-wrap"><table><thead><tr><th>Caso</th><th>Cuándo</th><th>Encuestador</th><th>Motivo</th><th>Respuestas</th><th></th></tr></thead><tbody>
-    ${filas.map((/** @type {any} */ f) => `<tr><td class="td-strong">${esc(f.identificador || f.caso_id)}</td><td>${fechaHora(f.ocurrido_en)}</td>
+  const f = crearFiltro({ id: 'sup-parciales', placeholder: 'Buscar por encuestador o caso', buscarEn: (x) => [x.encuestador, x.identificador, x.caso_id],
+    alCambiar: () => tabla() });
+  $('#tabla').insertAdjacentHTML('beforebegin', `<div class="card-header">${f.barra()}</div>`);
+  const tabla = () => {
+    const vis = f.aplicar(filas);
+    $('#tabla').innerHTML = !filas.length ? '<div class="empty-state"><span class="ei">✅</span>No hay entrevistas interrumpidas.</div>' : !vis.length ? f.vacio()
+      : `<div class="table-wrap"><table><thead><tr><th>Caso</th><th>Cuándo</th><th>Encuestador</th><th>Motivo</th><th>Respuestas</th><th></th></tr></thead><tbody>
+    ${vis.map((/** @type {any} */ f) => `<tr><td class="td-strong">${esc(f.identificador || f.caso_id)}</td><td>${fechaHora(f.ocurrido_en)}</td>
       <td>${esc(f.encuestador || '—')}</td><td class="td-muted">${esc(f.motivo || '')}</td><td>${f.respuestas}</td>
-      <td><button class="btn btn-orange btn-sm" data-promover="${f.caso_id}">Promover a completa</button></td></tr>`).join('')}</tbody></table></div>`
-    : '<div class="empty-state"><span class="ei">✅</span>No hay entrevistas interrumpidas.</div>';
+      <td><button class="btn btn-orange btn-sm" data-promover="${f.caso_id}">Promover a completa</button></td></tr>`).join('')}</tbody></table></div>`;
+    enlazarPromover();
+  };
+  tabla();
+}
+
+function enlazarPromover() {
   $$('[data-promover]').forEach((b) => {
     b.onclick = async () => {
       const motivo = await modal({ titulo: 'Promover a completa', cuerpo: '<div class="form-group"><label>Motivo (queda registrado con tu nombre y la hora)</label><textarea class="finput" id="mot"></textarea></div>',
@@ -182,13 +235,21 @@ async function pintarAmd() {
     <div class="stat s-free"><div class="stat-num">${cal.con_grabacion}</div><div class="stat-label">Con grabación</div></div>
     <div class="stat s-bad"><div class="stat-num">${cal.falsos_positivos}</div><div class="stat-label">Falsos positivos</div></div>
     <div class="stat s-warn"><div class="stat-num">${esc(cal.tasa_falsos_positivos.texto)}</div><div class="stat-label">Tasa de error del AMD</div></div>`;
-  $('#tabla').innerHTML = filas.length ? `<div class="table-wrap"><table><thead><tr><th>Cuándo</th><th>Número</th><th>Grabación</th><th></th></tr></thead><tbody>
-    ${filas.map((/** @type {any} */ f) => `<tr><td>${fechaHora(f.originada_en)}</td><td class="td-strong">${esc(f.numero)}</td>
+  const f = crearFiltro({ id: 'sup-amd', placeholder: 'Buscar por caso o número', buscarEn: (x) => [x.identificador, x.caso_id, x.numero],
+    desplegables: [{ clave: 'revisada', etiqueta: 'Revisión', valor: (x) => (x.reclasificada ? 'si' : 'no'), opciones: [['no', 'pendientes'], ['si', 'falsos positivos marcados']] }],
+    alCambiar: () => tabla() });
+  $('#tabla').insertAdjacentHTML('beforebegin', `<div class="card-header">${f.barra()}</div>`);
+  const tabla = () => {
+    const vis = f.aplicar(filas);
+    $('#tabla').innerHTML = !filas.length ? '<div class="empty-state"><span class="ei">🎙️</span>No hay llamadas de contestador grabadas para revisar.</div>' : !vis.length ? f.vacio()
+      : `<div class="table-wrap"><table><thead><tr><th>Cuándo</th><th>Caso</th><th>Número</th><th>Grabación</th><th></th></tr></thead><tbody>
+    ${vis.map((/** @type {any} */ f) => `<tr><td>${fechaHora(f.originada_en)}</td><td>${esc(f.identificador || f.caso_id || '—')}</td><td class="td-strong">${esc(f.numero)}</td>
       <td>${f.en_bucket ? `<button class="btn btn-dark btn-sm" data-oir="${f.llamada_id}">Escuchar</button>` : '<span class="badge badge-off">subiendo…</span>'}</td><td>${f.reclasificada ? '<span class="badge badge-err">Falso positivo</span>'
-        : `<button class="btn btn-outline btn-sm btn-del" data-fp="${f.llamada_id}">Era una persona</button>`}</td></tr>`).join('')}</tbody></table></div>`
-    : '<div class="empty-state"><span class="ei">🎙️</span>No hay llamadas de contestador grabadas para revisar.</div>';
-  $$('[data-fp]').forEach((b) => { b.onclick = async () => { await api('POST', `/api/supervision/llamadas/${b.dataset.fp}/falso-positivo`, {}); pintarAmd(); }; });
-  enlazarEscucha();
+        : `<button class="btn btn-outline btn-sm btn-del" data-fp="${f.llamada_id}">Era una persona</button>`}</td></tr>`).join('')}</tbody></table></div>`;
+    $$('[data-fp]').forEach((b) => { b.onclick = async () => { await api('POST', `/api/supervision/llamadas/${b.dataset.fp}/falso-positivo`, {}); pintarAmd(); }; });
+    enlazarEscucha();
+  };
+  tabla();
 }
 
 // ───────────────────────────── fuera de marco ─────────────────────────────
@@ -212,18 +273,89 @@ async function pintarFuera() {
   enlazarSelector(pintarFuera);
   const [filas, revision] = await Promise.all([api('GET', `/api/supervision/estudios/${S.estudio}/fuera-de-marco`),
     api('GET', `/api/supervision/estudios/${S.estudio}/revision-fuera-de-marco`)]);
-  $('#tabla').innerHTML = filas.length ? `<div class="table-wrap"><table><thead><tr><th>Encuestador</th><th>Creados</th><th>Completas</th><th></th></tr></thead><tbody>
-    ${filas.map((/** @type {any} */ f) => `<tr><td class="td-strong">${esc(f.nombre)}</td><td>${f.creados}</td><td>${f.completas}</td>
-      <td>${f.desviado ? '<span class="badge badge-err">Se desvía de la sala</span>' : ''}</td></tr>`).join('')}</tbody></table></div>`
-    : '<div class="empty-state"><span class="ei">🔗</span>Este estudio no tiene casos fuera de marco.</div>';
+  const f = crearFiltro({ id: 'sup-fuera', placeholder: 'Buscar encuestador', buscarEn: (x) => [x.nombre], alCambiar: () => tabla() });
+  const fr = crearFiltro({ id: 'sup-revision', placeholder: 'Buscar por encuestador o caso', buscarEn: (r) => [r.creado_por, r.identificador, r.caso_id],
+    alCambiar: () => tablaRevision() });
+  $('#tabla').insertAdjacentHTML('beforebegin', `<div class="card-header">${f.barra()}</div>`);
+  const tabla = () => {
+    const vis = f.aplicar(filas);
+    $('#tabla').innerHTML = !filas.length ? '<div class="empty-state"><span class="ei">🔗</span>Este estudio no tiene casos fuera de marco.</div>' : !vis.length ? f.vacio()
+      : `<div class="table-wrap"><table><thead><tr><th>Encuestador</th><th>Creados</th><th>Completas</th><th></th></tr></thead><tbody>
+    ${vis.map((/** @type {any} */ f) => `<tr><td class="td-strong">${esc(f.nombre)}</td><td>${f.creados}</td><td>${f.completas}</td>
+      <td>${f.desviado ? '<span class="badge badge-err">Se desvía de la sala</span>' : ''}</td></tr>`).join('')}</tbody></table></div>`;
+  };
   $('#main').insertAdjacentHTML('beforeend', `<div class="card mt"><div class="card-header"><span class="card-header-title">Revisión prioritaria de grabaciones</span>
-    <span class="small muted">Completas de origen fuera de marco: se escuchan antes que el resto</span></div><div class="card-body tight">
-    ${revision.length ? `<div class="table-wrap"><table><thead><tr><th>Caso</th><th>Origen</th><th>Creado por</th><th>Completa</th><th></th></tr></thead><tbody>
-      ${revision.map((/** @type {any} */ r) => `<tr><td class="td-strong">${esc(r.identificador || r.caso_id)}</td><td><span class="badge badge-warn">${esc(r.origen)}</span></td>
+    <span class="small muted">Completas de origen fuera de marco: se escuchan antes que el resto</span></div><div class="card-header">${fr.barra()}</div>
+    <div class="card-body tight" id="tabla-revision"></div></div>`);
+  const tablaRevision = () => {
+    const vis = fr.aplicar(revision);
+    $('#tabla-revision').innerHTML = !revision.length ? '<div class="empty-state">No hay completas de origen fuera de marco.</div>' : !vis.length ? fr.vacio()
+      : `<div class="table-wrap"><table><thead><tr><th>Caso</th><th>Origen</th><th>Creado por</th><th>Completa</th><th></th></tr></thead><tbody>
+      ${vis.map((/** @type {any} */ r) => `<tr><td class="td-strong">${esc(r.identificador || r.caso_id)}</td><td><span class="badge badge-warn">${esc(r.origen)}</span></td>
         <td>${esc(r.creado_por || '—')}</td><td>${fechaHora(r.completada_en)}</td>
         <td>${r.en_bucket ? `<button class="btn btn-dark btn-sm" data-oir="${r.llamada_id}">Escuchar</button>` : r.grabada ? '<span class="badge badge-off">subiendo…</span>' : '<span class="badge badge-err">sin grabación</span>'}</td></tr>`).join('')}
-    </tbody></table></div>` : '<div class="empty-state">No hay completas de origen fuera de marco.</div>'}</div></div>`);
-  enlazarEscucha();
+    </tbody></table></div>`;
+    enlazarEscucha();
+  };
+  tabla();
+  tablaRevision();
+}
+
+// ───────────────────────────── teléfonos no discables ─────────────────────────────
+
+/** Casos devueltos a la cola porque el teléfono no se puede discar (C11): la coordinación
+ * corrige el número o cierra el caso. No son intentos: no cuentan en ninguna tasa. */
+async function pintarNoDiscables() {
+  $('#main').innerHTML = encabezado('Casos', 'con teléfono no discable', 'Los devolvió un encuestador porque el número no se puede discar. Vuelven a salir solos a las 4 horas: corregí el número o cerrá el caso.') +
+    '<div class="card"><div class="card-body tight" id="tabla"></div></div>';
+  $('#ph-acciones').innerHTML = selectorEstudio();
+  enlazarSelector(pintarNoDiscables);
+  const [filas, cat] = await Promise.all([api('GET', `/api/supervision/estudios/${S.estudio}/no-discables`),
+    api('GET', `/api/estudios/${S.estudio}/catalogo`)]);
+  const cierres = cat.encuesta.filter((/** @type {any} */ d) => d.extendido && d.efecto_caso === 'cerrar');
+  const fnd = crearFiltro({ id: 'sup-no-discables', placeholder: 'Buscar por caso, teléfono o encuestador',
+    buscarEn: (x) => [x.identificador, x.caso_id, x.encuestador, ...x.telefonos.map((/** @type {any} */ t) => t.numero)], alCambiar: () => tabla() });
+  $('#tabla').insertAdjacentHTML('beforebegin', `<div class="card-header">${fnd.barra()}</div>`);
+  const tabla = () => {
+    const vis = fnd.aplicar(filas);
+    $('#tabla').innerHTML = !filas.length ? '<div class="empty-state"><span class="ei">✅</span>No hay casos con el teléfono pendiente de corregir.</div>' : !vis.length ? fnd.vacio()
+      : `<div class="table-wrap"><table><thead><tr><th>Caso</th><th>Teléfonos</th><th>Reportado</th><th>Encuestador</th><th>Detalle</th><th></th></tr></thead><tbody>
+    ${vis.map((/** @type {any} */ f) => `<tr><td class="td-strong">${esc(f.identificador || f.caso_id)}</td>
+      <td>${f.telefonos.map((/** @type {any} */ t) => `<span class="mono">${esc(t.numero)}</span>${t.discable ? '' : ' <span class="badge badge-err">no discable</span>'}`).join('<br>') || '—'}</td>
+      <td>${fechaHora(f.reportado_en)}${f.reportes > 1 ? ` <span class="badge badge-warn">${f.reportes} veces</span>` : ''}</td>
+      <td>${esc(f.encuestador || '—')}</td><td class="td-muted">${esc(f.detalle || '')}</td>
+      <td><div class="row" style="flex-wrap:nowrap"><button class="btn btn-orange btn-sm" data-corregir="${f.caso_id}">Agregar teléfono</button>
+        ${cierres.length ? `<button class="btn btn-outline btn-sm" data-cerrar="${f.caso_id}">Cerrar caso</button>` : ''}</div></td></tr>`).join('')}</tbody></table></div>`;
+    enlazarNoDiscables(cierres);
+  };
+  tabla();
+}
+
+/** @param {any[]} cierres */
+function enlazarNoDiscables(cierres) {
+  $$('[data-corregir]').forEach((b) => {
+    b.onclick = async () => {
+      const numero = await modal({ titulo: 'Agregar el teléfono correcto', cuerpo: `<div class="form-group"><label>Número</label><input class="finput" id="num" placeholder="099 123 456" />
+          <div class="field-hint">Ocho dígitos que empiecen con 2, 4 o 9, con o sin 0 o +598. El número viejo queda en la muestra y el discado ya no lo elige.</div></div>`,
+        pie: '<button class="btn btn-orange" data-ok>Agregar</button>' }, (caja, cerrar) => { $('[data-ok]', caja).onclick = () => cerrar($('#num', caja).value.trim()); });
+      if (!numero) return;
+      try { await api('POST', `/api/supervision/casos/${b.dataset.corregir}/telefono`, { numero }); toast('Teléfono agregado.', 'ok'); pintarNoDiscables(); }
+      catch (e) { toast(/** @type {any} */ (e).message, 'err'); }
+    };
+  });
+  $$('[data-cerrar]').forEach((b) => {
+    b.onclick = async () => {
+      const r = await modal({ titulo: 'Cerrar el caso', cuerpo: `<div class="form-group"><label>Estado extendido</label>
+          <select class="fselect" id="cod">${cierres.map((/** @type {any} */ d) => `<option value="${d.codigo}">${d.codigo} · ${esc(d.etiqueta)}</option>`).join('')}</select></div>
+          <div class="form-group"><label>Motivo (queda registrado con tu nombre y la hora)</label><textarea class="finput" id="mot"></textarea></div>`,
+        pie: '<button class="btn btn-orange" data-ok>Cerrar caso</button>' }, (caja, cerrar) => {
+        $('[data-ok]', caja).onclick = () => cerrar({ codigo: Number($('#cod', caja).value), motivo: $('#mot', caja).value.trim() });
+      });
+      if (!r) return;
+      try { await api('POST', `/api/supervision/casos/${b.dataset.cerrar}/estado-extendido`, r); toast('Caso cerrado.', 'ok'); pintarNoDiscables(); }
+      catch (e) { toast(/** @type {any} */ (e).message, 'err'); }
+    };
+  });
 }
 
 S.fotoEn = Date.now();

@@ -16,10 +16,11 @@ import psycopg
 
 
 class ErrorHttp(Exception):
-    def __init__(self, estado: int, mensaje: str):
+    def __init__(self, estado: int, mensaje: str, detalle: Any = None):
         super().__init__(mensaje)
         self.estado = estado
         self.mensaje = mensaje
+        self.detalle = detalle  # opcional: lo que la interfaz necesita para mostrar el error en su lugar
 
 
 @dataclass
@@ -140,7 +141,8 @@ class Enrutador:
                     return resultado
                 return Respuesta.json(resultado if resultado is not None else {"ok": True})
             except ErrorHttp as e:
-                return Respuesta.json({"error": e.mensaje}, e.estado)
+                cuerpo = {"error": e.mensaje} if e.detalle is None else {"error": e.mensaje, "detalle": e.detalle}
+                return Respuesta.json(cuerpo, e.estado)
             except psycopg.errors.RaiseException as e:
                 # Invariante de dominio violada en la base: el mensaje es para el usuario.
                 return Respuesta.json({"error": e.diag.message_primary}, 409)

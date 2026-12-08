@@ -22,9 +22,15 @@ def sala(cur, estudio_id: int | None = None) -> list[dict]:
                pe.desde, EXTRACT(epoch FROM (clock_timestamp() - pe.desde))::int AS segundos_en_estado,
                pe.caso_id, pe.llamada_id, pe.canal_audio IS NOT NULL AS audio_conectado,
                c.identificador AS caso_identificador, c.origen AS caso_origen,
-               q.perdida_pct, q.jitter_ms, q.rtt_ms, q.relay, q.codec, q.tomada_en AS calidad_en
+               q.perdida_pct, q.jitter_ms, q.rtt_ms, q.relay, q.codec, q.tomada_en AS calidad_en,
+               EXTRACT(epoch FROM (clock_timestamp() - l.visto_en))::int AS segundos_sin_latido,
+               -- C16: el discador le entregó una llamada y no respondió: quedó en pausa.
+               pe.estado = 'pausa' AND (SELECT x.datos ->> 'motivo' FROM invoke.evento x
+                                         WHERE x.participante_id = p.id AND x.tipo = 'estado_participante'
+                                         ORDER BY x.id DESC LIMIT 1) = 'no_atendio' AS no_atendio
         FROM invoke.participante p
         JOIN invoke.participante_estado pe ON pe.participante_id = p.id
+        LEFT JOIN invoke.latido l ON l.participante_id = p.id
         LEFT JOIN invoke.estudio e ON e.id = pe.estudio_id
         LEFT JOIN invoke.caso c ON c.id = pe.caso_id
         LEFT JOIN LATERAL (SELECT * FROM invoke.calidad_red q WHERE q.participante_id = p.id
@@ -146,9 +152,10 @@ def parciales(cur, estudio_id: int) -> list[dict]:
 def revision_amd(cur, estudio_id: int, limite: int = 50) -> list[dict]:
     """Muestra de llamadas clasificadas como máquina (31) con grabación, para escuchar."""
     return db.todos(cur, """
-        SELECT l.llamada_id, l.caso_id, l.numero, l.originada_en, l.grabacion, l.reclasificada,
+        SELECT l.llamada_id, l.caso_id, c.identificador, l.numero, l.originada_en, l.grabacion, l.reclasificada,
                b.uri IS NOT NULL AS en_bucket
         FROM invoke.llamada l LEFT JOIN invoke.grabacion_en_bucket b ON b.llamada_id = l.llamada_id
+        LEFT JOIN invoke.caso c ON c.id = l.caso_id
         WHERE l.estudio_id = %s AND l.disp_tel_original = 31 AND l.grabacion IS NOT NULL
         ORDER BY l.reclasificada, random() LIMIT %s""", (estudio_id, limite))
 
@@ -169,6 +176,32 @@ def revision_fuera_de_marco(cur, estudio_id: int) -> list[dict]:
         LEFT JOIN invoke.grabacion_en_bucket b ON b.llamada_id = l.llamada_id
         WHERE c.estudio_id = %s AND c.origen <> 'marco'
         ORDER BY d.ocurrido_en DESC""", (estudio_id,))
+
+
+def no_discables(cur, estudio_id: int) -> list[dict]:
+    """Casos que un encuestador devolvió por «teléfono no discable» y nadie resolvió
+    todavía (C11; la lista la arma la vista invoke.casos_no_discables, sobre el log)."""
+    return db.todos(cur, """
+        SELECT n.caso_id, c.identificador, n.reportado_en, n.reportes, n.detalle, p.nombre AS encuestador,
+               coalesce((SELECT jsonb_agg(jsonb_build_object('numero', t.numero,
+                                 'discable', invoke.telefono_discable(t.numero_normalizado)) ORDER BY t.orden, t.id)
+                         FROM invoke.telefono t WHERE t.caso_id = c.id), '[]') AS telefonos
+        FROM invoke.casos_no_discables n JOIN invoke.caso c ON c.id = n.caso_id
+        LEFT JOIN invoke.participante p ON p.id = n.participante_id
+        WHERE n.estudio_id = %s ORDER BY n.reportado_en DESC""", (estudio_id,))
+
+
+def corregir_telefono(cur, u: Usuario, caso_id: int, numero: str) -> dict:
+    """La coordinación agrega el número correcto a un caso de la lista de no discables.
+    El número viejo queda (la muestra no se reescribe) y el discado ya no lo elige."""
+    from .estacion import _discable
+
+    if not db.uno(cur, "SELECT 1 FROM invoke.caso WHERE id = %s", (caso_id,)):
+        raise ErrorHttp(404, "caso inexistente")
+    numero = (numero or "").strip()
+    _discable(cur, numero)
+    cur.execute("SELECT invoke.agregar_telefono(%s, %s, %s) AS id", (caso_id, numero, u.uid))
+    return {"telefono_id": cur.fetchone()["id"]}
 
 
 def reclasificar_amd(cur, u: Usuario, llamada_id: str) -> dict:

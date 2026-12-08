@@ -18,9 +18,9 @@ def test_expresiones(caso):
     ctx = EXPR["contexto"]
     if caso.get("error"):
         with pytest.raises(ex.ErrorExpresion):
-            ex.evaluar(caso["expr"], ctx["respuestas"], ctx["ficha"])
+            ex.evaluar(caso["expr"], ctx["respuestas"], ctx["guia"])
     else:
-        assert ex.evaluar(caso["expr"], ctx["respuestas"], ctx["ficha"]) == caso["esperado"]
+        assert ex.evaluar(caso["expr"], ctx["respuestas"], ctx["guia"]) == caso["esperado"]
 
 
 def test_definicion_de_ejemplo_valida():
@@ -29,7 +29,7 @@ def test_definicion_de_ejemplo_valida():
 
 @pytest.mark.parametrize("caso", CQ["casos"], ids=lambda c: c["nombre"])
 def test_motor(caso):
-    m = Motor(DEF, CQ["ficha"], caso["semilla"])
+    m = Motor(DEF, CQ["guia"], caso["semilla"], CQ["guia_textos"])
     res = m.recorrer(caso["respuestas"])
     esp = caso["esperado"]
     assert res["visitadas"] == esp["visitadas"]
@@ -44,7 +44,7 @@ def test_barajar(b):
 
 
 def test_semantica_motor():
-    m = Motor(DEF, CQ["ficha"], 7)
+    m = Motor(DEF, CQ["guia"], 7, CQ["guia_textos"])
     assert m.recorrer({"F1": "2"})["fin"] == 20  # no titular → Filtrada
     assert "1998" not in json.dumps(DEF)
 

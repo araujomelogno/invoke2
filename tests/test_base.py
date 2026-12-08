@@ -227,23 +227,26 @@ def test_sustitutos(cur, esc):
     assert estacion.siguiente_caso(cur, a)["id"] == s["id"]
 
 
-def test_cuotas_por_propiedad_y_pregunta(cur, esc):
+def test_cuotas_por_area_y_pregunta(cur, esc):
+    # C14: las cuotas son una condición. La de área se controla en el pool; la de pregunta, en la entrevista.
+    from invoke.servicios import cuotas
+
     e = esc.estudio()
     a = esc.usuario()
     esc.sesion(a, e)
-    cur.execute("""INSERT INTO invoke.cuota (estudio_id, nombre, tipo, propiedad, valores, objetivo)
-                   VALUES (%s, 'mujeres', 'propiedad', 'sexo', '{F}', 1)""", (e["id"],))
-    cur.execute("""INSERT INTO invoke.cuota (estudio_id, nombre, tipo, pregunta, valores, objetivo)
-                   VALUES (%s, 'nota alta', 'pregunta', 'NOTA', '{9,10}', 1)""", (e["id"],))
-    c1 = esc.caso(e, propiedades={"sexo": "F"})
+    cuotas.crear(cur, e["id"], {"nombre": "norte", "objetivo": 1,
+                                "condicion": {"op": "==", "args": [{"guia": "area"}, "norte"]}})
+    cuotas.crear(cur, e["id"], {"nombre": "nota alta", "objetivo": 1,
+                                "condicion": {"op": "in", "args": [{"var": "NOTA"}, "9", "10"]}})
+    c1 = esc.caso(e, area="norte")
     caso = estacion.siguiente_caso(cur, a)
     assert caso["id"] == c1["id"]
     estacion.guardar_respuestas(cur, a, c1["id"], {"SEXO": "2", "NOTA": 10}, None)
     esc.intento(a, caso, 4, 3)
-    c2 = esc.caso(e, propiedades={"sexo": "F"})
-    c3 = esc.caso(e, propiedades={"sexo": "M"})
+    c2 = esc.caso(e, area="norte")
+    c3 = esc.caso(e, area="sur")
     caso = estacion.siguiente_caso(cur, a)
-    assert caso["id"] == c3["id"]   # la cuota de mujeres está llena: c2 queda afuera
+    assert caso["id"] == c3["id"]   # la cuota del norte está llena: c2 queda afuera
     llenas = estacion.evaluar_cuotas(cur, a, c3["id"], {"NOTA": 9})
     assert [q["nombre"] for q in llenas] == ["nota alta"]
     assert estacion.evaluar_cuotas(cur, a, c3["id"], {"NOTA": 5}) == []

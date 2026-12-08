@@ -11,8 +11,8 @@ from . import db
 from .auth import autenticar
 from .config import config
 from .enrutador import Enrutador, ErrorHttp, Peticion, Respuesta
-from .servicios import (cuestionarios, cuotas, estacion, estudios, exportacion, grabaciones, muestra, reportes,
-                        supervision, tablero, tablero_excel, usuarios)
+from .servicios import (cuestionarios, cuotas, estacion, estudios, exportacion, grabaciones, muestra, propiedades,
+                        reportes, sesiones, supervision, tablero, tablero_excel, usuarios)
 
 log = logging.getLogger("invoke.api")
 
@@ -101,8 +101,72 @@ def guias_cargar(p):
     with db.transaccion() as cur:
         return muestra.cargar_guia(cur, p.entero("id"), d["nombre"], d["csv"], p.usuario.uid,
                                    prioridad=int(d.get("prioridad", 0)), tope_fuera_marco=d.get("tope_fuera_marco"),
-                                   origen=d.get("origen", "marco"),
+                                   origen=d.get("origen", "marco"), mapeo=d.get("mapeo"),
                                    semilla=int(d["semilla"]) if d.get("semilla") not in (None, "") else None)
+
+
+@app.ruta("POST", "/api/estudios/{id}/guias/analizar", *ADMIN)
+def guias_analizar(p):
+    """C12: el paso de mapeo y la revisión, sin escribir nada."""
+    d = p.json()
+    with db.transaccion() as cur:
+        return muestra.analizar_guia(cur, d["csv"], d.get("mapeo"))
+
+
+@app.ruta("GET", "/api/regla-telefono", *GESTION)
+def regla_telefono(p):
+    with db.transaccion() as cur:
+        return muestra.regla_telefono(cur)
+
+
+# ── catálogo de propiedades de guía (C12): lo administra el administrador; el investigador lo lee ──
+
+@app.ruta("GET", "/api/propiedades", *INVEST)
+def propiedades_listar(p):
+    with db.transaccion() as cur:
+        return propiedades.listar(cur, solo_activas=p.query.get("activas") == "1")
+
+
+@app.ruta("GET", "/api/propiedades/{id}/historial", *INVEST)
+def propiedades_historial(p):
+    with db.transaccion() as cur:
+        return propiedades.historial(cur, p.entero("id"))
+
+
+@app.ruta("POST", "/api/propiedades", *ADMIN)
+def propiedades_crear(p):
+    with db.transaccion() as cur:
+        return propiedades.crear(cur, p.usuario, p.json())
+
+
+@app.ruta("PATCH", "/api/propiedades/{id}", *ADMIN)
+def propiedades_actualizar(p):
+    with db.transaccion() as cur:
+        return propiedades.actualizar(cur, p.usuario, p.entero("id"), p.json())
+
+
+@app.ruta("DELETE", "/api/propiedades/{id}", *ADMIN)
+def propiedades_borrar(p):
+    with db.transaccion() as cur:
+        return propiedades.borrar(cur, p.usuario, p.entero("id"))
+
+
+@app.ruta("POST", "/api/propiedades/{id}/categorias", *ADMIN)
+def categorias_crear(p):
+    with db.transaccion() as cur:
+        return propiedades.crear_categoria(cur, p.usuario, p.entero("id"), p.json())
+
+
+@app.ruta("PATCH", "/api/categorias/{id}", *ADMIN)
+def categorias_actualizar(p):
+    with db.transaccion() as cur:
+        return propiedades.actualizar_categoria(cur, p.usuario, p.entero("id"), p.json())
+
+
+@app.ruta("DELETE", "/api/categorias/{id}", *ADMIN)
+def categorias_borrar(p):
+    with db.transaccion() as cur:
+        return propiedades.borrar_categoria(cur, p.usuario, p.entero("id"))
 
 
 @app.ruta("PATCH", "/api/guias/{id}", *ADMIN)
@@ -127,6 +191,12 @@ def cuotas_avance(p):
 def cuotas_crear(p):
     with db.transaccion() as cur:
         return cuotas.crear(cur, p.entero("id"), p.json())
+
+
+@app.ruta("POST", "/api/estudios/{id}/cuotas/vista-previa", *ADMIN)
+def cuotas_vista_previa(p):
+    with db.transaccion() as cur:
+        return cuotas.vista_previa(cur, p.entero("id"), p.json())
 
 
 @app.ruta("PATCH", "/api/cuotas/{id}", *ADMIN)
@@ -298,6 +368,12 @@ def sup_dejar(p):
         supervision.dejar_de_escuchar(cur, p.usuario, p.entero("participante"))
 
 
+@app.ruta("POST", "/api/supervision/puestos/{participante}/cerrar", *SUPERV)
+def sup_cerrar_puesto(p):
+    with db.transaccion() as cur:
+        return sesiones.cerrar_desde_sala(cur, p.usuario, p.entero("participante"))
+
+
 @app.ruta("GET", "/api/supervision/estudios/{id}/parciales", *SUPERV)
 def sup_parciales(p):
     with db.transaccion() as cur:
@@ -341,6 +417,18 @@ def sup_revision_fuera(p):
         return supervision.revision_fuera_de_marco(cur, p.entero("id"))
 
 
+@app.ruta("GET", "/api/supervision/estudios/{id}/no-discables", *SUPERV)
+def sup_no_discables(p):
+    with db.transaccion() as cur:
+        return supervision.no_discables(cur, p.entero("id"))
+
+
+@app.ruta("POST", "/api/supervision/casos/{id}/telefono", *SUPERV)
+def sup_corregir_telefono(p):
+    with db.transaccion() as cur:
+        return supervision.corregir_telefono(cur, p.usuario, p.entero("id"), p.json().get("numero", ""))
+
+
 @app.ruta("GET", "/api/supervision/estudios/{id}/fuera-de-marco", *SUPERV)
 def sup_fuera(p):
     with db.transaccion() as cur:
@@ -358,13 +446,20 @@ def est_estudios(p):
 @app.ruta("POST", "/api/estacion/sesion", *ENC)
 def est_sesion(p):
     with db.transaccion() as cur:
-        return estacion.iniciar_sesion(cur, p.usuario, int(p.json()["estudio_id"]))
+        d = p.json()
+        return estacion.iniciar_sesion(cur, p.usuario, int(d["estudio_id"]), bool(d.get("escucha")))
 
 
 @app.ruta("DELETE", "/api/estacion/sesion", *ENC)
 def est_cerrar(p):
     with db.transaccion() as cur:
         estacion.cerrar_sesion(cur, p.usuario)
+
+
+@app.ruta("GET", "/api/estacion/ultimo-cierre", *ENC)
+def est_ultimo_cierre(p):
+    with db.transaccion() as cur:
+        return estacion.ultimo_cierre(cur, p.usuario)
 
 
 @app.ruta("POST", "/api/estacion/estado", *ENC)
@@ -395,7 +490,8 @@ def est_respuestas(p):
 @app.ruta("POST", "/api/estacion/casos/{id}/saltar", *ENC)
 def est_saltar(p):
     with db.transaccion() as cur:
-        estacion.saltar_caso(cur, p.usuario, p.entero("id"), p.json().get("motivo", ""))
+        d = p.json()
+        estacion.saltar_caso(cur, p.usuario, p.entero("id"), d.get("motivo", ""), d.get("detalle", ""))
 
 
 @app.ruta("POST", "/api/estacion/numero/clasificar", *ENC)

@@ -12,7 +12,7 @@
       "TXT": "abc",
       "DEC": "2.5"
     },
-    "ficha": {
+    "guia": {
       "departamento": "Montevideo",
       "edad": "61",
       "socio": true
@@ -147,7 +147,7 @@
         "op": ">",
         "args": [
           {
-            "ficha": "edad"
+            "guia": "edad"
           },
           60
         ]
@@ -290,7 +290,7 @@
         "op": "in",
         "args": [
           {
-            "ficha": "departamento"
+            "guia": "departamento"
           },
           "Canelones",
           "Maldonado"
@@ -384,7 +384,7 @@
         "op": "si",
         "args": [
           {
-            "ficha": "socio"
+            "guia": "socio"
           },
           "socio",
           "no socio"
@@ -468,7 +468,7 @@
         "args": [
           "Hola ",
           {
-            "ficha": "departamento"
+            "guia": "departamento"
           },
           " ",
           {
@@ -526,6 +526,394 @@
         ]
       },
       "esperado": false
+    },
+    {
+      "expr": {
+        "op": "entre",
+        "args": [
+          {
+            "var": "EDAD"
+          },
+          18,
+          40
+        ]
+      },
+      "esperado": true
+    },
+    {
+      "expr": {
+        "op": "entre",
+        "args": [
+          {
+            "var": "EDAD"
+          },
+          34,
+          40
+        ]
+      },
+      "esperado": true,
+      "nota": "entre incluye el extremo inferior"
+    },
+    {
+      "expr": {
+        "op": "entre",
+        "args": [
+          {
+            "var": "EDAD"
+          },
+          18,
+          34
+        ]
+      },
+      "esperado": true,
+      "nota": "entre incluye el extremo superior"
+    },
+    {
+      "expr": {
+        "op": "entre",
+        "args": [
+          {
+            "var": "EDAD"
+          },
+          35,
+          40
+        ]
+      },
+      "esperado": false
+    },
+    {
+      "expr": {
+        "op": "entre",
+        "args": [
+          {
+            "var": "DEC"
+          },
+          "2",
+          3
+        ]
+      },
+      "esperado": true,
+      "nota": "entre con texto numérico"
+    },
+    {
+      "expr": {
+        "op": "entre",
+        "args": [
+          {
+            "var": "NADA"
+          },
+          0,
+          100
+        ]
+      },
+      "esperado": false,
+      "nota": "entre con x vacío es falso"
+    },
+    {
+      "expr": {
+        "op": "entre",
+        "args": [
+          {
+            "var": "VACIA"
+          },
+          0,
+          100
+        ]
+      },
+      "esperado": false
+    },
+    {
+      "expr": {
+        "op": "entre",
+        "args": [
+          {
+            "var": "TXT"
+          },
+          0,
+          100
+        ]
+      },
+      "esperado": false,
+      "nota": "entre con texto no numérico"
+    },
+    {
+      "expr": {
+        "op": "entre",
+        "args": [
+          {
+            "var": "EDAD"
+          },
+          null,
+          100
+        ]
+      },
+      "esperado": false,
+      "nota": "entre sin extremo es falso"
+    },
+    {
+      "expr": {
+        "op": "entre",
+        "args": [
+          {
+            "guia": "edad"
+          },
+          60,
+          70
+        ]
+      },
+      "esperado": true
+    },
+    {
+      "expr": {
+        "op": "entre",
+        "args": [
+          {
+            "var": "EDAD"
+          },
+          18
+        ]
+      },
+      "error": true
+    },
+    {
+      "expr": {
+        "op": "==",
+        "args": [
+          {
+            "guia": "departamento"
+          },
+          "Montevideo"
+        ]
+      },
+      "esperado": true
+    },
+    {
+      "expr": {
+        "op": "!=",
+        "args": [
+          {
+            "guia": "no_cargada"
+          },
+          "x"
+        ]
+      },
+      "esperado": true,
+      "nota": "propiedad ausente es null"
+    },
+    {
+      "expr": {
+        "op": "vacio",
+        "args": [
+          {
+            "guia": "no_cargada"
+          }
+        ]
+      },
+      "esperado": true
+    },
+    {
+      "expr": {
+        "op": "<=",
+        "args": [
+          {
+            "var": "EDAD"
+          },
+          "34"
+        ]
+      },
+      "esperado": true
+    },
+    {
+      "expr": {
+        "op": ">",
+        "args": [
+          {
+            "var": "DEC"
+          },
+          2
+        ]
+      },
+      "esperado": true
+    },
+    {
+      "expr": {
+        "op": "not",
+        "args": [
+          {
+            "op": "in",
+            "args": [
+              {
+                "var": "P1"
+              },
+              "1",
+              "3"
+            ]
+          }
+        ]
+      },
+      "esperado": true
+    },
+    {
+      "expr": {
+        "op": "not",
+        "args": [
+          {
+            "op": "contiene",
+            "args": [
+              {
+                "var": "P2"
+              },
+              "2"
+            ]
+          }
+        ]
+      },
+      "esperado": true
+    },
+    {
+      "expr": {
+        "op": "contiene",
+        "args": [
+          {
+            "var": "NADA"
+          },
+          null
+        ]
+      },
+      "esperado": false,
+      "nota": "contiene sobre vacío es falso"
+    },
+    {
+      "expr": {
+        "op": ">=",
+        "args": [
+          {
+            "op": "cantidad",
+            "args": [
+              {
+                "var": "P2"
+              }
+            ]
+          },
+          2
+        ]
+      },
+      "esperado": true
+    },
+    {
+      "expr": {
+        "op": "cantidad",
+        "args": [
+          {
+            "var": "P1"
+          }
+        ]
+      },
+      "esperado": 1
+    },
+    {
+      "expr": {
+        "op": "and",
+        "args": []
+      },
+      "esperado": true,
+      "nota": "grupo Y vacío"
+    },
+    {
+      "expr": {
+        "op": "or",
+        "args": []
+      },
+      "esperado": false,
+      "nota": "grupo O vacío"
+    },
+    {
+      "expr": {
+        "op": "and",
+        "args": [
+          {
+            "op": "==",
+            "args": [
+              {
+                "guia": "socio"
+              },
+              true
+            ]
+          },
+          {
+            "op": "not",
+            "args": [
+              {
+                "op": "or",
+                "args": [
+                  {
+                    "op": "entre",
+                    "args": [
+                      {
+                        "var": "EDAD"
+                      },
+                      40,
+                      60
+                    ]
+                  },
+                  {
+                    "op": "contiene",
+                    "args": [
+                      {
+                        "var": "P2"
+                      },
+                      "2"
+                    ]
+                  }
+                ]
+              }
+            ]
+          }
+        ]
+      },
+      "esperado": true,
+      "nota": "grupo O negado dentro de un grupo Y"
+    },
+    {
+      "expr": {
+        "ficha": "edad"
+      },
+      "error": true,
+      "nota": "ficha ya no existe"
+    },
+    {
+      "expr": {
+        "op": "in",
+        "args": [
+          {
+            "var": "P1"
+          }
+        ]
+      },
+      "error": true
+    },
+    {
+      "expr": {
+        "op": "vacio",
+        "args": []
+      },
+      "error": true
+    },
+    {
+      "expr": {
+        "op": "==",
+        "args": [
+          {
+            "var": "P2"
+          },
+          [
+            "1",
+            "3"
+          ]
+        ]
+      },
+      "error": true,
+      "nota": "una lista literal no es una expresión"
     },
     {
       "expr": {

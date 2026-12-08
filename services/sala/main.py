@@ -13,6 +13,11 @@ El espejo a Firebase (ADR-001, excepción) es opcional: INVOKE_ESPEJO_FIREBASE=1
 Protocolo: el cliente abre /sala y manda {"token": "<id token de Firebase>",
 "estudio": <id opcional, supervisores>}. Después solo recibe mensajes
 {"tipo": ..., ...}. Envía {"tipo": "ping"} para mantener viva la conexión.
+
+C16: el puesto (y la consola con audio de escucha) manda cada 30 s
+{"tipo": "latido", "sin_interaccion_s": n}, que se guarda en invoke.latido. Con eso
+el pacer cierra las sesiones que se fueron. Un cierre o una pausa que el
+encuestador no pidió le llega con su motivo, para que la pantalla diga qué pasó.
 """
 from __future__ import annotations
 
@@ -35,14 +40,16 @@ from invoke import db  # noqa: E402
 from invoke.auth import uid_de_token, usuario_por_uid  # noqa: E402
 from invoke.config import config  # noqa: E402
 from invoke.enrutador import ErrorHttp, _serializar  # noqa: E402
-from invoke.servicios import muestra, supervision  # noqa: E402
+from invoke.servicios import muestra, sesiones, supervision  # noqa: E402
 
 log = logging.getLogger("invoke.sala")
 
 PARA_ENCUESTADOR = {"caso_asignado", "llamada_originada", "llamada_timbrando", "llamada_conectada",
                     "llamada_finalizada", "disposicion_telefono", "audio_conectado", "audio_desconectado",
-                    "escucha_iniciada", "escucha_finalizada", "estado_participante"}
-PARA_SUPERVISOR = PARA_ENCUESTADOR | {"sesion_iniciada", "sesion_finalizada", "disposicion_encuesta",
+                    "escucha_iniciada", "escucha_finalizada", "estado_participante", "sesion_finalizada"}
+# Avisos que llegan al puesto con los datos del evento (el NOTIFY de la base no los trae).
+CON_DATOS = {"sesion_finalizada", "estado_participante"}
+PARA_SUPERVISOR = PARA_ENCUESTADOR | {"sesion_iniciada", "disposicion_encuesta",
                                       "llamada_abandonada", "pacer_ajuste", "llamada_descartada"}
 
 
@@ -66,6 +73,8 @@ class Sala:
             if tipo in ("llamada_conectada", "caso_asignado") and aviso.get("caso_id"):
                 # La ficha viaja con el aviso: la estación no hace un segundo viaje.
                 mensaje["caso"] = await asyncio.to_thread(self._ficha, aviso["caso_id"])
+            if tipo in CON_DATOS and aviso.get("id"):
+                mensaje.update(await asyncio.to_thread(self._datos, aviso["id"]))
             for ws in list(self.encuestadores[pid]):
                 await self.enviar(ws, mensaje)
         if tipo in PARA_SUPERVISOR and self.supervisores:
@@ -75,6 +84,16 @@ class Sala:
     def _ficha(caso_id: int) -> dict:
         with db.transaccion() as cur:
             return muestra.ficha_caso(cur, caso_id)
+
+    @staticmethod
+    def _datos(evento_id: int) -> dict:
+        with db.transaccion() as cur:
+            return sesiones.datos_evento(cur, evento_id)
+
+    @staticmethod
+    def _latido(participante_id: int, sin_interaccion_s) -> None:
+        with db.transaccion() as cur:
+            sesiones.latir(cur, participante_id, sin_interaccion_s)
 
     @staticmethod
     def _foto(estudio_id: int | None) -> dict:
@@ -177,6 +196,11 @@ async def ws_sala(ws: WebSocket) -> None:
             msg = json.loads(await ws.receive_text())
             if msg.get("tipo") == "ping":
                 await sala.enviar(ws, {"tipo": "pong"})
+            elif msg.get("tipo") == "latido" and usuario.participante_id:
+                try:
+                    await asyncio.to_thread(sala._latido, usuario.participante_id, msg.get("sin_interaccion_s"))
+                except Exception:  # noqa: BLE001 - un latido perdido no corta la conexión
+                    log.exception("latido no registrado")
             elif msg.get("tipo") == "estudio" and es_supervisor:
                 sala.supervisores[ws] = msg.get("estudio")
                 await sala.enviar(ws, await asyncio.to_thread(sala._foto, msg.get("estudio")))

@@ -68,10 +68,16 @@ const PIPE = /\{([A-Za-z_][A-Za-z0-9_]*(?:\.[A-Za-z0-9_]+)?)\}/g;
  */
 
 export class Motor {
-  /** @param {any} definicion @param {Record<string, unknown>} ficha @param {number} semilla */
-  constructor(definicion, ficha = {}, semilla = 0) {
+  /**
+   * @param {any} definicion
+   * @param {Record<string, unknown>} guia valores de las propiedades de guía del caso (C13): lo que ven las expresiones
+   * @param {number} semilla
+   * @param {Record<string, string>} guiaTextos lo que muestra {guia.clave}: la etiqueta de la categoría, no su clave
+   */
+  constructor(definicion, guia = {}, semilla = 0, guiaTextos = {}) {
     this.definicion = definicion;
-    this.ficha = ficha;
+    this.guia = guia;
+    this.guiaTextos = guiaTextos;
     this.semilla = semilla;
     /** @type {Record<string, any>} */ this.pantallas = {};
     /** @type {Record<string, any>} */ this.bloqueDe = {};
@@ -89,22 +95,25 @@ export class Motor {
 
   /** @param {any} nodo @param {Respuestas} r */
   visible(nodo, r) {
-    return !('mostrar_si' in nodo) || verdadero(evaluar(nodo.mostrar_si, r, this.ficha));
+    return !('mostrar_si' in nodo) || verdadero(evaluar(nodo.mostrar_si, r, this.guia));
   }
 
   /** @param {any} q @param {Respuestas} r @returns {any[]} */
   opciones(q, r) {
     let ops = (q.opciones ?? []).slice();
     if (q.aleatorizar_opciones) ops = barajar(ops, this.semilla, `${q.id}:opciones`, (/** @type {any} */ o) => !!o.fija);
-    return ops.filter((/** @type {any} */ o) => this.visible(o, r));
+    return ops.filter((/** @type {any} */ o) => this.visible(o, r)).map((/** @type {any} */ o) => this.conTexto(o, r));
   }
 
   /** @param {any} q @param {Respuestas} r @returns {any[]} */
   filas(q, r) {
     let fs = (q.filas ?? []).slice();
     if (q.aleatorizar_filas) fs = barajar(fs, this.semilla, `${q.id}:filas`, (/** @type {any} */ o) => !!o.fija);
-    return fs.filter((/** @type {any} */ f) => this.visible(f, r));
+    return fs.filter((/** @type {any} */ f) => this.visible(f, r)).map((/** @type {any} */ f) => this.conTexto(f, r));
   }
+
+  /** Opción o fila con las referencias de su texto ya reemplazadas (C13). @param {any} item @param {Respuestas} r */
+  conTexto(item, r) { return { ...item, texto: this.texto(item.texto, r) }; }
 
   /** @param {string} pid @param {Respuestas} r */
   pantallaVisible(pid, r) {
@@ -127,27 +136,37 @@ export class Motor {
     return { fin: COMPLETA };
   }
 
-  /** @param {string|undefined} plantilla @param {Respuestas} r */
-  texto(plantilla, r) {
+  /**
+   * Reemplaza {guia.clave}, {VAR} y {VAR.texto}. Lo que no reconoce queda tal cual: el que
+   * impide publicarlo es el validador del servidor, no el reemplazo.
+   * @param {string|undefined} plantilla @param {Respuestas} r @param {boolean} [anidado]
+   */
+  texto(plantilla, r, anidado = false) {
     if (!plantilla) return '';
     return plantilla.replace(PIPE, (_, clave) => {
-      if (clave.startsWith('ficha.')) { const v = this.ficha[clave.slice(6)]; return v == null ? '' : String(v); }
+      if (clave.startsWith('guia.')) {
+        const prop = clave.slice(5);
+        if (Object.hasOwn(this.guiaTextos, prop)) return this.guiaTextos[prop];
+        const v = this.guia[prop];
+        return v == null ? '' : String(v);
+      }
       const [v0, suf] = clave.split('.');
-      if (suf === 'texto') return this.etiqueta(v0, r);
+      if (suf === 'texto') return this.etiqueta(v0, r, anidado);
       const v = r[clave];
       if (Array.isArray(v)) return v.join(', ');
       return v == null ? '' : String(v);
     });
   }
 
-  /** @param {string} variable @param {Respuestas} r */
-  etiqueta(variable, r) {
+  /** @param {string} variable @param {Respuestas} r @param {boolean} [anidado] */
+  etiqueta(variable, r, anidado = false) {
     const v = r[variable];
     for (const p of Object.values(this.pantallas)) {
       for (const q of p.preguntas) {
         if (q.id === variable) {
           /** @type {Record<string,string>} */ const textos = {};
-          for (const o of q.opciones ?? []) textos[o.codigo] = o.texto;
+          // Un solo nivel: un {X.texto} dentro de una etiqueta citada no se vuelve a expandir.
+          for (const o of q.opciones ?? []) textos[o.codigo] = anidado ? o.texto : this.texto(o.texto, r, true);
           const vals = Array.isArray(v) ? v : v == null ? [] : [v];
           return vals.map((x) => textos[String(x)] ?? String(x)).join(', ');
         }
@@ -159,7 +178,7 @@ export class Motor {
   /** @param {string} pid @param {Respuestas} r */
   calcularFormulas(pid, r) {
     const res = { ...r };
-    for (const q of this.preguntas(pid, res)) if (q.tipo === 'formula') res[q.id] = evaluar(q.expresion, res, this.ficha);
+    for (const q of this.preguntas(pid, res)) if (q.tipo === 'formula') res[q.id] = evaluar(q.expresion, res, this.guia);
     return res;
   }
 
@@ -172,7 +191,7 @@ export class Motor {
     }
     if (!Object.keys(errores).length) {
       for (const v of this.pantallas[pid].validaciones ?? []) {
-        if (verdadero(evaluar(v.si, r, this.ficha))) { errores['*'] = v.error; break; }
+        if (verdadero(evaluar(v.si, r, this.guia))) { errores['*'] = v.error; break; }
       }
     }
     return errores;
@@ -265,7 +284,7 @@ export class Motor {
       }
     }
     for (const regla of p.siguiente ?? []) {
-      if ('si' in regla && !verdadero(evaluar(regla.si, r, this.ficha))) continue;
+      if ('si' in regla && !verdadero(evaluar(regla.si, r, this.guia))) continue;
       if ('fin' in regla) return { fin: Number(regla.fin) };
       if (this.pantallaVisible(regla.ir_a, r)) return { pantalla: regla.ir_a };
       return this.desdeIndice(this.secuencia.indexOf(regla.ir_a) + 1, r);

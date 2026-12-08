@@ -1,33 +1,87 @@
-"""Carga de guías (phonebook) con propiedades.
+"""Carga de guías (phonebook).
 
-CSV con encabezado. Columnas reconocidas:
-    telefono, telefono2, telefono3 ...   uno o más teléfonos del caso
-    identificador                        id del caso en la base del cliente
-    estrato, area                        para cuotas y reportes
-    sustituto, grupo_sustituto           ranura y orden de sustitución (legacy)
-Cualquier otra columna va a la ficha del caso (propiedades), disponible para
-sustitución de texto en el cuestionario ({ficha.columna}) y para cuotas por propiedad.
+CSV con encabezado. Cada columna tiene exactamente un destino (C12):
+
+    telefono      uno o más teléfonos del caso (telefono, telefono2…)
+    reservada     identificador, estrato, area, sustituto o grupo_sustituto
+    propiedad     una propiedad del catálogo de propiedades de guía (invoke.propiedad_guia);
+                  en las categóricas, cada valor del archivo va a una categoría canónica o a
+                  ninguna («no mapear»)
+    ficha         solo para la ficha: se muestra al encuestador y nada más (caso.propiedades)
+    ignorar       no entra
+
+Todo lo que el cuestionario o una cuota vayan a usar tiene que estar en el catálogo. El sistema
+propone el destino de cada columna (analizar_guia); quien carga lo confirma y recién entonces la
+carga lo aplica. Sin mapeo explícito, cargar_guia hace lo de siempre: teléfonos y reservadas por
+nombre, el resto solo para la ficha; nunca aplica una sugerencia del catálogo por su cuenta.
 """
 from __future__ import annotations
 
 import csv
 import io
+import re
 import secrets
+from collections import Counter
 
 from .. import db
+from ..dominio.cuestionario import RESERVADAS_GUIA
 from ..enrutador import ErrorHttp
+from . import propiedades
 
-RESERVADAS = {"identificador", "estrato", "area", "sustituto", "grupo_sustituto"}
+RESERVADAS = ("identificador", "estrato", "area", "sustituto", "grupo_sustituto")
+DESTINOS = ("telefono", "reservada", "propiedad", "ficha", "ignorar")
+MAX_VALORES = 300       # valores distintos que se ofrecen para mapear en una columna categórica
+MAX_EJEMPLOS = 50       # líneas de ejemplo por problema en la revisión
+_NUMERO = re.compile(r"^[+-]?\d+(?:[.,]\d+)?$")
 
 
-def _telefonos(fila: dict[str, str]) -> list[str]:
-    claves = sorted((k for k in fila if k and k.lower().startswith("telefono")), key=lambda k: (len(k), k))
-    return [fila[k].strip() for k in claves if fila.get(k) and fila[k].strip()]
+# ───────────────────────────── el archivo ─────────────────────────────
+
+def _leer_csv(contenido_csv: str, separador: str | None) -> tuple[str, list[str], list[tuple[int, dict[str, str]]]]:
+    contenido_csv = contenido_csv.lstrip("﻿")
+    if separador is None:
+        primera = contenido_csv.split("\n", 1)[0]
+        separador = ";" if primera.count(";") > primera.count(",") else ","
+    lector = csv.DictReader(io.StringIO(contenido_csv), delimiter=separador)
+    columnas = [(c or "").strip() for c in (lector.fieldnames or [])]
+    if not columnas:
+        raise ErrorHttp(400, "el archivo está vacío o no tiene encabezado")
+    if len(set(columnas)) != len(columnas) or "" in columnas:
+        raise ErrorHttp(400, "el encabezado tiene columnas sin nombre o repetidas")
+    filas = [(n, {(k or "").strip(): (v or "").strip() for k, v in fila.items() if k is not None})
+             for n, fila in enumerate(lector, start=2)]
+    return separador, columnas, filas
 
 
-def _discables(cur, tels: list[str]) -> tuple[list[str], list[dict]]:
+def numero(valor: str) -> float | None:
+    """Coma o punto decimal; nada de separadores de miles. Lo que no se lee, None."""
+    v = valor.replace(" ", "")
+    return float(v.replace(",", ".")) if _NUMERO.match(v) else None
+
+
+# ───────────────────────────── la regla del teléfono ─────────────────────────────
+
+def regla_telefono(cur) -> dict:
+    """La regla de invoke.telefono_discable dicha en palabras, con ejemplos que pasan por la
+    misma función. No se escribe aparte: si la regla cambia, el texto cambia."""
+    r = db.uno(cur, "SELECT invoke.regla_telefono() AS r")["r"]
+    largos, primeros = r["largos"], r["primeros"]
+    ejemplos = db.todos(cur, "SELECT * FROM invoke.ejemplos_telefono()")
+    return {"largos": largos, "primeros": primeros,
+            "texto": (f"Después de quitar espacios, puntos, guiones, paréntesis, el prefijo del país (+598 o 00598) "
+                      f"y el 0 inicial, el número tiene que tener {_o(largos)} dígitos y empezar con {_o(primeros)}."),
+            "acepta": [e for e in ejemplos if e["discable"]], "rechaza": [e for e in ejemplos if not e["discable"]]}
+
+
+def _o(xs: list) -> str:
+    xs = [str(x) for x in xs]
+    return " o ".join(xs) if len(xs) < 3 else ", ".join(xs[:-1]) + " o " + xs[-1]
+
+
+def _discables(cur, tels: list[str], regla: dict | None = None) -> tuple[list[str], list[dict]]:
     """Separa los teléfonos de una fila en discables (sin repetir el mismo número escrito de
     dos formas) y no discables, con el motivo. Normaliza la base, no Python (regla 3)."""
+    regla = regla or regla_telefono(cur)
     filas = db.todos(cur, """
         SELECT t.numero, invoke.normalizar_telefono(t.numero) AS normalizado,
                invoke.telefono_discable(invoke.normalizar_telefono(t.numero)) AS discable
@@ -38,59 +92,266 @@ def _discables(cur, tels: list[str]) -> tuple[list[str], list[dict]]:
         if f["discable"]:
             buenos.setdefault(f["normalizado"], f["numero"])
             continue
-        norm = f["normalizado"]
-        if not norm:
-            motivo = "no tiene dígitos"
-        elif len(norm) != 8:
-            motivo = f"queda en {len(norm)} dígitos ({norm}); un número uruguayo tiene 8"
-        else:
-            motivo = f"{norm} no empieza con 2, 4 o 9"
-        malos.append({"numero": f["numero"], "motivo": motivo})
+        malos.append({"numero": f["numero"], "motivo": _motivo(f["normalizado"], regla)})
     return list(buenos.values()), malos
 
 
+def _motivo(norm: str | None, regla: dict) -> str:
+    if not norm:
+        return "no tiene dígitos"
+    if len(norm) not in regla["largos"]:
+        return f"queda en {len(norm)} dígitos ({norm}); un número uruguayo tiene {_o(regla['largos'])}"
+    return f"{norm} no empieza con {_o(regla['primeros'])}"
+
+
+# ───────────────────────────── el mapeo ─────────────────────────────
+
+def _sugerir(columna: str, catalogo: list[dict]) -> dict:
+    """Destino propuesto para una columna. Coincidencia sin mayúsculas, tildes ni espacios."""
+    p = propiedades.plano(columna)
+    if p.startswith("telefono"):
+        return {"destino": "telefono"}
+    for r in RESERVADAS:
+        if p == propiedades.plano(r):
+            return {"destino": "reservada", "reservada": r}
+    for prop in catalogo:
+        if p in (propiedades.plano(prop["clave"]), propiedades.plano(prop["etiqueta"])):
+            return {"destino": "propiedad", "propiedad": prop["clave"]}
+    return {"destino": "ficha"}
+
+
+def _sugerir_categoria(valor: str, prop: dict) -> str | None:
+    p = propiedades.plano(valor)
+    return next((c["clave"] for c in prop["categorias"]
+                 if p and p in (propiedades.plano(c["clave"]), propiedades.plano(c["etiqueta"]))), None)
+
+
+def _mapeo_por_defecto(columnas: list[str]) -> dict:
+    """Lo de siempre, sin catálogo: teléfonos y reservadas por nombre, el resto a la ficha."""
+    return {c: _sugerir(c, []) for c in columnas}
+
+
+def _resolver_mapeo(cur, columnas: list[str], mapeo: dict) -> tuple[dict, dict]:
+    """Valida el mapeo contra el archivo y el catálogo activo. Devuelve el mapeo por columna y
+    las propiedades usadas, por clave."""
+    catalogo = {p["clave"]: p for p in propiedades.listar(cur, solo_activas=True)}
+    sobran = set(mapeo) - set(columnas)
+    if sobran:
+        raise ErrorHttp(400, f"el mapeo nombra columnas que el archivo no tiene: {', '.join(sorted(sobran))}")
+    faltan = [c for c in columnas if c not in mapeo]
+    if faltan:
+        raise ErrorHttp(400, f"cada columna necesita un destino; faltan: {', '.join(faltan)}")
+    usadas: dict[str, dict] = {}
+    reservadas: set[str] = set()
+    resuelto: dict[str, dict] = {}
+    for col in columnas:
+        m = mapeo[col] or {}
+        destino = m.get("destino")
+        if destino not in DESTINOS:
+            raise ErrorHttp(400, f"la columna «{col}» tiene un destino desconocido")
+        r = {"destino": destino}
+        if destino == "reservada":
+            if m.get("reservada") not in RESERVADAS:
+                raise ErrorHttp(400, f"la columna «{col}» va a una columna reservada que no existe")
+            if m["reservada"] in reservadas:
+                raise ErrorHttp(400, f"dos columnas van a «{m['reservada']}»")
+            reservadas.add(m["reservada"])
+            r["reservada"] = m["reservada"]
+        elif destino == "propiedad":
+            prop = catalogo.get(m.get("propiedad") or "")
+            if not prop:
+                raise ErrorHttp(400, f"la columna «{col}» va a una propiedad que no está en el catálogo o está desactivada")
+            if prop["clave"] in usadas:
+                raise ErrorHttp(400, f"dos columnas van a la propiedad «{prop['etiqueta']}»")
+            usadas[prop["clave"]] = prop
+            r["propiedad"] = prop["clave"]
+            if prop["tipo"] == "categorica":
+                cats = {c["clave"]: c["id"] for c in prop["categorias"]}
+                valores: dict[str, int | None] = {}
+                for valor, clave in (m.get("valores") or {}).items():
+                    if clave in (None, ""):
+                        valores[valor] = None
+                    elif clave in cats:
+                        valores[valor] = cats[clave]
+                    else:
+                        raise ErrorHttp(400, f"«{valor}» de la columna «{col}» va a una categoría que «{prop['etiqueta']}» no tiene o está desactivada")
+                r["valores"] = valores
+        resuelto[col] = r
+    if not any(r["destino"] == "telefono" for r in resuelto.values()):
+        raise ErrorHttp(400, "el CSV necesita al menos una columna de teléfono")
+    return resuelto, usadas
+
+
+def _columnas_telefono(mapa: dict) -> list[str]:
+    return sorted((c for c, m in mapa.items() if m["destino"] == "telefono"), key=lambda k: (len(k), k.lower()))
+
+
+def _valor_propiedad(prop: dict, m: dict, crudo: str) -> dict:
+    """La fila de caso_propiedad para un valor del archivo. Sin mapear o ilegible: solo el crudo."""
+    v = {"categoria_id": None, "valor_num": None, "valor_texto": None, "valor_crudo": crudo}
+    if prop["tipo"] == "categorica":
+        v["categoria_id"] = m["valores"].get(crudo)
+    elif prop["tipo"] == "numerica":
+        v["valor_num"] = numero(crudo)
+    else:
+        v["valor_texto"] = crudo
+    return v
+
+
+# ───────────────────────────── la revisión ─────────────────────────────
+
+def _revision(cur, filas: list[tuple[int, dict[str, str]]], mapa: dict, usadas: dict, regla: dict) -> dict:
+    """Todo lo que va a quedar mal, antes de ingestar: teléfonos no discables, líneas que no
+    entran, valores categóricos sin mapear, numéricos ilegibles y columnas ignoradas."""
+    cols_tel = _columnas_telefono(mapa)
+    todos = sorted({f[c] for _, f in filas for c in cols_tel if f.get(c)})
+    estado = {x["numero"]: x for x in db.todos(cur, """
+        SELECT t.numero, invoke.normalizar_telefono(t.numero) AS normalizado,
+               invoke.telefono_discable(invoke.normalizar_telefono(t.numero)) AS discable
+        FROM unnest(%s::text[]) AS t(numero)""", (todos,))}
+    malos: list[dict] = []
+    sin_tel: list[dict] = []
+    for n, f in filas:
+        tels = [f[c] for c in cols_tel if f.get(c)]
+        if not tels:
+            sin_tel.append({"linea": n, "motivo": "sin teléfono"})
+            continue
+        m = [{"linea": n, "numero": t, "motivo": _motivo(estado[t]["normalizado"], regla)}
+             for t in tels if not estado[t]["discable"]]
+        malos.extend(m)
+        if len(m) == len(tels):
+            sin_tel.append({"linea": n, "motivo": "ningún teléfono discable"})
+    # Los valores se cuentan sobre las líneas que van a ser un caso: los de una línea que no
+    # entra no le faltan a nadie.
+    no_entran = {x["linea"] for x in sin_tel}
+    filas = [(n, f) for n, f in filas if n not in no_entran]
+    categoricas, numericas = [], []
+    for col, m in mapa.items():
+        if m["destino"] != "propiedad":
+            continue
+        prop = usadas[m["propiedad"]]
+        if prop["tipo"] == "categorica":
+            sin = Counter()
+            lineas: dict[str, list[int]] = {}
+            for n, f in filas:
+                v = f.get(col, "")
+                if v and m["valores"].get(v) is None:
+                    sin[v] += 1
+                    lineas.setdefault(v, []).append(n)
+            if sin:
+                categoricas.append({"columna": col, "propiedad": prop["clave"], "etiqueta": prop["etiqueta"],
+                                    "filas": sum(sin.values()),
+                                    "valores": [{"valor": v, "filas": k, "lineas": lineas[v][:5]} for v, k in sin.most_common()]})
+        elif prop["tipo"] == "numerica":
+            ilegibles = [{"linea": n, "valor": f[col]} for n, f in filas if f.get(col) and numero(f[col]) is None]
+            if ilegibles:
+                numericas.append({"columna": col, "propiedad": prop["clave"], "etiqueta": prop["etiqueta"],
+                                  "filas": len(ilegibles), "ejemplos": ilegibles[:MAX_EJEMPLOS]})
+    return {
+        "filas": len(filas) + len(no_entran),
+        "telefonos_no_discables": {"total": len(malos), "filas": len({x["linea"] for x in malos}), "ejemplos": malos[:MAX_EJEMPLOS]},
+        "lineas_que_no_entran": {"total": len(sin_tel), "ejemplos": sin_tel[:MAX_EJEMPLOS]},
+        "categoricas_sin_mapear": categoricas,
+        "numericas_ilegibles": numericas,
+        "columnas_ignoradas": [c for c, m in mapa.items() if m["destino"] == "ignorar"],
+    }
+
+
+def _cuentas(rev: dict) -> dict:
+    """Las cuentas de la revisión, para el resumen de la carga y el evento muestra_cargada."""
+    return {"telefonos_no_discables": rev["telefonos_no_discables"]["total"],
+            "lineas_que_no_entran": rev["lineas_que_no_entran"]["total"],
+            "categoricas_sin_mapear": {x["propiedad"]: x["filas"] for x in rev["categoricas_sin_mapear"]},
+            "numericas_ilegibles": {x["propiedad"]: x["filas"] for x in rev["numericas_ilegibles"]},
+            "columnas_ignoradas": rev["columnas_ignoradas"]}
+
+
+def analizar_guia(cur, contenido_csv: str, mapeo: dict | None = None, *, separador: str | None = None) -> dict:
+    """El paso de mapeo y la revisión. No escribe nada.
+
+    Sin mapeo devuelve las columnas con el destino propuesto y, en cada una, los valores distintos
+    con su cantidad y la categoría propuesta para cada propiedad categórica del catálogo: la
+    pantalla preselecciona, quien carga confirma. Con mapeo devuelve además la revisión."""
+    separador, columnas, filas = _leer_csv(contenido_csv, separador)
+    catalogo = propiedades.listar(cur, solo_activas=True)
+    salida_cols = []
+    for col in columnas:
+        cuenta = Counter(f.get(col, "") for _, f in filas if f.get(col))
+        valores = [{"valor": v, "filas": k} for v, k in cuenta.most_common(MAX_VALORES)]
+        salida_cols.append({
+            "columna": col, "sugerido": _sugerir(col, catalogo), "distintos": len(cuenta), "vacios": len(filas) - sum(cuenta.values()),
+            "valores": valores,
+            # Para cada propiedad categórica, la categoría propuesta de cada valor (si coincide).
+            "categorias_sugeridas": {p["clave"]: {v["valor"]: s for v in valores if (s := _sugerir_categoria(v["valor"], p))}
+                                     for p in catalogo if p["tipo"] == "categorica"},
+            "ejemplo": next((f[col] for _, f in filas if f.get(col)), ""),
+        })
+    regla = regla_telefono(cur)
+    r = {"separador": separador, "filas": len(filas), "columnas": salida_cols, "catalogo": catalogo,
+         "reservadas": list(RESERVADAS), "regla_telefono": regla}
+    if mapeo is not None:
+        mapa, usadas = _resolver_mapeo(cur, columnas, mapeo)
+        r["revision"] = _revision(cur, filas, mapa, usadas, regla)
+    return r
+
+
+# ───────────────────────────── la carga ─────────────────────────────
+
 def cargar_guia(cur, estudio_id: int, nombre: str, contenido_csv: str, autor: str, *,
                 prioridad: int = 0, tope_fuera_marco: float | None = None,
-                origen: str = "marco", separador: str | None = None, semilla: int | None = None) -> dict:
+                origen: str = "marco", separador: str | None = None, semilla: int | None = None,
+                mapeo: dict | None = None) -> dict:
     """Carga una guía. El orden aleatorio de cada caso se deriva de (semilla, número de
     línea) (encargo de cierre H3): la misma guía con la misma semilla da el mismo orden.
-    Sin semilla se genera una, que queda en la guía y en el evento 'muestra_cargada'."""
+    Sin semilla se genera una, que queda en la guía y en el evento 'muestra_cargada'.
+
+    `mapeo` es el que confirmó quien carga (C12): {columna: {destino, reservada?, propiedad?,
+    valores?}}. Sin mapeo, el de siempre (_mapeo_por_defecto). El resumen repite las cuentas de
+    la revisión."""
     if origen not in ("marco", "lista_externa"):
         raise ErrorHttp(400, "una guía cargada es del marco o una lista externa")
-    if separador is None:
-        primera = contenido_csv.split("\n", 1)[0]
-        separador = ";" if primera.count(";") > primera.count(",") else ","
-    lector = csv.DictReader(io.StringIO(contenido_csv.lstrip("﻿")), delimiter=separador)
-    if not lector.fieldnames or not any(f.lower().startswith("telefono") for f in lector.fieldnames):
-        raise ErrorHttp(400, "el CSV necesita al menos una columna telefono")
+    separador, columnas, filas = _leer_csv(contenido_csv, separador)
+    if mapeo is None:
+        if not any(propiedades.plano(c).startswith("telefono") for c in columnas):
+            raise ErrorHttp(400, "el CSV necesita al menos una columna telefono")
+        mapa, usadas = _mapeo_por_defecto(columnas), {}
+    else:
+        mapa, usadas = _resolver_mapeo(cur, columnas, mapeo)
     if semilla is None:
         semilla = secrets.randbits(52)
     if not 0 <= int(semilla) < 2**63:
         raise ErrorHttp(400, "la semilla tiene que ser un entero no negativo")
+    regla = regla_telefono(cur)
+    revision = _revision(cur, filas, mapa, usadas, regla)
     guia = db.uno(cur, """INSERT INTO invoke.guia (estudio_id, nombre, prioridad, tope_fuera_marco, semilla)
                           VALUES (%s, %s, %s, %s, %s) RETURNING *""",
                   (estudio_id, nombre, prioridad, tope_fuera_marco, int(semilla)))
-    casos = telefonos = 0
+    cols_tel = _columnas_telefono(mapa)
+    reservada = {m["reservada"]: c for c, m in mapa.items() if m["destino"] == "reservada"}
+    cols_ficha = [c for c, m in mapa.items() if m["destino"] == "ficha"]
+    cols_prop = [(c, m, usadas[m["propiedad"]]) for c, m in mapa.items() if m["destino"] == "propiedad"]
+    casos = telefonos = valores = 0
     rechazadas: list[dict] = []
     invalidos: list[dict] = []
-    for n, fila in enumerate(lector, start=2):
-        fila = {(k or "").strip().lower(): (v or "").strip() for k, v in fila.items()}
-        tels = _telefonos(fila)
+    for n, fila in filas:
+        res = {r: fila.get(c, "") for r, c in reservada.items()}
+        tels = [fila[c] for c in cols_tel if fila.get(c)]
         if not tels:
             rechazadas.append({"linea": n, "motivo": "sin teléfono"})
             continue
-        if bool(fila.get("sustituto")) != bool(fila.get("grupo_sustituto")):
+        if bool(res.get("sustituto")) != bool(res.get("grupo_sustituto")):
             rechazadas.append({"linea": n, "motivo": "sustituto sin grupo (o al revés)"})
             continue
         # C9: un teléfono que no normaliza a algo discable se informa acá, al cargar, y no
         # gasta un intento después. La regla es de la base (invoke.telefono_discable).
-        tels, malos = _discables(cur, tels)
+        tels, malos = _discables(cur, tels, regla)
         if not tels:
             rechazadas.append({"linea": n, "motivo": "ningún teléfono discable: "
                                + "; ".join(f"{m['numero']} ({m['motivo']})" for m in malos)})
             continue
         invalidos.extend({"linea": n, **m} for m in malos)
-        props = {k: v for k, v in fila.items() if k and not k.startswith("telefono") and k not in RESERVADAS}
+        # Solo para la ficha: con el nombre de la columna en minúsculas, como antes.
+        ficha = {c.lower(): fila[c] for c in cols_ficha if fila.get(c)}
         cur.execute("SAVEPOINT fila")
         try:
             caso = db.uno(cur, """
@@ -98,15 +359,25 @@ def cargar_guia(cur, estudio_id: int, nombre: str, contenido_csv: str, autor: st
                                          estrato, area, sustituto, grupo_sustituto, posicion)
                 VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s) RETURNING id""",
                 (estudio_id, guia["id"], origen, autor if origen == "lista_externa" else None,
-                 fila.get("identificador") or None, db.Jsonb(props), fila.get("estrato") or None,
-                 fila.get("area") or None, fila.get("sustituto") or None,
-                 int(fila["grupo_sustituto"]) if fila.get("grupo_sustituto") else None, n))
+                 res.get("identificador") or None, db.Jsonb(ficha), res.get("estrato") or None,
+                 res.get("area") or None, res.get("sustituto") or None,
+                 int(res["grupo_sustituto"]) if res.get("grupo_sustituto") else None, n))
             for orden, t in enumerate(tels, start=1):
                 cur.execute("""INSERT INTO invoke.telefono (caso_id, estudio_id, numero, orden)
                                VALUES (%s, %s, %s, %s)""", (caso["id"], estudio_id, t, orden))
-                telefonos += 1
+            k = 0
+            for col, m, prop in cols_prop:
+                if not fila.get(col):
+                    continue
+                v = _valor_propiedad(prop, m, fila[col])
+                cur.execute("""INSERT INTO invoke.caso_propiedad (caso_id, propiedad_id, categoria_id, valor_num, valor_texto, valor_crudo)
+                               VALUES (%s, %s, %s, %s, %s, %s)""",
+                            (caso["id"], prop["id"], v["categoria_id"], v["valor_num"], v["valor_texto"], v["valor_crudo"]))
+                k += 1
             cur.execute("RELEASE SAVEPOINT fila")
             casos += 1
+            telefonos += len(tels)
+            valores += k
         except Exception as e:  # noqa: BLE001 - la fila se reporta y se sigue
             cur.execute("ROLLBACK TO SAVEPOINT fila")
             rechazadas.append({"linea": n, "motivo": getattr(getattr(e, "diag", None), "message_primary", None) or str(e)})
@@ -116,9 +387,12 @@ def cargar_guia(cur, estudio_id: int, nombre: str, contenido_csv: str, autor: st
         JOIN invoke.lista_negra l ON l.numero_normalizado = t.numero_normalizado
         WHERE c.guia_id = %s""", (guia["id"],))["n"]
     resumen = {"guia_id": guia["id"], "semilla": int(semilla), "casos": casos, "telefonos": telefonos,
+               "valores_de_propiedades": valores,
                "rechazadas": rechazadas[:200], "total_rechazadas": len(rechazadas),
                "telefonos_invalidos": invalidos[:200], "total_telefonos_invalidos": len(invalidos),
-               "casos_con_numero_en_lista_negra": en_lista_negra}
+               "casos_con_numero_en_lista_negra": en_lista_negra,
+               "revision": _cuentas(revision),
+               "mapeo": {c: {k: v for k, v in m.items() if k != "valores"} for c, m in mapa.items()}}
     db.evento(cur, "muestra_cargada", estudio_id=estudio_id, autor=autor,
               datos={k: v for k, v in resumen.items() if k not in ("rechazadas", "telefonos_invalidos")}
               | {"nombre": nombre, "origen": origen})
@@ -136,6 +410,52 @@ def actualizar_guia(cur, guia_id: int, datos: dict) -> dict:
     return g
 
 
+def propiedades_del_caso(cur, caso_id: int) -> list[dict]:
+    """Las filas de caso_propiedad de un caso, en la forma que usa guia_del_caso."""
+    return db.todos(cur, """
+        SELECT p.clave, p.tipo, v.valor_crudo AS crudo, c.clave AS categoria, c.etiqueta AS etiqueta_categoria,
+               v.valor_texto, v.valor_num
+        FROM invoke.caso_propiedad v JOIN invoke.propiedad_guia p ON p.id = v.propiedad_id
+        LEFT JOIN invoke.propiedad_categoria c ON c.id = v.categoria_id
+        WHERE v.caso_id = %s""", (caso_id,))
+
+
+def guia_del_caso(filas: list[dict], caso: dict | None = None) -> tuple[dict, dict]:
+    """Lo que el motor del cuestionario recibe de la guía (C13), en sus dos formas.
+
+    - valores, para las expresiones: la clave de la categoría, el número o el texto.
+    - textos, para {guia.clave}: la etiqueta de la categoría, el número como vino, el texto.
+    Un valor categórico sin mapear o un número ilegible no tienen valor: muestran vacío.
+
+    Desde C14 suma las reservadas `estrato` y `area` del caso, como texto. Es lo mismo que arma
+    invoke.caso_guia en la base para las cuotas: tests/test_c14.py verifica que coincidan.
+    """
+    valores: dict = {}
+    textos: dict = {}
+    for r in RESERVADAS_GUIA:
+        if caso and caso.get(r) is not None:
+            valores[r] = textos[r] = caso[r]
+    for f in filas:
+        if f["tipo"] == "categorica":
+            if f.get("categoria") is None:
+                continue
+            valores[f["clave"]] = f["categoria"]
+            textos[f["clave"]] = f.get("etiqueta_categoria") or f.get("valor") or f["categoria"]
+        elif f["tipo"] == "numerica":
+            n = f.get("valor_num")
+            if n is None:
+                continue
+            valores[f["clave"]] = int(n) if n == int(n) else float(n)
+            textos[f["clave"]] = f["crudo"]
+        else:
+            t = f.get("valor_texto")
+            if t is None:
+                continue
+            valores[f["clave"]] = t
+            textos[f["clave"]] = t
+    return valores, textos
+
+
 def ficha_caso(cur, caso_id: int) -> dict:
     caso = db.uno(cur, """
         SELECT c.*, ce.estado, ce.intentos, ce.ultima_disp_tel, ce.ultima_disp_enc, ce.agenda_desde, ce.agenda_hasta,
@@ -144,6 +464,15 @@ def ficha_caso(cur, caso_id: int) -> dict:
         WHERE c.id = %s""", (caso_id,))
     if not caso:
         raise ErrorHttp(404, "caso inexistente")
+    # C12: las propiedades de guía del caso, en el orden del catálogo. En pantalla va la etiqueta
+    # de la categoría; sin mapear o ilegible, el valor tal como vino.
+    caso["propiedades_guia"] = db.todos(cur, """
+        SELECT p.clave, p.etiqueta, p.tipo, v.valor_crudo AS crudo, c.clave AS categoria,
+               COALESCE(c.etiqueta, v.valor_texto, v.valor_crudo) AS valor, v.valor_num, v.valor_texto
+        FROM invoke.caso_propiedad v JOIN invoke.propiedad_guia p ON p.id = v.propiedad_id
+        LEFT JOIN invoke.propiedad_categoria c ON c.id = v.categoria_id
+        WHERE v.caso_id = %s ORDER BY p.orden, p.etiqueta""", (caso_id,))
+    caso["guia"], caso["guia_textos"] = guia_del_caso(caso["propiedades_guia"], caso)
     caso["telefonos"] = db.todos(cur, """
         SELECT t.id, t.numero, t.orden, EXISTS (SELECT 1 FROM invoke.lista_negra l WHERE l.numero_normalizado = t.numero_normalizado) AS bloqueado
         FROM invoke.telefono t WHERE t.caso_id = %s ORDER BY t.orden""", (caso_id,))
