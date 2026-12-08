@@ -17,7 +17,7 @@ import pytest
 
 DOCS = pathlib.Path(__file__).resolve().parent.parent / "docs"
 GUIAS = [DOCS / "despliegue.md", DOCS / "aplicar-correcciones-primer-despliegue.md",
-         DOCS / "aplicar-correcciones-segunda-tanda.md", DOCS / "apagar-y-prender.md", DOCS / "aplicar-tablero.md"]
+         DOCS / "aplicar-correcciones-segunda-tanda.md", DOCS / "apagar-y-prender.md", DOCS / "DESPLIEGUE - tablero de operativos.md"]
 
 # Un marcador <algo>: `<` pegado a una letra y cerrado en la misma línea. No toca
 # los heredocs (<<EOF), las redirecciones (< archivo, </dev/null) ni <(…).

@@ -922,7 +922,7 @@ Los despliegues anteriores a la segunda tanda (C5 a C10) tienen `web/js/config.j
 
 ### Una sola vez: tablero de operativos
 
-El tablero (Fase 2) suma dos migraciones, rutas nuevas en Functions y una página en Hosting; no toca el PBX ni Cloud Run. El paso desde un entorno ya desplegado, con el armado del rollup y su comparación contra el log, está en `docs/aplicar-tablero.md`.
+El tablero (Fase 2) suma dos migraciones, rutas nuevas en Functions y una página en Hosting; no toca el PBX ni Cloud Run. El paso desde un entorno ya desplegado, con el armado del rollup y su comparación contra el log, está en `docs/DESPLIEGUE - tablero de operativos.md`.
 
 ## Operar
 

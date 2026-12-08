@@ -346,7 +346,7 @@ Estado de los criterios de aceptación de `specs/INVOKE 2 — Tablero propio de 
 
 Decisiones abiertas del encargo: P-19 a P-21 siguen con los valores provisorios de DI-53; P-22 (exportación) quedó resuelta con DI-54.
 
-Para desplegarlo en el entorno ya instalado: `docs/aplicar-tablero.md`.
+Para desplegarlo en el entorno ya instalado: `docs/DESPLIEGUE - tablero de operativos.md`.
 
 ## Trazabilidad por fase
 
