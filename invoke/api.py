@@ -11,8 +11,8 @@ from . import db
 from .auth import autenticar
 from .config import config
 from .enrutador import Enrutador, ErrorHttp, Peticion, Respuesta
-from .servicios import (cuestionarios, cuotas, estacion, estudios, exportacion, grabaciones, muestra, reportes,
-                        supervision, tablero, tablero_excel, usuarios)
+from .servicios import (cuestionarios, cuotas, estacion, estudios, exportacion, grabaciones, muestra, propiedades,
+                        reportes, supervision, tablero, tablero_excel, usuarios)
 
 log = logging.getLogger("invoke.api")
 
@@ -101,8 +101,72 @@ def guias_cargar(p):
     with db.transaccion() as cur:
         return muestra.cargar_guia(cur, p.entero("id"), d["nombre"], d["csv"], p.usuario.uid,
                                    prioridad=int(d.get("prioridad", 0)), tope_fuera_marco=d.get("tope_fuera_marco"),
-                                   origen=d.get("origen", "marco"),
+                                   origen=d.get("origen", "marco"), mapeo=d.get("mapeo"),
                                    semilla=int(d["semilla"]) if d.get("semilla") not in (None, "") else None)
+
+
+@app.ruta("POST", "/api/estudios/{id}/guias/analizar", *ADMIN)
+def guias_analizar(p):
+    """C12: el paso de mapeo y la revisión, sin escribir nada."""
+    d = p.json()
+    with db.transaccion() as cur:
+        return muestra.analizar_guia(cur, d["csv"], d.get("mapeo"))
+
+
+@app.ruta("GET", "/api/regla-telefono", *GESTION)
+def regla_telefono(p):
+    with db.transaccion() as cur:
+        return muestra.regla_telefono(cur)
+
+
+# ── catálogo de propiedades de guía (C12): lo administra el administrador; el investigador lo lee ──
+
+@app.ruta("GET", "/api/propiedades", *INVEST)
+def propiedades_listar(p):
+    with db.transaccion() as cur:
+        return propiedades.listar(cur, solo_activas=p.query.get("activas") == "1")
+
+
+@app.ruta("GET", "/api/propiedades/{id}/historial", *INVEST)
+def propiedades_historial(p):
+    with db.transaccion() as cur:
+        return propiedades.historial(cur, p.entero("id"))
+
+
+@app.ruta("POST", "/api/propiedades", *ADMIN)
+def propiedades_crear(p):
+    with db.transaccion() as cur:
+        return propiedades.crear(cur, p.usuario, p.json())
+
+
+@app.ruta("PATCH", "/api/propiedades/{id}", *ADMIN)
+def propiedades_actualizar(p):
+    with db.transaccion() as cur:
+        return propiedades.actualizar(cur, p.usuario, p.entero("id"), p.json())
+
+
+@app.ruta("DELETE", "/api/propiedades/{id}", *ADMIN)
+def propiedades_borrar(p):
+    with db.transaccion() as cur:
+        return propiedades.borrar(cur, p.usuario, p.entero("id"))
+
+
+@app.ruta("POST", "/api/propiedades/{id}/categorias", *ADMIN)
+def categorias_crear(p):
+    with db.transaccion() as cur:
+        return propiedades.crear_categoria(cur, p.usuario, p.entero("id"), p.json())
+
+
+@app.ruta("PATCH", "/api/categorias/{id}", *ADMIN)
+def categorias_actualizar(p):
+    with db.transaccion() as cur:
+        return propiedades.actualizar_categoria(cur, p.usuario, p.entero("id"), p.json())
+
+
+@app.ruta("DELETE", "/api/categorias/{id}", *ADMIN)
+def categorias_borrar(p):
+    with db.transaccion() as cur:
+        return propiedades.borrar_categoria(cur, p.usuario, p.entero("id"))
 
 
 @app.ruta("PATCH", "/api/guias/{id}", *ADMIN)

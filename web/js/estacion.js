@@ -297,6 +297,7 @@ function pintarFicha() {
   const props = Object.entries(c.propiedades || {});
   $('#ficha-origen').innerHTML = c.origen !== 'marco' ? `<span class="badge badge-warn">${esc(c.origen)}</span>` : '';
   $('#ficha').innerHTML = `<dl>${c.identificador ? `<dt>Id</dt><dd>${esc(c.identificador)}</dd>` : ''}
+      ${(c.propiedades_guia || []).map((/** @type {any} */ p) => `<dt>${esc(p.etiqueta)}</dt><dd>${esc(p.valor)}</dd>`).join('')}
       ${props.map(([k, v]) => `<dt>${esc(k)}</dt><dd>${esc(v)}</dd>`).join('')}
       ${c.estrato ? `<dt>Estrato</dt><dd>${esc(c.estrato)}</dd>` : ''}
       <dt>Intentos</dt><dd>${c.intentos}</dd>

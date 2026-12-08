@@ -402,3 +402,18 @@ tbody tr:hover td { background: #FAFAFA; }
 .check-inline { display: inline-flex; align-items: center; gap: 0.35rem; text-transform: none; letter-spacing: 0; font-size: 0.78rem; font-weight: 600; color: var(--dark2); margin: 0; }
 .check-inline input { accent-color: var(--orange); }
 .grid-2 > .card + .card, .grid-3 > .card + .card, .estacion > .card + .card { margin-top: 0; }
+
+/* C12: catálogo de propiedades de guía y mapeo de la carga */
+.btn-ghost { background: transparent; border: 0; color: var(--gray); padding-left: 0.5rem; padding-right: 0.5rem; }
+.btn-ghost:not(:disabled):hover { color: var(--orange); }
+.fila-inactiva td { opacity: 0.55; }
+.tabla-mini { width: auto; border-collapse: collapse; }
+.tabla-mini td { padding: 0.25rem 0.6rem 0.25rem 0; border: 0; vertical-align: middle; }
+.tabla-mini input[type=text] { padding: 0.35rem 0.6rem; font-size: 0.8rem; }
+.mapeo-valores { background: var(--gray-light); border-radius: 6px; padding: 0.7rem 0.9rem; margin: 0 0 0.4rem 1rem; }
+.mapeo-valores .fselect { min-width: 200px; }
+.buscar-destino { display: block; margin-bottom: 0.3rem; padding: 0.35rem 0.6rem; font-size: 0.78rem; }
+.revision-item { padding: 0.55rem 0; border-bottom: 1px solid var(--border); font-size: 0.85rem; }
+.revision-item:last-child { border-bottom: 0; }
+.cat-nueva { display: flex; gap: 0.5rem; align-items: center; }
+.cat-nueva input { flex: 1; }

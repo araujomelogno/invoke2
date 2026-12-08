@@ -2,7 +2,7 @@
 
 Dec 8, 2026 · @Equipos
 
-Instrucciones paso a paso para llevar el entorno ya desplegado (`invoke-equipos`) a la versión con **C11** (`specs/INVOKE 2 — C11 clasificar sin llamada pierde el intento.md`, DI-55). Se siguen en orden. Para un despliegue nuevo, de cero, no hace falta este documento: `docs/despliegue.md` ya incluye todo.
+Instrucciones paso a paso para llevar el entorno ya desplegado (`invoke-equipos`) a la versión con el pedido `specs/INVOKE 2 — C11 clasificar sin llamada pierde el intento.md`: **C11** (DI-55, DI-56) y **C12, el catálogo de propiedades de guía** (DI-57 a DI-60). Se siguen en orden. Para un despliegue nuevo, de cero, no hace falta este documento: `docs/despliegue.md` ya incluye todo.
 
 Supone aplicado el tablero (`docs/DESPLIEGUE - tablero de operativos.md`), es decir, la base en la migración `0016`.
 
@@ -18,7 +18,15 @@ Hasta esta versión, un encuestador que clasificaba un caso sin haber llamado no
 | Functions | `POST /api/estacion/finalizar` sin llamada responde **400** («no se puede clasificar un intento sin llamada: devolvé el caso a la cola») y no escribe nada. Dos rutas nuevas para la supervisión: `GET /api/supervision/estudios/{id}/no-discables` y `POST /api/supervision/casos/{id}/telefono` |
 | Hosting | En el puesto, **Clasificar** y **Empezar encuesta** quedan apagados hasta que haya una llamada, con la explicación al lado. **Devolver a la cola** pregunta el motivo y ofrece «El teléfono no se puede discar». En la consola de supervisión, la pestaña nueva **Teléfonos no discables** |
 
-**No cambia:** el PBX (`infra/asterisk`), los servicios de Cloud Run (`ari`, `pacer`, `sala`), los secretos ni `web/js/config.js`. El flujo normal (llamar, hablar, colgar, clasificar) es el mismo, y la clasificación automática de las llamadas que no conectan tampoco cambia.
+Y con C12, los datos de la muestra dejan de entrar como texto suelto:
+
+| Dónde | Qué |
+| --- | --- |
+| Base | Migración `0018`: el catálogo de propiedades de guía (`propiedad_guia`, `propiedad_categoria`, `caso_propiedad`) con sus reglas, el historial de cambios con autor (`propiedad_guia_cambio`, que la aplicación solo lee) y la regla del teléfono en palabras (`invoke.regla_telefono()`, `invoke.ejemplos_telefono()`) |
+| Functions | Rutas del catálogo (`/api/propiedades`, `/api/categorias/{id}`), el análisis de una guía sin cargarla (`POST /api/estudios/{id}/guias/analizar`) y `GET /api/regla-telefono`. La carga de guía acepta el mapeo; sin mapeo hace lo de siempre |
+| Hosting | Administración → **Propiedades de guía**. La carga de guía pasa a tres pasos: el formato del teléfono antes de elegir el archivo, el mapeo de columnas y la revisión antes de confirmar. La ficha del puesto muestra las propiedades de guía del caso |
+
+**No cambia:** el PBX (`infra/asterisk`), los servicios de Cloud Run (`ari`, `pacer`, `sala`), los secretos ni `web/js/config.js`. El flujo normal (llamar, hablar, colgar, clasificar) es el mismo, y la clasificación automática de las llamadas que no conectan tampoco cambia. Las guías ya cargadas no se tocan: sus columnas siguen «solo para la ficha», y el catálogo arranca vacío.
 
 **Los intentos ya perdidos no se recuperan.** No quedó el evento ni la llamada, y nadie sabe qué disposición se eligió. El paso B2 mide cuántos casos afectó; no se escriben eventos retroactivos para «taparlos», porque un intento inventado entraría en las tasas que se le declaran al cliente.
 
@@ -33,7 +41,7 @@ Hasta esta versión, un encuestador que clasificaba un caso sin haber llamado no
 
 Conviene hacerlo **fuera del horario de campo**, o con la sala avisada: en C, los puestos abiertos siguen con la página vieja hasta que recargan, y la API nueva ya les rechaza la clasificación sin llamada (con el mensaje que dice cuál es la salida).
 
-El orden importa: la base primero (las rutas nuevas leen la vista de la `0017`), después Functions y al final Hosting. Functions y Hosting se despliegan juntos con el script, en ese orden.
+El orden importa: la base primero (las rutas nuevas leen la vista de la `0017` y las tablas de la `0018`), después Functions y al final Hosting. Functions y Hosting se despliegan juntos con el script, en ese orden.
 
 ## Antes de empezar
 
@@ -42,7 +50,7 @@ El orden importa: la base primero (las rutas nuevas leen la vista de la `0017`),
 - Tu máquina con `gcloud`, la Firebase CLI, Python 3.12 y el archivo `~/invoke-despliegue.env`, como en las guías anteriores.
 - Tu `web/js/config.js` de producción (o la copia `~/invoke-config.js`).
 - La versión a instalar: el commit del merge de este cambio en `main`, o cualquier etiqueta o commit posterior. Abajo se llama `VERSION`.
-- Un usuario encuestador y uno supervisor, asignados a un estudio activo en preview, para la parte D.
+- Un usuario encuestador y uno supervisor, asignados a un estudio activo en preview, para la parte D. Para C12, un administrador y un estudio de prueba donde cargar una guía chica.
 
 **Shell.** Si tu terminal es zsh (macOS), corré esto primero en cada terminal nueva:
 
@@ -62,10 +70,10 @@ setopt interactivecomments
 git fetch
 git checkout VERSION
 git status --short
-ls web/js/config.js web/js/estacion-reglas.js db/migrations/0017_telefono_no_discable.sql
+ls web/js/config.js web/js/estacion-reglas.js web/js/guia-mapeo.js db/migrations/0017_telefono_no_discable.sql db/migrations/0018_propiedades_guia.sql
 ```
 
-**Comprobá:** `git status` no muestra cambios, y el `ls` lista los tres archivos sin error. Si falta `web/js/config.js`, reponelo con `cp ~/invoke-config.js web/js/config.js`: está fuera del repositorio y `git checkout` no lo trae.
+**Comprobá:** `git status` no muestra cambios, y el `ls` lista los cinco archivos sin error. Si falta `web/js/config.js`, reponelo con `cp ~/invoke-config.js web/js/config.js`: está fuera del repositorio y `git checkout` no lo trae.
 
 ---
 
@@ -86,6 +94,7 @@ Ya en la VM:
 VERSION=COMMIT_DEL_MERGE     # el mismo de A1
 sudo git -C /opt/invoke fetch
 sudo git -C /opt/invoke cat-file -e $VERSION:db/migrations/0017_telefono_no_discable.sql && echo "la versión trae C11"
+sudo git -C /opt/invoke cat-file -e $VERSION:db/migrations/0018_propiedades_guia.sql && echo "la versión trae C12"
 sudo git -C /opt/invoke rev-parse HEAD | sudo tee /root/invoke-antes-c11.commit
 sudo git -C /opt/invoke status --short
 sudo git -C /opt/invoke diff --stat HEAD $VERSION -- infra/asterisk
@@ -93,7 +102,7 @@ sudo git -C /opt/invoke diff --stat HEAD $VERSION -- infra/asterisk
 
 **Comprobá:**
 
-- Imprime `la versión trae C11`.
+- Imprime `la versión trae C11` y `la versión trae C12`.
 - `status` no muestra nada. Si muestra archivos modificados, alguien tocó la VM a mano: pará y averiguá qué antes de seguir.
 - El último comando **no muestra nada**: no cambia nada del PBX.
 
@@ -140,15 +149,18 @@ sudo docker run --rm --network host -v /opt/invoke:/app:ro -w /app \
   sh -c 'pip install -q -r requirements.txt && python scripts/migrar.py --verificar'
 sudo docker run --rm --network host postgres:16 psql "$ADMIN_DSN" -Atc \
   "SELECT invoke.espera_no_discable(), (SELECT count(*) FROM invoke.casos_no_discables)"
+sudo docker run --rm --network host postgres:16 psql "$ADMIN_DSN" -Atc \
+  "SELECT invoke.regla_telefono(), (SELECT count(*) FROM invoke.propiedad_guia)"
 gcloud auth revoke --all
 ```
 
 **Comprobá:**
 
-- La salida de `migrar.py` incluye `aplicada 0017_telefono_no_discable.sql` y termina con `accesos verificados`: la aplicación puede leer la lista nueva y no puede escribir la proyección.
-- La consulta imprime `04:00:00|0`: la espera de 4 horas, y la lista vacía (nadie usó todavía el motivo nuevo).
+- La salida de `migrar.py` incluye `aplicada 0017_telefono_no_discable.sql` y `aplicada 0018_propiedades_guia.sql`, y termina con `accesos verificados`: la aplicación puede leer la lista nueva y no puede escribir la proyección ni el historial del catálogo.
+- La primera consulta imprime `04:00:00|0`: la espera de 4 horas, y la lista vacía (nadie usó todavía el motivo nuevo).
+- La segunda imprime `{"largos": [8], "primeros": ["2", "4", "9"]}|0`: la regla del teléfono que va a mostrar la pantalla de carga, y el catálogo vacío.
 
-La migración es aditiva para la versión que sigue corriendo: las Functions viejas nunca mandan el motivo nuevo, así que para ellas nada cambia.
+Las dos migraciones son aditivas para la versión que sigue corriendo: las Functions viejas nunca mandan el motivo nuevo ni leen el catálogo, así que para ellas nada cambia.
 
 Salí de la VM con `exit`.
 
@@ -174,6 +186,8 @@ source ~/invoke-despliegue.env
 curl -s https://$PROYECTO.web.app/api/salud
 curl -s -o /dev/null -w '%{http_code}\n' https://$PROYECTO.web.app/js/estacion-reglas.js
 curl -s -w '\n%{http_code}\n' https://$PROYECTO.web.app/api/supervision/estudios/1/no-discables
+curl -s -o /dev/null -w '%{http_code}\n' https://$PROYECTO.web.app/js/guia-mapeo.js
+curl -s -w '\n%{http_code}\n' https://$PROYECTO.web.app/api/propiedades
 ```
 
 Lo que tiene que dar, en orden:
@@ -181,6 +195,8 @@ Lo que tiene que dar, en orden:
 1. `{"ok": true}`.
 2. `200`: el puesto nuevo está publicado.
 3. `{"error": "falta el token de sesión"}` y `401`: la ruta nueva existe y exige sesión. Si da `404`, Functions quedó en la versión anterior.
+4. `200`: la administración nueva está publicada.
+5. `{"error": "falta el token de sesión"}` y `401`: las rutas del catálogo existen.
 
 **Avisale a la sala** que recarguen el puesto (Ctrl+Shift+R, o Cmd+Shift+R en macOS).
 
@@ -198,6 +214,23 @@ En el navegador, en `https://invoke-equipos.web.app`, con un estudio activo en p
 
 Si los cinco puntos dan bien, C11 está desplegado.
 
+Para C12, como administrador, en Administración:
+
+6. **El catálogo.** En **Propiedades de guía**, tocá **Nueva propiedad**: etiqueta `Departamento` (la clave se propone sola, `departamento`), tipo categórica, y agregá las categorías `Montevideo` y `Canelones`. Creala. Probá otra con la clave `Mal Clave`: la pantalla la rechaza antes de mandarla. En **Ver historial** figura el alta con tu nombre.
+7. **La carga.** En un estudio de prueba, **Muestra**. Antes de elegir el archivo, el recuadro dice el formato del teléfono, con ejemplos. Cargá un CSV como este, guardado como `prueba-c12.csv`:
+
+   ```
+   telefono;Departamento;Notas
+   099 111 222;Montevideo;
+   099 111 223;Salto;
+   0991112240;Canelones;nueve dígitos
+   ```
+
+   En el mapeo, `Departamento` aparece **propuesto** hacia la propiedad, con `Montevideo` → Montevideo y `Salto` → «no mapear». **Siguiente: revisar** muestra la línea 4 con el teléfono de 9 dígitos y una fila sin valor en «Departamento» (`Salto`). **Confirmar carga** está apagado hasta tildar «Revisé lo que va a quedar mal…». Confirmá: el resumen repite las mismas cuentas.
+8. **Lo que no se puede.** Volvé a **Propiedades de guía**: «Departamento» tiene valores cargados. En **Editar**, la clave y el tipo están bloqueados y no hay botón **Borrar**; se puede desactivar.
+
+Si los ocho puntos dan bien, el pedido está desplegado hasta C12. El estudio de prueba se puede cerrar; la propiedad queda en el catálogo (desactivala si no se va a usar).
+
 ## Si algo falla
 
 | Síntoma | Qué mirar |
@@ -209,10 +242,13 @@ Si los cinco puntos dan bien, C11 está desplegado.
 | Un encuestador ve «no se puede clasificar un intento sin llamada» | Es el comportamiento nuevo: tiene el puesto viejo abierto, o no llamó. Que recargue el puesto y, si el número no sirve, use **Devolver a la cola** → **El teléfono no se puede discar** |
 | D3: «el caso … no está asignado a ese participante sin llamada» | El caso ya tenía una llamada: se clasifica, no se devuelve |
 | D4: la pestaña dice «error interno; quedó registrado» | Logs de Functions (`firebase functions:log --only invoke --project "$PROYECTO"`). Si dicen `relation "invoke.casos_no_discables" does not exist`, la migración no se aplicó: B3 |
+| D6: «un cambio en el catálogo de propiedades necesita autor» | Functions viejas contra la base nueva no pueden escribir el catálogo: repetí C1 |
+| D6: **Propiedades de guía** no aparece en el menú | Hosting viejo o caché: recargá forzando |
+| D7: la carga va directo, sin mapeo | Hosting viejo: recargá forzando. La API nueva sin mapeo carga como antes, así que no hay daño, pero las columnas quedan «solo para la ficha» |
 
 ## Volver atrás
 
-La migración no se deshace. Solo agrega una función, una vista y un control sobre un motivo que la versión anterior no usa.
+Las migraciones no se deshacen. La `0017` solo agrega una función, una vista y un control sobre un motivo que la versión anterior no usa; la `0018`, tablas nuevas que la versión anterior no lee. Lo cargado en el catálogo queda guardado y vuelve a verse al reinstalar la versión nueva.
 
 1. **Hosting.** Consola de Firebase → Hosting → historial de versiones → restaurar la anterior. El puesto vuelve a dejar clasificar sin llamada **en el navegador**, pero la API vieja también lo acepta, así que hay que volver Functions también.
 2. **Functions.** En tu máquina, con el commit anterior:
@@ -227,4 +263,4 @@ La migración no se deshace. Solo agrega una función, una vista y un control so
    `web/js/config.js` no se pierde: está fuera del repositorio.
 3. **VM `pbx`.** No hace falta: el PBX no cambió. Si querés dejar el repositorio de la VM como estaba, `sudo git -C /opt/invoke checkout $(sudo cat /root/invoke-antes-c11.commit)`.
 
-Volver atrás reabre el defecto: los intentos clasificados sin llamada vuelven a perderse. Hacelo solo si la versión nueva impide trabajar.
+Volver atrás reabre el defecto: los intentos clasificados sin llamada vuelven a perderse. Hacelo solo si la versión nueva impide trabajar. Con la versión anterior, una guía cargada con la nueva se sigue trabajando; su ficha en el puesto muestra solo lo que fue «solo para la ficha».

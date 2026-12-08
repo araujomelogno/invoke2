@@ -924,9 +924,9 @@ Los despliegues anteriores a la segunda tanda (C5 a C10) tienen `web/js/config.j
 
 El tablero (Fase 2) suma dos migraciones, rutas nuevas en Functions y una página en Hosting; no toca el PBX ni Cloud Run. El paso desde un entorno ya desplegado, con el armado del rollup y su comparación contra el log, está en `docs/DESPLIEGUE - tablero de operativos.md`.
 
-### Una sola vez: C11, clasificar sin llamada
+### Una sola vez: C11, clasificar sin llamada, y C12, propiedades de guía
 
-C11 suma la migración `0017` (el salteo por «teléfono no discable» y la lista de la coordinación), la respuesta 400 a una clasificación sin llamada y los cambios del puesto y de la consola de supervisión; no toca el PBX ni Cloud Run. El paso desde un entorno ya desplegado, con la medición de cuántos casos afectó el defecto, está en `docs/DESPLIEGUE - C11 clasificar sin llamada pierde el intento.md`.
+C11 suma la migración `0017` (el salteo por «teléfono no discable» y la lista de la coordinación), la respuesta 400 a una clasificación sin llamada y los cambios del puesto y de la consola de supervisión. C12 suma la `0018` (el catálogo de propiedades de guía, su historial con autor y la regla del teléfono en palabras), la sección **Propiedades de guía** y la carga de guía con mapeo y revisión. Ninguno toca el PBX ni Cloud Run. El paso desde un entorno ya desplegado, con la medición de cuántos casos afectó el defecto de C11, está en `docs/DESPLIEGUE - C11 clasificar sin llamada pierde el intento.md`.
 
 ## Operar
 

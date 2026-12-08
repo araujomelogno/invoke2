@@ -59,7 +59,7 @@ El modo lo elige la administración para cada estudio y figura al lado del nombr
 Lo que ves en el puesto:
 
 - **Barra de llamada** (oscura, arriba a la izquierda): estado, número, tiempo, y los botones **Colgar**, **Mudo** y **Pausa al terminar**.
-- **Ficha del contacto**: los datos de la base del cliente y los teléfonos del caso. Un número marcado **No llamar** pidió no ser llamado nunca más, en ningún estudio.
+- **Ficha del contacto**: las propiedades de guía del caso, los datos que se cargaron «solo para la ficha» y los teléfonos. Un número marcado **No llamar** pidió no ser llamado nunca más, en ningún estudio.
 - **Historial**: los intentos anteriores, con su resultado, quién llamó y la nota si la hubo.
 - Si el caso dice **derivado**, alguien lo agregó fuera de la muestra original.
 
@@ -226,6 +226,28 @@ La **alerta de composición derivada** (por estrato) es del estudio. El **tope d
 
 **Reintentos y franjas.** Cada resultado reintentable tiene su **espera**, un **tope** opcional y una **ventana**: *misma* (reintenta en la misma franja), *rotar* (siempre en otra franja) o *cualquiera*. Los valores de partida son los del sistema anterior: ocupado 30 min, no contesta y contestador 120 min, fuera de servicio y desconectado 180 min. Además está el tope de intentos por caso y por franja: al alcanzarlo, el caso pasa a no-contacto definitivo.
 
+### Propiedades de guía
+
+Una **propiedad de guía** es un dato de cada caso que viene en la muestra: departamento, segmento, edad, nombre. Se define una sola vez, en **Propiedades de guía** (en el menú, bajo «Casa»), y la usan todos los estudios. Así «segmento» significa lo mismo en todos lados, y un cuestionario o una cuota se pueden reutilizar.
+
+![El catálogo de propiedades de guía](img/propiedades-guia.jpg)
+
+Cada propiedad tiene:
+
+- **Etiqueta**: el nombre que ve la gente («Nivel educativo»).
+- **Clave**: el nombre que usan el cuestionario y las cuotas (`nivel_educativo`). Minúsculas sin tildes, números y guión bajo, empezando con una letra. Al escribir la etiqueta, el sistema propone una.
+- **Tipo**: **categórica** (un valor de una lista cerrada de categorías: departamento, sexo), **numérica** (edad, antigüedad) o **texto** (nombre).
+- **Descripción**, opcional.
+
+Las categóricas tienen sus **categorías**, cada una con etiqueta y clave. Se agregan, se renombran y se ordenan desde «Editar».
+
+Lo que no se puede hacer, y por qué:
+
+- **Cambiar la clave o el tipo de una propiedad con valores cargados.** Es lo que referencian los cuestionarios y las cuotas. La etiqueta y la descripción sí cambian siempre.
+- **Borrar una propiedad o una categoría con valores.** Se **desactiva**: deja de ofrecerse en cargas nuevas, selectores y condiciones, y lo ya cargado queda. Una que nunca se usó se puede borrar.
+
+Cada alta, cambio, desactivación o baja queda registrada con quién y cuándo: **Ver historial**, en la columna «Último cambio». El catálogo lo administra el rol administrador; el investigador lo ve en modo lectura. El sistema arranca con el catálogo vacío.
+
 ### Muestra y cuotas
 
 La guía se carga como un CSV con encabezado, separado por coma o punto y coma:
@@ -235,14 +257,54 @@ telefono;telefono2;identificador;estrato;area;nombre;segmento
 099123456;24001234;CLI-1001;Montevideo;2;Ana Pérez;Premium
 ```
 
-- `telefono` es obligatorio. `telefono2`, `telefono3`… son otros números del mismo caso.
-- `identificador`, `estrato` y `area` tienen uso propio. `sustituto` y `grupo_sustituto` arman los grupos de sustitutos.
-- Cualquier otra columna va a la **ficha**: se muestra al encuestador, se puede usar en el cuestionario como `{ficha.columna}` y sirve para cuotas por propiedad.
+**El formato del teléfono** está arriba del formulario, antes de elegir el archivo, con ejemplos de lo que se acepta y lo que no. Después de quitar espacios, puntos, guiones, paréntesis, el prefijo del país (+598 o 00598) y el 0 inicial, el número tiene que tener **8 dígitos y empezar con 2, 4 o 9**: `099 123 456`, `+598 99 123 456` y `2400 1234` sirven; uno de 7 o 9 dígitos, o de otro país, no. Ese texto sale de la misma regla que aplica el sistema al discar.
+
+La carga tiene tres pasos. Elegís el archivo y tocás **Siguiente: mapear columnas**.
+
+**1. El mapeo.** Cada columna del archivo va a exactamente un destino:
+
+| Destino | Qué hace |
+| --- | --- |
+| Teléfono | `telefono`, `telefono2`… Uno o más números del mismo caso |
+| Columna reservada | `identificador`, `estrato`, `area`, `sustituto`, `grupo_sustituto`, que tienen uso propio |
+| Propiedad del catálogo | El dato entra como esa propiedad de guía. Solo se ofrecen las activas |
+| Solo para la ficha | El encuestador lo ve en la ficha, y nada más |
+| Ignorar | No entra |
+
+**Todo lo que el cuestionario o una cuota vayan a usar tiene que estar en el catálogo.** Lo demás, si se quiere ver, va «solo para la ficha».
+
+Cuando el encabezado coincide con la clave o la etiqueta de una propiedad, sin importar mayúsculas, tildes ni espacios, el destino aparece **propuesto**. Una columna `Departamento` propone la propiedad `departamento`. Es solo una propuesta: no se aplica hasta que confirmás la carga, y la podés cambiar.
+
+![Mapeo de columnas: destinos propuestos y valores de una categórica](img/carga-mapeo.jpg)
+
+Una columna que va a una **propiedad categórica** se mapea **valor por valor**: cada valor distinto del archivo, con cuántas filas lo tienen, va a una categoría o a **«no mapear»**. Si el valor coincide con una categoría también viene propuesto («montevideo » va a Montevideo). Un valor sin mapear deja al caso **sin valor** en esa propiedad; no se inventa una categoría. Las categorías se crean en el catálogo, nunca desde la carga.
+
+Las **numéricas** aceptan coma o punto decimal (`29,5` o `29.5`), sin separador de miles.
+
+**2. La revisión.** **Siguiente: revisar** muestra, antes de cargar nada, todo lo que va a quedar mal, con la cantidad y las líneas:
+
+- teléfonos no discables, con el motivo, y las líneas que no van a entrar porque no tienen ninguno discable;
+- valores categóricos sin mapear, por propiedad;
+- valores numéricos ilegibles, por propiedad;
+- columnas ignoradas.
+
+![La revisión antes de confirmar](img/carga-revision.jpg)
+
+Si cambiás algo en el mapeo, la revisión se vuelve a pedir.
+
+**3. Confirmar.** Si la revisión encontró problemas, se puede cargar igual (un código de no respuesta sin mapear es una decisión válida), pero hay que tildar «Revisé lo que va a quedar mal y quiero cargar igual». El resumen de la carga repite las mismas cuentas.
+
+En todos los casos:
+
+- El valor **tal como vino en el archivo** se guarda siempre, mapeado o no.
 - Las líneas con problemas se informan con su número y el resto se carga igual. También se informa cuántos casos tienen un número en la lista de no llamar.
 - Origen **Lista externa**: un agregado que no es parte del diseño. Queda fuera de las tasas del marco y se declara aparte.
 - **Semilla del orden aleatorio**: el orden en que se trabajan los casos sale de la semilla y de la fila del archivo. Si la dejás vacía se genera una; queda registrada en la guía. Con la misma semilla y el mismo archivo, el orden es el mismo: sirve para auditar cómo se trabajó la muestra.
+- Un caso derivado o reemplazo creado desde el puesto hereda las propiedades de guía de su caso origen.
 
-**Cuotas.** Una cuota es **por pregunta** (códigos de respuesta), **por propiedad de la ficha** (ej. segmento = Privado) o **por área**, con un objetivo absoluto o un % del objetivo del estudio. Las de ficha y área evitan que el sistema entregue casos que ya no sirven. Las de pregunta se controlan en cada pantalla durante la entrevista. Los casos derivados cuentan para la cuota.
+Las guías cargadas antes de que existiera el catálogo quedaron con todas sus columnas «solo para la ficha». Eran de prueba: se vuelven a cargar con el mapeo.
+
+**Cuotas.** Una cuota es **por pregunta** (códigos de respuesta), **por un dato de la ficha** (ej. segmento = Privado, de una columna cargada «solo para la ficha») o **por área**, con un objetivo absoluto o un % del objetivo del estudio. Las de ficha y área evitan que el sistema entregue casos que ya no sirven. Las de pregunta se controlan en cada pantalla durante la entrevista. Los casos derivados cuentan para la cuota.
 
 ### Tablero: Operativo y Resumen
 
@@ -293,7 +355,7 @@ El editor produce el mismo documento que ejecuta el puesto. La vista previa usa 
 
 Operadores: `== != < <= > >= and or not in contiene vacio cantidad si min max redondear concat + - * /`. No se puede escribir JavaScript: el lenguaje es chico a propósito, para que el navegador y el servidor lo evalúen igual.
 
-**Textos con datos.** En cualquier texto, `{ficha.nombre}` pone un dato de la ficha, `{P1}` el código respondido y `{P1.texto}` la etiqueta de la opción elegida.
+**Textos con datos.** En cualquier texto, `{ficha.nombre}` pone un dato cargado «solo para la ficha», `{P1}` el código respondido y `{P1.texto}` la etiqueta de la opción elegida.
 
 **Guardar y publicar.** **Guardar borrador** valida contra el esquema y guarda sin afectar al campo. **Publicar** crea una versión que ya no se modifica: las entrevistas quedan atadas a ella, y los cambios posteriores abren una versión nueva. También se puede importar y exportar el JSON.
 
