@@ -67,7 +67,9 @@ class PuertoReal:
 
     def tomar_participante(self, llamada_id):
         with db.transaccion() as cur:
-            return db.uno(cur, "SELECT invoke.tomar_participante_para(%s) AS p", (llamada_id,))["p"]
+            # C16: un puesto sin latido no recibe la llamada.
+            return db.uno(cur, "SELECT invoke.tomar_participante_para(%s, make_interval(secs => %s)) AS p",
+                          (llamada_id, config().sesion_sin_latido_s))["p"]
 
     def canal_de(self, participante_id):
         with db.transaccion() as cur:

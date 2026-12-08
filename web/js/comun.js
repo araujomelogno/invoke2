@@ -5,6 +5,8 @@
  * estética de Equipos (toast, modal, encabezados).
  */
 
+import { crearLatido, INTERVALO_MS as LATIDO_MS } from './latido.js';
+
 const CFG = /** @type {any} */ (window).INVOKE_CONFIG || {};
 const FB_VER = '10.12.2';
 
@@ -62,12 +64,12 @@ export function encabezado(titulo, acento, sub) {
 /** @param {string|Date|null|undefined} t */
 export function hora(t) {
   if (!t) return '—';
-  return new Date(t).toLocaleTimeString('es-UY', { hour: '2-digit', minute: '2-digit', timeZone: CFG.zonaHoraria });
+  return new Date(t).toLocaleTimeString('es-UY', { hour: '2-digit', minute: '2-digit', hourCycle: 'h23', timeZone: CFG.zonaHoraria });
 }
 /** @param {string|Date|null|undefined} t */
 export function fechaHora(t) {
   if (!t) return '—';
-  return new Date(t).toLocaleString('es-UY', { dateStyle: 'short', timeStyle: 'short', timeZone: CFG.zonaHoraria });
+  return new Date(t).toLocaleString('es-UY', { dateStyle: 'short', timeStyle: 'short', hourCycle: 'h23', timeZone: CFG.zonaHoraria });
 }
 /** @param {number} s */
 export function duracion(s) {
@@ -182,21 +184,33 @@ export async function descargar(ruta, nombre) {
 
 /**
  * Conexión con reconexión automática al gateway de sala.
+ *
+ * Con `latido` (C16), la pestaña manda cada 30 s el latido con los segundos desde la última
+ * interacción en ella; sin latido, la base cierra la sesión del participante a los 90 s. El puesto
+ * late siempre; la consola, solo mientras tiene abierta una sesión de escucha (`latir(true)`).
  * @param {{rol?: string, estudio?: number|null}} hola
  * @param {(m: any) => void} alMensaje
  * @param {(vivo: boolean) => void} [alEstado]
+ * @param {{latido?: boolean}} [opciones]
  */
-export function conectarSala(hola, alMensaje, alEstado) {
+export function conectarSala(hola, alMensaje, alEstado, opciones = {}) {
   let ws = /** @type {WebSocket|null} */ (null);
   let cerrado = false;
   let espera = 1000;
+  let latiendo = !!opciones.latido;
   const url = CFG.salaWs || `${location.protocol === 'https:' ? 'wss' : 'ws'}://${location.host}/sala`;
+  const enviar = (/** @type {any} */ m) => ws?.readyState === 1 && ws.send(JSON.stringify(m));
+  const latido = crearLatido({ enviar: (m) => { if (latiendo) enviar(m); } });
+  const interaccion = () => latido.interaccion();
+  const eventos = ['pointerdown', 'pointermove', 'keydown', 'touchstart', 'wheel'];
+  eventos.forEach((t) => document.addEventListener(t, interaccion, { passive: true, capture: true }));
   const abrir = async () => {
     ws = new WebSocket(url);
     ws.onopen = async () => {
       espera = 1000;
       const token = sesion.devUid ? null : await sesion.token();
       ws?.send(JSON.stringify({ ...hola, token, dev_uid: sesion.devUid }));
+      latido.latir();
       alEstado?.(true);
     };
     ws.onmessage = (e) => { try { alMensaje(JSON.parse(e.data)); } catch { /* mensaje inválido */ } };
@@ -207,10 +221,18 @@ export function conectarSala(hola, alMensaje, alEstado) {
   };
   abrir();
   const ping = setInterval(() => ws?.readyState === 1 && ws.send('{"tipo":"ping"}'), 25000);
+  const pulso = setInterval(latido.latir, LATIDO_MS);
   return {
-    /** @param {any} m */
-    enviar: (m) => ws?.readyState === 1 && ws.send(JSON.stringify(m)),
-    cerrar: () => { cerrado = true; clearInterval(ping); ws?.close(); },
+    enviar,
+    cerrar: () => {
+      cerrado = true; clearInterval(ping); clearInterval(pulso);
+      eventos.forEach((t) => document.removeEventListener(t, interaccion, { capture: true }));
+      ws?.close();
+    },
+    /** Una llamada acaba de llegar: la próxima interacción se informa en el momento. */
+    urgente: () => latido.urgente(),
+    /** @param {boolean} si */
+    latir: (si) => { latiendo = si; if (si) latido.latir(); },
   };
 }
 

@@ -2,7 +2,7 @@
 
 Dec 8, 2026 · @Equipos
 
-Instrucciones paso a paso para llevar el entorno ya desplegado (`invoke-equipos`) a la versión con el pedido `specs/INVOKE 2 — C11 clasificar sin llamada pierde el intento.md`: **C11** (DI-55, DI-56), **C12, el catálogo de propiedades de guía** (DI-57 a DI-60), **C13, las referencias del cuestionario** (DI-61 a DI-63) y **C14, el armador de condiciones y las cuotas como condición** (DI-64 a DI-69). Se siguen en orden. Para un despliegue nuevo, de cero, no hace falta este documento: `docs/despliegue.md` ya incluye todo.
+Instrucciones paso a paso para llevar el entorno ya desplegado (`invoke-equipos`) a la versión con el pedido `specs/INVOKE 2 — C11 clasificar sin llamada pierde el intento.md`: **C11** (DI-55, DI-56), **C12, el catálogo de propiedades de guía** (DI-57 a DI-60), **C13, las referencias del cuestionario** (DI-61 a DI-63) **C14, el armador de condiciones y las cuotas como condición** (DI-64 a DI-69) y **C16, la sesión del encuestador** (DI-70 a DI-76). Se siguen en orden. Para un despliegue nuevo, de cero, no hace falta este documento: `docs/despliegue.md` ya incluye todo.
 
 Supone aplicado el tablero (`docs/DESPLIEGUE - tablero de operativos.md`), es decir, la base en la migración `0016`.
 
@@ -48,7 +48,20 @@ Y con C14, las condiciones se arman sin escribir, y una cuota pasa a ser una con
 
 **`{"ficha": …}` deja de funcionar en las condiciones.** Un cuestionario vigente que lo use en un «mostrar solo si», una regla o una validación da error en el puesto desde la parte C. B4 lo lista junto con `{ficha.x}`.
 
-**No cambia:** el PBX (`infra/asterisk`), los servicios de Cloud Run (`ari`, `pacer`, `sala`), los secretos ni `web/js/config.js`. El flujo normal (llamar, hablar, colgar, clasificar) es el mismo, y la clasificación automática de las llamadas que no conectan tampoco cambia. Las guías ya cargadas no se tocan: sus columnas siguen «solo para la ficha», y el catálogo arranca vacío.
+Y con C16, una sesión ya no queda abierta para siempre cuando el encuestador se va sin tocar «Salir»:
+
+| Dónde | Qué |
+| --- | --- |
+| Base | Migración `0020`: la tabla operativa `invoke.latido` (el último latido de cada puesto, que no es un hecho), `invoke.sesiones_vencidas` (qué sesiones cerrar, por qué y a qué hora), `invoke.participante_vivo`, y `invoke.tomar_participante_para` que no le entrega una llamada atendida a un puesto sin latido |
+| Cloud Run `sala` | Guarda el latido que manda cada puesto cada 30 s, y le pasa al puesto el motivo cuando le cierran la sesión |
+| Cloud Run `pacer` | Cada 30 s, para todos los estudios, cierra las sesiones **sin latido hace 90 s** (a la hora del último latido) y las que pasaron **20 minutos sin interacción y sin llamada** (a la hora de la última actividad); el caso vuelve a la cola sin contar intento. En power y predictivo no cuenta a los puestos sin latido, y pasa a pausa al que no interactuó en los 15 s siguientes a una llamada entregada |
+| Cloud Run `ari` | Le pasa a la base el umbral del latido al entregar una llamada atendida |
+| Functions | `POST /api/supervision/puestos/{participante}/cerrar` (cuelga, devuelve el caso, registra quién) y `GET /api/estacion/ultimo-cierre`. La sala en vivo trae los segundos sin latido y la marca «no atendió» |
+| Hosting | El puesto late, vuelve a la elección de estudio cuando le cierran la sesión y, al volver, dice por qué y a qué hora. En la sala en vivo, **Cerrar sesión** en cada tarjeta, «sin señal hace…» y la marca de la llamada no atendida. Las horas se muestran en formato de 24 horas |
+
+**El orden de C16 importa.** El `pacer` nuevo cierra toda sesión sin latido a los 90 s, y solo el puesto nuevo late. Por eso la parte C despliega primero la `sala`, después Functions y Hosting, pide recargar los puestos, y recién entonces el `pacer` (C3). Desplegar el `pacer` con puestos viejos abiertos los saca a todos del turno en minuto y medio. Las sesiones que quedaron abiertas de días anteriores (sin pestaña) se cierran en el primer ciclo del `pacer`, a la hora de su último cambio de estado: es lo esperado.
+
+**No cambia:** el PBX (`infra/asterisk`), los secretos ni `web/js/config.js`. Los umbrales tienen valores por defecto (90 s, 20 minutos, 15 s, cada 30 s); no hace falta configurar nada. El flujo normal (llamar, hablar, colgar, clasificar) es el mismo, y la clasificación automática de las llamadas que no conectan tampoco cambia. Las guías ya cargadas no se tocan: sus columnas siguen «solo para la ficha», y el catálogo arranca vacío.
 
 **Los intentos ya perdidos no se recuperan.** No quedó el evento ni la llamada, y nadie sabe qué disposición se eligió. El paso B2 mide cuántos casos afectó; no se escriben eventos retroactivos para «taparlos», porque un intento inventado entraría en las tasas que se le declaran al cliente.
 
@@ -58,12 +71,12 @@ Y con C14, las condiciones se arman sin escribir, y una cuota pasa a ser una con
 | --- | --- | --- | --- |
 | A | Tu máquina: versión nueva | No | 2 minutos |
 | B | VM `pbx`: medir el alcance, revisar las cuotas, migrar y listar los cuestionarios con `{ficha.x}` o `{"ficha": …}` | No. Las migraciones tardan menos de un segundo | 15 minutos |
-| C | Functions y Hosting | No, pero un encuestador con un caso abierto tiene que recargar el puesto después | 10 minutos |
-| D | Prueba en el puesto, la supervisión, la administración y el editor | — | 30 minutos |
+| C | Cloud Run `sala`, Functions y Hosting, recargar los puestos, y Cloud Run `pacer` y `ari` | Hacelo sin llamadas en curso: `ari` se reinicia. Los puestos reconectan la sala y el audio solos | 25 minutos |
+| D | Prueba en el puesto, la supervisión, la administración y el editor | — | 40 minutos |
 
 Conviene hacerlo **fuera del horario de campo**, o con la sala avisada: en C, los puestos abiertos siguen con la página vieja hasta que recargan, y la API nueva ya les rechaza la clasificación sin llamada (con el mensaje que dice cuál es la salida).
 
-El orden importa: la base primero (las rutas nuevas leen la vista de la `0017`, las tablas de la `0018` y la columna `condicion` de la `0019`), después Functions y al final Hosting. Functions y Hosting se despliegan juntos con el script, en ese orden.
+El orden importa: la base primero (las rutas nuevas leen la vista de la `0017`, las tablas de la `0018`, la columna `condicion` de la `0019` y el latido de la `0020`), después la `sala`, Functions y Hosting (juntos con el script, en ese orden), y al final el `pacer` y `ari`, con los puestos ya recargados.
 
 ## Antes de empezar
 
@@ -73,6 +86,7 @@ El orden importa: la base primero (las rutas nuevas leen la vista de la `0017`, 
 - Tu `web/js/config.js` de producción (o la copia `~/invoke-config.js`).
 - La versión a instalar: el commit del merge de este cambio en `main`, o cualquier etiqueta o commit posterior. Abajo se llama `VERSION`.
 - Un usuario encuestador y uno supervisor, asignados a un estudio activo en preview, para la parte D. Para C12, un administrador y un estudio de prueba donde cargar una guía chica.
+- Para C16, permiso para desplegar en Cloud Run (el mismo de `docs/despliegue.md`, paso 11).
 
 **Shell.** Si tu terminal es zsh (macOS), corré esto primero en cada terminal nueva:
 
@@ -92,11 +106,11 @@ setopt interactivecomments
 git fetch
 git checkout VERSION
 git status --short
-ls web/js/config.js web/js/estacion-reglas.js web/js/guia-mapeo.js web/js/referencias.js web/js/condiciones.js web/js/armador.js
-ls db/migrations/0017_telefono_no_discable.sql db/migrations/0018_propiedades_guia.sql db/migrations/0019_cuotas_como_condicion.sql
+ls web/js/config.js web/js/estacion-reglas.js web/js/guia-mapeo.js web/js/referencias.js web/js/condiciones.js web/js/armador.js web/js/latido.js
+ls db/migrations/0017_telefono_no_discable.sql db/migrations/0018_propiedades_guia.sql db/migrations/0019_cuotas_como_condicion.sql db/migrations/0020_latido_y_cierre_de_sesion.sql
 ```
 
-**Comprobá:** `git status` no muestra cambios, y los dos `ls` listan los nueve archivos sin error. Si falta `web/js/config.js`, reponelo con `cp ~/invoke-config.js web/js/config.js`: está fuera del repositorio y `git checkout` no lo trae.
+**Comprobá:** `git status` no muestra cambios, y los dos `ls` listan los once archivos sin error. Si falta `web/js/config.js`, reponelo con `cp ~/invoke-config.js web/js/config.js`: está fuera del repositorio y `git checkout` no lo trae.
 
 ---
 
@@ -120,6 +134,7 @@ sudo git -C /opt/invoke cat-file -e $VERSION:db/migrations/0017_telefono_no_disc
 sudo git -C /opt/invoke cat-file -e $VERSION:db/migrations/0018_propiedades_guia.sql && echo "la versión trae C12"
 sudo git -C /opt/invoke cat-file -e $VERSION:web/js/referencias.js && echo "la versión trae C13"
 sudo git -C /opt/invoke cat-file -e $VERSION:db/migrations/0019_cuotas_como_condicion.sql && echo "la versión trae C14"
+sudo git -C /opt/invoke cat-file -e $VERSION:db/migrations/0020_latido_y_cierre_de_sesion.sql && echo "la versión trae C16"
 sudo git -C /opt/invoke rev-parse HEAD | sudo tee /root/invoke-antes-c11.commit
 sudo git -C /opt/invoke status --short
 sudo git -C /opt/invoke diff --stat HEAD $VERSION -- infra/asterisk
@@ -127,7 +142,7 @@ sudo git -C /opt/invoke diff --stat HEAD $VERSION -- infra/asterisk
 
 **Comprobá:**
 
-- Imprime `la versión trae C11`, `la versión trae C12`, `la versión trae C13` y `la versión trae C14`.
+- Imprime `la versión trae C11`, `la versión trae C12`, `la versión trae C13`, `la versión trae C14` y `la versión trae C16`.
 - `status` no muestra nada. Si muestra archivos modificados, alguien tocó la VM a mano: pará y averiguá qué antes de seguir.
 - El último comando **no muestra nada**: no cambia nada del PBX.
 
@@ -202,17 +217,20 @@ sudo docker run --rm --network host postgres:16 psql "$ADMIN_DSN" -Atc \
 diff ~/cuotas-antes.txt ~/cuotas-despues.txt && echo "mismas logradas"
 sudo docker run --rm --network host postgres:16 psql "$ADMIN_DSN" -Atc \
   "SELECT nombre, momento, condicion FROM invoke.cuota ORDER BY id"
+sudo docker run --rm --network host postgres:16 psql "$ADMIN_DSN" -Atc \
+  "SELECT (SELECT count(*) FROM invoke.latido), (SELECT count(*) FROM invoke.sesiones_vencidas(interval '90 seconds', interval '20 minutes'))"
 ```
 
 **Comprobá:**
 
-- La salida de `migrar.py` incluye `aplicada 0017_telefono_no_discable.sql`, `aplicada 0018_propiedades_guia.sql` y `aplicada 0019_cuotas_como_condicion.sql`, y termina con `accesos verificados`: la aplicación puede leer la lista nueva y evaluar las condiciones, y no puede escribir la proyección ni el historial del catálogo.
+- La salida de `migrar.py` incluye `aplicada 0017_telefono_no_discable.sql`, `aplicada 0018_propiedades_guia.sql`, `aplicada 0019_cuotas_como_condicion.sql` y `aplicada 0020_latido_y_cierre_de_sesion.sql`, y termina con `accesos verificados`: la aplicación puede leer la lista nueva, evaluar las condiciones y escribir el latido (sin borrarlo), y no puede escribir la proyección ni el historial del catálogo.
 - La primera consulta imprime `04:00:00|0`: la espera de 4 horas, y la lista vacía (nadie usó todavía el motivo nuevo).
 - La segunda imprime `{"largos": [8], "primeros": ["2", "4", "9"]}|0`: la regla del teléfono que va a mostrar la pantalla de carga, y el catálogo vacío.
 - El `diff` imprime `mismas logradas`. Si difiere, mirá qué cuotas: deberían ser solo las que listó el tercer comando de antes (ver «Si algo falla»).
-- La última lista cada cuota con su condición: un área como `{"op": "in", "args": [{"guia": "area"}, …]}`, una pregunta como `contiene`, y `momento` en `pool` (área y propiedad) o `entrevista` (pregunta).
+- La anteúltima lista cada cuota con su condición: un área como `{"op": "in", "args": [{"guia": "area"}, …]}`, una pregunta como `contiene`, y `momento` en `pool` (área y propiedad) o `entrevista` (pregunta).
+- La última imprime dos números: `0|N`. Ningún latido todavía (solo los siembra una sesión abierta desde ahora), y `N` sesiones abiertas que el `pacer` nuevo va a cerrar en su primer ciclo: las de puestos que ya no están. Si hay puestos trabajando ahora, también entran en `N`: por eso C3 va después de que recarguen.
 
-Las `0017` y `0018` son aditivas para la versión que sigue corriendo. La `0019` no del todo: las cuotas se siguen contando y el pool las respeta, pero la administración vieja ya no puede crear ni editar cuotas hasta la parte C.
+Las `0017` y `0018` son aditivas para la versión que sigue corriendo, y la `0020` también: la `sala`, el `pacer` y `ari` viejos no leen el latido, y `invoke.tomar_participante_para` sigue aceptando la llamada sin el umbral. La `0019` no del todo: las cuotas se siguen contando y el pool las respeta, pero la administración vieja ya no puede crear ni editar cuotas hasta la parte C.
 
 ### B4. Cuestionarios vigentes que todavía usan `{ficha.x}` o `{"ficha": …}`
 
@@ -240,11 +258,32 @@ Salí de la VM con `exit`.
 
 ---
 
-## Parte C — Functions y Hosting
+## Parte C — Cloud Run y Functions y Hosting
 
 **Dónde:** tu máquina, en la raíz del repositorio, en la versión de A1.
 
-### C1. Desplegar
+### C0. Las imágenes y la `sala`
+
+Las tres imágenes se construyen como en `docs/despliegue.md`, paso 11.1, con el commit como etiqueta. Acá se despliega solo la `sala`: `gcloud run services update` cambia la imagen y conserva todo lo demás del servicio (cuenta, red, secretos, variables).
+
+```bash
+source ~/invoke-despliegue.env
+ETIQUETA=$(git rev-parse --short HEAD)
+IMG=$REGION-docker.pkg.dev/$PROYECTO/invoke
+gcloud builds submit --config infra/cloudrun/cloudbuild.yaml \
+  --substitutions=_REGION=$REGION,_ETIQUETA=$ETIQUETA .
+for S in sala pacer ari; do gcloud run services describe $S --region=$REGION --format='value(status.latestReadyRevisionName)'; done | tee ~/cloudrun-antes-c16.txt
+gcloud run services update sala --region=$REGION --image=$IMG/sala:$ETIQUETA
+curl -s $SALA_URL/salud
+```
+
+**Comprobá:**
+
+- `gcloud builds submit` termina en `SUCCESS`.
+- `~/cloudrun-antes-c16.txt` tiene tres líneas, la revisión actual de `sala`, `pacer` y `ari`: son las de «Volver atrás».
+- El `update` termina con `Service [sala] revision [sala-…] has been deployed and is serving 100 percent of traffic`, y `curl` responde como antes. Los puestos abiertos se reconectan solos a la `sala` nueva.
+
+### C1. Desplegar Functions y Hosting
 
 ```bash
 source ~/invoke-despliegue.env
@@ -266,6 +305,8 @@ curl -s -o /dev/null -w '%{http_code}\n' https://$PROYECTO.web.app/js/referencia
 curl -s -o /dev/null -w '%{http_code}\n' https://$PROYECTO.web.app/js/condiciones.js
 curl -s -o /dev/null -w '%{http_code}\n' https://$PROYECTO.web.app/js/armador.js
 curl -s -w '\n%{http_code}\n' -X POST https://$PROYECTO.web.app/api/estudios/1/cuotas/vista-previa
+curl -s -w '\n%{http_code}\n' https://$PROYECTO.web.app/api/estacion/ultimo-cierre
+curl -s -o /dev/null -w '%{http_code}\n' https://$PROYECTO.web.app/js/latido.js
 ```
 
 Lo que tiene que dar, en orden:
@@ -280,7 +321,27 @@ Lo que tiene que dar, en orden:
 8. `200`: lo mismo, su otra mitad.
 9. `{"error": "falta el token de sesión"}` y `401`: la vista previa de cuotas existe. Si da `404`, Functions quedó en la versión anterior.
 
-**Avisale a la sala** que recarguen el puesto (Ctrl+Shift+R, o Cmd+Shift+R en macOS).
+10. `{"error": "falta el token de sesión"}` y `401`: el aviso del cierre de sesión existe (C16).
+11. `200`: el latido del puesto está publicado.
+
+**Avisale a la sala** que recarguen el puesto (Ctrl+Shift+R, o Cmd+Shift+R en macOS). Antes de C3, **todos** los puestos abiertos tienen que haber recargado: los que no, se cierran a los 90 s.
+
+### C3. El `pacer` y `ari`
+
+**Dónde:** tu máquina, en la misma terminal de C0 (usa `ETIQUETA` e `IMG`).
+
+```bash
+gcloud run services update pacer --region=$REGION --image=$IMG/pacer:$ETIQUETA
+gcloud run services update ari --region=$REGION --image=$IMG/ari:$ETIQUETA
+gcloud run services logs read pacer --region=$REGION --limit=30
+gcloud run services logs read ari --region=$REGION --limit=30
+```
+
+**Comprobá:**
+
+- Los dos `update` terminan sirviendo el 100 % del tráfico.
+- Los logs del `pacer` no muestran errores de conexión a la base. Si en B3 había sesiones abandonadas, el primer ciclo las cierra: aparece una línea `sesión del participante N cerrada: sin_latido (hora)` por cada una.
+- Los de `ari` muestran `conectado a ARI`. Al reiniciar, `ari` recupera los puestos desde la base y los navegadores reconectan solos (`docs/despliegue.md`, «Actualizar una versión»).
 
 ---
 
@@ -325,7 +386,22 @@ Para C14, en el mismo estudio de prueba, con la propiedad «Departamento» del p
 13. **Una cuota antes de discar.** Como administrador, en **Cuotas** del estudio de prueba, **Nueva cuota**: nombre «Montevideo», objetivo `100`, y en la condición «Departamento es Montevideo». Abajo dice «Se controla antes de discar» y la vista previa «1 de 2 casos de la muestra cargada caen en esta cuota» (la línea con el teléfono de 9 dígitos no entró), con el aviso «Cuota imposible con la muestra cargada». Cambiá el objetivo a `0` y creala. En la tabla aparece «Departamento es Montevideo», «antes de discar».
 14. **El pool la respeta.** Como encuestador, pedí casos en el estudio de prueba y devolvelos a la cola: sale el de Salto, y el de Montevideo ya no, porque la cuota está llena con objetivo 0. No hace falta llamar. Borrá la cuota al terminar.
 
-Si los catorce puntos dan bien, el pedido está desplegado hasta C14. El estudio de prueba se puede cerrar; la propiedad queda en el catálogo (desactivala si no se va a usar).
+Si los catorce puntos dan bien, C14 está desplegado. El estudio de prueba se puede cerrar; la propiedad queda en el catálogo (desactivala si no se va a usar).
+
+Para C16, con el estudio en preview del principio, el encuestador en una ventana y el supervisor en otra (o en otra máquina):
+
+15. **El puesto se fue.** Como encuestador, empezá el turno y quedá **Disponible**. Como supervisor, en **Sala en vivo**, la tarjeta del encuestador no dice «sin señal». Cerrá la pestaña del puesto (no toques «Salir»). Antes de un minuto la tarjeta dice «sin señal hace…», y antes de dos minutos desaparece. Volvé a entrar como encuestador: arriba de la lista de estudios dice «Tu sesión se cerró a las HH:MM porque se perdió la conexión», con la hora en que cerraste la pestaña.
+16. **Cerrar desde la sala.** Como encuestador, empezá el turno y pedí un caso, sin llamar. Como supervisor, en la tarjeta, **Cerrar sesión**: la confirmación dice que el caso vuelve a la cola sin contar intento. Confirmá. El puesto muestra «La supervisión cerró tu sesión», vuelve a la elección de estudio y arriba dice «… porque la cerró la supervisión (tu nombre)». El caso vuelve a salir para otro encuestador, sin un intento nuevo en el **Historial**.
+17. **Lo que quedó registrado.** En la VM `pbx`, con el `ADMIN_DSN` de la parte B:
+
+    ```bash
+    sudo docker run --rm --network host postgres:16 psql "$ADMIN_DSN" -Atc \
+      "SELECT ocurrido_en, autor, datos ->> 'motivo' FROM invoke.evento WHERE tipo = 'sesion_finalizada' ORDER BY id DESC LIMIT 2"
+    ```
+
+    **Comprobá:** dos filas: la de D16 con tu usuario y `supervisor`, y la de D15 con `pacer` y `sin_latido`, a la hora en que cerraste la pestaña (no la de la detección).
+
+Si los diecisiete puntos dan bien, el pedido está desplegado hasta C16. La pausa por una llamada no atendida en power (15 s) se prueba solo con un estudio en power y llamadas reales: está cubierta por los tests y el laboratorio.
 
 ## Si algo falla
 
@@ -350,6 +426,12 @@ Si los catorce puntos dan bien, el pedido está desplegado hasta C14. El estudio
 | D12: al publicar, «referencia `{"guia": "x"}`» en la lista | La propiedad no existe o está desactivada en el catálogo |
 | D13: la vista previa no aparece o da error | Functions viejas (`404` en C2): repetí C1 |
 | D7: la carga va directo, sin mapeo | Hosting viejo: recargá forzando. La API nueva sin mapeo carga como antes, así que no hay daño, pero las columnas quedan «solo para la ficha» |
+| C0: el `update` de la `sala` falla | La imagen no se construyó: mirá el log de `gcloud builds submit`. La `sala` vieja sigue sirviendo |
+| Después de C3, varios puestos vuelven solos a la elección de estudio con «se perdió la conexión» | Tenían el puesto viejo abierto (no recargaron antes de C3): que recarguen y vuelvan a entrar. El caso que tenían volvió a la cola sin intento |
+| D15: la tarjeta no dice «sin señal», o no desaparece | Si nunca dice «sin señal», la `sala` es la vieja y no guarda el latido: repetí C0. Si dice «sin señal» pero no desaparece, el `pacer` es el viejo: repetí C3, y mirá sus logs |
+| D15: al volver no aparece el motivo | Hosting viejo o caché: recargá forzando. Si `ultimo-cierre` dio `404` en C2, Functions viejas: repetí C1 |
+| Un puesto en power queda en pausa sin que nadie la haya pedido | El encuestador no tocó nada en los 15 s siguientes a una llamada que le entregó el discador: la tarjeta lo marca «No atendió la llamada». Es el comportamiento nuevo. Si pasa con alguien que sí atendió, ese puesto tiene el Hosting viejo: que recargue |
+| Un encuestador dice que se le cerró la sesión estando en el puesto | Mirá el motivo que le mostró el puesto. «No hubo actividad durante 20 minutos»: no tocó nada ni tuvo llamada en ese lapso. «Se perdió la conexión»: su red cortó más de 90 s, o el navegador congeló la pestaña (que no la deje en segundo plano minimizada) |
 
 ## Volver atrás
 
@@ -357,8 +439,18 @@ Las migraciones no se deshacen. La `0017` solo agrega una función, una vista y 
 
 La `0019` tampoco se deshace, y es la que deja una diferencia con la versión anterior: las cuotas siguen contándose y el pool las sigue respetando por su condición, pero con Functions viejas **no se pueden crear ni editar cuotas** (la base exige `condicion`, que la versión vieja no manda). Las columnas viejas de la cuota (`tipo`, `pregunta`, `propiedad`, `valores`) se conservaron con sus valores, así que la tabla de cuotas vieja las sigue mostrando.
 
-1. **Hosting.** Consola de Firebase → Hosting → historial de versiones → restaurar la anterior. El puesto vuelve a dejar clasificar sin llamada **en el navegador**, pero la API vieja también lo acepta, así que hay que volver Functions también.
-2. **Functions.** En tu máquina, con el commit anterior:
+1. **Cloud Run** (C16), antes que nada: el puesto viejo no late, y el `pacer` nuevo lo sacaría del turno a los 90 s. Primero el `pacer`, después la `sala` y `ari`. Las revisiones anteriores están en `~/cloudrun-antes-c16.txt`, en ese orden: `sala`, `pacer`, `ari`.
+
+   ```bash
+   source ~/invoke-despliegue.env
+   gcloud run services update-traffic pacer --region=$REGION --to-revisions=$(sed -n 2p ~/cloudrun-antes-c16.txt)=100
+   gcloud run services update-traffic sala --region=$REGION --to-revisions=$(sed -n 1p ~/cloudrun-antes-c16.txt)=100
+   gcloud run services update-traffic ari --region=$REGION --to-revisions=$(sed -n 3p ~/cloudrun-antes-c16.txt)=100
+   ```
+
+   **Comprobá:** cada comando termina con la revisión anterior sirviendo el 100 % del tráfico. La `0020` queda: el latido deja de actualizarse y nadie lo lee.
+2. **Hosting.** Consola de Firebase → Hosting → historial de versiones → restaurar la anterior. El puesto vuelve a dejar clasificar sin llamada **en el navegador**, pero la API vieja también lo acepta, así que hay que volver Functions también.
+3. **Functions.** En tu máquina, con el commit anterior:
 
    ```bash
    git checkout COMMIT_ANTERIOR
@@ -368,8 +460,10 @@ La `0019` tampoco se deshace, y es la que deja una diferencia con la versión an
    ```
 
    `web/js/config.js` no se pierde: está fuera del repositorio.
-3. **VM `pbx`.** No hace falta: el PBX no cambió. Si querés dejar el repositorio de la VM como estaba, `sudo git -C /opt/invoke checkout $(sudo cat /root/invoke-antes-c11.commit)`.
+4. **VM `pbx`.** No hace falta: el PBX no cambió. Si querés dejar el repositorio de la VM como estaba, `sudo git -C /opt/invoke checkout $(sudo cat /root/invoke-antes-c11.commit)`.
 
 Con Functions viejas, **Publicar** vuelve a aceptar referencias rotas, y una versión publicada con `{guia.x}` muestra esas llaves vacías en el puesto: el motor viejo no las conoce. Una condición con `{"guia": …}` o `entre`, publicada con la versión nueva, da error en el puesto viejo: antes de volver atrás, buscalas con la consulta de B4 cambiando `ficha` por `guia`.
+
+Con el `pacer` viejo, las sesiones vuelven a cerrarse solo con «Salir», y en power un puesto que se fue vuelve a recibir llamadas. **Cerrar sesión** desde la sala desaparece con el Hosting viejo.
 
 Volver atrás reabre el defecto: los intentos clasificados sin llamada vuelven a perderse. Hacelo solo si la versión nueva impide trabajar. Con la versión anterior, una guía cargada con la nueva se sigue trabajando; su ficha en el puesto muestra solo lo que fue «solo para la ficha».

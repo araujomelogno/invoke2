@@ -9,10 +9,10 @@
  *   preview  pide el caso y el sistema disca
  *   power / predictivo   el caso llega por la sala cuando alguien atiende
  */
-import { $, $$, api, conectarSala, duracion, esc, exigir, fechaHora, modal, salir, toast } from './comun.js';
+import { $, $$, api, conectarSala, duracion, esc, exigir, fechaHora, hora, modal, salir, toast } from './comun.js';
 import { Motor, COMPLETA, FUERA_DE_CUOTA } from './motor.js';
 import { vigilar } from './calidad.js';
-import { NO_DISCABLE, SIN_LLAMADA, cuerpoSalteo, puedeClasificar } from './estacion-reglas.js';
+import { NO_ATENDIO, NO_DISCABLE, SIN_LLAMADA, cuerpoSalteo, puedeClasificar, textoCierre, tipoDeCierre } from './estacion-reglas.js';
 
 /** @type {any} */
 const S = {
@@ -34,8 +34,10 @@ pintarEstado();
 await elegirEstudio();
 
 async function elegirEstudio() {
-  const estudios = await api('GET', '/api/estacion/estudios');
-  main().innerHTML = `<div class="ficha-wrap" style="max-width:720px">
+  const [estudios, { cierre }] = await Promise.all([api('GET', '/api/estacion/estudios'), api('GET', '/api/estacion/ultimo-cierre')]);
+  // C16: si la sesión anterior la cerró otro (la supervisión, la conexión, la inactividad), se dice por qué y cuándo.
+  const aviso = cierre ? `<div class="alert alert-warn" id="aviso-cierre">${esc(textoCierre(cierre, hora(cierre.cerrada_en)))}</div>` : '';
+  main().innerHTML = `<div class="ficha-wrap" style="max-width:720px">${aviso}
     <div class="clock-hero"><div class="accent-bar"></div>
       <div class="greet">Hola, ${esc(S.yo.nombre.split(' ')[0])}</div>
       <div class="today-date">¿En qué estudio trabajás hoy?</div>
@@ -101,7 +103,13 @@ async function abrirTurno(estudioId, prueba) {
   S.catalogo = S.sesion.catalogo;
   S.cuestionario = S.sesion.cuestionario;
   $('#tb-estudio').innerHTML = `${esc(S.sesion.estudio.nombre)} <span class="badge badge-modo">${esc(S.modo)}</span>`;
-  S.sala = conectarSala({ rol: 'encuestador' }, alMensajeSala);
+  let reconexion = false;
+  S.sala = conectarSala({ rol: 'encuestador' }, alMensajeSala, (vivo) => {
+    // Una conexión que vuelve después de un corte largo puede encontrar la sesión ya cerrada por
+    // falta de latido: el aviso de ese cierre no llegó, así que se pregunta.
+    if (vivo && reconexion) revisarCierre();
+    if (vivo) reconexion = true;
+  }, { latido: true });
   S.estado = 'pausa';
   pintarEstado();
   pintarPuesto();
@@ -115,7 +123,10 @@ async function conectarAudio() {
   const { Telefono } = await import('./telefono.js');
   S.telefono = new Telefono(S.sesion.sip, S.sesion.ice, /** @type {HTMLAudioElement} */ ($('#audio-remoto')), {
     alConectar: () => pintarAudio(true),
-    alCaer: () => { pintarAudio(false); toast('Se cortó el audio del puesto. Reconectando…', 'err'); setTimeout(reconectarAudio, 2000); },
+    alCaer: () => {
+      if (!S.sesion) return; // el cierre de la sesión cuelga la pata de audio
+      pintarAudio(false); toast('Se cortó el audio del puesto. Reconectando…', 'err'); setTimeout(reconectarAudio, 2000);
+    },
   });
   try {
     await Promise.race([S.telefono.conectar(), new Promise((_, no) => setTimeout(() => no(new Error('tiempo agotado')), 10000))]);
@@ -149,8 +160,42 @@ function pintarEstado() {
 async function terminarTurno() {
   if (!S.sesion) return;
   try { await api('DELETE', '/api/estacion/sesion'); } catch { /* ya cerrada */ }
+  await soltarPuesto();
+}
+
+/** Deja el puesto sin sesión: sin sala, sin audio, sin caso. */
+async function soltarPuesto() {
+  S.sesion = null;
   S.sala?.cerrar();
-  await S.telefono?.desconectar();
+  S.sala = null;
+  const tel = S.telefono;
+  S.telefono = null;
+  await tel?.desconectar().catch(() => { /* ya colgada */ });
+  Object.assign(S, { caso: null, llamada: null, conectada: false, respuestas: {}, historial: [], fin: null, estado: 'desconectado' });
+  $('#tb-estudio').textContent = '';
+  pintarAudio(false);
+  pintarEstado();
+}
+
+/**
+ * C16: la sesión de este puesto la cerró otro. Con la supervisión se avisa en el momento; en todos
+ * los casos la elección de estudio muestra el motivo y la hora.
+ * @param {any} datos
+ */
+async function sesionCerrada(datos) {
+  const tipo = tipoDeCierre(datos?.motivo);
+  if (tipo === 'propio' || !S.sesion) return;
+  await soltarPuesto();
+  if (tipo === 'otra') toast('Abriste el puesto en otra pestaña o dispositivo: esta dejó de trabajar.', 'err');
+  else if (datos.motivo === 'supervisor') toast('La supervisión cerró tu sesión.', 'err');
+  await elegirEstudio(); // con el motivo y la hora arriba
+}
+
+/** Al reconectar la sala: ¿la sesión se cerró mientras no había conexión? */
+async function revisarCierre() {
+  if (!S.sesion) return;
+  const { cierre } = await api('GET', '/api/estacion/ultimo-cierre').catch(() => ({ cierre: null }));
+  if (cierre) await sesionCerrada({ motivo: cierre.motivo });
 }
 
 // ───────────────────────────── sala ─────────────────────────────
@@ -163,6 +208,8 @@ async function alMensajeSala(m) {
       S.conectada = true;
       S.llamada = m.llamada_id;
       S.llamadaDesde = Date.now();
+      // C16: si no hay interacción en 15 s el puesto pasa a pausa; la primera se informa ya.
+      S.sala?.urgente();
       S.estado = 'en_llamada';
       if (m.caso && (!S.caso || S.caso.id !== m.caso.id)) await mostrarCaso(m.caso, true);
       else { pintarLlamada(); iniciarEntrevista(); }
@@ -190,6 +237,17 @@ async function alMensajeSala(m) {
       break;
     case 'escucha_iniciada':
       break; // el encuestador no se entera de la escucha
+    case 'sesion_finalizada':
+      // Solo la de esta pestaña: una sesión nueva en otra cierra la anterior con «nueva_sesion».
+      if (S.sesion && m.datos?.sesion_id === S.sesion.sesion_id) await sesionCerrada(m.datos);
+      break;
+    case 'estado_participante':
+      if (m.datos?.motivo === 'no_atendio') {
+        S.estado = 'pausa';
+        pintarEstado();
+        toast(NO_ATENDIO, 'err');
+      }
+      break;
     default:
       break;
   }

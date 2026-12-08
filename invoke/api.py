@@ -12,7 +12,7 @@ from .auth import autenticar
 from .config import config
 from .enrutador import Enrutador, ErrorHttp, Peticion, Respuesta
 from .servicios import (cuestionarios, cuotas, estacion, estudios, exportacion, grabaciones, muestra, propiedades,
-                        reportes, supervision, tablero, tablero_excel, usuarios)
+                        reportes, sesiones, supervision, tablero, tablero_excel, usuarios)
 
 log = logging.getLogger("invoke.api")
 
@@ -368,6 +368,12 @@ def sup_dejar(p):
         supervision.dejar_de_escuchar(cur, p.usuario, p.entero("participante"))
 
 
+@app.ruta("POST", "/api/supervision/puestos/{participante}/cerrar", *SUPERV)
+def sup_cerrar_puesto(p):
+    with db.transaccion() as cur:
+        return sesiones.cerrar_desde_sala(cur, p.usuario, p.entero("participante"))
+
+
 @app.ruta("GET", "/api/supervision/estudios/{id}/parciales", *SUPERV)
 def sup_parciales(p):
     with db.transaccion() as cur:
@@ -440,13 +446,20 @@ def est_estudios(p):
 @app.ruta("POST", "/api/estacion/sesion", *ENC)
 def est_sesion(p):
     with db.transaccion() as cur:
-        return estacion.iniciar_sesion(cur, p.usuario, int(p.json()["estudio_id"]))
+        d = p.json()
+        return estacion.iniciar_sesion(cur, p.usuario, int(d["estudio_id"]), bool(d.get("escucha")))
 
 
 @app.ruta("DELETE", "/api/estacion/sesion", *ENC)
 def est_cerrar(p):
     with db.transaccion() as cur:
         estacion.cerrar_sesion(cur, p.usuario)
+
+
+@app.ruta("GET", "/api/estacion/ultimo-cierre", *ENC)
+def est_ultimo_cierre(p):
+    with db.transaccion() as cur:
+        return estacion.ultimo_cierre(cur, p.usuario)
 
 
 @app.ruta("POST", "/api/estacion/estado", *ENC)

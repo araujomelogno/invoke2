@@ -66,11 +66,14 @@ function pintarSala() {
   $('#puestos').innerHTML = puestos.length ? puestos.map((/** @type {any} */ p) => {
     const seg = p.segundos_en_estado + Math.floor((ahora - S.fotoEn) / 1000 || 0);
     const malP = p.perdida_pct != null && p.perdida_pct > 3, malJ = p.jitter_ms != null && p.jitter_ms > 30;
-    return `<div class="puesto p-${esc(p.estado)} ${p.red_degradada ? 'red-mala' : ''}">
+    // C16: sin latido hace más de 45 s el puesto probablemente se fue; a los 90 s se cierra solo.
+    const sinSenal = p.segundos_sin_latido != null && p.segundos_sin_latido > 45;
+    return `<div class="puesto p-${esc(p.estado)} ${p.red_degradada ? 'red-mala' : ''} ${p.no_atendio ? 'no-atendio' : ''}">
       <div class="row between"><span class="p-nombre">${esc(p.nombre)}</span><span class="est est-${esc(p.estado)}">${esc(p.estado.replace('_', ' '))}</span></div>
       <div class="p-meta">${duracion(seg)} en el estado${p.caso_id ? ` · caso ${esc(p.caso_identificador || p.caso_id)}` : ''}
         ${p.caso_origen && p.caso_origen !== 'marco' ? `<span class="badge badge-warn">${esc(p.caso_origen)}</span>` : ''}</div>
-      <div class="p-red">${p.audio_conectado ? '' : '<span class="mal">sin audio</span>'}
+      ${p.no_atendio ? '<div class="p-aviso">No atendió la llamada que le entregó el discador: quedó en pausa.</div>' : ''}
+      <div class="p-red">${sinSenal ? `<span class="mal">sin señal hace ${duracion(p.segundos_sin_latido)}</span>` : ''}${p.audio_conectado ? '' : '<span class="mal">sin audio</span>'}
         <span class="${malP ? 'mal' : ''}">pérdida ${p.perdida_pct ?? '—'}%</span>
         <span class="${malJ ? 'mal' : ''}">jitter ${p.jitter_ms ?? '—'} ms</span>
         ${p.relay ? '<span>TURN</span>' : ''}
@@ -78,11 +81,15 @@ function pintarSala() {
       <div class="p-acciones">${p.estado === 'en_llamada'
         ? `<button class="btn btn-dark btn-sm" data-escuchar="${p.participante_id}">Escuchar</button>
            <button class="btn btn-outline btn-sm" data-susurrar="${p.participante_id}">Susurrar</button>
-           <button class="btn btn-outline btn-sm" data-dejar="${p.participante_id}">Dejar</button>` : ''}</div></div>`;
+           <button class="btn btn-outline btn-sm" data-dejar="${p.participante_id}">Dejar</button>` : ''}
+        <button class="btn btn-outline btn-sm btn-del" data-cerrar="${p.participante_id}" style="margin-left:auto">Cerrar sesión</button></div></div>`;
   }).join('') : '<div class="empty-state"><span class="ei">🪑</span>No hay encuestadores conectados en este estudio.</div>';
   $$('[data-escuchar]').forEach((b) => { b.onclick = () => escuchar(Number(b.dataset.escuchar), false); });
   $$('[data-susurrar]').forEach((b) => { b.onclick = () => escuchar(Number(b.dataset.susurrar), true); });
   $$('[data-dejar]').forEach((b) => { b.onclick = () => api('POST', `/api/supervision/dejar-de-escuchar/${b.dataset.dejar}`, {}).catch((e) => toast(e.message, 'err')); });
+  $$('[data-cerrar]').forEach((b) => {
+    b.onclick = () => cerrarSesionPuesto(puestos.find((/** @type {any} */ p) => p.participante_id === Number(b.dataset.cerrar)));
+  });
   pintarDiscador(f.discador);
   pintarReparto(f.reparto);
 }
@@ -131,7 +138,9 @@ function pintarDiscador(d) {
 async function conectarAudioSupervisor() {
   try {
     if (!S.estudio) return toast('Elegí un estudio.', 'err');
-    const ses = await api('POST', '/api/estacion/sesion', { estudio_id: S.estudio });
+    // C16: la sesión de escucha no se cierra por inactividad, pero sí sin latido: la consola late.
+    const ses = await api('POST', '/api/estacion/sesion', { estudio_id: S.estudio, escucha: true });
+    S.sala?.latir(true);
     const { Telefono } = await import('./telefono.js');
     S.telefono = new Telefono(ses.sip, ses.ice, /** @type {HTMLAudioElement} */ ($('#audio-remoto')), {
       alConectar: () => toast('Audio de escucha conectado.', 'ok'), alCaer: () => toast('Se cortó el audio de escucha.', 'err') });
@@ -139,6 +148,25 @@ async function conectarAudioSupervisor() {
     $('#audio-sup').textContent = 'Audio de escucha listo';
     $('#audio-sup').disabled = true;
   } catch (e) { toast(/** @type {any} */ (e).message || 'No se pudo conectar el audio.', 'err'); }
+}
+
+/**
+ * C16, P0: «Cerrar sesión» en la tarjeta. Cuelga la llamada en curso, devuelve el caso a la cola sin
+ * contar intento y registra quién la cerró. El encuestador lo ve en el momento.
+ * @param {any} p
+ */
+async function cerrarSesionPuesto(p) {
+  if (!p) return;
+  const advertencia = p.estado === 'clasificando'
+    ? '<div class="alert alert-warn">Hay un intento sin clasificar; si cerrás la sesión queda sin disposición.</div>'
+    : p.estado === 'en_llamada' ? '<div class="alert alert-warn">El puesto está en una llamada: se cuelga.</div>' : '';
+  const ok = await modal({ titulo: `Cerrar la sesión de ${p.nombre}`, cuerpo: `${advertencia}
+      <p>Si tiene un caso asignado, el caso vuelve a la cola sin contar intento. Queda registrado que la cerraste vos.</p>`,
+  pie: '<button class="btn btn-outline" data-no>Cancelar</button><button class="btn btn-danger" data-ok>Cerrar sesión</button>' },
+  (caja, cerrar) => { $('[data-ok]', caja).onclick = () => cerrar(true); $('[data-no]', caja).onclick = () => cerrar(false); });
+  if (!ok) return;
+  try { await api('POST', `/api/supervision/puestos/${p.participante_id}/cerrar`, {}); toast(`Sesión de ${p.nombre} cerrada.`, 'ok'); }
+  catch (e) { toast(/** @type {any} */ (e).message, 'err'); }
 }
 
 /** @param {number} pid @param {boolean} susurro */

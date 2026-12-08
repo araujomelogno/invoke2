@@ -369,11 +369,14 @@ tbody tr:hover td { background: #FAFAFA; }
 .puesto.p-preview::before { background: var(--blue); }
 .puesto.p-clasificando::before { background: var(--amber); }
 .puesto.red-mala { box-shadow: inset 0 0 0 2px var(--red); }
+/* C16: una llamada de power entregada a un puesto que no la atendió; la supervisión interviene. */
+.puesto.no-atendio { box-shadow: inset 0 0 0 2px var(--amber); }
+.puesto .p-aviso { font-size: 0.74rem; font-weight: 700; color: #7A5310; margin-top: 0.4rem; }
 .puesto .p-nombre { font-weight: 800; color: var(--dark); font-size: 0.92rem; }
 .puesto .p-meta { font-size: 0.74rem; color: var(--gray); margin-top: 0.2rem; }
 .puesto .p-red { display: flex; gap: 0.7rem; font-size: 0.72rem; font-weight: 700; margin-top: 0.6rem; color: var(--gray); font-variant-numeric: tabular-nums; }
 .puesto .p-red .mal { color: var(--red); }
-.puesto .p-acciones { margin-top: 0.75rem; display: flex; gap: 0.4rem; }
+.puesto .p-acciones { margin-top: 0.75rem; display: flex; flex-wrap: wrap; gap: 0.4rem; }
 .medidor { height: 8px; background: var(--gray-light); border-radius: 4px; overflow: hidden; margin-top: 0.5rem; position: relative; }
 .medidor > div { height: 100%; background: var(--green); }
 .medidor.alto > div { background: var(--red); }

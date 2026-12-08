@@ -32,3 +32,34 @@ export function cuerpoSalteo(noDiscable, texto) {
   if (noDiscable) return t ? { motivo: NO_DISCABLE, detalle: t } : { motivo: NO_DISCABLE };
   return { motivo: t };
 }
+
+/**
+ * C16: lo que ve el encuestador cuando vuelve después de un cierre que no hizo él, o en el momento
+ * en que la supervisión le cierra la sesión. `hora` ya viene formateada (HH:MM).
+ * @param {{motivo: string, inactividad_min?: number, cerrada_por?: string | null}} cierre @param {string} hora
+ */
+export function textoCierre(cierre, hora) {
+  const porque = {
+    sin_latido: 'porque se perdió la conexión',
+    inactividad: `porque no hubo actividad durante ${cierre.inactividad_min || 20} minutos`,
+    supervisor: `porque la cerró la supervisión${cierre.cerrada_por ? ` (${cierre.cerrada_por})` : ''}`,
+  }[cierre.motivo];
+  return porque ? `Tu sesión se cerró a las ${hora} ${porque}.` : `Tu sesión se cerró a las ${hora}.`;
+}
+
+/**
+ * Qué hace el puesto con un `sesion_finalizada` que le llega por la sala.
+ *   propio     lo cerró esta misma pestaña («Salir»): nada
+ *   otra       se abrió una sesión en otra pestaña o dispositivo: esta deja de trabajar
+ *   ajeno      la supervisión, la conexión o la inactividad: se avisa y se vuelve a elegir estudio
+ * @param {string | undefined} motivo
+ * @returns {'propio' | 'otra' | 'ajeno'}
+ */
+export function tipoDeCierre(motivo) {
+  if (motivo === 'nueva_sesion') return 'otra';
+  if (motivo === 'supervisor' || motivo === 'sin_latido' || motivo === 'inactividad') return 'ajeno';
+  return 'propio';
+}
+
+/** El aviso de la pausa por una llamada que no se atendió a tiempo (power y predictivo). */
+export const NO_ATENDIO = 'No interactuaste con la llamada a tiempo y el puesto pasó a pausa. Atendé a la persona: al clasificar, el puesto vuelve a disponible.';

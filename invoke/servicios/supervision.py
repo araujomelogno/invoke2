@@ -22,9 +22,15 @@ def sala(cur, estudio_id: int | None = None) -> list[dict]:
                pe.desde, EXTRACT(epoch FROM (clock_timestamp() - pe.desde))::int AS segundos_en_estado,
                pe.caso_id, pe.llamada_id, pe.canal_audio IS NOT NULL AS audio_conectado,
                c.identificador AS caso_identificador, c.origen AS caso_origen,
-               q.perdida_pct, q.jitter_ms, q.rtt_ms, q.relay, q.codec, q.tomada_en AS calidad_en
+               q.perdida_pct, q.jitter_ms, q.rtt_ms, q.relay, q.codec, q.tomada_en AS calidad_en,
+               EXTRACT(epoch FROM (clock_timestamp() - l.visto_en))::int AS segundos_sin_latido,
+               -- C16: el discador le entregó una llamada y no respondió: quedó en pausa.
+               pe.estado = 'pausa' AND (SELECT x.datos ->> 'motivo' FROM invoke.evento x
+                                         WHERE x.participante_id = p.id AND x.tipo = 'estado_participante'
+                                         ORDER BY x.id DESC LIMIT 1) = 'no_atendio' AS no_atendio
         FROM invoke.participante p
         JOIN invoke.participante_estado pe ON pe.participante_id = p.id
+        LEFT JOIN invoke.latido l ON l.participante_id = p.id
         LEFT JOIN invoke.estudio e ON e.id = pe.estudio_id
         LEFT JOIN invoke.caso c ON c.id = pe.caso_id
         LEFT JOIN LATERAL (SELECT * FROM invoke.calidad_red q WHERE q.participante_id = p.id

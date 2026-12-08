@@ -43,6 +43,11 @@ class Config:
     espejo_firebase: bool
     pacer_intervalo_s: float
     grabaciones_bucket: str
+    # C16: umbrales de la sesión del encuestador. Constantes del sistema, no por estudio.
+    sesion_sin_latido_s: float = 90
+    sesion_inactividad_s: float = 1200
+    no_atendio_s: float = 15
+    cierres_intervalo_s: float = 30
 
 
 def config() -> Config:
@@ -67,4 +72,8 @@ def config() -> Config:
         espejo_firebase=_bool("INVOKE_ESPEJO_FIREBASE"),
         pacer_intervalo_s=float(_env("PACER_INTERVALO_S", "2")),
         grabaciones_bucket=_env("GRABACIONES_BUCKET"),
+        sesion_sin_latido_s=float(_env("INVOKE_SESION_SIN_LATIDO_S", "90")),
+        sesion_inactividad_s=float(_env("INVOKE_SESION_INACTIVIDAD_S", "1200")),
+        no_atendio_s=float(_env("INVOKE_NO_ATENDIO_S", "15")),
+        cierres_intervalo_s=float(_env("INVOKE_CIERRES_INTERVALO_S", "30")),
     )

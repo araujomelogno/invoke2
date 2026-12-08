@@ -65,6 +65,25 @@ Lo que ves en el puesto:
 
 **Pausas.** Con **Pausa** dejás de recibir casos. En medio de una llamada no se puede: usá **Pausa al terminar** y quedás en pausa apenas clasifiques. Las horas de sesión se cuentan desde que empezás el turno hasta que salís, así que salí con **Salir** al terminar.
 
+### Cuándo se cierra la sesión sin que toques «Salir»
+
+El puesto le avisa al sistema cada 30 segundos que sigue abierto, y cuándo fue la última vez que tocaste el mouse, el teclado o la pantalla. Con eso, la sesión se cierra sola en dos casos:
+
+| Qué pasó | Cuándo se cierra | A qué hora queda cerrada |
+| --- | --- | --- |
+| Cerraste la pestaña o se cortó internet | A los 90 segundos sin aviso del puesto | La del último aviso |
+| Dejaste el puesto abierto sin usarlo | A los 20 minutos sin tocar nada y sin llamada en curso | La de tu última actividad |
+
+Una llamada larga no cierra la sesión: mientras estás en una llamada no corre la inactividad, y el reloj vuelve a empezar cuando termina. La supervisión también puede cerrar tu sesión desde la sala; en ese caso el puesto te lo dice en el momento («La supervisión cerró tu sesión») y vuelve a la elección de estudio.
+
+En los tres casos, si tenías un caso en pantalla vuelve a la cola sin contar intento, y si había una llamada en curso se corta. Cuando volvés a entrar, arriba de la lista de estudios ves por qué y a qué hora se cerró:
+
+![Al volver, el motivo y la hora del cierre](img/puesto-sesion-cerrada.jpg)
+
+**En power y predictivo, atendé enseguida.** La llamada llega ya conectada. Si en los 15 segundos siguientes no tocás nada en el puesto, el puesto pasa a **pausa** para que el discador no te mande otra, y la supervisión lo ve marcado. La llamada sigue siendo tuya: atendé a la persona y, al clasificar, el puesto vuelve a disponible.
+
+**Una sola pestaña.** Si abrís el puesto en otra pestaña o en otro equipo, la sesión anterior se cierra y esa pestaña deja de trabajar.
+
 ### Durante la entrevista
 
 1. Cuando atiendan y corresponda encuestar, tocá **Empezar encuesta**. En power y predictivo empieza sola.
@@ -143,10 +162,25 @@ Con la sala 100% remota, esta consola es el único mecanismo de control. Se actu
 
 **Escuchar y susurrar.**
 
-1. Tocá **Conectar audio de escucha** una vez por turno.
+1. Tocá **Conectar audio de escucha** una vez por turno. Esa conexión abre una sesión de escucha que no se cierra por inactividad, pero sí si cerrás la consola: dejala abierta mientras escuchás.
 2. En una tarjeta en llamada, **Escuchar** te deja oír a las dos partes sin que nadie lo note.
 3. **Susurrar** te deja hablarle solo al encuestador; el respondente no te oye.
 4. **Dejar** corta la escucha.
+
+**Puestos que se fueron.** Si una tarjeta dice «sin señal hace…», el puesto dejó de avisar que está abierto: probablemente cerraron la pestaña o se cortó la conexión. A los 90 segundos la sesión se cierra sola y la tarjeta desaparece; el caso que tenía vuelve a la cola sin contar intento. Un puesto que pasa 20 minutos sin que nadie lo toque y sin llamada en curso también se cierra solo.
+
+**«No atendió la llamada».** En power y predictivo, si a un puesto le llega una llamada ya conectada y el encuestador no toca nada en 15 segundos, el puesto pasa a pausa para que el discador no le mande otra, y la tarjeta se marca con un borde ámbar y ese aviso. La persona sigue en línea con ese puesto: intervení (escuchá, o avisale al encuestador por otro medio). Cuando el encuestador clasifica, el puesto vuelve a disponible y la marca desaparece.
+
+**Cerrar la sesión de un puesto.** Cada tarjeta tiene **Cerrar sesión**. Pide confirmación y, al confirmar:
+
+1. si hay una llamada en curso, se cuelga;
+2. si el puesto tiene un caso, vuelve a la cola sin contar intento;
+3. queda registrado que la cerraste vos, y a qué hora;
+4. el encuestador ve «La supervisión cerró tu sesión» y vuelve a la elección de estudio.
+
+Si la llamada ya terminó pero el encuestador todavía no la clasificó, la confirmación lo advierte: ese intento queda sin disposición.
+
+![Cerrar sesión con un intento sin clasificar](img/sala-cerrar-sesion.jpg)
 
 **Reparto de frescos y reintentos.** Arriba de los puestos se ve cuántos casos del pool se entregaron hoy, cuántos fueron frescos (nunca llamados) y cuántos reintentos, junto a la proporción configurada en el estudio. Se sortea en cada pedido, así que el efectivo puede diferir del configurado; si se aleja mucho, una de las dos poblaciones se está agotando.
 
@@ -478,7 +512,9 @@ Grupos: C completas · I interrumpidas no promovidas · R rechazos · NC elegibl
 
 **¿Por qué el reporte de hoy dice otra cosa que el de ayer?** Si el estudio sigue abierto, es un reporte parcial y cambia a medida que se resuelven casos. Si pedís el mismo corte en el tiempo, el número es exactamente el mismo.
 
-**¿Qué pasa si se cae mi conexión en medio de una llamada?** El audio se corta y el puesto reconecta solo. El caso sigue asignado a vos: al volver, clasificá el intento.
+**¿Qué pasa si se cae mi conexión en medio de una llamada?** El audio se corta y el puesto reconecta solo. Si volvés antes de 90 segundos, el caso sigue siendo tuyo: clasificá el intento. Si tardás más, la sesión se cierra, la llamada se corta y el caso vuelve a la cola sin contar intento; al volver a entrar ves a qué hora se cerró.
+
+**¿Por qué se cerró mi sesión?** Arriba de la lista de estudios está el motivo: se perdió la conexión (90 segundos sin señal del puesto), no hubo actividad durante 20 minutos, o la cerró la supervisión. Ver «Cuándo se cierra la sesión sin que toques "Salir"».
 
 **¿Por qué «Clasificar» está apagado?** Porque todavía no llamaste. Un intento sin llamada no existe: si se pudiera clasificar, no quedaría registrado en ningún reporte y el caso te volvería enseguida. Llamá, o si el número no sirve, tocá **Devolver a la cola** → **El teléfono no se puede discar**.
 

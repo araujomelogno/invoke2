@@ -10,10 +10,11 @@ import uuid
 from typing import Any
 
 from .. import db
+from ..config import config
 from ..dominio.cuestionario import COMPLETA, Motor
 from ..dominio.expresiones import ErrorExpresion
 from ..enrutador import ErrorHttp, Usuario
-from . import credenciales, cuestionarios, estudios, muestra
+from . import credenciales, cuestionarios, estudios, muestra, sesiones
 
 ESTADOS_ELEGIBLES = ("disponible", "pausa")
 
@@ -40,7 +41,7 @@ def estudios_disponibles(cur, u: Usuario) -> list[dict]:
         WHERE eu.usuario_uid = %s AND e.estado = 'activo' ORDER BY e.nombre""", (u.uid,))
 
 
-def iniciar_sesion(cur, u: Usuario, estudio_id: int) -> dict:
+def iniciar_sesion(cur, u: Usuario, estudio_id: int, escucha: bool = False) -> dict:
     # El supervisor abre sesión en cualquier estudio activo: su "puesto" es el audio de escucha.
     asignado = db.uno(cur, """SELECT 1 FROM invoke.estudio e
                               WHERE e.id = %s AND e.estado = 'activo'
@@ -55,11 +56,13 @@ def iniciar_sesion(cur, u: Usuario, estudio_id: int) -> dict:
     if pendiente and pendiente["estudio_id"] != estudio_id and pendiente["estado"] == "en_llamada":
         raise ErrorHttp(409, f"tenés el caso {pendiente['caso_id']} de {pendiente['codigo']} sin clasificar: "
                              "volvé a ese estudio y clasificalo antes de cambiar")
-    actual = _estado(cur, pid)
-    if actual["estado"] != "desconectado":
-        _cerrar(cur, pid, actual, motivo="nueva_sesion")
+    sesiones.cerrar(cur, pid, "nueva_sesion")
     sesion = str(uuid.uuid4())
-    db.evento(cur, "sesion_iniciada", estudio_id=estudio_id, participante_id=pid, datos={"sesion_id": sesion})
+    datos = {"sesion_id": sesion}
+    if escucha and u.tiene("supervisor", "administrador"):
+        # C16: la sesión de escucha de la consola no se cierra por inactividad (sí sin latido).
+        datos["escucha"] = True
+    db.evento(cur, "sesion_iniciada", estudio_id=estudio_id, participante_id=pid, datos=datos)
     est = estudios.obtener(cur, estudio_id)
     cq = cuestionarios.vigente(cur, estudio_id)
     return {
@@ -390,16 +393,13 @@ def prueba_audio(cur, u: Usuario, resultado: dict) -> None:
 
 
 def cerrar_sesion(cur, u: Usuario) -> None:
-    pid = _participante(cur, u)
-    _cerrar(cur, pid, _estado(cur, pid), motivo="cierre")
+    sesiones.cerrar(cur, _participante(cur, u), "cierre")
 
 
-def _cerrar(cur, pid: int, pe: dict, motivo: str) -> None:
-    caso = db.uno(cur, "SELECT caso_id, estado FROM invoke.caso_estado WHERE asignado_a = %s", (pid,))
-    if caso and caso["estado"] == "asignado":
-        db.evento(cur, "caso_liberado", caso_id=caso["caso_id"], participante_id=pid, datos={"motivo": motivo})
-    if pe.get("canal_audio"):
-        cur.execute("""INSERT INTO invoke.comando_telefonia (tipo, participante_id, datos) VALUES ('colgar', %s, %s)""",
-                    (pid, db.Jsonb({"canal": pe["canal_audio"]})))
-    db.evento(cur, "sesion_finalizada", estudio_id=pe.get("estudio_id"), participante_id=pid,
-              datos={"sesion_id": str(pe["sesion_id"]) if pe.get("sesion_id") else None, "motivo": motivo})
+def ultimo_cierre(cur, u: Usuario) -> dict:
+    """C16: si la última sesión la cerró otro (la supervisión, la conexión, la inactividad), por qué y cuándo."""
+    c = sesiones.ultimo_cierre(cur, _participante(cur, u))
+    if c:
+        # El umbral de inactividad es de la configuración: el texto del puesto no lo inventa.
+        c = {**c, "inactividad_min": round(config().sesion_inactividad_s / 60)}
+    return {"cierre": c}
