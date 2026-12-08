@@ -9,12 +9,12 @@
  * Un rol sin ninguna vista (el encuestador) ve un 403 explícito, no una pantalla vacía
  * ni una redirección: el hosting es estático, así que el 403 lo pinta la página.
  */
-import { $, $$, api, barraLateral, encabezado, ErrorApi, esc, fechaHora, iniciarSesion, pantallaDe, salir } from './comun.js';
+import { $, $$, api, barraLateral, descargar, encabezado, ErrorApi, esc, fechaHora, iniciarSesion, pantallaDe, salir, toast } from './comun.js';
 import { completasContraObjetivo, barrasTasa, escalonesN, grillaAbandono } from './graficos.js';
-import { PERIODOS, consultaPeriodo, hoyEn, vistasPara } from './tablero-vistas.js';
+import { PERIODOS, conFormato, consultaPeriodo, hoyEn, nombreExcel, vistasPara } from './tablero-vistas.js';
 
 /** @type {any} */
-const S = { yo: null, vistas: [], vista: null, estudios: [], estudio: null, periodo: 'operativo', fechas: {}, datos: null };
+const S = { yo: null, vistas: [], vista: null, estudios: [], estudio: null, periodo: 'operativo', fechas: {}, datos: null, ruta: null };
 
 const FRANJA_FUERA = 'fuera_de_franja';
 
@@ -34,8 +34,10 @@ function pintar() {
     `<main class="main" id="main">${encabezado('Tablero', vista.texto, vista.sub)}<div id="contenido"><div class="center-screen" style="min-height:30vh"><div class="spinner"></div></div></div></main>`;
   $$('[data-nav]').forEach((b) => { b.onclick = () => { S.vista = b.dataset.nav; history.replaceState(null, '', `#${S.vista}`); pintar(); }; });
   $('#salir').onclick = salir;
-  $('#ph-acciones').innerHTML = selectores(vista);
+  $('#ph-acciones').innerHTML = selectores(vista) +
+    '<button class="btn btn-outline btn-sm" id="exportar" disabled title="Baja esta vista, con el estudio y el período elegidos">Exportar a Excel</button>';
   enlazarSelectores();
+  $('#exportar').onclick = exportar;
   cargar();
 }
 
@@ -82,13 +84,34 @@ async function cargar() {
     resumen: '/api/tablero/resumen',
   }[S.vista];
   const pedida = S.vista;
+  S.datos = null;
+  const b = $('#exportar');
+  if (b) b.disabled = true;
   try {
     const d = await api('GET', ruta);
     if (pedida !== S.vista) return;
+    S.datos = d;
+    S.ruta = ruta;
+    if (b) b.disabled = false;
     c.innerHTML = ({ operativo: vOperativo, sala: vSala, muestra: vMuestra, resumen: vResumen })[S.vista](d);
   } catch (e) {
     if (e instanceof ErrorApi && e.estado === 403) { prohibido(e.message); return; }
     c.innerHTML = `<div class="alert alert-error">⚠️ ${esc(/** @type {Error} */ (e).message)}</div>`;
+  }
+}
+
+/** Baja la vista que se está mirando como libro de Excel: misma ruta, mismos parámetros. */
+async function exportar() {
+  if (!S.datos || !S.ruta) return;
+  const b = $('#exportar');
+  b.disabled = true;
+  try {
+    const est = estudioElegido();
+    await descargar(conFormato(S.ruta, 'xlsx'), nombreExcel(S.vista, S.datos, hoyEn(est?.zona_horaria || 'America/Montevideo')));
+  } catch (e) {
+    toast(/** @type {Error} */ (e).message, 'err');
+  } finally {
+    b.disabled = false;
   }
 }
 

@@ -4,7 +4,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { barrasTasa, completasContraObjetivo, diaCorto, escala, escalonesN, escapar, grillaAbandono, techo } from '../../web/js/graficos.js';
-import { VISTAS, consultaPeriodo, hoyEn, sumarDias, vistasPara } from '../../web/js/tablero-vistas.js';
+import { VISTAS, conFormato, consultaPeriodo, hoyEn, nombreExcel, sumarDias, vistasPara } from '../../web/js/tablero-vistas.js';
 
 const N = {
   desde: '2026-12-01T03:00:00Z', hasta: '2026-12-02T03:00:00Z', inicial: 1.5,
@@ -106,4 +106,17 @@ test('períodos: hoy, últimos 7 días, operativo completo y entre fechas', () =
   assert.equal(sumarDias('2026-03-01', -1), '2026-02-28');
   // 02:00 UTC del 8 es todavía el 7 en Montevideo (UTC−3).
   assert.equal(hoyEn('America/Montevideo', new Date('2026-12-08T02:00:00Z')), '2026-12-07');
+});
+
+test('exportar a Excel: misma ruta con formato=xlsx y el nombre que arma el servidor', () => {
+  assert.equal(conFormato('/api/estudios/3/tablero/muestra', 'xlsx'), '/api/estudios/3/tablero/muestra?formato=xlsx');
+  assert.equal(conFormato('/api/estudios/3/tablero/sala?desde=2026-12-01&hasta=2026-12-07', 'xlsx'),
+    '/api/estudios/3/tablero/sala?desde=2026-12-01&hasta=2026-12-07&formato=xlsx');
+  const est = { codigo: 'E-1' };
+  assert.equal(nombreExcel('operativo', { estudio: est, periodo: { desde: '2026-12-01', hasta: '2026-12-07' } }, '2026-12-07'),
+    'tablero-E-1-operativo-2026-12-01_2026-12-07.xlsx');
+  assert.equal(nombreExcel('sala', { estudio: est, periodo: { desde: '2026-12-07', hasta: '2026-12-07' } }, '2026-12-07'),
+    'tablero-E-1-sala-2026-12-07.xlsx');
+  assert.equal(nombreExcel('muestra', { estudio: est }, '2026-12-07'), 'tablero-E-1-muestra.xlsx');
+  assert.equal(nombreExcel('resumen', [], '2026-12-07'), 'tablero-resumen-2026-12-07.xlsx');
 });

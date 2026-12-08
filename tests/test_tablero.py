@@ -32,7 +32,7 @@ from invoke import api, db
 from invoke.dominio import formulas
 from invoke.dominio import tablero as calc
 from invoke.enrutador import Peticion
-from invoke.servicios import cuotas, reportes, supervision, tablero
+from invoke.servicios import cuotas, reportes, supervision, tablero, tablero_excel
 
 pytestmark = pytest.mark.usefixtures("dsn_base")
 
@@ -397,6 +397,92 @@ def test_resumen_una_fila_por_operativo_sin_nombres(cur, operativo, esc):
         assert u.nombre not in texto and "Ana" not in texto and "Beto" not in texto
 
 
+# ───────────────────────────── exportación a Excel ─────────────────────────────
+
+def _libro(contenido: bytes):
+    import io
+
+    from openpyxl import load_workbook
+    return load_workbook(io.BytesIO(contenido))
+
+
+def _filas(ws) -> list[dict]:
+    """Las filas de una hoja como diccionarios por encabezado."""
+    filas = list(ws.iter_rows(values_only=True))
+    return [dict(zip(filas[0], f)) for f in filas[1:]]
+
+
+def _celda_tasa(t: dict):
+    """Lo que tiene que haber en la celda de una tasa: el valor si da para porcentaje; si no, «x de y»."""
+    return t["valor"] if t["porcentaje"] and t["valor"] is not None else t["texto"]
+
+
+def test_excel_operativo_lleva_los_numeros_de_la_vista(cur, operativo):
+    e, hoy = operativo["estudio"], operativo["hoy"]
+    d = tablero.operativo(cur, e["id"], (hoy - dt.timedelta(days=6)).isoformat(), hoy.isoformat())
+    contenido, nombre = tablero_excel.operativo(d, dt.datetime.now(TZ))
+    assert nombre == f"tablero-{e['codigo']}-operativo-{hoy - dt.timedelta(days=6)}_{hoy}.xlsx"
+    wb = _libro(contenido)
+    assert wb.sheetnames == ["Ficha", "Resumen", "Por día", "Por franja", "N vigente", "Abandono por día y franja"]
+    dias = _filas(wb["Por día"])
+    assert len(dias) == len(d["serie"])
+    for x, s in zip(dias, d["serie"]):
+        assert x["Día"].date() == s["dia"]
+        assert (x["Llamadas"], x["Intentos"], x["Descartadas"], x["Completas"], x["Acumuladas"]) == \
+               (s["llamadas"], s["intentos"], s["descartadas"], s["completas"], s["acumuladas"])
+        assert x["Abandono real"] == _celda_tasa(s["abandono"]["real"])
+        assert x["Abandono reportado"] == _celda_tasa(s["abandono"]["reportada"])
+        assert x["Contactabilidad"] == _celda_tasa(s["contactabilidad"])
+    # La regla de los 30 casos: hay celdas «x de y» (días con poca base) y porcentajes con formato.
+    ws = wb["Por día"]
+    col = [c.value for c in ws[1]].index("Contactabilidad") + 1
+    celdas = [ws.cell(row=i, column=col) for i in range(2, ws.max_row + 1)]
+    assert any(isinstance(c.value, str) and " de " in c.value for c in celdas)
+    franjas = _filas(wb["Por franja"])
+    assert [f["Franja"] for f in franjas] == [("Fuera de franja" if f["franja"] == tablero.FUERA_DE_FRANJA else f["franja"])
+                                             for f in d["por_franja"]]
+    pct = [ws_c for ws_c in wb["Por franja"].iter_rows(min_row=2) for ws_c in ws_c if isinstance(ws_c.value, float)]
+    assert pct and all(c.number_format == "0.0%" for c in pct)
+    n = _filas(wb["N vigente"])
+    assert [r["Motivo"] for r in n[1:]] == [x["motivo"] for x in d["n"]["escalones"]]
+    assert n[0]["N"] == d["n"]["inicial"]
+    resumen = {r["Indicador"]: r["Valor"] for r in _filas(wb["Resumen"])}
+    assert resumen["Completas acumuladas"] == d["completas"]["acumuladas"]
+    assert resumen["Descartadas"] == d["descartadas"]
+    assert resumen["Abandono real"] == _celda_tasa(d["abandono"]["total"]["real"])
+
+
+def test_excel_sala_muestra_y_resumen(cur, operativo):
+    e, hoy = operativo["estudio"], operativo["hoy"]
+    ahora = dt.datetime.now(TZ)
+    d = tablero.sala(cur, e["id"], (hoy - dt.timedelta(days=6)).isoformat(), hoy.isoformat())
+    wb = _libro(tablero_excel.sala(d, ahora)[0])
+    prod = _filas(wb["Productividad"])
+    assert [(r["Encuestador"], r["Completas"], r["Cooperación"], r["Completas por hora"]) for r in prod] == \
+           [(f["nombre"], f["completas"], _celda_tasa(f["cooperacion"]), f["completas_por_hora"]) for f in d["productividad"]]
+    assert _filas(wb["Calidad de audio"])[-1]["Muestras"] == d["calidad"]["total"]["muestras"]
+    assert len(_filas(wb["Parciales"])) == len(d["parciales"])
+    # Las horas quedan en la zona del estudio, sin zona (Excel no las admite).
+    for r in _filas(wb["Parciales"]):
+        assert r["Cuándo"].tzinfo is None
+
+    m = tablero.muestra(cur, e["id"])
+    wb = _libro(tablero_excel.muestra(m)[0])
+    resumen = {r["Indicador"]: r["Valor"] for r in _filas(wb["Resumen"])}
+    assert resumen["Completas entregadas"] == m["completas_entregadas"]
+    assert [(r["Tasa"], r["Valor"], r["Numerador"], r["Denominador"]) for r in _filas(wb["Tasas"])] == \
+           [(t["nombre"], _celda_tasa(t), t["numerador"], t["denominador"]) for t in m["tasas"].values()]
+    assert sum(r["Casos"] for r in _filas(wb["Disposiciones finales"])) == sum(f["casos"] for f in m["disposiciones_finales"])
+
+    filas = tablero.resumen(cur)
+    contenido, nombre = tablero_excel.resumen(filas, ahora, "America/Montevideo")
+    assert nombre == f"tablero-resumen-{ahora.date()}.xlsx"
+    ops = _filas(_libro(contenido)["Operativos"])
+    fila = next(r for r in ops if r["Código"] == e["codigo"])
+    assert fila["Completas"] == next(f for f in filas if f["id"] == e["id"])["completas"]
+    assert "Ana" not in json.dumps(ops, default=str) and "Beto" not in json.dumps(ops, default=str)
+
+
 # ───────────────────────────── roles ─────────────────────────────
 
 def pedir(ruta, uid, query=None):
@@ -422,6 +508,14 @@ def test_cada_vista_para_su_audiencia(conn, esc, monkeypatch, rol, permitidas):
             assert estado == 200, (vista, cuerpo)
         else:
             assert estado == 403, (vista, cuerpo)
+        # La exportación a Excel es la misma ruta: mismos roles.
+        r = api.despachar(Peticion("GET", ruta, {"formato": "xlsx"}, b"", {"X-Dev-Uid": u.uid}))
+        if vista in permitidas:
+            assert r.estado == 200 and r.tipo == tablero_excel.TIPO_XLSX, vista
+            assert r.cabeceras["Content-Disposition"].startswith('attachment; filename="tablero-')
+            assert _libro(r.cuerpo).sheetnames[0] == "Ficha"
+        else:
+            assert r.estado == 403, vista
 
 
 def test_periodo_invalido_es_400(conn, esc, monkeypatch):
@@ -432,6 +526,7 @@ def test_periodo_invalido_es_400(conn, esc, monkeypatch):
     assert pedir(ruta, adm.uid, {"desde": "ayer"})[0] == 400
     assert pedir(ruta, adm.uid, {"desde": "2026-12-07", "hasta": "2026-12-01"})[0] == 400
     assert pedir("/api/estudios/999999/tablero/operativo", adm.uid)[0] == 404
+    assert pedir(ruta, adm.uid, {"formato": "pdf"})[0] == 400
 
 
 # ───────────────────────────── desempeño ─────────────────────────────

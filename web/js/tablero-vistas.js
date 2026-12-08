@@ -66,3 +66,23 @@ export function consultaPeriodo(id, hoy, fechas = {}) {
 export function hoyEn(zona, ahora = new Date()) {
   return new Intl.DateTimeFormat('en-CA', { timeZone: zona, year: 'numeric', month: '2-digit', day: '2-digit' }).format(ahora);
 }
+
+/**
+ * La misma ruta de la vista, pidiendo otro formato (`xlsx` baja el libro de Excel).
+ * @param {string} ruta @param {string} formato
+ */
+export function conFormato(ruta, formato) {
+  return `${ruta}${ruta.includes('?') ? '&' : '?'}formato=${encodeURIComponent(formato)}`;
+}
+
+/**
+ * Nombre del archivo de Excel de una vista, igual al que arma el servidor
+ * (invoke/servicios/tablero_excel.py, `_nombre` y `resumen`).
+ * @param {string} vista @param {any} datos lo que devolvió la vista @param {string} hoy AAAA-MM-DD
+ */
+export function nombreExcel(vista, datos, hoy) {
+  if (vista === 'resumen') return `tablero-resumen-${hoy}.xlsx`;
+  const p = datos.periodo;
+  const sufijo = !p ? '' : p.desde === p.hasta ? `-${p.desde}` : `-${p.desde}_${p.hasta}`;
+  return `tablero-${datos.estudio.codigo}-${vista}${sufijo}.xlsx`;
+}
