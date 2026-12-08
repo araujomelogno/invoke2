@@ -11,7 +11,7 @@ from . import db
 from .auth import autenticar
 from .enrutador import Enrutador, ErrorHttp, Peticion, Respuesta
 from .servicios import (cuestionarios, cuotas, estacion, estudios, exportacion, grabaciones, muestra, reportes,
-                        supervision, usuarios)
+                        supervision, tablero, usuarios)
 
 log = logging.getLogger("invoke.api")
 
@@ -22,6 +22,7 @@ ADMIN = ("administrador",)
 GESTION = ("administrador", "supervisor", "investigador")
 SUPERV = ("supervisor", "administrador")
 ENC = ("encuestador", "supervisor")
+INVEST = ("investigador", "administrador")
 
 
 @app.ruta("GET", "/api/salud", publica=True)
@@ -202,6 +203,33 @@ def exportar(p):
         contenido, tipo, nombre = exportacion.exportar(
             cur, p.entero("id"), p.query.get("formato", "csv"), p.query.get("todas") != "1")
     return Respuesta(200, contenido, tipo, {"Content-Disposition": f'attachment; filename="{nombre}"'})
+
+
+# ───────────────────────────── tablero de operativos ─────────────────────────────
+# Cada vista abre para los roles de su audiencia. El encuestador no entra a ninguna.
+
+@app.ruta("GET", "/api/estudios/{id}/tablero/operativo", *ADMIN)
+def tab_operativo(p):
+    with db.transaccion() as cur:
+        return tablero.operativo(cur, p.entero("id"), p.query.get("desde"), p.query.get("hasta"))
+
+
+@app.ruta("GET", "/api/estudios/{id}/tablero/sala", *SUPERV)
+def tab_sala(p):
+    with db.transaccion() as cur:
+        return tablero.sala(cur, p.entero("id"), p.query.get("desde"), p.query.get("hasta"))
+
+
+@app.ruta("GET", "/api/estudios/{id}/tablero/muestra", *INVEST)
+def tab_muestra(p):
+    with db.transaccion() as cur:
+        return tablero.muestra(cur, p.entero("id"))
+
+
+@app.ruta("GET", "/api/tablero/resumen", *ADMIN)
+def tab_resumen(p):
+    with db.transaccion() as cur:
+        return tablero.resumen(cur)
 
 
 # ───────────────────────────── supervisión ─────────────────────────────
