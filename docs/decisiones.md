@@ -207,6 +207,8 @@ Lo que los documentos dejaron sin precisar y el código resolvió. Las provisori
 | DI-52 | **El 403 del tablero lo pinta la página.** El hosting es estático y no puede negar `/tablero.html`; la API niega cada endpoint con 403 y la página, si el rol no tiene ninguna vista (el encuestador), muestra «403 · Sin acceso al tablero» con un enlace a su pantalla, sin redirigir. Las pestañas se arman con los mismos roles que la API, y un test de node compara las dos listas. | `web/js/tablero.js`, `web/js/tablero-vistas.js` | Tomada |
 | DI-53 | **Valores provisorios de las decisiones abiertas del encargo**: sin rol nuevo (dirección entra como administrador, P-19); el tablero abre en el **operativo completo** (P-20); el ritmo de la proyección se toma de los **últimos 5 días de campo** cerrados, contando como día de campo uno con al menos una llamada (`DIAS_RITMO`, P-21). La exportación a Excel (P-22) se resolvió con DI-54. Los gráficos son SVG dibujados a mano (`web/js/graficos.js`), sin biblioteca. | `invoke/dominio/tablero.py`, `web/js/tablero-vistas.js` | Provisoria |
 | DI-54 | **Cada vista del tablero se exporta a Excel** con la misma ruta y `?formato=xlsx`: los mismos roles (el encuestador recibe 403 también acá) y los mismos números, porque el libro se arma con el diccionario que ya devolvió la vista, sin volver a contar. Una hoja por tabla más una «Ficha» con estudio, período y hora del corte; las horas, en la zona del estudio. Las tasas siguen la regla de los 30 casos: con base suficiente, número con formato de porcentaje; con menos, el texto «x de y», y donde hay espacio, numerador y denominador al lado. La ficha técnica sigue siendo la cifra que se entrega al cliente. | `invoke/servicios/tablero_excel.py`, `invoke/api.py`, botón «Exportar a Excel» | Tomada |
+| DI-55 | **Una disposición de teléfono es el resultado de una llamada** (C11). `finalizar` sin `llamada_id` responde 400 («devolvé el caso a la cola») antes de tocar nada: antes se salteaba el registro y liberaba el caso intacto, que el asignador volvía a entregar enseguida, y el intento no existía para ningún reporte. En el puesto, «Clasificar» queda apagado mientras `S.llamada` sea nulo, con la explicación al lado; `S.llamada` se conserva después de colgar, así que el flujo normal no cambia. **También se apaga «Empezar encuesta»**, que el encargo no nombra: una entrevista sin llamada terminaría en una clasificación que la API rechaza, y se perdería entera. «Devolver a la cola» queda siempre habilitado. Los intentos ya perdidos no se reconstruyen: la guía de despliegue mide cuántos casos afectó. | `invoke/servicios/estacion.py`, `web/js/estacion-reglas.js` | Tomada |
+| DI-56 | **«Teléfono no discable» es un salteo, no un intento** (C11, migración `0017`). Con ese motivo, `caso_liberado` empuja `disponible_desde` a `ocurrido_en + 4 horas` (`invoke.espera_no_discable()`, constante del sistema) si el caso quedó pendiente; un agendado conserva su ventana. El empuje lo hace el disparador de eventos: `aplicar_evento_caso` de `0004` se renombra a `aplicar_evento_caso_0004` y la nueva la llama y agrega el empuje, para no copiar entera la función. Sale del evento y no del reloj, así que `reconstruir_caso_estado` da lo mismo. La base exige que lo haga quien tiene el caso asignado, sin llamada. La lista de la coordinación (`invoke.casos_no_discables`) se arma sobre el log, no sobre la proyección: un caso sale cuando algo lo resolvió después (teléfono agregado, intento clasificado, disposición de encuesta o cierre). La supervisión lo resuelve con «Agregar teléfono» (`invoke.agregar_telefono`, con el control de C9) o «Cerrar caso» con un estado extendido que cierra, con motivo. | `0017`, `invoke/servicios/supervision.py`, pestaña «Teléfonos no discables» | Tomada |
 
 ### Hallazgos de la validación contra Asterisk real
 
@@ -347,6 +349,24 @@ Estado de los criterios de aceptación de `specs/INVOKE 2 — Tablero propio de 
 Decisiones abiertas del encargo: P-19 a P-21 siguen con los valores provisorios de DI-53; P-22 (exportación) quedó resuelta con DI-54.
 
 Para desplegarlo en el entorno ya instalado: `docs/DESPLIEGUE - tablero de operativos.md`.
+
+## C11: clasificar sin llamada pierde el intento
+
+Estado de los criterios de aceptación de C11 en `specs/INVOKE 2 — C11 clasificar sin llamada pierde el intento.md`.
+
+| Criterio | Estado | Dónde | Verificación |
+| --- | --- | --- | --- |
+| `finalizar` sin `llamada_id` responde 400, nombra la salida y no escribe ningún evento | Cumplido | DI-55 | `test_finalizar_sin_llamada_responde_400_y_no_escribe_nada` (cuenta los eventos antes y después), `test_api_finalizar_sin_llamada` |
+| «Clasificar» deshabilitado sin llamada, con la explicación al lado | Cumplido | DI-55 | `tests/js/estacion.test.mjs`; en Chromium contra el servidor local |
+| «Devolver a la cola» siempre habilitado | Cumplido | DI-55 | `tests/js/estacion.test.mjs`; en Chromium |
+| Después de colgar, «Clasificar» sigue habilitado | Cumplido | DI-55 | `puedeClasificar` con la llamada terminada; `test_la_llamada_terminada_se_sigue_clasificando` |
+| originar → clasificar 6 → pedir: `intentos = 1`, `ultima_disp_tel = 6`, `disponible_desde` futuro y otro caso | Cumplido | — | `test_originar_clasificar_6_y_pedir_entrega_otro_caso` |
+| «Teléfono no discable»: empuja `disponible_desde` y lista el caso para la coordinación | Cumplido | DI-56 | `test_telefono_no_discable_empuja_el_caso_y_lo_lista` (con la reconstrucción de la proyección), `test_la_base_valida_el_salteo_por_no_discable`, `test_rutas_de_la_lista_por_rol` |
+| El laboratorio del Apéndice A recorre clasificar sin llamada | Cumplido | `scripts/probar_pbx.py` | 57 de 57 en Asterisk 22.5.2, con la base exigiendo TLS |
+| Suite verde | Cumplido | — | `pytest -q`, `node --test tests/js/*.test.mjs`, `tsc -p .` |
+| Manual: no se clasifica sin llamar, y la salida | Cumplido, y también la lista en el capítulo del supervisor | `docs/manual.md` | — |
+
+Para desplegarlo en el entorno ya instalado: `docs/DESPLIEGUE - C11 clasificar sin llamada pierde el intento.md`.
 
 ## Trazabilidad por fase
 

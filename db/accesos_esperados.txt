@@ -82,6 +82,7 @@ tabla invoke_app SELECT invoke.caso
 tabla invoke_app SELECT invoke.caso_completo
 tabla invoke_app SELECT invoke.caso_estado
 tabla invoke_app SELECT invoke.caso_ultima_disp_enc
+tabla invoke_app SELECT invoke.casos_no_discables
 tabla invoke_app SELECT invoke.cdr_compat
 tabla invoke_app SELECT invoke.comando_telefonia
 tabla invoke_app SELECT invoke.comportamiento

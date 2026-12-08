@@ -171,6 +171,32 @@ def revision_fuera_de_marco(cur, estudio_id: int) -> list[dict]:
         ORDER BY d.ocurrido_en DESC""", (estudio_id,))
 
 
+def no_discables(cur, estudio_id: int) -> list[dict]:
+    """Casos que un encuestador devolvió por «teléfono no discable» y nadie resolvió
+    todavía (C11; la lista la arma la vista invoke.casos_no_discables, sobre el log)."""
+    return db.todos(cur, """
+        SELECT n.caso_id, c.identificador, n.reportado_en, n.reportes, n.detalle, p.nombre AS encuestador,
+               coalesce((SELECT jsonb_agg(jsonb_build_object('numero', t.numero,
+                                 'discable', invoke.telefono_discable(t.numero_normalizado)) ORDER BY t.orden, t.id)
+                         FROM invoke.telefono t WHERE t.caso_id = c.id), '[]') AS telefonos
+        FROM invoke.casos_no_discables n JOIN invoke.caso c ON c.id = n.caso_id
+        LEFT JOIN invoke.participante p ON p.id = n.participante_id
+        WHERE n.estudio_id = %s ORDER BY n.reportado_en DESC""", (estudio_id,))
+
+
+def corregir_telefono(cur, u: Usuario, caso_id: int, numero: str) -> dict:
+    """La coordinación agrega el número correcto a un caso de la lista de no discables.
+    El número viejo queda (la muestra no se reescribe) y el discado ya no lo elige."""
+    from .estacion import _discable
+
+    if not db.uno(cur, "SELECT 1 FROM invoke.caso WHERE id = %s", (caso_id,)):
+        raise ErrorHttp(404, "caso inexistente")
+    numero = (numero or "").strip()
+    _discable(cur, numero)
+    cur.execute("SELECT invoke.agregar_telefono(%s, %s, %s) AS id", (caso_id, numero, u.uid))
+    return {"telefono_id": cur.fetchone()["id"]}
+
+
 def reclasificar_amd(cur, u: Usuario, llamada_id: str) -> dict:
     l = db.uno(cur, "SELECT caso_id, estudio_id FROM invoke.llamada WHERE llamada_id = %s", (llamada_id,))
     if not l:

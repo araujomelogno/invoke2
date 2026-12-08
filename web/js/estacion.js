@@ -12,6 +12,7 @@
 import { $, $$, api, conectarSala, duracion, esc, exigir, fechaHora, modal, salir, toast } from './comun.js';
 import { Motor, COMPLETA, FUERA_DE_CUOTA } from './motor.js';
 import { vigilar } from './calidad.js';
+import { NO_DISCABLE, SIN_LLAMADA, cuerpoSalteo, puedeClasificar } from './estacion-reglas.js';
 
 /** @type {any} */
 const S = {
@@ -316,14 +317,39 @@ function pintarPrevia() {
     <div class="card-body"><div class="speech">${esc(S.motor.texto(S.cuestionario.definicion.presentacion?.texto, S.respuestas)) || 'Revisá la ficha y llamá.'}</div>
     ${S.cuestionario.definicion.presentacion?.ayuda ? `<div class="ayuda">${esc(S.cuestionario.definicion.presentacion.ayuda)}</div>` : ''}
     <p class="muted small mt">Cuando atiendan, tocá «Empezar encuesta». Si no corresponde encuestar, clasificá el intento.</p>
-    <div class="row mt"><button class="btn btn-orange" id="empezar">Empezar encuesta</button><button class="btn btn-outline" id="clasificar">Clasificar</button></div></div>`;
-  $('#saltar').onclick = async () => {
-    const motivo = prompt('¿Por qué lo devolvés a la cola?') || '';
-    try { await api('POST', `/api/estacion/casos/${S.caso.id}/saltar`, { motivo }); await siguienteOEsperar(); }
-    catch (e) { toast(/** @type {any} */ (e).message, 'err'); }
-  };
+    <div class="row mt"><button class="btn btn-orange" id="empezar">Empezar encuesta</button><button class="btn btn-outline" id="clasificar">Clasificar</button></div>
+    <div class="field-hint hidden" id="sin-llamada">${esc(SIN_LLAMADA)}</div></div>`;
+  // «Devolver a la cola» queda siempre habilitado: es la única salida sin llamada (C11).
+  $('#saltar').onclick = devolverALaCola;
   $('#empezar').onclick = iniciarEntrevista;
   $('#clasificar').onclick = () => clasificar();
+  habilitarClasificar();
+}
+
+/** C11: sin llamada no hay intento que clasificar ni entrevista que empezar. */
+function habilitarClasificar() {
+  const ok = puedeClasificar(S.llamada);
+  for (const id of ['#clasificar', '#empezar']) { const b = $(id); if (b) b.disabled = !ok; }
+  $('#sin-llamada')?.classList.toggle('hidden', ok);
+}
+
+async function devolverALaCola() {
+  const r = await modal({
+    titulo: 'Devolver a la cola', ancho: 520,
+    cuerpo: `<div class="form-group"><label class="check-inline"><input type="radio" name="por" value="nd" /> El teléfono no se puede discar</label>
+        <div class="field-hint">Mal cargado o de otro país. El caso no vuelve a salir por unas horas y queda en la lista de la coordinación para que corrijan el número. No cuenta como intento.</div></div>
+      <div class="form-group"><label class="check-inline"><input type="radio" name="por" value="otro" checked /> Otro motivo</label></div>
+      <div class="form-group"><label>Contá brevemente por qué</label><textarea class="finput" id="sal-texto"></textarea></div>`,
+    pie: '<button class="btn btn-orange" data-ok>Devolver</button>',
+  }, (caja, cerrar) => {
+    $('[data-ok]', caja).onclick = () => cerrar(cuerpoSalteo($('input[name="por"]:checked', caja).value === 'nd', $('#sal-texto', caja).value));
+  });
+  if (!r) return;
+  try {
+    await api('POST', `/api/estacion/casos/${S.caso.id}/saltar`, r);
+    if (r.motivo === NO_DISCABLE) toast('Caso devuelto: queda para que la coordinación corrija el teléfono.', 'ok');
+    await siguienteOEsperar();
+  } catch (e) { toast(/** @type {any} */ (e).message, 'err'); }
 }
 
 // ───────────────────────────── llamada ─────────────────────────────
@@ -352,6 +378,7 @@ function pintarLlamada(terminada = false) {
     S.pausaAlTerminar = !S.pausaAlTerminar;
     toast(S.pausaAlTerminar ? 'Quedás en pausa al clasificar este caso.' : 'Seguís disponible al terminar.');
   };
+  habilitarClasificar();
   clearInterval(S.reloj);
   if (en) S.reloj = setInterval(() => { const t = $('#cb-timer'); if (t) t.textContent = duracion((Date.now() - S.llamadaDesde) / 1000); }, 500);
 }

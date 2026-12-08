@@ -924,6 +924,10 @@ Los despliegues anteriores a la segunda tanda (C5 a C10) tienen `web/js/config.j
 
 El tablero (Fase 2) suma dos migraciones, rutas nuevas en Functions y una página en Hosting; no toca el PBX ni Cloud Run. El paso desde un entorno ya desplegado, con el armado del rollup y su comparación contra el log, está en `docs/DESPLIEGUE - tablero de operativos.md`.
 
+### Una sola vez: C11, clasificar sin llamada
+
+C11 suma la migración `0017` (el salteo por «teléfono no discable» y la lista de la coordinación), la respuesta 400 a una clasificación sin llamada y los cambios del puesto y de la consola de supervisión; no toca el PBX ni Cloud Run. El paso desde un entorno ya desplegado, con la medición de cuántos casos afectó el defecto, está en `docs/DESPLIEGUE - C11 clasificar sin llamada pierde el intento.md`.
+
 ## Operar
 
 ### Qué mirar todos los días
@@ -1059,7 +1063,7 @@ La red simulada atiende solo en E.164, como el trunk real, y la muestra trae los
 
 La base del laboratorio exige TLS, como Cloud SQL con `ENCRYPTED_ONLY`, y Asterisk llega a ella igual que en producción: en claro a un proxy local que pone el TLS. El Cloud SQL Auth Proxy solo habla con Cloud SQL, así que acá lo reemplaza `scripts/proxy_tls_laboratorio.py`. Con una base sin TLS, el laboratorio no habría detectado que Asterisk no completa el TLS por sí mismo (DI-38).
 
-`scripts/probar_pbx.py` verifica primero que la base rechace conexiones sin cifrar y que Asterisk esté conectado por el proxy. Después, el dialplan de los puestos: que `sala-1`, `sala-12` y `sala-123` existan en `[invoke-puesto]`, que quien marca una sala ajena caiga en `Hangup(21)` sin llegar a Stasis, y que la encuestadora de la prueba sea el puesto 1 (C8). Sigue con una recarga del PBX y `pjsip show aors|contacts|endpoints|auths` sin ningún ERROR en el log (C10). Por último recorre pata permanente del puesto, preview (timbre, atención, el número de la muestra discado en E.164, puente, grabación, escucha del supervisor, corte y clasificación), ocupado, no contesta, inexistente, power con persona, power sin encuestadores (abandono con el mensaje de disculpas completo), contestador, subida de la grabación, endpoints realtime con sus códecs y reinicio de `ari` con una llamada en curso. Resultado esperado: `53 de 53 comprobaciones bien`.
+`scripts/probar_pbx.py` verifica primero que la base rechace conexiones sin cifrar y que Asterisk esté conectado por el proxy. Después, el dialplan de los puestos: que `sala-1`, `sala-12` y `sala-123` existan en `[invoke-puesto]`, que quien marca una sala ajena caiga en `Hangup(21)` sin llegar a Stasis, y que la encuestadora de la prueba sea el puesto 1 (C8). Sigue con una recarga del PBX y `pjsip show aors|contacts|endpoints|auths` sin ningún ERROR en el log (C10). Por último recorre pata permanente del puesto, preview (timbre, atención, el número de la muestra discado en E.164, puente, grabación, escucha del supervisor, corte y clasificación), ocupado, no contesta, inexistente, power con persona, power sin encuestadores (abandono con el mensaje de disculpas completo), contestador, subida de la grabación, endpoints realtime con sus códecs y reinicio de `ari` con una llamada en curso. También recorre el camino de clasificar sin llamada: la API lo rechaza con 400 sin escribir nada, y el salteo por «teléfono no discable» empuja el caso y lo deja en la lista de la coordinación (C11). Resultado esperado: `57 de 57 comprobaciones bien`.
 
 La base tiene que ser **nueva** en cada corrida, como la crea el paso 1 de abajo: así la encuestadora es el participante 1 y el camino de un puesto de un dígito queda recorrido. Para leer el log de Asterisk, la prueba agrega por la CLI un canal de log temporal y lo lee con `cat` por el mismo camino que la CLI (`docker exec invoke-pbx-lab cat …`); no hace falta configurar nada.
 

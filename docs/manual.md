@@ -87,6 +87,10 @@ Cada intento tiene dos respuestas: qué pasó con la línea y, si contestaron, q
 
 ![Clasificación de un intento que termina en agenda](img/clasificar.jpg)
 
+**No se puede clasificar sin haber llamado.** Un intento es una llamada: mientras no llamaste, **Clasificar** y **Empezar encuesta** están apagados y al lado dice por qué. Después de colgar se clasifica como siempre. Si el teléfono **no se puede discar** (le faltan dígitos, es de otro país, está mal cargado), no lo clasifiques: tocá **Devolver a la cola** y elegí **El teléfono no se puede discar**. El caso no vuelve a salir por unas horas, no cuenta como intento y le aparece a la supervisión para que corrija el número.
+
+![Sin llamada, «Clasificar» está apagado y la salida es «Devolver a la cola»](img/sin-llamada.jpg)
+
 Si la llamada **no llegó a conectarse** (no contesta, ocupado, fuera de servicio, contestador detectado), el sistema la clasifica solo y vos no hacés nada. Si **atendió alguien**, elegí así:
 
 | Situación | Línea | Caso |
@@ -166,6 +170,8 @@ En los estudios con sobre-discado, arriba de los puestos aparecen los indicadore
 **Casos fuera de marco por encuestador.** Muestra cuántos casos derivados creó cada encuestador y cuántos terminaron en completa, y marca a quien se desvía mucho del resto de la sala. No implica mala fe: es el control normal sobre un procedimiento que crea casos.
 
 **Revisión prioritaria de grabaciones.** En la misma pantalla están las completas de origen fuera de marco, con su grabación: se escuchan antes que el resto.
+
+**Teléfonos no discables.** Cuando un encuestador devuelve un caso porque el número no se puede discar, el caso aparece en **Teléfonos no discables** con el número, quién lo reportó y su comentario. No es un intento y no entra en ninguna tasa. El caso vuelve a salir solo a las 4 horas, así que conviene resolverlo antes: con **Agregar teléfono** cargás el número correcto (el viejo queda en la muestra, pero el discado ya no lo elige) o con **Cerrar caso** le aplicás un estado extendido, con motivo. En los dos casos sale de la lista.
 
 ### Tablero: vista Sala
 
@@ -369,5 +375,7 @@ Grupos: C completas · I interrumpidas no promovidas · R rechazos · NC elegibl
 **¿Por qué el reporte de hoy dice otra cosa que el de ayer?** Si el estudio sigue abierto, es un reporte parcial y cambia a medida que se resuelven casos. Si pedís el mismo corte en el tiempo, el número es exactamente el mismo.
 
 **¿Qué pasa si se cae mi conexión en medio de una llamada?** El audio se corta y el puesto reconecta solo. El caso sigue asignado a vos: al volver, clasificá el intento.
+
+**¿Por qué «Clasificar» está apagado?** Porque todavía no llamaste. Un intento sin llamada no existe: si se pudiera clasificar, no quedaría registrado en ningún reporte y el caso te volvería enseguida. Llamá, o si el número no sirve, tocá **Devolver a la cola** → **El teléfono no se puede discar**.
 
 **¿Por qué no puedo entrar a otro estudio?** Porque te quedó una llamada sin clasificar en el estudio anterior. Volvé a ese estudio, clasificá el intento y después cambiá. Así ningún caso queda colgado entre dos estudios.

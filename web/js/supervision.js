@@ -25,11 +25,12 @@ function pintar() {
     { id: 'parciales', icono: '✂️', texto: 'Parciales' },
     { id: 'amd', icono: '🤖', texto: 'Revisión de AMD' },
     { id: 'fuera', icono: '🔗', texto: 'Fuera de marco' },
+    { id: 'nodiscables', icono: '☎️', texto: 'Teléfonos no discables' },
   ];
   $('#app').innerHTML = barraLateral(S.yo, items, S.vista) + '<main class="main" id="main"></main>';
   $$('[data-nav]').forEach((b) => { b.onclick = () => { S.vista = b.dataset.nav; pintar(); }; });
   $('#salir').onclick = salir;
-  ({ sala: pintarSala, parciales: pintarParciales, amd: pintarAmd, fuera: pintarFuera })[S.vista]();
+  ({ sala: pintarSala, parciales: pintarParciales, amd: pintarAmd, fuera: pintarFuera, nodiscables: pintarNoDiscables })[S.vista]();
 }
 
 function selectorEstudio() {
@@ -224,6 +225,51 @@ async function pintarFuera() {
         <td>${r.en_bucket ? `<button class="btn btn-dark btn-sm" data-oir="${r.llamada_id}">Escuchar</button>` : r.grabada ? '<span class="badge badge-off">subiendo…</span>' : '<span class="badge badge-err">sin grabación</span>'}</td></tr>`).join('')}
     </tbody></table></div>` : '<div class="empty-state">No hay completas de origen fuera de marco.</div>'}</div></div>`);
   enlazarEscucha();
+}
+
+// ───────────────────────────── teléfonos no discables ─────────────────────────────
+
+/** Casos devueltos a la cola porque el teléfono no se puede discar (C11): la coordinación
+ * corrige el número o cierra el caso. No son intentos: no cuentan en ninguna tasa. */
+async function pintarNoDiscables() {
+  $('#main').innerHTML = encabezado('Casos', 'con teléfono no discable', 'Los devolvió un encuestador porque el número no se puede discar. Vuelven a salir solos a las 4 horas: corregí el número o cerrá el caso.') +
+    '<div class="card"><div class="card-body tight" id="tabla"></div></div>';
+  $('#ph-acciones').innerHTML = selectorEstudio();
+  enlazarSelector(pintarNoDiscables);
+  const [filas, cat] = await Promise.all([api('GET', `/api/supervision/estudios/${S.estudio}/no-discables`),
+    api('GET', `/api/estudios/${S.estudio}/catalogo`)]);
+  const cierres = cat.encuesta.filter((/** @type {any} */ d) => d.extendido && d.efecto_caso === 'cerrar');
+  $('#tabla').innerHTML = filas.length ? `<div class="table-wrap"><table><thead><tr><th>Caso</th><th>Teléfonos</th><th>Reportado</th><th>Encuestador</th><th>Detalle</th><th></th></tr></thead><tbody>
+    ${filas.map((/** @type {any} */ f) => `<tr><td class="td-strong">${esc(f.identificador || f.caso_id)}</td>
+      <td>${f.telefonos.map((/** @type {any} */ t) => `<span class="mono">${esc(t.numero)}</span>${t.discable ? '' : ' <span class="badge badge-err">no discable</span>'}`).join('<br>') || '—'}</td>
+      <td>${fechaHora(f.reportado_en)}${f.reportes > 1 ? ` <span class="badge badge-warn">${f.reportes} veces</span>` : ''}</td>
+      <td>${esc(f.encuestador || '—')}</td><td class="td-muted">${esc(f.detalle || '')}</td>
+      <td><div class="row" style="flex-wrap:nowrap"><button class="btn btn-orange btn-sm" data-corregir="${f.caso_id}">Agregar teléfono</button>
+        ${cierres.length ? `<button class="btn btn-outline btn-sm" data-cerrar="${f.caso_id}">Cerrar caso</button>` : ''}</div></td></tr>`).join('')}</tbody></table></div>`
+    : '<div class="empty-state"><span class="ei">✅</span>No hay casos con el teléfono pendiente de corregir.</div>';
+  $$('[data-corregir]').forEach((b) => {
+    b.onclick = async () => {
+      const numero = await modal({ titulo: 'Agregar el teléfono correcto', cuerpo: `<div class="form-group"><label>Número</label><input class="finput" id="num" placeholder="099 123 456" />
+          <div class="field-hint">Ocho dígitos que empiecen con 2, 4 o 9, con o sin 0 o +598. El número viejo queda en la muestra y el discado ya no lo elige.</div></div>`,
+        pie: '<button class="btn btn-orange" data-ok>Agregar</button>' }, (caja, cerrar) => { $('[data-ok]', caja).onclick = () => cerrar($('#num', caja).value.trim()); });
+      if (!numero) return;
+      try { await api('POST', `/api/supervision/casos/${b.dataset.corregir}/telefono`, { numero }); toast('Teléfono agregado.', 'ok'); pintarNoDiscables(); }
+      catch (e) { toast(/** @type {any} */ (e).message, 'err'); }
+    };
+  });
+  $$('[data-cerrar]').forEach((b) => {
+    b.onclick = async () => {
+      const r = await modal({ titulo: 'Cerrar el caso', cuerpo: `<div class="form-group"><label>Estado extendido</label>
+          <select class="fselect" id="cod">${cierres.map((/** @type {any} */ d) => `<option value="${d.codigo}">${d.codigo} · ${esc(d.etiqueta)}</option>`).join('')}</select></div>
+          <div class="form-group"><label>Motivo (queda registrado con tu nombre y la hora)</label><textarea class="finput" id="mot"></textarea></div>`,
+        pie: '<button class="btn btn-orange" data-ok>Cerrar caso</button>' }, (caja, cerrar) => {
+        $('[data-ok]', caja).onclick = () => cerrar({ codigo: Number($('#cod', caja).value), motivo: $('#mot', caja).value.trim() });
+      });
+      if (!r) return;
+      try { await api('POST', `/api/supervision/casos/${b.dataset.cerrar}/estado-extendido`, r); toast('Caso cerrado.', 'ok'); pintarNoDiscables(); }
+      catch (e) { toast(/** @type {any} */ (e).message, 'err'); }
+    };
+  });
 }
 
 S.fotoEn = Date.now();

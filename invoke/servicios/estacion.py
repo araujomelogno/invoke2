@@ -104,15 +104,26 @@ def caso_actual(cur, u: Usuario) -> dict | None:
     return muestra.ficha_caso(cur, fila["caso_id"]) if fila else None
 
 
-def saltar_caso(cur, u: Usuario, caso_id: int, motivo: str) -> None:
-    """Devuelve a la cola un caso asignado que todavía no se llamó (preview)."""
+NO_DISCABLE = "telefono_no_discable"
+
+
+def saltar_caso(cur, u: Usuario, caso_id: int, motivo: str, detalle: str = "") -> None:
+    """Devuelve a la cola un caso asignado que todavía no se llamó (preview).
+
+    Con motivo «teléfono no discable» (C11) no es un salteo común: la base empuja
+    `disponible_desde` unas horas y el caso queda en la lista de la coordinación
+    (migración 0017). No es un intento y no cuenta como tal.
+    """
     pid = _participante(cur, u)
     ce = db.uno(cur, "SELECT * FROM invoke.caso_estado WHERE caso_id = %s", (caso_id,))
     if not ce or ce["asignado_a"] != pid:
         raise ErrorHttp(409, "ese caso no está asignado a vos")
     if ce["estado"] == "en_llamada":
         raise ErrorHttp(409, "el caso ya tiene una llamada: clasificalo")
-    db.evento(cur, "caso_liberado", caso_id=caso_id, participante_id=pid, datos={"motivo": motivo or "saltado"})
+    datos = {"motivo": (motivo or "").strip() or "saltado"}
+    if (detalle or "").strip():
+        datos["detalle"] = detalle.strip()
+    db.evento(cur, "caso_liberado", caso_id=caso_id, participante_id=pid, datos=datos)
 
 
 # ─────────────────────────────── discado ───────────────────────────────
@@ -296,20 +307,24 @@ def finalizar(cur, u: Usuario, datos: dict) -> dict:
     pid = _participante(cur, u)
     caso_id = int(datos["caso_id"])
     llamada_id = datos.get("llamada_id")
+    # Una disposición de teléfono es el resultado de una llamada: sin llamada no hay
+    # intento, y sin intento no hay nada que clasificar (C11). Antes esto se salteaba el
+    # registro en silencio y liberaba el caso intacto, que volvía a entregarse enseguida.
+    if not llamada_id:
+        raise ErrorHttp(400, "no se puede clasificar un intento sin llamada: devolvé el caso a la cola")
     _exigir_caso_propio(cur, pid, caso_id, llamada_id)
     disp_tel = datos.get("disposicion_telefono")
     disp_enc = datos.get("disposicion_encuesta")
 
-    if llamada_id:
-        ya = db.uno(cur, "SELECT (datos ->> 'codigo')::int AS c FROM invoke.evento WHERE llamada_id = %s AND tipo = 'disposicion_telefono'",
-                    (llamada_id,))
-        if ya is None:
-            if disp_tel is None:
-                raise ErrorHttp(400, "falta la disposición de teléfono")
-            db.evento(cur, "disposicion_telefono", caso_id=caso_id, llamada_id=llamada_id, participante_id=pid,
-                      datos={"codigo": int(disp_tel), "automatica": False})
-        else:
-            disp_tel = ya["c"]
+    ya = db.uno(cur, "SELECT (datos ->> 'codigo')::int AS c FROM invoke.evento WHERE llamada_id = %s AND tipo = 'disposicion_telefono'",
+                (llamada_id,))
+    if ya is None and disp_tel is None:
+        raise ErrorHttp(400, "falta la disposición de teléfono")
+    if ya is None:
+        db.evento(cur, "disposicion_telefono", caso_id=caso_id, llamada_id=llamada_id, participante_id=pid,
+                  datos={"codigo": int(disp_tel), "automatica": False})
+    else:
+        disp_tel = ya["c"]
 
     if disp_enc is not None:
         disp_enc = int(disp_enc)
@@ -328,7 +343,8 @@ def finalizar(cur, u: Usuario, datos: dict) -> dict:
     elif disp_tel == 4:
         raise ErrorHttp(400, "si contestó, la encuesta necesita su disposición")
 
-    # Si el caso quedó asignado sin acción pendiente, se libera.
+    # Si el caso quedó asignado sin acción pendiente, se libera. Con la guardia de arriba solo
+    # se llega acá con el intento registrado, que es cuando corresponde liberar.
     ce = db.uno(cur, "SELECT estado, asignado_a FROM invoke.caso_estado WHERE caso_id = %s", (caso_id,))
     if ce["asignado_a"] == pid and disp_tel != 4:
         db.evento(cur, "caso_liberado", caso_id=caso_id, participante_id=pid, datos={"motivo": "clasificado"})

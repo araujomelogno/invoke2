@@ -341,6 +341,18 @@ def sup_revision_fuera(p):
         return supervision.revision_fuera_de_marco(cur, p.entero("id"))
 
 
+@app.ruta("GET", "/api/supervision/estudios/{id}/no-discables", *SUPERV)
+def sup_no_discables(p):
+    with db.transaccion() as cur:
+        return supervision.no_discables(cur, p.entero("id"))
+
+
+@app.ruta("POST", "/api/supervision/casos/{id}/telefono", *SUPERV)
+def sup_corregir_telefono(p):
+    with db.transaccion() as cur:
+        return supervision.corregir_telefono(cur, p.usuario, p.entero("id"), p.json().get("numero", ""))
+
+
 @app.ruta("GET", "/api/supervision/estudios/{id}/fuera-de-marco", *SUPERV)
 def sup_fuera(p):
     with db.transaccion() as cur:
@@ -395,7 +407,8 @@ def est_respuestas(p):
 @app.ruta("POST", "/api/estacion/casos/{id}/saltar", *ENC)
 def est_saltar(p):
     with db.transaccion() as cur:
-        estacion.saltar_caso(cur, p.usuario, p.entero("id"), p.json().get("motivo", ""))
+        d = p.json()
+        estacion.saltar_caso(cur, p.usuario, p.entero("id"), d.get("motivo", ""), d.get("detalle", ""))
 
 
 @app.ruta("POST", "/api/estacion/numero/clasificar", *ENC)
