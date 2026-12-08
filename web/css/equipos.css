@@ -451,3 +451,17 @@ input.arm-texto { width: auto; flex: 1 1 160px; }
 .arm-json { font-size: 0.75rem; max-height: 220px; overflow: auto; background: var(--gray-xlight); border: 1px solid var(--border); padding: 0.5rem; white-space: pre-wrap; }
 .arm-origen { font-size: 0.7rem; text-transform: uppercase; letter-spacing: 0.04em; color: var(--gray); margin: 0.5rem 0 0.15rem; }
 .regla { border: 1px solid var(--border); border-radius: 6px; padding: 0.5rem 0.7rem; margin-bottom: 0.5rem; background: var(--white); }
+
+/* C15: filtro de los listados (comun.js crearFiltro) */
+/* `hidden` gana siempre: el filtro de encuestadores oculta etiquetas que tienen display: flex. */
+[hidden] { display: none !important; }
+.filtro { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem; margin-bottom: 0.75rem; flex: 1 1 100%; width: 100%; }
+.filtro input.filtro-texto { flex: 0 1 340px; width: auto; min-width: 160px; margin: 0; }
+.filtro select.fselect.filtro-sel { width: auto; flex: 0 1 auto; margin: 0; }
+.filtro .filtro-cuenta { margin-left: auto; font-size: 0.75rem; color: var(--gray); white-space: nowrap; }
+.card-header .filtro, .filtro-arbol .filtro { margin-bottom: 0; }
+.filtro-arbol { padding-bottom: 0; }
+.filtro-vacio .btn { margin-left: 0.5rem; }
+mark { background: #ffe08a; color: inherit; padding: 0 1px; border-radius: 2px; }
+.arbol .item.preg.fuera { opacity: 0.55; }
+.arbol .preg-texto { display: block; font-size: 0.72rem; font-weight: 400; margin-top: 0.15rem; white-space: normal; }

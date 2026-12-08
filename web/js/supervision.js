@@ -5,7 +5,7 @@
  * tiempo en ese estado, la calidad de red de cada puesto, la escucha de llamadas
  * y, en power/predictivo, los indicadores del discador con el control de N.
  */
-import { $, $$, api, barraLateral, conectarSala, duracion, encabezado, esc, exigir, fechaHora, modal, salir, toast } from './comun.js';
+import { $, $$, api, barraLateral, conectarSala, crearFiltro, duracion, encabezado, esc, exigir, fechaHora, modal, salir, toast } from './comun.js';
 
 /** @type {any} */
 const S = { yo: null, estudios: [], estudio: null, foto: null, vista: 'sala', telefono: null, sala: null, vivo: false };
@@ -45,12 +45,23 @@ function enlazarSelector(/** @type {() => void} */ despues) {
 
 // ───────────────────────────── sala ─────────────────────────────
 
+// C15: la sala se repinta sola cada segundo; el filtro se reaplica en cada pintada y no se pierde.
+// Se crea al primer uso: la primera pintada corre antes de que el módulo llegue hasta acá.
+function filtroPuestos() {
+  return S.fPuestos ??= crearFiltro({ id: 'sup-puestos', placeholder: 'Buscar encuestador', buscarEn: (p) => [p.nombre],
+    desplegables: [{ clave: 'estado', etiqueta: 'Estado', valor: (p) => p.estado, opciones: [['disponible', 'disponible'], ['preview', 'preview'],
+      ['en_llamada', 'en llamada'], ['clasificando', 'clasificando'], ['pausa', 'pausa']] }],
+    alCambiar: () => pintarSala() });
+}
+
 function pintarSala() {
   const m = $('#main');
+  const fPuestos = filtroPuestos();
   if (!$('#puestos')) {
     m.innerHTML = encabezado('Sala', 'en vivo', 'Estado, caso y calidad de red de cada puesto remoto.') +
       `<div id="reparto" class="mb"></div><div id="discador"></div><div class="card"><div class="card-header"><span class="card-header-title">Puestos</span>
-       <span class="row"><span id="resumen-codec" class="small muted"></span><span id="vivo" class="en-vivo ${S.vivo ? '' : 'off'}">en vivo</span></span></div><div class="card-body"><div class="puestos" id="puestos"></div></div></div>`;
+       <span class="row"><span id="resumen-codec" class="small muted"></span><span id="vivo" class="en-vivo ${S.vivo ? '' : 'off'}">en vivo</span></span></div>
+       <div class="card-header">${fPuestos.barra()}</div><div class="card-body"><div class="puestos" id="puestos"></div></div></div>`;
     $('#ph-acciones').innerHTML = selectorEstudio() + '<button class="btn btn-outline btn-sm" id="audio-sup">Conectar audio de escucha</button>';
     enlazarSelector(() => { $('#puestos').innerHTML = ''; });
     $('#audio-sup').onclick = conectarAudioSupervisor;
@@ -63,7 +74,9 @@ function pintarSala() {
   const enOpus = puestos.filter((/** @type {any} */ p) => p.transcodifica).length;
   $('#resumen-codec').innerHTML = enOpus
     ? `<span class="badge badge-warn">${enOpus} en Opus · Asterisk transcodifica</span>` : 'Todos los puestos en G.711';
-  $('#puestos').innerHTML = puestos.length ? puestos.map((/** @type {any} */ p) => {
+  const visibles = fPuestos.aplicar(puestos);
+  $('#puestos').innerHTML = !puestos.length ? '<div class="empty-state"><span class="ei">🪑</span>No hay encuestadores conectados en este estudio.</div>'
+    : !visibles.length ? fPuestos.vacio() : visibles.map((/** @type {any} */ p) => {
     const seg = p.segundos_en_estado + Math.floor((ahora - S.fotoEn) / 1000 || 0);
     const malP = p.perdida_pct != null && p.perdida_pct > 3, malJ = p.jitter_ms != null && p.jitter_ms > 30;
     // C16: sin latido hace más de 45 s el puesto probablemente se fue; a los 90 s se cierra solo.
@@ -83,7 +96,7 @@ function pintarSala() {
            <button class="btn btn-outline btn-sm" data-susurrar="${p.participante_id}">Susurrar</button>
            <button class="btn btn-outline btn-sm" data-dejar="${p.participante_id}">Dejar</button>` : ''}
         <button class="btn btn-outline btn-sm btn-del" data-cerrar="${p.participante_id}" style="margin-left:auto">Cerrar sesión</button></div></div>`;
-  }).join('') : '<div class="empty-state"><span class="ei">🪑</span>No hay encuestadores conectados en este estudio.</div>';
+  }).join('');
   $$('[data-escuchar]').forEach((b) => { b.onclick = () => escuchar(Number(b.dataset.escuchar), false); });
   $$('[data-susurrar]').forEach((b) => { b.onclick = () => escuchar(Number(b.dataset.susurrar), true); });
   $$('[data-dejar]').forEach((b) => { b.onclick = () => api('POST', `/api/supervision/dejar-de-escuchar/${b.dataset.dejar}`, {}).catch((e) => toast(e.message, 'err')); });
@@ -183,11 +196,22 @@ async function pintarParciales() {
   $('#ph-acciones').innerHTML = selectorEstudio();
   enlazarSelector(pintarParciales);
   const filas = await api('GET', `/api/supervision/estudios/${S.estudio}/parciales`);
-  $('#tabla').innerHTML = filas.length ? `<div class="table-wrap"><table><thead><tr><th>Caso</th><th>Cuándo</th><th>Encuestador</th><th>Motivo</th><th>Respuestas</th><th></th></tr></thead><tbody>
-    ${filas.map((/** @type {any} */ f) => `<tr><td class="td-strong">${esc(f.identificador || f.caso_id)}</td><td>${fechaHora(f.ocurrido_en)}</td>
+  const f = crearFiltro({ id: 'sup-parciales', placeholder: 'Buscar por encuestador o caso', buscarEn: (x) => [x.encuestador, x.identificador, x.caso_id],
+    alCambiar: () => tabla() });
+  $('#tabla').insertAdjacentHTML('beforebegin', `<div class="card-header">${f.barra()}</div>`);
+  const tabla = () => {
+    const vis = f.aplicar(filas);
+    $('#tabla').innerHTML = !filas.length ? '<div class="empty-state"><span class="ei">✅</span>No hay entrevistas interrumpidas.</div>' : !vis.length ? f.vacio()
+      : `<div class="table-wrap"><table><thead><tr><th>Caso</th><th>Cuándo</th><th>Encuestador</th><th>Motivo</th><th>Respuestas</th><th></th></tr></thead><tbody>
+    ${vis.map((/** @type {any} */ f) => `<tr><td class="td-strong">${esc(f.identificador || f.caso_id)}</td><td>${fechaHora(f.ocurrido_en)}</td>
       <td>${esc(f.encuestador || '—')}</td><td class="td-muted">${esc(f.motivo || '')}</td><td>${f.respuestas}</td>
-      <td><button class="btn btn-orange btn-sm" data-promover="${f.caso_id}">Promover a completa</button></td></tr>`).join('')}</tbody></table></div>`
-    : '<div class="empty-state"><span class="ei">✅</span>No hay entrevistas interrumpidas.</div>';
+      <td><button class="btn btn-orange btn-sm" data-promover="${f.caso_id}">Promover a completa</button></td></tr>`).join('')}</tbody></table></div>`;
+    enlazarPromover();
+  };
+  tabla();
+}
+
+function enlazarPromover() {
   $$('[data-promover]').forEach((b) => {
     b.onclick = async () => {
       const motivo = await modal({ titulo: 'Promover a completa', cuerpo: '<div class="form-group"><label>Motivo (queda registrado con tu nombre y la hora)</label><textarea class="finput" id="mot"></textarea></div>',
@@ -211,13 +235,21 @@ async function pintarAmd() {
     <div class="stat s-free"><div class="stat-num">${cal.con_grabacion}</div><div class="stat-label">Con grabación</div></div>
     <div class="stat s-bad"><div class="stat-num">${cal.falsos_positivos}</div><div class="stat-label">Falsos positivos</div></div>
     <div class="stat s-warn"><div class="stat-num">${esc(cal.tasa_falsos_positivos.texto)}</div><div class="stat-label">Tasa de error del AMD</div></div>`;
-  $('#tabla').innerHTML = filas.length ? `<div class="table-wrap"><table><thead><tr><th>Cuándo</th><th>Número</th><th>Grabación</th><th></th></tr></thead><tbody>
-    ${filas.map((/** @type {any} */ f) => `<tr><td>${fechaHora(f.originada_en)}</td><td class="td-strong">${esc(f.numero)}</td>
+  const f = crearFiltro({ id: 'sup-amd', placeholder: 'Buscar por caso o número', buscarEn: (x) => [x.identificador, x.caso_id, x.numero],
+    desplegables: [{ clave: 'revisada', etiqueta: 'Revisión', valor: (x) => (x.reclasificada ? 'si' : 'no'), opciones: [['no', 'pendientes'], ['si', 'falsos positivos marcados']] }],
+    alCambiar: () => tabla() });
+  $('#tabla').insertAdjacentHTML('beforebegin', `<div class="card-header">${f.barra()}</div>`);
+  const tabla = () => {
+    const vis = f.aplicar(filas);
+    $('#tabla').innerHTML = !filas.length ? '<div class="empty-state"><span class="ei">🎙️</span>No hay llamadas de contestador grabadas para revisar.</div>' : !vis.length ? f.vacio()
+      : `<div class="table-wrap"><table><thead><tr><th>Cuándo</th><th>Caso</th><th>Número</th><th>Grabación</th><th></th></tr></thead><tbody>
+    ${vis.map((/** @type {any} */ f) => `<tr><td>${fechaHora(f.originada_en)}</td><td>${esc(f.identificador || f.caso_id || '—')}</td><td class="td-strong">${esc(f.numero)}</td>
       <td>${f.en_bucket ? `<button class="btn btn-dark btn-sm" data-oir="${f.llamada_id}">Escuchar</button>` : '<span class="badge badge-off">subiendo…</span>'}</td><td>${f.reclasificada ? '<span class="badge badge-err">Falso positivo</span>'
-        : `<button class="btn btn-outline btn-sm btn-del" data-fp="${f.llamada_id}">Era una persona</button>`}</td></tr>`).join('')}</tbody></table></div>`
-    : '<div class="empty-state"><span class="ei">🎙️</span>No hay llamadas de contestador grabadas para revisar.</div>';
-  $$('[data-fp]').forEach((b) => { b.onclick = async () => { await api('POST', `/api/supervision/llamadas/${b.dataset.fp}/falso-positivo`, {}); pintarAmd(); }; });
-  enlazarEscucha();
+        : `<button class="btn btn-outline btn-sm btn-del" data-fp="${f.llamada_id}">Era una persona</button>`}</td></tr>`).join('')}</tbody></table></div>`;
+    $$('[data-fp]').forEach((b) => { b.onclick = async () => { await api('POST', `/api/supervision/llamadas/${b.dataset.fp}/falso-positivo`, {}); pintarAmd(); }; });
+    enlazarEscucha();
+  };
+  tabla();
 }
 
 // ───────────────────────────── fuera de marco ─────────────────────────────
@@ -241,18 +273,32 @@ async function pintarFuera() {
   enlazarSelector(pintarFuera);
   const [filas, revision] = await Promise.all([api('GET', `/api/supervision/estudios/${S.estudio}/fuera-de-marco`),
     api('GET', `/api/supervision/estudios/${S.estudio}/revision-fuera-de-marco`)]);
-  $('#tabla').innerHTML = filas.length ? `<div class="table-wrap"><table><thead><tr><th>Encuestador</th><th>Creados</th><th>Completas</th><th></th></tr></thead><tbody>
-    ${filas.map((/** @type {any} */ f) => `<tr><td class="td-strong">${esc(f.nombre)}</td><td>${f.creados}</td><td>${f.completas}</td>
-      <td>${f.desviado ? '<span class="badge badge-err">Se desvía de la sala</span>' : ''}</td></tr>`).join('')}</tbody></table></div>`
-    : '<div class="empty-state"><span class="ei">🔗</span>Este estudio no tiene casos fuera de marco.</div>';
+  const f = crearFiltro({ id: 'sup-fuera', placeholder: 'Buscar encuestador', buscarEn: (x) => [x.nombre], alCambiar: () => tabla() });
+  const fr = crearFiltro({ id: 'sup-revision', placeholder: 'Buscar por encuestador o caso', buscarEn: (r) => [r.creado_por, r.identificador, r.caso_id],
+    alCambiar: () => tablaRevision() });
+  $('#tabla').insertAdjacentHTML('beforebegin', `<div class="card-header">${f.barra()}</div>`);
+  const tabla = () => {
+    const vis = f.aplicar(filas);
+    $('#tabla').innerHTML = !filas.length ? '<div class="empty-state"><span class="ei">🔗</span>Este estudio no tiene casos fuera de marco.</div>' : !vis.length ? f.vacio()
+      : `<div class="table-wrap"><table><thead><tr><th>Encuestador</th><th>Creados</th><th>Completas</th><th></th></tr></thead><tbody>
+    ${vis.map((/** @type {any} */ f) => `<tr><td class="td-strong">${esc(f.nombre)}</td><td>${f.creados}</td><td>${f.completas}</td>
+      <td>${f.desviado ? '<span class="badge badge-err">Se desvía de la sala</span>' : ''}</td></tr>`).join('')}</tbody></table></div>`;
+  };
   $('#main').insertAdjacentHTML('beforeend', `<div class="card mt"><div class="card-header"><span class="card-header-title">Revisión prioritaria de grabaciones</span>
-    <span class="small muted">Completas de origen fuera de marco: se escuchan antes que el resto</span></div><div class="card-body tight">
-    ${revision.length ? `<div class="table-wrap"><table><thead><tr><th>Caso</th><th>Origen</th><th>Creado por</th><th>Completa</th><th></th></tr></thead><tbody>
-      ${revision.map((/** @type {any} */ r) => `<tr><td class="td-strong">${esc(r.identificador || r.caso_id)}</td><td><span class="badge badge-warn">${esc(r.origen)}</span></td>
+    <span class="small muted">Completas de origen fuera de marco: se escuchan antes que el resto</span></div><div class="card-header">${fr.barra()}</div>
+    <div class="card-body tight" id="tabla-revision"></div></div>`);
+  const tablaRevision = () => {
+    const vis = fr.aplicar(revision);
+    $('#tabla-revision').innerHTML = !revision.length ? '<div class="empty-state">No hay completas de origen fuera de marco.</div>' : !vis.length ? fr.vacio()
+      : `<div class="table-wrap"><table><thead><tr><th>Caso</th><th>Origen</th><th>Creado por</th><th>Completa</th><th></th></tr></thead><tbody>
+      ${vis.map((/** @type {any} */ r) => `<tr><td class="td-strong">${esc(r.identificador || r.caso_id)}</td><td><span class="badge badge-warn">${esc(r.origen)}</span></td>
         <td>${esc(r.creado_por || '—')}</td><td>${fechaHora(r.completada_en)}</td>
         <td>${r.en_bucket ? `<button class="btn btn-dark btn-sm" data-oir="${r.llamada_id}">Escuchar</button>` : r.grabada ? '<span class="badge badge-off">subiendo…</span>' : '<span class="badge badge-err">sin grabación</span>'}</td></tr>`).join('')}
-    </tbody></table></div>` : '<div class="empty-state">No hay completas de origen fuera de marco.</div>'}</div></div>`);
-  enlazarEscucha();
+    </tbody></table></div>`;
+    enlazarEscucha();
+  };
+  tabla();
+  tablaRevision();
 }
 
 // ───────────────────────────── teléfonos no discables ─────────────────────────────
@@ -267,14 +313,26 @@ async function pintarNoDiscables() {
   const [filas, cat] = await Promise.all([api('GET', `/api/supervision/estudios/${S.estudio}/no-discables`),
     api('GET', `/api/estudios/${S.estudio}/catalogo`)]);
   const cierres = cat.encuesta.filter((/** @type {any} */ d) => d.extendido && d.efecto_caso === 'cerrar');
-  $('#tabla').innerHTML = filas.length ? `<div class="table-wrap"><table><thead><tr><th>Caso</th><th>Teléfonos</th><th>Reportado</th><th>Encuestador</th><th>Detalle</th><th></th></tr></thead><tbody>
-    ${filas.map((/** @type {any} */ f) => `<tr><td class="td-strong">${esc(f.identificador || f.caso_id)}</td>
+  const fnd = crearFiltro({ id: 'sup-no-discables', placeholder: 'Buscar por caso, teléfono o encuestador',
+    buscarEn: (x) => [x.identificador, x.caso_id, x.encuestador, ...x.telefonos.map((/** @type {any} */ t) => t.numero)], alCambiar: () => tabla() });
+  $('#tabla').insertAdjacentHTML('beforebegin', `<div class="card-header">${fnd.barra()}</div>`);
+  const tabla = () => {
+    const vis = fnd.aplicar(filas);
+    $('#tabla').innerHTML = !filas.length ? '<div class="empty-state"><span class="ei">✅</span>No hay casos con el teléfono pendiente de corregir.</div>' : !vis.length ? fnd.vacio()
+      : `<div class="table-wrap"><table><thead><tr><th>Caso</th><th>Teléfonos</th><th>Reportado</th><th>Encuestador</th><th>Detalle</th><th></th></tr></thead><tbody>
+    ${vis.map((/** @type {any} */ f) => `<tr><td class="td-strong">${esc(f.identificador || f.caso_id)}</td>
       <td>${f.telefonos.map((/** @type {any} */ t) => `<span class="mono">${esc(t.numero)}</span>${t.discable ? '' : ' <span class="badge badge-err">no discable</span>'}`).join('<br>') || '—'}</td>
       <td>${fechaHora(f.reportado_en)}${f.reportes > 1 ? ` <span class="badge badge-warn">${f.reportes} veces</span>` : ''}</td>
       <td>${esc(f.encuestador || '—')}</td><td class="td-muted">${esc(f.detalle || '')}</td>
       <td><div class="row" style="flex-wrap:nowrap"><button class="btn btn-orange btn-sm" data-corregir="${f.caso_id}">Agregar teléfono</button>
-        ${cierres.length ? `<button class="btn btn-outline btn-sm" data-cerrar="${f.caso_id}">Cerrar caso</button>` : ''}</div></td></tr>`).join('')}</tbody></table></div>`
-    : '<div class="empty-state"><span class="ei">✅</span>No hay casos con el teléfono pendiente de corregir.</div>';
+        ${cierres.length ? `<button class="btn btn-outline btn-sm" data-cerrar="${f.caso_id}">Cerrar caso</button>` : ''}</div></td></tr>`).join('')}</tbody></table></div>`;
+    enlazarNoDiscables(cierres);
+  };
+  tabla();
+}
+
+/** @param {any[]} cierres */
+function enlazarNoDiscables(cierres) {
   $$('[data-corregir]').forEach((b) => {
     b.onclick = async () => {
       const numero = await modal({ titulo: 'Agregar el teléfono correcto', cuerpo: `<div class="form-group"><label>Número</label><input class="finput" id="num" placeholder="099 123 456" />

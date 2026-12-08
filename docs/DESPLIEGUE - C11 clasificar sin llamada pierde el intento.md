@@ -2,7 +2,7 @@
 
 Dec 8, 2026 · @Equipos
 
-Instrucciones paso a paso para llevar el entorno ya desplegado (`invoke-equipos`) a la versión con el pedido `specs/INVOKE 2 — C11 clasificar sin llamada pierde el intento.md`: **C11** (DI-55, DI-56), **C12, el catálogo de propiedades de guía** (DI-57 a DI-60), **C13, las referencias del cuestionario** (DI-61 a DI-63) **C14, el armador de condiciones y las cuotas como condición** (DI-64 a DI-69) y **C16, la sesión del encuestador** (DI-70 a DI-76). Se siguen en orden. Para un despliegue nuevo, de cero, no hace falta este documento: `docs/despliegue.md` ya incluye todo.
+Instrucciones paso a paso para llevar el entorno ya desplegado (`invoke-equipos`) a la versión con el pedido `specs/INVOKE 2 — C11 clasificar sin llamada pierde el intento.md`: **C11** (DI-55, DI-56), **C12, el catálogo de propiedades de guía** (DI-57 a DI-60), **C13, las referencias del cuestionario** (DI-61 a DI-63) **C14, el armador de condiciones y las cuotas como condición** (DI-64 a DI-69), **C16, la sesión del encuestador** (DI-70 a DI-76) y **C15, los filtros de los listados** (DI-77 a DI-82). Se siguen en orden. Para un despliegue nuevo, de cero, no hace falta este documento: `docs/despliegue.md` ya incluye todo.
 
 Supone aplicado el tablero (`docs/DESPLIEGUE - tablero de operativos.md`), es decir, la base en la migración `0016`.
 
@@ -61,6 +61,16 @@ Y con C16, una sesión ya no queda abierta para siempre cuando el encuestador se
 
 **El orden de C16 importa.** El `pacer` nuevo cierra toda sesión sin latido a los 90 s, y solo el puesto nuevo late. Por eso la parte C despliega primero la `sala`, después Functions y Hosting, pide recargar los puestos, y recién entonces el `pacer` (C3). Desplegar el `pacer` con puestos viejos abiertos los saca a todos del turno en minuto y medio. Las sesiones que quedaron abiertas de días anteriores (sin pestaña) se cierran en el primer ciclo del `pacer`, a la hora de su último cambio de estado: es lo esperado.
 
+Y con C15, cada listado que crece con el uso tiene arriba una caja de búsqueda (sin distinguir mayúsculas ni tildes), uno o dos desplegables donde sirven, la cuenta «12 de 48» y, si no queda nada, «Limpiar filtro». Son diecisiete: los dieciséis del pedido y los teléfonos no discables de C11.
+
+| Dónde | Qué |
+| --- | --- |
+| Base | Nada. C15 no tiene migración |
+| Functions | `GET /api/supervision/estudios/{id}/amd` trae además el identificador del caso, para poder buscar por él |
+| Hosting | `web/js/filtro.js` (nuevo) y el filtro en administración (estudios, encuestadores asignados, guías, cuotas, productividad, usuarios, propiedades de guía), supervisión (puestos de la sala, parciales, AMD, fuera de marco, revisión prioritaria, no discables), el puesto (sus estudios), el tablero (resumen y sala) y el editor (la estructura, con la coincidencia resaltada) |
+
+C15 va con el mismo paso C1 que el resto: no tiene un orden propio. El filtro de la sala no se pierde con cada actualización automática; al recargar la página, todos los filtros se limpian.
+
 **No cambia:** el PBX (`infra/asterisk`), los secretos ni `web/js/config.js`. Los umbrales tienen valores por defecto (90 s, 20 minutos, 15 s, cada 30 s); no hace falta configurar nada. El flujo normal (llamar, hablar, colgar, clasificar) es el mismo, y la clasificación automática de las llamadas que no conectan tampoco cambia. Las guías ya cargadas no se tocan: sus columnas siguen «solo para la ficha», y el catálogo arranca vacío.
 
 **Los intentos ya perdidos no se recuperan.** No quedó el evento ni la llamada, y nadie sabe qué disposición se eligió. El paso B2 mide cuántos casos afectó; no se escriben eventos retroactivos para «taparlos», porque un intento inventado entraría en las tasas que se le declaran al cliente.
@@ -72,7 +82,7 @@ Y con C16, una sesión ya no queda abierta para siempre cuando el encuestador se
 | A | Tu máquina: versión nueva | No | 2 minutos |
 | B | VM `pbx`: medir el alcance, revisar las cuotas, migrar y listar los cuestionarios con `{ficha.x}` o `{"ficha": …}` | No. Las migraciones tardan menos de un segundo | 15 minutos |
 | C | Cloud Run `sala`, Functions y Hosting, recargar los puestos, y Cloud Run `pacer` y `ari` | Hacelo sin llamadas en curso: `ari` se reinicia. Los puestos reconectan la sala y el audio solos | 25 minutos |
-| D | Prueba en el puesto, la supervisión, la administración y el editor | — | 40 minutos |
+| D | Prueba en el puesto, la supervisión, la administración, el tablero y el editor | — | 45 minutos |
 
 Conviene hacerlo **fuera del horario de campo**, o con la sala avisada: en C, los puestos abiertos siguen con la página vieja hasta que recargan, y la API nueva ya les rechaza la clasificación sin llamada (con el mensaje que dice cuál es la salida).
 
@@ -106,11 +116,11 @@ setopt interactivecomments
 git fetch
 git checkout VERSION
 git status --short
-ls web/js/config.js web/js/estacion-reglas.js web/js/guia-mapeo.js web/js/referencias.js web/js/condiciones.js web/js/armador.js web/js/latido.js
+ls web/js/config.js web/js/estacion-reglas.js web/js/guia-mapeo.js web/js/referencias.js web/js/condiciones.js web/js/armador.js web/js/latido.js web/js/filtro.js
 ls db/migrations/0017_telefono_no_discable.sql db/migrations/0018_propiedades_guia.sql db/migrations/0019_cuotas_como_condicion.sql db/migrations/0020_latido_y_cierre_de_sesion.sql
 ```
 
-**Comprobá:** `git status` no muestra cambios, y los dos `ls` listan los once archivos sin error. Si falta `web/js/config.js`, reponelo con `cp ~/invoke-config.js web/js/config.js`: está fuera del repositorio y `git checkout` no lo trae.
+**Comprobá:** `git status` no muestra cambios, y los dos `ls` listan los doce archivos sin error. Si falta `web/js/config.js`, reponelo con `cp ~/invoke-config.js web/js/config.js`: está fuera del repositorio y `git checkout` no lo trae.
 
 ---
 
@@ -307,6 +317,7 @@ curl -s -o /dev/null -w '%{http_code}\n' https://$PROYECTO.web.app/js/armador.js
 curl -s -w '\n%{http_code}\n' -X POST https://$PROYECTO.web.app/api/estudios/1/cuotas/vista-previa
 curl -s -w '\n%{http_code}\n' https://$PROYECTO.web.app/api/estacion/ultimo-cierre
 curl -s -o /dev/null -w '%{http_code}\n' https://$PROYECTO.web.app/js/latido.js
+curl -s -o /dev/null -w '%{http_code}\n' https://$PROYECTO.web.app/js/filtro.js
 ```
 
 Lo que tiene que dar, en orden:
@@ -323,6 +334,7 @@ Lo que tiene que dar, en orden:
 
 10. `{"error": "falta el token de sesión"}` y `401`: el aviso del cierre de sesión existe (C16).
 11. `200`: el latido del puesto está publicado.
+12. `200`: el filtro de los listados está publicado (C15). Si da `404`, Hosting quedó en la versión anterior.
 
 **Avisale a la sala** que recarguen el puesto (Ctrl+Shift+R, o Cmd+Shift+R en macOS). Antes de C3, **todos** los puestos abiertos tienen que haber recargado: los que no, se cierran a los 90 s.
 
@@ -401,7 +413,15 @@ Para C16, con el estudio en preview del principio, el encuestador en una ventana
 
     **Comprobá:** dos filas: la de D16 con tu usuario y `supervisor`, y la de D15 con `pacer` y `sin_latido`, a la hora en que cerraste la pestaña (no la de la detección).
 
-Si los diecisiete puntos dan bien, el pedido está desplegado hasta C16. La pausa por una llamada no atendida en power (15 s) se prueba solo con un estudio en power y llamadas reales: está cubierta por los tests y el laboratorio.
+Si los diecisiete puntos dan bien, C16 está desplegado. La pausa por una llamada no atendida en power (15 s) se prueba solo con un estudio en power y llamadas reales: está cubierta por los tests y el laboratorio.
+
+Para C15, con las mismas ventanas:
+
+18. **Sin tildes.** Como administrador, en **Usuarios**, escribí el apellido de alguien que lleve tilde, sin la tilde y en minúsculas (por ejemplo «nunez» para «Núñez»): aparece, y a la derecha la cuenta dice «1 de N» con N el total. Escribí `zzzz`: dice «Ningún resultado con este filtro» con **Limpiar filtro**; tocalo y vuelven todos, con la caja vacía. Andá a **Estudios** y volvé a **Usuarios** con un texto puesto: sigue ahí. Recargá la página: se limpió.
+19. **La sala se sigue actualizando.** Como supervisor, en **Sala en vivo**, con un encuestador en turno, escribí parte de su nombre en la caja de **Puestos**: queda su tarjeta y la cuenta «1 de N». Esperá medio minuto sin tocar nada: el reloj «en el estado» de la tarjeta sigue corriendo, y el filtro y la cuenta siguen iguales. Elegí **Estado: pausa** con el encuestador disponible: «Ningún resultado con este filtro».
+20. **El editor y el puesto.** Como investigador, en el **Editor**, elegí el estudio y escribí el nombre de una variable en **Estructura**: queda la pantalla que la tiene, dentro de su bloque, con la variable resaltada en amarillo y el texto de la pregunta debajo. Como encuestador, en la lista de estudios, la caja de búsqueda está arriba de los botones.
+
+Si los veinte puntos dan bien, el pedido está desplegado entero.
 
 ## Si algo falla
 
@@ -431,6 +451,10 @@ Si los diecisiete puntos dan bien, el pedido está desplegado hasta C16. La paus
 | D15: la tarjeta no dice «sin señal», o no desaparece | Si nunca dice «sin señal», la `sala` es la vieja y no guarda el latido: repetí C0. Si dice «sin señal» pero no desaparece, el `pacer` es el viejo: repetí C3, y mirá sus logs |
 | D15: al volver no aparece el motivo | Hosting viejo o caché: recargá forzando. Si `ultimo-cierre` dio `404` en C2, Functions viejas: repetí C1 |
 | Un puesto en power queda en pausa sin que nadie la haya pedido | El encuestador no tocó nada en los 15 s siguientes a una llamada que le entregó el discador: la tarjeta lo marca «No atendió la llamada». Es el comportamiento nuevo. Si pasa con alguien que sí atendió, ese puesto tiene el Hosting viejo: que recargue |
+| C2: `filtro.js` da `404`, o D18: no hay caja de búsqueda arriba de un listado | Hosting viejo o caché del navegador: recargá forzando. Si sigue, `bash scripts/desplegar_web.sh hosting` |
+| D18: la cuenta dice «3 de 40» y faltan cosas que deberían estar | Hay un filtro puesto, quizás un desplegable: **Limpiar filtro** o recargar. El filtro se conserva mientras la página esté abierta |
+| La revisión de AMD tiene la columna «Caso» vacía | Functions viejas: repetí C1. Con Hosting nuevo y Functions viejas, el filtro sigue buscando por número |
+| D19: el filtro de la sala se borra solo | Hosting viejo en esa pestaña: recargá forzando |
 | Un encuestador dice que se le cerró la sesión estando en el puesto | Mirá el motivo que le mostró el puesto. «No hubo actividad durante 20 minutos»: no tocó nada ni tuvo llamada en ese lapso. «Se perdió la conexión»: su red cortó más de 90 s, o el navegador congeló la pestaña (que no la deje en segundo plano minimizada) |
 
 ## Volver atrás
@@ -463,6 +487,8 @@ La `0019` tampoco se deshace, y es la que deja una diferencia con la versión an
 4. **VM `pbx`.** No hace falta: el PBX no cambió. Si querés dejar el repositorio de la VM como estaba, `sudo git -C /opt/invoke checkout $(sudo cat /root/invoke-antes-c11.commit)`.
 
 Con Functions viejas, **Publicar** vuelve a aceptar referencias rotas, y una versión publicada con `{guia.x}` muestra esas llaves vacías en el puesto: el motor viejo no las conoce. Una condición con `{"guia": …}` o `entre`, publicada con la versión nueva, da error en el puesto viejo: antes de volver atrás, buscalas con la consulta de B4 cambiando `ficha` por `guia`.
+
+C15 se vuelve atrás con Hosting y Functions (pasos 2 y 3): los listados vuelven a mostrarse sin filtro y la revisión de AMD, sin el identificador. No deja nada en la base.
 
 Con el `pacer` viejo, las sesiones vuelven a cerrarse solo con «Salir», y en power un puesto que se fue vuelve a recibir llamadas. **Cerrar sesión** desde la sala desaparece con el Hosting viejo.
 

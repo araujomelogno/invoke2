@@ -5,7 +5,7 @@
  * cuotas, encuestadores, reportes del piloto, exportación, usuarios y el
  * catálogo de propiedades de guía.
  */
-import { $, $$, api, barraLateral, descargar, encabezado, esc, exigir, fechaHora, modal, salir, toast } from './comun.js';
+import { $, $$, api, barraLateral, crearFiltro, descargar, encabezado, esc, exigir, fechaHora, modal, salir, toast } from './comun.js';
 import { CLAVE_VALIDA, claveSugerida, destinoDe, hayProblemas, mapeoInicial, opcionDe, valoresPropuestos } from './guia-mapeo.js';
 import { montarArmador } from './armador.js';
 import { desdeArbol, leer, operandos } from './condiciones.js';
@@ -37,6 +37,10 @@ function pintar() {
 }
 
 const nombreEstudio = () => S.estudio ? `${S.estudio.codigo} · ${S.estudio.nombre}` : '';
+/** @type {[string, string][]} */
+const ESTADOS_ESTUDIO = [['activo', 'activo'], ['borrador', 'borrador'], ['pausado', 'pausado'], ['cerrado', 'cerrado']];
+/** @type {[string, string][]} */
+const MODOS = [['preview', 'preview'], ['manual', 'manual'], ['power', 'power'], ['predictivo', 'predictivo']];
 /** @param {string} estado */
 const badgeEstado = (estado) => `<span class="est est-${{ activo: 'completa', borrador: 'no_correspondia', pausado: 'sin_salida', cerrado: 'inactivo' }[estado] || 'inactivo'}">${esc(estado)}</span>`;
 
@@ -44,18 +48,27 @@ const badgeEstado = (estado) => `<span class="est est-${{ activo: 'completa', bo
 
 async function estudios() {
   const lista = await api('GET', '/api/estudios');
+  const f = crearFiltro({ id: 'admin-estudios', placeholder: 'Buscar por código, nombre o cliente', buscarEn: (e) => [e.codigo, e.nombre, e.cliente],
+    desplegables: [{ clave: 'estado', etiqueta: 'Estado', valor: (e) => e.estado, opciones: ESTADOS_ESTUDIO },
+      { clave: 'modo', etiqueta: 'Modo', valor: (e) => e.modo_discado, opciones: MODOS }],
+    alCambiar: () => filas() });
   $('#main').innerHTML = encabezado('Estudios', '', 'Elegí un estudio para configurarlo, cargar muestra o ver sus reportes.') +
-    `<div class="card"><div class="card-body tight"><div class="table-wrap"><table><thead><tr><th>Código</th><th>Nombre</th><th>Estado</th><th>Modo</th><th>Casos</th><th>Completas</th><th>Marco</th><th></th></tr></thead><tbody>
-    ${lista.map((/** @type {any} */ e) => `<tr><td class="td-strong">${esc(e.codigo)}</td><td>${esc(e.nombre)}${e.es_estudio ? '' : ' <span class="badge badge-user">prueba</span>'}</td>
+    `<div class="card"><div class="card-header">${f.barra()}</div><div class="card-body tight"><div class="table-wrap"><table><thead><tr><th>Código</th><th>Nombre</th><th>Estado</th><th>Modo</th><th>Casos</th><th>Completas</th><th>Marco</th><th></th></tr></thead>
+    <tbody id="t-estudios"></tbody></table></div></div></div>`;
+  function filas() {
+    const vis = f.aplicar(lista);
+    $('#t-estudios').innerHTML = !lista.length ? '<tr><td colspan="8" class="empty-state">Todavía no hay estudios.</td></tr>' : !vis.length ? f.vacio(8)
+      : vis.map((/** @type {any} */ e) => `<tr><td class="td-strong">${esc(e.codigo)}</td><td>${esc(e.nombre)}${e.es_estudio ? '' : ' <span class="badge badge-user">prueba</span>'}${e.cliente ? `<div class="small muted">${esc(e.cliente)}</div>` : ''}</td>
       <td>${badgeEstado(e.estado)}</td><td><span class="badge badge-modo">${esc(e.modo_discado)}</span></td><td>${e.casos}</td>
       <td>${e.completas}${e.objetivo_completas ? ` / ${e.objetivo_completas}` : ''}</td><td class="td-muted">${esc(e.tipo_marco)}</td>
-      <td><button class="btn btn-outline btn-sm" data-abrir="${e.id}">Abrir</button></td></tr>`).join('') || '<tr><td colspan="8" class="empty-state">Todavía no hay estudios.</td></tr>'}
-    </tbody></table></div></div></div>`;
+      <td><button class="btn btn-outline btn-sm" data-abrir="${e.id}">Abrir</button></td></tr>`).join('');
+    $$('[data-abrir]').forEach((b) => { b.onclick = async () => { S.estudio = await api('GET', `/api/estudios/${b.dataset.abrir}`); S.vista = 'parametros'; pintar(); }; });
+  }
+  filas();
   if (ADMIN) {
     $('#ph-acciones').innerHTML = '<button class="btn btn-orange" id="nuevo">Nuevo estudio</button>';
     $('#nuevo').onclick = nuevoEstudio;
   }
-  $$('[data-abrir]').forEach((b) => { b.onclick = async () => { S.estudio = await api('GET', `/api/estudios/${b.dataset.abrir}`); S.vista = 'parametros'; pintar(); }; });
 }
 
 async function nuevoEstudio() {
@@ -90,6 +103,16 @@ async function parametros() {
   const e = S.estudio = await api('GET', `/api/estudios/${S.estudio.id}`);
   const usuarios = ADMIN ? await api('GET', '/api/usuarios') : [];
   const asignados = new Set(e.encuestadores.map((/** @type {any} */ u) => u.uid));
+  const encuestadores = usuarios.filter((/** @type {any} */ u) => u.roles.includes('encuestador'));
+  // Lo asignado es lo tildado ahora, no lo guardado: el filtro mira la casilla.
+  const tildado = (/** @type {any} */ u) => !!$(`[data-uid="${CSS.escape(u.uid)}"]`)?.checked;
+  const fEnc = crearFiltro({ id: 'admin-encuestadores', placeholder: 'Buscar encuestador', buscarEn: (u) => [u.nombre, u.email],
+    desplegables: [{ clave: 'asignado', etiqueta: 'Asignación', valor: (u) => (tildado(u) ? 'si' : 'no'), opciones: [['si', 'asignados'], ['no', 'sin asignar']] }],
+    alCambiar: () => {
+      const vis = new Set(fEnc.aplicar(encuestadores).map((/** @type {any} */ u) => u.uid));
+      $$('[data-pick]').forEach((l) => { l.hidden = !vis.has(l.dataset.pick); });
+      $('#enc-vacio').innerHTML = encuestadores.length && !vis.size ? fEnc.vacio() : '';
+    } });
   $('#main').innerHTML = encabezado(e.nombre, '', `${e.codigo} · creado ${fechaHora(e.creado_en)} · diccionario v${e.version_diccionario} · fórmulas v${e.version_formulas}`) +
     `<div class="grid-2">
       <div class="card"><div class="card-header"><span class="card-header-title">Discado</span></div><div class="card-body">
@@ -125,7 +148,8 @@ async function parametros() {
         <div class="card-body" id="franjas">${e.franjas.map((/** @type {any} */ f) => filaFranja(f)).join('')}</div></div>
     </div>
     ${ADMIN ? `<div class="card mt"><div class="card-header"><span class="card-header-title">Encuestadores asignados</span></div><div class="card-body">
-      <div class="pick-list">${usuarios.filter((/** @type {any} */ u) => u.roles.includes('encuestador')).map((/** @type {any} */ u) => `<label class="pick">
+      ${encuestadores.length ? fEnc.barra() : ''}<div id="enc-vacio"></div>
+      <div class="pick-list">${encuestadores.map((/** @type {any} */ u) => `<label class="pick" data-pick="${esc(u.uid)}">
         <input type="checkbox" data-uid="${esc(u.uid)}" ${asignados.has(u.uid) ? 'checked' : ''} /><div class="pick-avatar">${esc(u.nombre[0])}</div>
         <div><div class="pick-name">${esc(u.nombre)}</div><div class="pick-email">${esc(u.email)}</div></div></label>`).join('') || '<div class="empty-state">No hay encuestadores dados de alta.</div>'}</div>
       <button class="btn btn-outline btn-sm mt" id="guardar-enc">Guardar asignación</button></div></div>` : ''}`;
@@ -135,6 +159,9 @@ async function parametros() {
     $$('[data-estado]').forEach((b) => { b.onclick = () => guardarParametros({ estado: b.dataset.estado }); });
     $('#guardar').onclick = () => guardarParametros(leerParametros());
     $('#franja-mas').onclick = () => $('#franjas').insertAdjacentHTML('beforeend', filaFranja({ nombre: '', desde: '', hasta: '' }));
+    // El filtro que quedó de antes se aplica al abrir; al tildar no se vuelve a filtrar, para que
+    // la casilla no desaparezca bajo el cursor.
+    fEnc.refrescar();
     $('#guardar-enc').onclick = async () => {
       await api('PUT', `/api/estudios/${e.id}/encuestadores`, { uids: $$('[data-uid]').filter((x) => x.checked).map((x) => x.dataset.uid) });
       toast('Asignación guardada.', 'ok');
@@ -183,13 +210,13 @@ async function guardarParametros(d) {
 
 async function muestra() {
   const e = S.estudio = await api('GET', `/api/estudios/${S.estudio.id}`);
+  // La guía no tiene un «origen»: el campo cerrado que tiene es si está activa (decisiones, C15).
+  const fGuias = crearFiltro({ id: 'admin-guias', placeholder: 'Buscar guía', buscarEn: (g) => [g.nombre],
+    desplegables: [{ clave: 'activa', etiqueta: 'Activa', valor: (g) => (g.activa ? 'si' : 'no'), opciones: [['si', 'activas'], ['no', 'desactivadas']] }],
+    alCambiar: () => filasGuias() });
   $('#main').innerHTML = encabezado('Muestra', nombreEstudio(), 'Guías cargadas (phonebooks). Al cargar, cada columna va a un teléfono, a una columna reservada, a una propiedad de guía, solo a la ficha o se ignora.') +
-    `<div class="card"><div class="card-body tight"><div class="table-wrap"><table><thead><tr><th>Guía</th><th>Casos</th><th>Fuera de marco</th><th>Tope fuera de marco</th><th>Prioridad</th><th>Semilla</th><th>Activa</th><th>Cargada</th></tr></thead><tbody>
-    ${e.guias.map((/** @type {any} */ g) => `<tr><td class="td-strong">${esc(g.nombre)}</td><td>${g.casos}</td><td>${g.fuera_marco}</td>
-      <td>${g.tope_fuera_marco != null ? `${(g.tope_fuera_marco * 100).toFixed(0)}%` : 'sin tope'}</td><td>${g.prioridad}</td><td class="td-muted mono">${esc(g.semilla)}</td>
-      <td>${ADMIN ? `<button class="btn btn-outline btn-sm" data-guia="${g.id}" data-activa="${g.activa}">${g.activa ? 'Desactivar' : 'Activar'}</button>` : g.activa ? 'sí' : 'no'}</td>
-      <td class="td-muted">${fechaHora(g.cargada_en)}</td></tr>`).join('') || '<tr><td colspan="8" class="empty-state">Sin guías cargadas.</td></tr>'}
-    </tbody></table></div></div></div>
+    `<div class="card"><div class="card-header">${fGuias.barra()}</div><div class="card-body tight"><div class="table-wrap"><table><thead><tr><th>Guía</th><th>Casos</th><th>Fuera de marco</th><th>Tope fuera de marco</th><th>Prioridad</th><th>Semilla</th><th>Activa</th><th>Cargada</th></tr></thead>
+    <tbody id="t-guias"></tbody></table></div></div></div>
     ${ADMIN ? `<div class="card mt"><div class="card-header"><span class="card-header-title">Cargar guía</span></div><div class="card-body">
       <div id="g-regla" class="mb"></div>
       <div class="form-row"><div class="form-group"><label>Nombre</label><input type="text" id="g-nombre" /></div>
@@ -202,7 +229,16 @@ async function muestra() {
       <div class="form-group"><label>Archivo CSV</label><input type="file" id="g-archivo" accept=".csv,text/csv" /></div>
       <button class="btn btn-orange" id="g-analizar">Siguiente: mapear columnas</button>
       <div id="g-mapeo" class="mt"></div><div id="g-res" class="mt"></div></div></div>` : ''}`;
-  $$('[data-guia]').forEach((b) => { b.onclick = async () => { await api('PATCH', `/api/guias/${b.dataset.guia}`, { activa: b.dataset.activa !== 'true' }); muestra(); }; });
+  function filasGuias() {
+    const vis = fGuias.aplicar(e.guias);
+    $('#t-guias').innerHTML = !e.guias.length ? '<tr><td colspan="8" class="empty-state">Sin guías cargadas.</td></tr>' : !vis.length ? fGuias.vacio(8)
+      : vis.map((/** @type {any} */ g) => `<tr><td class="td-strong">${esc(g.nombre)}</td><td>${g.casos}</td><td>${g.fuera_marco}</td>
+      <td>${g.tope_fuera_marco != null ? `${(g.tope_fuera_marco * 100).toFixed(0)}%` : 'sin tope'}</td><td>${g.prioridad}</td><td class="td-muted mono">${esc(g.semilla)}</td>
+      <td>${ADMIN ? `<button class="btn btn-outline btn-sm" data-guia="${g.id}" data-activa="${g.activa}">${g.activa ? 'Desactivar' : 'Activar'}</button>` : g.activa ? 'sí' : 'no'}</td>
+      <td class="td-muted">${fechaHora(g.cargada_en)}</td></tr>`).join('');
+    $$('[data-guia]').forEach((b) => { b.onclick = async () => { await api('PATCH', `/api/guias/${b.dataset.guia}`, { activa: b.dataset.activa !== 'true' }); muestra(); }; });
+  }
+  filasGuias();
   if (!ADMIN) return;
   // El formato del teléfono, antes de elegir el archivo. Sale de invoke.telefono_discable.
   const regla = await api('GET', '/api/regla-telefono');
@@ -377,41 +413,54 @@ function resumenCuentas(c) {
 
 async function propiedades() {
   const lista = await api('GET', '/api/propiedades');
+  const f = crearFiltro({ id: 'admin-propiedades', placeholder: 'Buscar por clave o etiqueta', buscarEn: (p) => [p.clave, p.etiqueta],
+    desplegables: [{ clave: 'tipo', etiqueta: 'Tipo', valor: (p) => p.tipo, opciones: /** @type {[string, string][]} */ (Object.entries(TIPO_PROP)) },
+      { clave: 'activa', etiqueta: 'Estado', valor: (p) => (p.activa ? 'si' : 'no'), opciones: [['si', 'activas'], ['no', 'desactivadas']] }],
+    alCambiar: () => filas() });
   $('#main').innerHTML = encabezado('Propiedades de guía', '', 'El vocabulario de los datos de la muestra, común a todos los estudios. Lo que el cuestionario o una cuota usen tiene que estar acá.') +
     `${ADMIN ? '' : '<div class="alert alert-info mb">Modo lectura: el catálogo lo administra el rol administrador.</div>'}
-    <div class="card"><div class="card-body tight"><div class="table-wrap"><table><thead><tr>${ADMIN ? '<th></th>' : ''}<th>Propiedad</th><th>Tipo</th><th>Categorías</th><th>Valores</th><th>Estado</th><th>Último cambio</th><th></th></tr></thead><tbody>
-    ${lista.map((/** @type {any} */ p, /** @type {number} */ i) => `<tr class="${p.activa ? '' : 'fila-inactiva'}">
-      ${ADMIN ? `<td class="nowrap"><button class="btn btn-ghost btn-sm" data-subir="${i}" ${i ? '' : 'disabled'} aria-label="Subir">↑</button><button class="btn btn-ghost btn-sm" data-bajar="${i}" ${i < lista.length - 1 ? '' : 'disabled'} aria-label="Bajar">↓</button></td>` : ''}
+    <div class="card"><div class="card-header">${f.barra()}</div><div class="card-body tight"><div class="table-wrap"><table><thead><tr>${ADMIN ? '<th></th>' : ''}<th>Propiedad</th><th>Tipo</th><th>Categorías</th><th>Valores</th><th>Estado</th><th>Último cambio</th><th></th></tr></thead>
+    <tbody id="t-propiedades"></tbody></table></div></div></div>`;
+  function filas() {
+    const vis = f.aplicar(lista);
+    // Con un filtro puesto no se reordena: subir o bajar movería contra una fila que no se ve.
+    const ordenar = ADMIN && !f.activo();
+    $('#t-propiedades').innerHTML = !lista.length ? `<tr><td colspan="8" class="empty-state">El catálogo está vacío.${ADMIN ? ' Creá la primera propiedad con «Nueva propiedad».' : ''}</td></tr>`
+      : !vis.length ? f.vacio(8) : vis.map((/** @type {any} */ p) => { const i = lista.indexOf(p); return `<tr class="${p.activa ? '' : 'fila-inactiva'}">
+      ${ADMIN ? `<td class="nowrap">${ordenar ? `<button class="btn btn-ghost btn-sm" data-subir="${i}" ${i ? '' : 'disabled'} aria-label="Subir">↑</button><button class="btn btn-ghost btn-sm" data-bajar="${i}" ${i < lista.length - 1 ? '' : 'disabled'} aria-label="Bajar">↓</button>` : ''}</td>` : ''}
       <td><span class="td-strong">${esc(p.etiqueta)}</span><div class="small"><span class="kbd" data-clave>${esc(p.clave)}</span></div>${p.descripcion ? `<div class="small muted">${esc(p.descripcion)}</div>` : ''}</td>
       <td>${TIPO_PROP[p.tipo]}</td>
       <td class="small">${p.tipo === 'categorica' ? p.categorias.map((/** @type {any} */ c) => `<span class="badge ${c.activa ? 'badge-user' : 'badge-off'}">${esc(c.etiqueta)}</span>`).join(' ') || '<span class="muted">ninguna</span>' : '—'}</td>
       <td>${p.valores}</td><td><span class="badge ${p.activa ? 'badge-on' : 'badge-off'}">${p.activa ? 'activa' : 'desactivada'}</span></td>
       <td class="td-muted small">${esc(p.modificada_por_nombre || p.creada_por)}<br><span class="nowrap">${fechaHora(p.modificada_en || p.creada_en)}</span>
         <br><a href="#" data-historial="${p.id}">Ver historial</a></td>
-      <td><button class="btn btn-outline btn-sm" data-ver="${p.id}">${ADMIN ? 'Editar' : 'Ver'}</button></td></tr>`).join('')
-      || `<tr><td colspan="8" class="empty-state">El catálogo está vacío.${ADMIN ? ' Creá la primera propiedad con «Nueva propiedad».' : ''}</td></tr>`}
-    </tbody></table></div></div></div>`;
+      <td><button class="btn btn-outline btn-sm" data-ver="${p.id}">${ADMIN ? 'Editar' : 'Ver'}</button></td></tr>`; }).join('');
+    enlazarFilas();
+  }
   if (ADMIN) {
     $('#ph-acciones').innerHTML = '<button class="btn btn-orange" id="nueva-prop">Nueva propiedad</button>';
     $('#nueva-prop').onclick = () => editarPropiedad(null);
-    const mover = async (/** @type {number} */ i, /** @type {number} */ j) => {
-      // Reordenar es reescribir el orden de toda la lista: queda consecutivo y sin empates.
-      const orden = lista.map((/** @type {any} */ p) => p.id);
-      [orden[i], orden[j]] = [orden[j], orden[i]];
-      try {
-        for (const [k, id] of orden.entries()) {
-          if (lista.find((/** @type {any} */ p) => p.id === id).orden !== k + 1) await api('PATCH', `/api/propiedades/${id}`, { orden: k + 1 });
-        }
-      } catch (err) { toast(/** @type {any} */ (err).message, 'err'); }
-      propiedades();
-    };
+  }
+  const mover = async (/** @type {number} */ i, /** @type {number} */ j) => {
+    // Reordenar es reescribir el orden de toda la lista: queda consecutivo y sin empates.
+    const orden = lista.map((/** @type {any} */ p) => p.id);
+    [orden[i], orden[j]] = [orden[j], orden[i]];
+    try {
+      for (const [k, id] of orden.entries()) {
+        if (lista.find((/** @type {any} */ p) => p.id === id).orden !== k + 1) await api('PATCH', `/api/propiedades/${id}`, { orden: k + 1 });
+      }
+    } catch (err) { toast(/** @type {any} */ (err).message, 'err'); }
+    propiedades();
+  };
+  function enlazarFilas() {
     $$('[data-subir]').forEach((b) => { b.onclick = () => mover(Number(b.dataset.subir), Number(b.dataset.subir) - 1); });
     $$('[data-bajar]').forEach((b) => { b.onclick = () => mover(Number(b.dataset.bajar), Number(b.dataset.bajar) + 1); });
+    $$('[data-ver]').forEach((b) => { b.onclick = () => editarPropiedad(lista.find((/** @type {any} */ p) => p.id === Number(b.dataset.ver))); });
+    $$('[data-historial]').forEach((b) => {
+      b.onclick = (/** @type {Event} */ ev) => { ev.preventDefault(); historialPropiedad(lista.find((/** @type {any} */ p) => p.id === Number(b.dataset.historial))); };
+    });
   }
-  $$('[data-ver]').forEach((b) => { b.onclick = () => editarPropiedad(lista.find((/** @type {any} */ p) => p.id === Number(b.dataset.ver))); });
-  $$('[data-historial]').forEach((b) => {
-    b.onclick = (/** @type {Event} */ ev) => { ev.preventDefault(); historialPropiedad(lista.find((/** @type {any} */ p) => p.id === Number(b.dataset.historial))); };
-  });
+  filas();
 }
 
 /** Alta o edición de una propiedad, con sus categorías. @param {any} p */
@@ -532,20 +581,28 @@ async function cuotas() {
   const [lista, ops] = await Promise.all([api('GET', `/api/estudios/${S.estudio.id}/cuotas`), operandosCuota()]);
   /** @param {any} q */
   const lectura = (q) => { const m = desdeArbol(q.condicion); return m ? leer(m, ops, { html: true }) : `<span class="mono small">${esc(JSON.stringify(q.condicion))}</span>`; };
+  const f = crearFiltro({ id: 'admin-cuotas', placeholder: 'Buscar cuota', buscarEn: (q) => [q.nombre],
+    desplegables: [{ clave: 'momento', etiqueta: 'Se controla', valor: (q) => q.momento, opciones: [['pool', 'antes de discar'], ['entrevista', 'en la entrevista']] }],
+    alCambiar: () => filas() });
   $('#main').innerHTML = encabezado('Cuotas', nombreEstudio(), 'Avance calculado sobre completas, incluidas las de origen fuera de marco (cuentan para cuota, no para la tasa de respuesta).') +
-    `<div class="card"><div class="card-body tight"><div class="table-wrap"><table id="tabla-cuotas"><thead><tr><th>Cuota</th><th>Condición</th><th>Se controla</th><th>Avance</th><th>Fuera de marco</th><th></th></tr></thead><tbody>
-    ${lista.map((/** @type {any} */ q) => {
+    `<div class="card"><div class="card-header">${f.barra()}</div><div class="card-body tight"><div class="table-wrap"><table id="tabla-cuotas"><thead><tr><th>Cuota</th><th>Condición</th><th>Se controla</th><th>Avance</th><th>Fuera de marco</th><th></th></tr></thead>
+    <tbody id="t-cuotas"></tbody></table></div></div></div>`;
+  function filas() {
+    const vis = f.aplicar(lista);
+    $('#t-cuotas').innerHTML = !lista.length ? '<tr><td colspan="6" class="empty-state">Sin cuotas.</td></tr>' : !vis.length ? f.vacio(6) : vis.map((/** @type {any} */ q) => {
       const pct = q.objetivo ? Math.min(100, (q.logradas / q.objetivo) * 100) : 0;
       return `<tr><td class="td-strong">${esc(q.nombre)}${q.activa ? '' : ' <span class="badge badge-user">inactiva</span>'}</td><td class="small">${lectura(q)}</td>
         <td class="small">${q.momento === 'pool' ? 'antes de discar' : 'en la entrevista'}</td>
         <td style="min-width:180px">${q.logradas} / ${q.objetivo ?? '—'}<div class="medidor ${pct >= 100 ? 'alto' : ''}"><div style="width:${pct}%"></div></div></td>
         <td>${q.logradas_fuera_marco}</td><td style="white-space:nowrap">${ADMIN ? `<button class="btn btn-outline btn-sm" data-editar="${q.cuota_id}">Editar</button>
           <button class="btn btn-outline btn-sm btn-del" data-borrar="${q.cuota_id}">Borrar</button>` : ''}</td></tr>`;
-    }).join('') || '<tr><td colspan="6" class="empty-state">Sin cuotas.</td></tr>'}</tbody></table></div></div></div>`;
+    }).join('');
+    $$('[data-borrar]').forEach((b) => { b.onclick = async () => { await api('DELETE', `/api/cuotas/${b.dataset.borrar}`); cuotas(); }; });
+    $$('[data-editar]').forEach((b) => { b.onclick = () => editarCuota(lista.find((/** @type {any} */ q) => String(q.cuota_id) === b.dataset.editar), ops); });
+  }
+  filas();
   if (!ADMIN) return;
   $('#ph-acciones').innerHTML = '<button class="btn btn-orange" id="nueva">Nueva cuota</button>';
-  $$('[data-borrar]').forEach((b) => { b.onclick = async () => { await api('DELETE', `/api/cuotas/${b.dataset.borrar}`); cuotas(); }; });
-  $$('[data-editar]').forEach((b) => { b.onclick = () => editarCuota(lista.find((/** @type {any} */ q) => String(q.cuota_id) === b.dataset.editar), ops); });
   $('#nueva').onclick = () => editarCuota(null, ops);
 }
 
@@ -619,6 +676,13 @@ async function reportes() {
     api('GET', `/api/estudios/${S.estudio.id}/reportes/fuera-de-marco`)]);
   const t = ficha.tasas;
   const g = ficha.conteos_por_grupo;
+  const fProd = crearFiltro({ id: 'admin-productividad', placeholder: 'Buscar encuestador', buscarEn: (p) => [p.nombre], alCambiar: () => filasProd() });
+  const filasProd = () => {
+    const vis = fProd.aplicar(prod);
+    $('#t-prod').innerHTML = !prod.length ? '<tr><td colspan="9" class="empty-state">Sin actividad en el período.</td></tr>' : !vis.length ? fProd.vacio(9)
+      : vis.map((/** @type {any} */ p) => `<tr><td class="td-strong">${esc(p.nombre)}</td><td>${p.horas_sesion}</td><td>${p.intentos}</td><td>${p.contactos}</td><td>${p.completas}</td>
+        <td class="td-strong">${p.completas_por_hora ?? '—'}</td><td>${esc(p.cooperacion.texto)}</td><td>${p.ocupacion != null ? (p.ocupacion * 100).toFixed(1) + '%' : '—'}</td><td>${p.fuera_marco_creados}</td></tr>`).join('');
+  };
   $('#rep').innerHTML = `${ficha.aviso_corte ? `<div class="alert alert-info">${esc(ficha.aviso_corte)}</div>` : ''}
     ${ficha.advertencia_comparabilidad ? `<div class="alert alert-warn">${esc(ficha.advertencia_comparabilidad)}</div>` : ''}
     <div class="stat-grid">
@@ -637,16 +701,15 @@ async function reportes() {
           ['NE', 'No elegibles'], ['UD', 'Elegibilidad desconocida'], ['EP', 'En proceso (fuera de las tasas)'], ['SC', 'Estado extendido sin clasificar']]
           .map(([k, n]) => `<tr><td><span class="kbd">${k}</span> ${n}</td><td class="right td-strong">${g[k] ?? 0}</td></tr>`).join('')}</tbody></table></div></div>
     </div>
-    <div class="card mt"><div class="card-header"><span class="card-header-title">Productividad · últimos 30 días</span></div><div class="card-body tight"><div class="table-wrap"><table>
-      <thead><tr><th>Encuestador</th><th>Horas de sesión</th><th>Intentos</th><th>Contactos</th><th>Completas</th><th>Completas/hora</th><th>Cooperación</th><th>Ocupación</th><th>Derivados creados</th></tr></thead><tbody>
-      ${prod.map((/** @type {any} */ p) => `<tr><td class="td-strong">${esc(p.nombre)}</td><td>${p.horas_sesion}</td><td>${p.intentos}</td><td>${p.contactos}</td><td>${p.completas}</td>
-        <td class="td-strong">${p.completas_por_hora ?? '—'}</td><td>${esc(p.cooperacion.texto)}</td><td>${p.ocupacion != null ? (p.ocupacion * 100).toFixed(1) + '%' : '—'}</td><td>${p.fuera_marco_creados}</td></tr>`).join('')
-        || '<tr><td colspan="9" class="empty-state">Sin actividad en el período.</td></tr>'}</tbody></table></div>
+    <div class="card mt"><div class="card-header"><span class="card-header-title">Productividad · últimos 30 días</span></div><div class="card-header">${fProd.barra()}</div><div class="card-body tight"><div class="table-wrap"><table>
+      <thead><tr><th>Encuestador</th><th>Horas de sesión</th><th>Intentos</th><th>Contactos</th><th>Completas</th><th>Completas/hora</th><th>Cooperación</th><th>Ocupación</th><th>Derivados creados</th></tr></thead>
+      <tbody id="t-prod"></tbody></table></div>
       <div class="card-body small muted">Los encuestadores se evalúan con cooperación y completas por hora juntas, nunca con la tasa de respuesta (documento de fórmulas).</div></div>
     <div class="card mt"><div class="card-header"><span class="card-header-title">Fuera de marco</span></div><div class="card-body tight"><table><tbody>
       ${fuera.por_origen.map((/** @type {any} */ o) => `<tr><td>${esc(o.origen)}</td><td>${o.casos} casos</td><td>${o.completas} completas</td></tr>`).join('')}
       ${fuera.alertas_por_estrato.filter((/** @type {any} */ a) => a.en_alerta).map((/** @type {any} */ a) => `<tr><td colspan="3"><span class="badge badge-err">Alerta</span> estrato ${esc(a.estrato || '—')}: ${(a.proporcion * 100).toFixed(1)}% de completas derivadas (umbral ${(a.umbral * 100).toFixed(0)}%)</td></tr>`).join('')}
     </tbody></table></div></div>`;
+  filasProd();
 }
 
 // ───────────────────────────── exportar ─────────────────────────────
@@ -668,15 +731,24 @@ async function exportar() {
 
 async function usuarios() {
   const lista = await api('GET', '/api/usuarios');
+  const f = crearFiltro({ id: 'admin-usuarios', placeholder: 'Buscar por nombre o correo', buscarEn: (u) => [u.nombre, u.email],
+    desplegables: [{ clave: 'rol', etiqueta: 'Rol', valor: (u) => u.roles,
+      opciones: [['encuestador', 'encuestador'], ['supervisor', 'supervisor'], ['administrador', 'administrador'], ['investigador', 'investigador']] }],
+    alCambiar: () => filas() });
   $('#main').innerHTML = encabezado('Usuarios', '', 'Firebase Auth autentica; los roles viven en INVOKE 2. Alta de encuestador: usuario, URL, auricular y prueba de audio automatizada.') +
-    `<div class="card"><div class="card-body tight"><div class="table-wrap"><table><thead><tr><th>Nombre</th><th>Correo</th><th>Roles</th><th>Estado</th><th></th></tr></thead><tbody>
-    ${lista.map((/** @type {any} */ u) => `<tr><td class="td-strong">${esc(u.nombre)}</td><td class="td-muted">${esc(u.email)}</td>
+    `<div class="card"><div class="card-header">${f.barra()}</div><div class="card-body tight"><div class="table-wrap"><table><thead><tr><th>Nombre</th><th>Correo</th><th>Roles</th><th>Estado</th><th></th></tr></thead>
+    <tbody id="t-usuarios"></tbody></table></div></div></div>`;
+  function filas() {
+    const vis = f.aplicar(lista);
+    $('#t-usuarios').innerHTML = !vis.length ? f.vacio(5) : vis.map((/** @type {any} */ u) => `<tr><td class="td-strong">${esc(u.nombre)}</td><td class="td-muted">${esc(u.email)}</td>
       <td>${u.roles.map((/** @type {string} */ r) => `<span class="badge ${r === 'administrador' ? 'badge-admin' : 'badge-user'}">${esc(r)}</span>`).join(' ')}</td>
       <td><span class="badge ${u.activo ? 'badge-on' : 'badge-off'}">${u.activo ? 'activo' : 'inactivo'}</span>${u.opus_habilitado ? ' <span class="badge badge-warn">Opus</span>' : ''}</td>
-      <td><button class="btn btn-outline btn-sm" data-u="${esc(u.uid)}">Editar</button></td></tr>`).join('')}</tbody></table></div></div></div>`;
+      <td><button class="btn btn-outline btn-sm" data-u="${esc(u.uid)}">Editar</button></td></tr>`).join('');
+    $$('[data-u]').forEach((b) => { b.onclick = () => editarUsuario(lista.find((/** @type {any} */ u) => u.uid === b.dataset.u)); });
+  }
+  filas();
   $('#ph-acciones').innerHTML = '<button class="btn btn-orange" id="nuevo">Nuevo usuario</button>';
   $('#nuevo').onclick = () => editarUsuario(null);
-  $$('[data-u]').forEach((b) => { b.onclick = () => editarUsuario(lista.find((/** @type {any} */ u) => u.uid === b.dataset.u)); });
 }
 
 /** @param {any} u */

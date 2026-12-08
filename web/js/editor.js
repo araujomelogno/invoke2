@@ -4,7 +4,8 @@
  * que ejecuta el puesto: no hay un formato intermedio. La vista previa corre
  * el motor real (motor.js), así que lo que se ve acá es lo que ve el encuestador.
  */
-import { $, $$, api, barraLateral, descargar, encabezado, esc, exigir, fechaHora, modal, salir, toast } from './comun.js';
+import { $, $$, api, barraLateral, crearFiltro, descargar, encabezado, esc, exigir, fechaHora, modal, salir, toast } from './comun.js';
+import { resaltar } from './filtro.js';
 import { Motor } from './motor.js';
 import { variables } from './expresiones.js';
 import { buscarPropiedades, buscarVariables, insertar, refGuia, refVariable, variablesDelCuestionario } from './referencias.js';
@@ -79,19 +80,52 @@ function pantallaPorId(pid) {
 function pintarEditor() {
   const d = S.def;
   $('#editor').innerHTML = `<div class="card"><div class="card-header"><span class="card-header-title">Estructura</span>
-      <button class="btn btn-outline btn-sm" id="mas-bloque">+ Bloque</button></div><div class="card-body arbol" id="arbol"></div></div>
+      <button class="btn btn-outline btn-sm" id="mas-bloque">+ Bloque</button></div>
+      <div class="card-body filtro-arbol">${filtroArbol().barra()}</div><div class="card-body arbol" id="arbol"></div></div>
     <div class="card"><div class="card-body" id="props"></div></div>
     <div class="card ed-preview"><div class="card-header"><span class="card-header-title">Vista previa</span><button class="btn btn-outline btn-sm" id="reiniciar">Reiniciar</button></div>
       <div class="card-body" id="previa"></div></div>`;
+  pintarArbol();
+  $('#mas-bloque').onclick = () => { S.def.bloques.push({ id: idLibre('B'), pantallas: [{ id: idLibre('S'), preguntas: [] }] }); pintarEditor(); };
+  $('#reiniciar').onclick = () => { S.previa = { respuestas: {}, pantalla: null }; pintarPrevia(); };
+  pintarPropiedades();
+  pintarPrevia();
+}
+
+/**
+ * C15: el filtro de la estructura. Busca en la variable y el texto de cada pregunta, pero no oculta
+ * la estructura: deja las pantallas que tienen alguna coincidencia, enteras y dentro de su bloque,
+ * con la coincidencia resaltada (las demás preguntas de esa pantalla quedan atenuadas).
+ */
+function filtroArbol() {
+  return S.fArbol ||= crearFiltro({ id: 'editor-estructura', placeholder: 'Buscar por variable o texto de la pregunta',
+    buscarEn: (/** @type {any} */ x) => [x.q.id, x.q.texto], alCambiar: () => pintarArbol() });
+}
+
+function pintarArbol() {
+  const d = S.def, f = filtroArbol(), buscado = f.estado.texto;
+  const todas = d.bloques.flatMap((/** @type {any} */ b) => b.pantallas.flatMap((/** @type {any} */ p) => p.preguntas.map((/** @type {any} */ q) => ({ q }))));
+  const halladas = new Set(f.aplicar(todas).map((x) => x.q));
+  const activo = f.activo();
+  const marca = (/** @type {unknown} */ t) => activo ? resaltar(String(t ?? ''), buscado, esc) : esc(t);
+  const bloques = d.bloques.map((/** @type {any} */ b, /** @type {number} */ bi) => ({ b, bi,
+    ps: b.pantallas.filter((/** @type {any} */ p) => !activo || p.preguntas.some((/** @type {any} */ q) => halladas.has(q))) }))
+    .filter((/** @type {any} */ x) => !activo || x.ps.length);
+  const pregunta = (/** @type {any} */ p, /** @type {any} */ q) => {
+    const fuera = activo && !halladas.has(q);
+    const texto = activo && !fuera && q.texto ? `<span class="preg-texto">${marca(q.texto)}</span>` : '';
+    return `<button class="item preg ${S.sel?.pregunta === q.id ? 'activo' : ''} ${fuera ? 'fuera' : ''}" data-pantalla="${esc(p.id)}" data-pregunta="${esc(q.id)}">${fuera ? esc(q.id) : marca(q.id)} · ${esc(q.tipo)}${texto}</button>`;
+  };
   $('#arbol').innerHTML = `<button class="item ${S.sel?.tipo === 'cuestionario' ? 'activo' : ''}" data-sel="cuestionario">📄 ${esc(d.nombre)}</button>` +
-    d.bloques.map((/** @type {any} */ b, bi) => `<div class="bloque"><div class="b-titulo"><span>Bloque ${esc(b.id)}${b.aleatorizar ? ' 🔀' : ''}</span>
+    (activo && !bloques.length ? f.vacio() : bloques.map(({ b, bi, ps }) => `<div class="bloque"><div class="b-titulo"><span>Bloque ${esc(b.id)}${b.aleatorizar ? ' 🔀' : ''}</span>
       <span><button class="btn btn-outline btn-sm" data-bloque="${bi}">⚙</button> <button class="btn btn-outline btn-sm" data-mas-pantalla="${bi}">+ Pantalla</button></span></div>
-      ${b.pantallas.map((/** @type {any} */ p) => `<button class="item ${S.sel?.pantalla === p.id && !S.sel?.pregunta ? 'activo' : ''}" data-pantalla="${esc(p.id)}">▸ ${esc(p.id)}${p.mostrar_si ? ' ⓘ' : ''}</button>
-        ${p.preguntas.map((/** @type {any} */ q) => `<button class="item preg ${S.sel?.pregunta === q.id ? 'activo' : ''}" data-pantalla="${esc(p.id)}" data-pregunta="${esc(q.id)}">${esc(q.id)} · ${esc(q.tipo)}</button>`).join('')}`).join('')}</div>`).join('');
-  $('[data-sel=cuestionario]').onclick = () => { S.sel = { tipo: 'cuestionario' }; pintarEditor(); };
-  $$('[data-pantalla]').forEach((b) => { b.onclick = () => { S.sel = { tipo: b.dataset.pregunta ? 'pregunta' : 'pantalla', pantalla: b.dataset.pantalla, pregunta: b.dataset.pregunta }; pintarEditor(); }; });
-  $$('[data-bloque]').forEach((b) => { b.onclick = () => { S.sel = { tipo: 'bloque', bloque: Number(b.dataset.bloque) }; pintarEditor(); }; });
-  $$('[data-mas-pantalla]').forEach((b) => {
+      ${ps.map((/** @type {any} */ p) => `<button class="item ${S.sel?.pantalla === p.id && !S.sel?.pregunta ? 'activo' : ''}" data-pantalla="${esc(p.id)}">▸ ${esc(p.id)}${p.mostrar_si ? ' ⓘ' : ''}</button>
+        ${p.preguntas.map((/** @type {any} */ q) => pregunta(p, q)).join('')}`).join('')}</div>`).join(''));
+  const arbol = $('#arbol');
+  $('[data-sel=cuestionario]', arbol).onclick = () => { S.sel = { tipo: 'cuestionario' }; pintarEditor(); };
+  $$('[data-pantalla]', arbol).forEach((b) => { b.onclick = () => { S.sel = { tipo: b.dataset.pregunta ? 'pregunta' : 'pantalla', pantalla: b.dataset.pantalla, pregunta: b.dataset.pregunta }; pintarEditor(); }; });
+  $$('[data-bloque]', arbol).forEach((b) => { b.onclick = () => { S.sel = { tipo: 'bloque', bloque: Number(b.dataset.bloque) }; pintarEditor(); }; });
+  $$('[data-mas-pantalla]', arbol).forEach((b) => {
     b.onclick = () => {
       const id = idLibre('S');
       S.def.bloques[Number(b.dataset.masPantalla)].pantallas.push({ id, preguntas: [] });
@@ -99,10 +133,6 @@ function pintarEditor() {
       pintarEditor();
     };
   });
-  $('#mas-bloque').onclick = () => { S.def.bloques.push({ id: idLibre('B'), pantallas: [{ id: idLibre('S'), preguntas: [] }] }); pintarEditor(); };
-  $('#reiniciar').onclick = () => { S.previa = { respuestas: {}, pantalla: null }; pintarPrevia(); };
-  pintarPropiedades();
-  pintarPrevia();
 }
 
 /** @param {string} prefijo */

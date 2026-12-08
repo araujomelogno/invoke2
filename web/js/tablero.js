@@ -9,12 +9,12 @@
  * Un rol sin ninguna vista (el encuestador) ve un 403 explícito, no una pantalla vacía
  * ni una redirección: el hosting es estático, así que el 403 lo pinta la página.
  */
-import { $, $$, api, barraLateral, descargar, encabezado, ErrorApi, esc, fechaHora, iniciarSesion, pantallaDe, salir, toast } from './comun.js';
+import { $, $$, api, barraLateral, crearFiltro, descargar, encabezado, ErrorApi, esc, fechaHora, iniciarSesion, pantallaDe, salir, toast } from './comun.js';
 import { completasContraObjetivo, barrasTasa, escalonesN, grillaAbandono } from './graficos.js';
 import { PERIODOS, conFormato, consultaPeriodo, hoyEn, nombreExcel, vistasPara } from './tablero-vistas.js';
 
 /** @type {any} */
-const S = { yo: null, vistas: [], vista: null, estudios: [], estudio: null, periodo: 'operativo', fechas: {}, datos: null, ruta: null };
+const S = { yo: null, vistas: [], vista: null, estudios: [], estudio: null, periodo: 'operativo', fechas: {}, datos: null, ruta: null, despues: null };
 
 const FRANJA_FUERA = 'fuera_de_franja';
 
@@ -93,7 +93,9 @@ async function cargar() {
     S.datos = d;
     S.ruta = ruta;
     if (b) b.disabled = false;
+    S.despues = null;
     c.innerHTML = ({ operativo: vOperativo, sala: vSala, muestra: vMuestra, resumen: vResumen })[S.vista](d);
+    S.despues?.(); // los listados con filtro (C15) se pintan cuando su tarjeta ya está en la página
   } catch (e) {
     if (e instanceof ErrorApi && e.estado === 403) { prohibido(e.message); return; }
     c.innerHTML = `<div class="alert alert-error">⚠️ ${esc(/** @type {Error} */ (e).message)}</div>`;
@@ -129,7 +131,24 @@ const tarjeta = (titulo, cuerpo, derecha = '', tight = false) =>
   `<div class="card mb"><div class="card-header"><span class="card-header-title">${esc(titulo)}</span>${derecha ? `<span class="small muted">${derecha}</span>` : ''}</div>` +
   `<div class="card-body ${tight ? 'tight' : ''}">${cuerpo}</div></div>`;
 
-/** @param {string[]} cab @param {string[][]} filas */
+/**
+ * C15: una tarjeta con un listado filtrable. La barra se pinta una vez; el cuerpo, cada vez que
+ * cambia el filtro. La exportación a Excel baja la vista entera, sin filtrar.
+ * @param {string} titulo @param {any} f el filtro (crearFiltro) @param {any[]} items
+ * @param {string[]} cab @param {(x: any) => (string | number)[]} fila @param {string} [derecha]
+ */
+function tarjetaFiltrada(titulo, f, items, cab, fila, derecha = '') {
+  const id = `t-${f.id}`;
+  f.alCambiarCuerpo = () => {
+    const vis = f.aplicar(items);
+    $(`#${id}`).innerHTML = !items.length ? '<div class="empty-state">Sin datos.</div>' : !vis.length ? f.vacio() : tabla(cab, vis.map(fila));
+  };
+  S.despues = f.alCambiarCuerpo;
+  return `<div class="card mb"><div class="card-header"><span class="card-header-title">${esc(titulo)}</span>${derecha ? `<span class="small muted">${derecha}</span>` : ''}</div>` +
+    `<div class="card-header">${f.barra()}</div><div class="card-body tight" id="${id}"></div></div>`;
+}
+
+/** @param {string[]} cab @param {(string|number)[][]} filas */
 const tabla = (cab, filas) => filas.length
   ? `<div class="table-wrap"><table><thead><tr>${cab.map((h) => `<th>${h}</th>`).join('')}</tr></thead>` +
     `<tbody>${filas.map((f) => `<tr>${f.map((x) => `<td>${x}</td>`).join('')}</tr>`).join('')}</tbody></table></div>`
@@ -202,11 +221,12 @@ function vOperativo(d) {
 function vSala(d) {
   const num = (/** @type {any} */ v, n = 1) => (v == null ? '—' : esc(Number(v).toFixed(n).replace('.', ',')));
   let h = `<p class="small muted mb">Período ${periodoTexto(d.periodo)}</p>`;
-  h += tarjeta('Productividad por encuestador', tabla(
+  const fSala = crearFiltro({ id: 'tablero-sala', placeholder: 'Buscar encuestador', buscarEn: (f) => [f.nombre], alCambiar: () => fSala.alCambiarCuerpo() });
+  h += tarjetaFiltrada('Productividad por encuestador', fSala, d.productividad,
     ['Encuestador', 'Horas de sesión', 'Ocupación', 'Intentos', 'Contactos', 'Completas', 'Cooperación', 'Completas por hora'],
-    d.productividad.map((/** @type {any} */ f) => [`<span class="td-strong">${esc(f.nombre)}</span>`, num(f.horas_sesion), f.ocupacion == null ? '—' : `${num(f.ocupacion * 100, 0)} %`,
-      f.intentos, f.contactos, f.completas, tasa(f.cooperacion), esc(f.completas_por_hora_texto)])),
-  'cooperación y completas por hora van juntas: una sin la otra engaña', true);
+    (f) => [`<span class="td-strong">${esc(f.nombre)}</span>`, num(f.horas_sesion), f.ocupacion == null ? '—' : `${num(f.ocupacion * 100, 0)} %`,
+      f.intentos, f.contactos, f.completas, tasa(f.cooperacion), esc(f.completas_por_hora_texto)],
+    'cooperación y completas por hora van juntas: una sin la otra engaña');
 
   const q = d.calidad;
   h += tarjeta('Calidad de audio', tabla(['Encuestador', 'Muestras', 'Red degradada', 'Por TURN', 'En Opus (transcodifica)'],
@@ -268,12 +288,16 @@ function vMuestra(d) {
 
 /** @param {any[]} filas */
 function vResumen(filas) {
-  return tarjeta('Operativos abiertos', tabla(
+  const estados = [...new Set(filas.map((f) => String(f.estado)))].sort();
+  const fRes = crearFiltro({ id: 'tablero-resumen', placeholder: 'Buscar estudio', buscarEn: (f) => [f.codigo, f.nombre],
+    desplegables: [{ clave: 'estado', etiqueta: 'Estado', valor: (f) => f.estado, opciones: estados.map((e) => /** @type {[string, string]} */ ([e, e])) }],
+    alCambiar: () => fRes.alCambiarCuerpo() });
+  return tarjetaFiltrada('Operativos abiertos', fRes, filas,
     ['Estudio', 'Estado', 'Días de campo', 'Completas', 'Avance', 'Tasa de respuesta', 'Abandono real', 'Fecha estimada'],
-    filas.map((f) => [`<span class="td-strong">${esc(f.codigo)}</span> · ${esc(f.nombre)}`, esc(f.estado), f.dias_campo,
+    (f) => [`<span class="td-strong">${esc(f.codigo)}</span> · ${esc(f.nombre)}`, esc(f.estado), f.dias_campo,
       `${f.completas}${f.objetivo ? ` / ${f.objetivo}` : ''}`, tasa(f.avance), tasa(f.tasa_respuesta), tasa(f.abandono_real),
-      f.fecha_estimada ? esc(f.fecha_estimada) : esc({ alcanzado: 'alcanzado', sin_objetivo: 'sin objetivo', sin_ritmo: 'sin ritmo aún' }[/** @type {'alcanzado'} */ (f.proyeccion)] || '—')])),
-  'cada estudio tiene su marco: las tasas no se comparan entre filas', true);
+      f.fecha_estimada ? esc(f.fecha_estimada) : esc({ alcanzado: 'alcanzado', sin_objetivo: 'sin objetivo', sin_ritmo: 'sin ritmo aún' }[/** @type {'alcanzado'} */ (f.proyeccion)] || '—')],
+    'cada estudio tiene su marco: las tasas no se comparan entre filas');
 }
 
 // ───────────────────────────── arranque ─────────────────────────────

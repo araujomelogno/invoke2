@@ -21,6 +21,15 @@ Una persona puede tener varios roles. En ese caso, la barra lateral muestra acce
 
 **Opus por encuestador.** En **Administración → Usuarios** se puede marcar «Habilitar Opus en su puesto». Por defecto ningún puesto lo tiene: hablan G.711 y el servidor solo puentea el audio. Opus es para una conexión doméstica que lo justifique, porque obliga al servidor a transcodificar. Toma efecto en el próximo inicio de turno.
 
+**Filtrar un listado.** Arriba de cada listado que crece con el uso (estudios, encuestadores, guías, cuotas, usuarios, propiedades de guía, puestos de la sala, parciales, revisión de AMD, casos fuera de marco, teléfonos no discables, productividad, el resumen y la sala del tablero, la estructura del cuestionario y la lista de estudios del puesto) hay una caja de búsqueda y, donde sirve, uno o dos desplegables (estado, modo, rol, tipo…). Funciona igual en todas las pantallas:
+
+- Busca mientras escribís, sin distinguir mayúsculas ni tildes: «nunez» encuentra «Núñez» y «montevideo» encuentra «Montevideo». Con varias palabras, tienen que aparecer todas.
+- A la derecha, la cuenta de lo que se ve: «12 de 48».
+- Si nada coincide, lo dice y ofrece **Limpiar filtro**. Una lista vacía sin ese aviso significa que de verdad no hay nada.
+- El filtro se conserva mientras la página esté abierta, aunque cambies de sección y vuelvas. Al recargar la página se limpia.
+
+![Un filtro sin resultados ofrece limpiarlo](img/filtro-sin-resultados.jpg)
+
 **Olvidé la contraseña.** Escribí tu correo en el ingreso y tocá «Olvidé mi contraseña»: llega un enlace para crear una nueva. Si tu cuenta existe pero no está habilitada en INVOKE 2, pedí el alta a la coordinación.
 
 ## Encuestador
@@ -35,7 +44,7 @@ Cero instalación: alcanza con el navegador, un auricular USB con micrófono y u
 
 Para empezar:
 
-1. Al entrar ves los estudios activos en los que estás asignado. Tocá el del día.
+1. Al entrar ves los estudios activos en los que estás asignado. Tocá el del día. Si tenés muchos, escribí parte del código, del nombre o del cliente en la caja de búsqueda.
 2. **Escuchar tono**: confirmá que lo oís por el auricular.
 3. **Probar micrófono**: decí tu nombre en voz normal. Si aparece «No se oyó tu voz», subí el volumen del micrófono en el sistema y repetí.
 4. **Empezar el turno**: el puesto conecta el audio. En la barra superior tiene que aparecer **Audio OK**.
@@ -150,6 +159,10 @@ Con la sala 100% remota, esta consola es el único mecanismo de control. Se actu
 
 ![Sala en vivo: una tarjeta por puesto](img/sala.jpg)
 
+**Buscar un puesto.** Arriba de las tarjetas podés escribir el nombre del encuestador o elegir un estado (por ejemplo, solo los que están clasificando). La sala se sigue actualizando sola y el filtro **sigue aplicado** en cada actualización: no hace falta volver a escribirlo. La cuenta «1 de 3» dice cuántos puestos del estudio quedan a la vista.
+
+![La sala filtrada por encuestador](img/sala-filtro.jpg)
+
 | Color del borde | Estado |
 | --- | --- |
 | Verde | Disponible, esperando caso o llamada |
@@ -199,11 +212,13 @@ En los estudios con sobre-discado, arriba de los puestos aparecen los indicadore
 
 **Promover una parcial.** En **Parciales** están las entrevistas interrumpidas. Una parcial nunca cuenta sola como completa: solo vos podés promoverla, con un motivo, y queda registrado quién lo hizo y cuándo.
 
-**Revisión del detector de contestador (AMD).** El detector a veces confunde a una persona con un contestador y le corta la llamada: es un abandono que no se ve. En **Revisión de AMD** se listan llamadas grabadas que el detector marcó como máquina. Tocá **Escuchar** (la grabación se abre en la consola) y, si era una persona, tocá **Era una persona**. La tasa de error se recalcula y entra en el abandono real. Conviene hacerlo todas las semanas, no una sola vez.
+**Revisión del detector de contestador (AMD).** El detector a veces confunde a una persona con un contestador y le corta la llamada: es un abandono que no se ve. En **Revisión de AMD** se listan llamadas grabadas que el detector marcó como máquina, con el identificador del caso (se puede buscar por él o por el número, y elegir solo las pendientes o solo las que ya marcaste como persona). Tocá **Escuchar** (la grabación se abre en la consola) y, si era una persona, tocá **Era una persona**. La tasa de error se recalcula y entra en el abandono real. Conviene hacerlo todas las semanas, no una sola vez.
 
 **Casos fuera de marco por encuestador.** Muestra cuántos casos derivados creó cada encuestador y cuántos terminaron en completa, y marca a quien se desvía mucho del resto de la sala. No implica mala fe: es el control normal sobre un procedimiento que crea casos.
 
 **Revisión prioritaria de grabaciones.** En la misma pantalla están las completas de origen fuera de marco, con su grabación: se escuchan antes que el resto.
+
+Las listas de esta sección tienen el mismo filtro: en **Parciales** y en la revisión prioritaria se busca por encuestador o por identificador del caso; en **Casos fuera de marco**, por encuestador; en **Teléfonos no discables**, por caso, número o quien lo reportó.
 
 **Teléfonos no discables.** Cuando un encuestador devuelve un caso porque el número no se puede discar, el caso aparece en **Teléfonos no discables** con el número, quién lo reportó y su comentario. No es un intento y no entra en ninguna tasa. El caso vuelve a salir solo a las 4 horas, así que conviene resolverlo antes: con **Agregar teléfono** cargás el número correcto (el viejo queda en la muestra, pero el discado ya no lo elige) o con **Cerrar caso** le aplicás un estado extendido, con motivo. En los dos casos sale de la lista.
 
@@ -229,7 +244,7 @@ El tablero no es en vivo: cada vez que cambiás el estudio o el período lee lo 
 2. **Parámetros**: completá el objetivo de completas, los topes de intentos, los reintentos y las franjas.
 3. **Muestra**: cargá la guía.
 4. El investigador publica el **cuestionario** en el editor.
-5. **Encuestadores asignados**: marcá quiénes trabajan en el estudio.
+5. **Encuestadores asignados**: marcá quiénes trabajan en el estudio. Con muchos encuestadores, buscá por nombre o elegí **Asignación: asignados** para ver solo los tildados (cuenta lo que está tildado en pantalla, aunque todavía no guardaste).
 6. **Activar**. Un estudio sin cuestionario publicado no se puede activar. Al activarse, quedan fijas las versiones del diccionario y de las fórmulas con las que se va a reportar.
    Si el cuestionario usa `{guia.ciudad}` y ninguna guía del estudio carga esa propiedad, la activación lo avisa: el speech la mostraría vacía. No la bloquea, porque puede ser una guía que todavía no se cargó.
 
@@ -386,6 +401,10 @@ El editor produce el mismo documento que ejecuta el puesto. La vista previa usa 
 
 **Estructura.**
 
+**Buscar en la estructura.** Arriba del árbol hay una caja de búsqueda por variable o por texto de la pregunta. No esconde el contexto: quedan las pantallas que tienen alguna coincidencia, enteras y dentro de su bloque, con lo que coincide resaltado y debajo el texto de la pregunta; las demás preguntas de esas pantallas se ven atenuadas. La cuenta dice cuántas preguntas coinciden del total. Elegir una pregunta no borra la búsqueda.
+
+![La estructura filtrada por «edad»](img/editor-filtro.jpg)
+
 - **Bloques**: agrupan pantallas. Un bloque con **Aleatorizar** baraja el orden de sus pantallas.
 - **Pantallas**: un speech y una o más preguntas. Pueden tener reglas de **flujo** (ir a otra pantalla o terminar con una disposición) y **validaciones** que cruzan respuestas.
 - **Preguntas**: simple, múltiple, grilla, texto, número, código, fecha, hora y fórmula. Las opciones pueden ser «otro» (pide especificar), «exclusiva» (como Ns/Nc en una múltiple) o «fija» (no se baraja).
@@ -517,5 +536,7 @@ Grupos: C completas · I interrumpidas no promovidas · R rechazos · NC elegibl
 **¿Por qué se cerró mi sesión?** Arriba de la lista de estudios está el motivo: se perdió la conexión (90 segundos sin señal del puesto), no hubo actividad durante 20 minutos, o la cerró la supervisión. Ver «Cuándo se cierra la sesión sin que toques "Salir"».
 
 **¿Por qué «Clasificar» está apagado?** Porque todavía no llamaste. Un intento sin llamada no existe: si se pudiera clasificar, no quedaría registrado en ningún reporte y el caso te volvería enseguida. Llamá, o si el número no sirve, tocá **Devolver a la cola** → **El teléfono no se puede discar**.
+
+**No encuentro un estudio, un puesto o un usuario que sé que está.** Mirá la cuenta del filtro: si dice «3 de 40», hay un filtro puesto (texto o desplegable). Tocá **Limpiar filtro** o recargá la página.
 
 **¿Por qué no puedo entrar a otro estudio?** Porque te quedó una llamada sin clasificar en el estudio anterior. Volvé a ese estudio, clasificá el intento y después cambiá. Así ningún caso queda colgado entre dos estudios.

@@ -6,6 +6,7 @@
  */
 
 import { crearLatido, INTERVALO_MS as LATIDO_MS } from './latido.js';
+import { aplicarFiltro, filtroActivo, textoCuenta } from './filtro.js';
 
 const CFG = /** @type {any} */ (window).INVOKE_CONFIG || {};
 const FB_VER = '10.12.2';
@@ -235,6 +236,104 @@ export function conectarSala(hola, alMensaje, alEstado, opciones = {}) {
     latir: (si) => { latiendo = si; if (si) latido.latir(); },
   };
 }
+
+// ───────────────────────────── filtro de listados (C15) ─────────────────────────────
+
+/** @type {Map<string, {texto: string, sel: Record<string, string>}>} Vive mientras la página está abierta. */
+const ESTADOS_FILTRO = new Map();
+/** @type {Map<string, any>} El filtro vigente de cada listado (el último que se pintó). */
+const FILTROS = new Map();
+
+/**
+ * C15: el filtro de todos los listados. Una caja que busca en las columnas que el listado declara
+ * (sin mayúsculas ni tildes, mientras se escribe), hasta dos desplegables para los campos con valores
+ * cerrados, la cuenta «12 de 48», y el aviso con «Limpiar filtro» cuando no queda nada. El filtro se
+ * conserva mientras la página está abierta (también entre vistas y en cada actualización de la sala);
+ * al recargar se limpia.
+ *
+ * Uso: `const f = crearFiltro({...})`; la barra (`f.barra()`) se pinta una vez, arriba del listado, y
+ * cada vez que se pinta el listado se pasa por `f.aplicar(items)`. Si no queda nada, `f.vacio()`.
+ * `alCambiar` vuelve a pintar el listado (no la barra, para no perder el foco).
+ *
+ * @param {{
+ *   id: string,
+ *   buscarEn: (x: any) => unknown[],
+ *   placeholder?: string,
+ *   desplegables?: { clave: string, etiqueta: string, valor: (x: any) => unknown, opciones: [string, string][] }[],
+ *   alCambiar: () => void,
+ * }} def
+ */
+export function crearFiltro(def) {
+  const estado = ESTADOS_FILTRO.get(def.id) || { texto: '', sel: {} };
+  ESTADOS_FILTRO.set(def.id, estado);
+  let total = 0, visibles = 0;
+  const pintarCuenta = () => {
+    const c = $(`[data-filtro="${def.id}"] .filtro-cuenta`);
+    if (c) c.textContent = textoCuenta(visibles, total);
+  };
+  const f = {
+    id: def.id,
+    estado,
+    /** La barra: se pinta una vez arriba del listado. */
+    barra() {
+      const sel = (def.desplegables || []).map((d) => `<select class="fselect filtro-sel" data-filtro-sel="${esc(def.id)}" data-clave="${esc(d.clave)}" aria-label="${esc(d.etiqueta)}">
+        <option value="">${esc(d.etiqueta)}: todos</option>${d.opciones.map(([v, t]) =>
+          `<option value="${esc(v)}" ${estado.sel[d.clave] === v ? 'selected' : ''}>${esc(t)}</option>`).join('')}</select>`).join('');
+      return `<div class="filtro" data-filtro="${esc(def.id)}">
+        <input class="finput filtro-texto" type="search" data-filtro-texto="${esc(def.id)}" value="${esc(estado.texto)}"
+          placeholder="${esc(def.placeholder || 'Buscar…')}" aria-label="${esc(def.placeholder || 'Buscar')}" autocomplete="off">
+        ${sel}<span class="filtro-cuenta" aria-live="polite">${textoCuenta(visibles, total)}</span></div>`;
+    },
+    /** @template T @param {T[]} items @returns {T[]} */
+    aplicar(items) {
+      const r = aplicarFiltro(items, def, estado);
+      total = items.length; visibles = r.length;
+      pintarCuenta();
+      return r;
+    },
+    activo: () => filtroActivo(estado),
+    /** Vuelve a aplicar el filtro guardado (lo mismo que tocar la barra). */
+    refrescar: () => def.alCambiar(),
+    /** Lo que se muestra cuando el filtro no deja nada. @param {number} [columnas] para ir dentro de un tbody */
+    vacio(columnas) {
+      const h = `<div class="empty-state filtro-vacio"><span class="ei">🔍</span>Ningún resultado con este filtro.
+        <button class="btn btn-outline btn-sm" data-limpiar-filtro="${esc(def.id)}">Limpiar filtro</button></div>`;
+      return columnas ? `<tr><td colspan="${columnas}">${h}</td></tr>` : h;
+    },
+    limpiar() {
+      estado.texto = ''; estado.sel = {};
+      $$(`[data-filtro="${def.id}"] input, [data-filtro="${def.id}"] select`).forEach((/** @type {any} */ e) => { e.value = ''; });
+      def.alCambiar();
+    },
+    /** P2: lo mismo, para pasárselo a la API cuando un listado deje de cargarse entero. */
+    consulta: () => ({ q: estado.texto, ...estado.sel }),
+  };
+  FILTROS.set(def.id, { ...f, __alCambiar: def.alCambiar });
+  return f;
+}
+
+// Un solo juego de escuchas para todos los filtros: los listados se vuelven a pintar y no hay que
+// enlazar nada en cada uno.
+document.addEventListener('input', (e) => {
+  const t = /** @type {any} */ (e.target);
+  const id = t?.dataset?.filtroTexto;
+  if (!id || !FILTROS.has(id)) return;
+  const f = FILTROS.get(id);
+  f.estado.texto = t.value;
+  f.__alCambiar();
+});
+document.addEventListener('change', (e) => {
+  const t = /** @type {any} */ (e.target);
+  const id = t?.dataset?.filtroSel;
+  if (!id || !FILTROS.has(id)) return;
+  const f = FILTROS.get(id);
+  f.estado.sel[t.dataset.clave] = t.value;
+  f.__alCambiar();
+});
+document.addEventListener('click', (e) => {
+  const b = /** @type {any} */ (e.target)?.closest?.('[data-limpiar-filtro]');
+  if (b && FILTROS.has(b.dataset.limpiarFiltro)) FILTROS.get(b.dataset.limpiarFiltro).limpiar();
+});
 
 /** Barra lateral oscura con logo, secciones y usuario. */
 /** @param {any} yo @param {{id: string, icono: string, texto: string, seccion?: string}[]} items @param {string} activo */

@@ -152,9 +152,10 @@ def parciales(cur, estudio_id: int) -> list[dict]:
 def revision_amd(cur, estudio_id: int, limite: int = 50) -> list[dict]:
     """Muestra de llamadas clasificadas como máquina (31) con grabación, para escuchar."""
     return db.todos(cur, """
-        SELECT l.llamada_id, l.caso_id, l.numero, l.originada_en, l.grabacion, l.reclasificada,
+        SELECT l.llamada_id, l.caso_id, c.identificador, l.numero, l.originada_en, l.grabacion, l.reclasificada,
                b.uri IS NOT NULL AS en_bucket
         FROM invoke.llamada l LEFT JOIN invoke.grabacion_en_bucket b ON b.llamada_id = l.llamada_id
+        LEFT JOIN invoke.caso c ON c.id = l.caso_id
         WHERE l.estudio_id = %s AND l.disp_tel_original = 31 AND l.grabacion IS NOT NULL
         ORDER BY l.reclasificada, random() LIMIT %s""", (estudio_id, limite))
 

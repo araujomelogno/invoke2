@@ -9,7 +9,7 @@
  *   preview  pide el caso y el sistema disca
  *   power / predictivo   el caso llega por la sala cuando alguien atiende
  */
-import { $, $$, api, conectarSala, duracion, esc, exigir, fechaHora, hora, modal, salir, toast } from './comun.js';
+import { $, $$, api, conectarSala, crearFiltro, duracion, esc, exigir, fechaHora, hora, modal, salir, toast } from './comun.js';
 import { Motor, COMPLETA, FUERA_DE_CUOTA } from './motor.js';
 import { vigilar } from './calidad.js';
 import { NO_ATENDIO, NO_DISCABLE, SIN_LLAMADA, cuerpoSalteo, puedeClasificar, textoCierre, tipoDeCierre } from './estacion-reglas.js';
@@ -42,17 +42,27 @@ async function elegirEstudio() {
       <div class="greet">Hola, ${esc(S.yo.nombre.split(' ')[0])}</div>
       <div class="today-date">¿En qué estudio trabajás hoy?</div>
       <p class="ficha-note">Antes de empezar se hace una prueba de audio de unos segundos.</p>
-      <div class="mt" id="lista-estudios"></div>
+      <div class="mt" id="barra-estudios"></div><div class="mt" id="lista-estudios"></div>
     </div></div>`;
   const lista = $('#lista-estudios');
   if (!estudios.length) {
     lista.innerHTML = '<div class="empty-state"><span class="ei">📭</span>No tenés estudios activos asignados. Avisale a la coordinación.</div>';
     return;
   }
-  lista.innerHTML = estudios.map((/** @type {any} */ e) => `<button class="opcion-grande" data-id="${e.id}">
+  // C15: la lista crece con cada estudio al que lo asignan; la coordinación no siempre lo saca.
+  const modos = [...new Set(estudios.map((/** @type {any} */ e) => String(e.modo_discado)))];
+  const f = crearFiltro({ id: 'puesto-estudios', placeholder: 'Buscar por código, nombre o cliente', buscarEn: (e) => [e.codigo, e.nombre, e.cliente],
+    desplegables: modos.length > 1 ? [{ clave: 'modo', etiqueta: 'Modo', valor: (e) => e.modo_discado, opciones: modos.map((m) => /** @type {[string, string]} */ ([m, m])) }] : [],
+    alCambiar: () => opciones() });
+  $('#barra-estudios').innerHTML = f.barra();
+  const opciones = () => {
+    const vis = f.aplicar(estudios);
+    lista.innerHTML = !vis.length ? f.vacio() : vis.map((/** @type {any} */ e) => `<button class="opcion-grande" data-id="${e.id}">
       <b>${esc(e.nombre)} <span class="badge badge-modo" style="margin-left:.4rem">${esc(e.modo_discado)}</span></b>
       <span>${esc(e.codigo)}${e.cliente ? ' · ' + esc(e.cliente) : ''}</span></button>`).join('');
-  $$('[data-id]', lista).forEach((b) => { b.onclick = () => pruebaAudio(Number(b.dataset.id)); });
+    $$('[data-id]', lista).forEach((b) => { b.onclick = () => pruebaAudio(Number(b.dataset.id)); });
+  };
+  opciones();
 }
 
 /** @param {number} estudioId */
