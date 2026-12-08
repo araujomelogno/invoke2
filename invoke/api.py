@@ -9,9 +9,10 @@ import logging
 
 from . import db
 from .auth import autenticar
+from .config import config
 from .enrutador import Enrutador, ErrorHttp, Peticion, Respuesta
 from .servicios import (cuestionarios, cuotas, estacion, estudios, exportacion, grabaciones, muestra, reportes,
-                        supervision, tablero, usuarios)
+                        supervision, tablero, tablero_excel, usuarios)
 
 log = logging.getLogger("invoke.api")
 
@@ -207,29 +208,54 @@ def exportar(p):
 
 # ───────────────────────────── tablero de operativos ─────────────────────────────
 # Cada vista abre para los roles de su audiencia. El encuestador no entra a ninguna.
+# Con ?formato=xlsx, la misma vista baja como libro de Excel (mismos roles, mismos números).
+
+def _tablero_formato(p) -> bool:
+    formato = p.query.get("formato", "json")
+    if formato not in ("json", "xlsx"):
+        raise ErrorHttp(400, "formato: json o xlsx")
+    return formato == "xlsx"
+
+
+def _xlsx(contenido_y_nombre) -> Respuesta:
+    contenido, nombre = contenido_y_nombre
+    return Respuesta(200, contenido, tablero_excel.TIPO_XLSX, {"Content-Disposition": f'attachment; filename="{nombre}"'})
+
+
+def _ahora(cur):
+    return db.uno(cur, "SELECT clock_timestamp() AS t")["t"]
+
 
 @app.ruta("GET", "/api/estudios/{id}/tablero/operativo", *ADMIN)
 def tab_operativo(p):
+    excel = _tablero_formato(p)
     with db.transaccion() as cur:
-        return tablero.operativo(cur, p.entero("id"), p.query.get("desde"), p.query.get("hasta"))
+        d = tablero.operativo(cur, p.entero("id"), p.query.get("desde"), p.query.get("hasta"))
+        return _xlsx(tablero_excel.operativo(d, _ahora(cur))) if excel else d
 
 
 @app.ruta("GET", "/api/estudios/{id}/tablero/sala", *SUPERV)
 def tab_sala(p):
+    excel = _tablero_formato(p)
     with db.transaccion() as cur:
-        return tablero.sala(cur, p.entero("id"), p.query.get("desde"), p.query.get("hasta"))
+        d = tablero.sala(cur, p.entero("id"), p.query.get("desde"), p.query.get("hasta"))
+        return _xlsx(tablero_excel.sala(d, _ahora(cur))) if excel else d
 
 
 @app.ruta("GET", "/api/estudios/{id}/tablero/muestra", *INVEST)
 def tab_muestra(p):
+    excel = _tablero_formato(p)
     with db.transaccion() as cur:
-        return tablero.muestra(cur, p.entero("id"))
+        d = tablero.muestra(cur, p.entero("id"))
+        return _xlsx(tablero_excel.muestra(d)) if excel else d
 
 
 @app.ruta("GET", "/api/tablero/resumen", *ADMIN)
 def tab_resumen(p):
+    excel = _tablero_formato(p)
     with db.transaccion() as cur:
-        return tablero.resumen(cur)
+        filas = tablero.resumen(cur)
+        return _xlsx(tablero_excel.resumen(filas, _ahora(cur), config().zona_horaria)) if excel else filas
 
 
 # ───────────────────────────── supervisión ─────────────────────────────

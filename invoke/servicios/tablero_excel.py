@@ -1,0 +1,230 @@
+"""Exportación a Excel de las vistas del tablero (decisión abierta del encargo, P-22).
+
+Cada libro baja lo mismo que muestra la vista, con los mismos números: se arma
+desde el diccionario que ya devolvió invoke.servicios.tablero, sin volver a contar
+nada. Una hoja por bloque de la vista, más una «Ficha» con el estudio, el período
+y el momento del corte.
+
+Las tasas respetan la regla de los 30 casos igual que la pantalla: con base
+suficiente, la celda es un número con formato de porcentaje (sirve para pegar y
+calcular); con menos, es el texto «x de y». Al lado van siempre numerador y
+denominador.
+"""
+from __future__ import annotations
+
+import datetime as dt
+import io
+from zoneinfo import ZoneInfo
+
+TIPO_XLSX = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+FRANJA_FUERA = "fuera_de_franja"
+
+def _es_tasa(v) -> bool:
+    return isinstance(v, dict) and "texto" in v and "porcentaje" in v
+
+
+class _Libro:
+    def __init__(self, zona: str):
+        from openpyxl import Workbook
+
+        self.wb = Workbook()
+        self.wb.remove(self.wb.active)
+        self.zona = ZoneInfo(zona)
+
+    def _celda(self, v):
+        """(valor, formato) de una celda. Las fechas con zona pasan a la hora local del estudio."""
+        if _es_tasa(v):
+            if v["porcentaje"] and v["valor"] is not None:
+                return v["valor"], "0.0%"
+            return v["texto"], None
+        if isinstance(v, dt.datetime):
+            if v.tzinfo is not None:
+                v = v.astimezone(self.zona).replace(tzinfo=None)
+            return v, "yyyy-mm-dd hh:mm"
+        if isinstance(v, dt.date):
+            return v, "yyyy-mm-dd"
+        if hasattr(v, "is_finite"):           # Decimal
+            return float(v), None
+        return v, None
+
+    def hoja(self, titulo: str, columnas: list[str], filas: list[list]) -> None:
+        from openpyxl.styles import Font, PatternFill
+        from openpyxl.utils import get_column_letter
+
+        ws = self.wb.create_sheet(titulo[:31])
+        ws.append(columnas)
+        for c in ws[1]:
+            c.font = Font(bold=True, color="FFFFFF")
+            c.fill = PatternFill("solid", fgColor="E96436")
+        anchos = [len(str(c)) for c in columnas]
+        for fila in filas:
+            valores = [self._celda(v) for v in fila]
+            ws.append([v for v, _ in valores])
+            for i, (v, fmt) in enumerate(valores):
+                if fmt:
+                    ws.cell(row=ws.max_row, column=i + 1).number_format = fmt
+                if i < len(anchos):
+                    anchos[i] = max(anchos[i], min(60, len(str(v)) if v is not None else 0))
+        for i, a in enumerate(anchos):
+            ws.column_dimensions[get_column_letter(i + 1)].width = max(10, a + 2)
+        ws.freeze_panes = "A2"
+
+    def ficha(self, vista: str, est: dict | None, periodo: str, corte, notas: list[str]) -> None:
+        filas = [["Vista", vista]]
+        if est:
+            filas += [["Estudio", f"{est['codigo']} · {est['nombre']}"], ["Modo de discado", est["modo_discado"]]]
+        filas += [["Período", periodo], ["Cifras al", corte]]
+        filas += [["Nota", n] for n in notas]
+        self.hoja("Ficha", ["Campo", "Valor"], filas)
+
+    def bytes(self) -> bytes:
+        out = io.BytesIO()
+        self.wb.save(out)
+        return out.getvalue()
+
+
+NOTA_GENERAL = ("Cifras del tablero de operativos, calculadas sobre los hechos registrados con las mismas "
+                "funciones que los reportes. Con menos de 30 casos en la base, la tasa se escribe «x de y».")
+
+
+def _franja(nombre: str) -> str:
+    return "Fuera de franja" if nombre == FRANJA_FUERA else nombre
+
+
+def _base(t: dict) -> list:
+    return [t["numerador"], t["denominador"]]
+
+
+def _periodo(p: dict) -> str:
+    return str(p["desde"]) if p["desde"] == p["hasta"] else f"{p['desde']} a {p['hasta']}"
+
+
+def _nombre(est: dict, vista: str, p: dict | None) -> str:
+    sufijo = "" if p is None else (f"-{p['desde']}" if p["desde"] == p["hasta"] else f"-{p['desde']}_{p['hasta']}")
+    return f"tablero-{est['codigo']}-{vista}{sufijo}.xlsx"
+
+
+# ───────────────────────────── por vista ─────────────────────────────
+
+def operativo(d: dict, ahora: dt.datetime) -> tuple[bytes, str]:
+    est, c, auto = d["estudio"], d["completas"], d["estudio"]["discador_automatico"]
+    libro = _Libro(est["zona_horaria"])
+    libro.ficha("Operativo", est, _periodo(d["periodo"]), ahora,
+                [NOTA_GENERAL, d["abandono"]["nota"],
+                 "Descartadas: llamadas que el discador soltó sin encuestador; no son intentos ni abandonos.",
+                 c["proyeccion"]["advertencia"]])
+    pr = c["proyeccion"]
+    resumen = [
+        ["Completas acumuladas", c["acumuladas"]], ["Objetivo de completas", c["objetivo"]],
+        ["Completas en el período", c["en_periodo"]], ["Completas de origen fuera de marco en el período", c["fuera_marco_en_periodo"]],
+        ["Días de campo del operativo", d["dias_campo"]],
+        ["Proyección", pr["estado"]], ["Fecha estimada de cierre", pr["fecha_estimada"]],
+        ["Ritmo (completas por día de campo)", pr["ritmo"]], ["Días de campo usados para el ritmo", pr["dias_ritmo"]],
+        ["Descartadas", d["descartadas"]], ["Contactabilidad", d["contactabilidad"]],
+    ]
+    if auto:
+        ab = d["abandono"]["total"]
+        resumen += [["Abandono real", ab["real"]], ["Abandono reportado", ab["reportada"]],
+                    ["Objetivo de abandono", {"valor": d["abandono"]["objetivo"], "texto": "", "porcentaje": True}],
+                    ["AMD: detectadas como máquina", d["amd"]["detectadas"]], ["AMD: falsos positivos (32)", d["amd"]["falsos_positivos"]],
+                    ["AMD: tasa de falsos positivos", d["amd"]["tasa_falsos_positivos"]]]
+    resumen += [["Frescos entregados", d["reparto"]["efectivo"]], ["Frescos", d["reparto"]["frescos"]],
+                ["Reintentos", d["reparto"]["reintentos"]],
+                ["Proporción de frescos configurada", {"valor": d["reparto"]["configurada"], "texto": "", "porcentaje": True}]]
+    libro.hoja("Resumen", ["Indicador", "Valor"], resumen)
+
+    cab_ab = ["Abandono real", "Abandonadas", "Abandono reportado", "Conectadas", "Falsos positivos AMD"] if auto else []
+
+    def fila_ab(x: dict) -> list:
+        return [x["abandono"]["real"], x["abandonadas"], x["abandono"]["reportada"], x["conectadas"], x["fp_amd"]] if auto else []
+
+    libro.hoja("Por día",
+               ["Día", "Llamadas", "Intentos", "Contactos humanos", "Contactabilidad", *cab_ab, "Descartadas",
+                "Completas", "Acumuladas", "Frescos", "Reintentos"],
+               [[s["dia"], s["llamadas"], s["intentos"], s["contactos_humanos"], s["contactabilidad"], *fila_ab(s),
+                 s["descartadas"], s["completas"], s["acumuladas"], s["frescos"], s["reintentos"]] for s in d["serie"]])
+    libro.hoja("Por franja",
+               ["Franja", "Llamadas", "Intentos", "Contactos humanos", "Contactabilidad", *cab_ab, "Descartadas",
+                "Completas", "Frescos", "Reintentos"],
+               [[_franja(f["franja"]), f["llamadas"], f["intentos"], f["contactos_humanos"], f["contactabilidad"], *fila_ab(f),
+                 f["descartadas"], f["completas"], f["frescos"], f["reintentos"]] for f in d["por_franja"]])
+    if auto:
+        n = d["n"]
+        libro.hoja("N vigente", ["Cuándo", "N anterior", "N", "Quién", "Motivo"],
+                   [[n["desde"], None, n["inicial"], "vigente al empezar el período", ""]] +
+                   [[e["t"], e["n_anterior"], e["n"], e["origen"], e["motivo"]] for e in n["escalones"]])
+        libro.hoja("Abandono por día y franja", ["Día", "Franja", "Abandono real", "Numerador", "Denominador"],
+                   [[g["dia"], _franja(g["franja"]), g["abandono"]["real"], *_base(g["abandono"]["real"])] for g in d["abandono"]["grilla"]])
+    return libro.bytes(), _nombre(est, "operativo", d["periodo"])
+
+
+def sala(d: dict, ahora: dt.datetime) -> tuple[bytes, str]:
+    est, q = d["estudio"], d["calidad"]
+    libro = _Libro(est["zona_horaria"])
+    libro.ficha("Sala", est, _periodo(d["periodo"]), ahora,
+                [NOTA_GENERAL, "Cooperación y completas por hora se leen juntas: una sola empuja a la sala en la dirección equivocada.",
+                 f"Red degradada: pérdida mayor a {q['umbral_perdida_pct']} % o jitter mayor a {q['umbral_jitter_ms']} ms."])
+    libro.hoja("Productividad",
+               ["Encuestador", "Horas de sesión", "Horas en llamada", "Ocupación", "Intentos", "Contactos", "Completas",
+                "Interrumpidas", "Rechazos", "Agendadas", "Cooperación", "Completas por hora", "Casos fuera de marco creados"],
+               [[f["nombre"], f["horas_sesion"], f["horas_en_llamada"],
+                 None if f["ocupacion"] is None else {"valor": f["ocupacion"], "texto": "", "porcentaje": True},
+                 f["intentos"], f["contactos"], f["completas"], f["interrumpidas"], f["rechazos"], f["agendadas"],
+                 f["cooperacion"], f["completas_por_hora"], f["fuera_marco_creados"]] for f in d["productividad"]])
+    filas_q = [[f["nombre"], f["muestras"], f["degradadas"], f["por_turn"], f["transcodifica"]] for f in q["por_encuestador"]]
+    if filas_q:
+        t = q["total"]
+        filas_q.append(["Total", t["muestras"], t["degradadas"], t["por_turn"], t["transcodifica"]])
+    libro.hoja("Calidad de audio", ["Encuestador", "Muestras", "Red degradada", "Por TURN", "En Opus (transcodifica)"], filas_q)
+    libro.hoja("Parciales", ["Caso", "Encuestador", "Cuándo", "Motivo", "Respuestas"],
+               [[p.get("identificador") or p["caso_id"], p["encuestador"], p["ocurrido_en"], p["motivo"], p["respuestas"]]
+                for p in d["parciales"]])
+    libro.hoja("Fuera de marco", ["Encuestador", "Creados", "Completas", "Conversión", "Se desvía de la sala"],
+               [[f["nombre"], f["creados"], f["completas"], f["conversion"],
+                 "sí" if f.get("desviado") else "no"] for f in d["fuera_de_marco"]])
+    return libro.bytes(), _nombre(est, "sala", d["periodo"])
+
+
+def muestra(d: dict) -> tuple[bytes, str]:
+    est = d["estudio"]
+    libro = _Libro(est["zona_horaria"])
+    notas = [NOTA_GENERAL] + [n for n in (d["aviso_prueba"], d["advertencia_comparabilidad"], d["aviso_corte"]) if n]
+    libro.ficha("Muestra y cuotas", est, "corte parcial", d["hasta"], notas)
+    libro.hoja("Resumen", ["Indicador", "Valor"],
+               [["Tamaño del marco", d["tamano_marco"]], ["Casos trabajados", d["casos_trabajados"]],
+                ["Completas entregadas", d["completas_entregadas"]], ["Completas de origen fuera de marco", d["completas_fuera_de_marco"]]])
+    libro.hoja("Cuotas", ["Cuota", "Activa", "Objetivo", "Logradas", "Logradas fuera de marco", "Avance"],
+               [[q["nombre"], "sí" if q["activa"] else "no", q["objetivo"], q["logradas"], q["logradas_fuera_marco"],
+                 None if not q["objetivo"] else {"valor": q["logradas"] / q["objetivo"], "texto": "", "porcentaje": True}]
+                for q in d["cuotas"]])
+    libro.hoja("Tasas", ["Tasa", "Valor", "Numerador", "Denominador"],
+               [[t["nombre"], t, *_base(t)] for t in d["tasas"].values()])
+    libro.hoja("Disposiciones finales", ["Disposición", "Código", "Casos"],
+               [[f["etiqueta"], f["codigo"], f["casos"]] for f in d["disposiciones_finales"]])
+    a = d["agotamiento"]
+    libro.hoja("Agotamiento", ["Indicador", "Valor"],
+               [["Casos en proceso", a["en_proceso"]], ["Sin ningún intento", a["sin_intentos"]], ["Casos resueltos", a["resueltos"]],
+                ["Completas", a["completas"]], ["Completas por caso resuelto", a["rendimiento"]],
+                ["Completas esperadas del pool", a["completas_esperadas"]], ["Faltan para el objetivo", a["faltan"]],
+                ["¿Alcanza?", None if a["alcanza"] is None else ("sí" if a["alcanza"] else "no")],
+                ["Supuesto", "Los casos en proceso rinden como los ya resueltos."]])
+    f = d["fuera_de_marco"]
+    libro.hoja("Fuera de marco por origen", ["Origen", "Casos", "Completas"],
+               [[o["origen"], o["casos"], o["completas"]] for o in f["por_origen"]])
+    libro.hoja("Composición por estrato", ["Estrato", "Completas", "Completas fuera de marco", "Proporción", "Supera el umbral"],
+               [[x["estrato"], x["completas"], x["completas_fuera_marco"],
+                 {"valor": float(x["proporcion"]), "texto": "", "porcentaje": True}, "sí" if x["en_alerta"] else "no"]
+                for x in f["alertas_por_estrato"]])
+    return libro.bytes(), _nombre(est, "muestra", None)
+
+
+def resumen(filas: list[dict], ahora: dt.datetime, zona: str) -> tuple[bytes, str]:
+    libro = _Libro(zona)
+    libro.ficha("Resumen", None, "operativos abiertos", ahora,
+                [NOTA_GENERAL, "Cada estudio tiene su marco: las tasas no se comparan entre filas."])
+    libro.hoja("Operativos", ["Código", "Estudio", "Estado", "Modo de discado", "Días de campo", "Completas", "Objetivo",
+                              "Avance", "Tasa de respuesta", "Abandono real", "Fecha estimada", "Proyección"],
+               [[f["codigo"], f["nombre"], f["estado"], f["modo_discado"], f["dias_campo"], f["completas"], f["objetivo"],
+                 f["avance"], f["tasa_respuesta"], f["abandono_real"], f["fecha_estimada"], f["proyeccion"]] for f in filas])
+    hoy = ahora.astimezone(ZoneInfo(zona)).date()
+    return libro.bytes(), f"tablero-resumen-{hoy}.xlsx"

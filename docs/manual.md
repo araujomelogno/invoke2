@@ -179,6 +179,8 @@ Arriba se elige el **estudio** y el **período**: hoy, los últimos 7 días, el 
 
 El tablero no es en vivo: cada vez que cambiás el estudio o el período lee lo registrado hasta ese momento.
 
+**Exportar a Excel.** El botón de arriba a la derecha baja la vista que estás mirando, con el estudio y el período elegidos: una hoja por tabla, más una «Ficha» con el estudio, el período y la hora del corte. Los números son los mismos de la pantalla. Las tasas son porcentajes de verdad (se pueden sumar o graficar en la planilla), salvo las que tienen menos de 30 casos de base: esas van como texto, «x de y», igual que en pantalla.
+
 ## Administrador
 
 ### Crear y configurar un estudio
@@ -258,6 +260,8 @@ Abandono, N, AMD y la grilla solo aparecen en estudios power o predictivo.
 
 Todos los números del tablero son los mismos que dan los reportes y la consola para el mismo período: salen de los hechos registrados, con las mismas funciones.
 
+Cada vista se baja con **Exportar a Excel** (ver «Tablero: vista Sala», en el capítulo del supervisor). El de Operativo trae las hojas Resumen, Por día, Por franja, N vigente (cada ajuste con su motivo) y Abandono por día y franja; el de Resumen, una fila por operativo. Para entregar tasas a un cliente, la cifra oficial sigue siendo la ficha técnica de **Reportes**.
+
 ## Investigador
 
 ### Editor de cuestionario
@@ -321,6 +325,8 @@ En el **Tablero**, el investigador ve **Muestra y cuotas**, que responde «¿la 
 - **Fuera de marco** por origen y la **composición derivada por estrato**, con la alerta cuando un estrato supera el umbral.
 
 Si el estudio está marcado como prueba o capacitación, la vista lo avisa arriba: sus tasas no van a ningún informe.
+
+**Exportar a Excel** baja la vista con una hoja por tabla (resumen, cuotas, tasas con numerador y denominador, disposiciones, agotamiento y fuera de marco). Las tasas con menos de 30 casos de base van como «x de y».
 
 ## Glosario de disposiciones
 

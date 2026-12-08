@@ -205,7 +205,8 @@ Lo que los documentos dejaron sin precisar y el código resolvió. Las provisori
 | DI-50 | **Actualización incremental con marca de agua.** Cada vista pone el rollup al día antes de leerlo: recalcula entero cada día tocado por un evento nuevo (por su fecha y, si trae `llamada_id`, por el día en que se originó la llamada: así entra una reclasificación de AMD que llega días después), más hoy y ayer. La marca avanza solo hasta los eventos registrados hace más de 5 minutos, para no saltear transacciones que confirman tarde. Un candado consultivo por estudio evita dos recálculos simultáneos. Se probó que incremental = reconstrucción = consulta directa. | `invoke.tablero_actualizar` | Tomada |
 | DI-51 | **`clasificar_casos` materializa la CTE de reclasificaciones** (migración `0016`). Con 1.500 casos tardaba ~2,4 s por un bucle anidado que recorría el log una vez por disposición de teléfono; ahora ~0,04 s. Es la misma consulta y el mismo resultado (toda la suite de fórmulas y reportes pasa sin cambios), así que no es una versión nueva de fórmulas (regla 12). Medido con estadísticas al día: cada vista del tablero carga en menos de 0,3 s con 1.500 casos, 30 días y unos 14.000 eventos. | `0016`, `test_cada_vista_carga_en_menos_de_3_segundos` | Tomada |
 | DI-52 | **El 403 del tablero lo pinta la página.** El hosting es estático y no puede negar `/tablero.html`; la API niega cada endpoint con 403 y la página, si el rol no tiene ninguna vista (el encuestador), muestra «403 · Sin acceso al tablero» con un enlace a su pantalla, sin redirigir. Las pestañas se arman con los mismos roles que la API, y un test de node compara las dos listas. | `web/js/tablero.js`, `web/js/tablero-vistas.js` | Tomada |
-| DI-53 | **Valores provisorios de las decisiones abiertas del encargo**: sin rol nuevo (dirección entra como administrador, P-19); el tablero abre en el **operativo completo** (P-20); el ritmo de la proyección se toma de los **últimos 5 días de campo** cerrados, contando como día de campo uno con al menos una llamada (`DIAS_RITMO`, P-21); **sin exportación** a Excel (P-22). Los gráficos son SVG dibujados a mano (`web/js/graficos.js`), sin biblioteca. | `invoke/dominio/tablero.py`, `web/js/tablero-vistas.js` | Provisoria |
+| DI-53 | **Valores provisorios de las decisiones abiertas del encargo**: sin rol nuevo (dirección entra como administrador, P-19); el tablero abre en el **operativo completo** (P-20); el ritmo de la proyección se toma de los **últimos 5 días de campo** cerrados, contando como día de campo uno con al menos una llamada (`DIAS_RITMO`, P-21). La exportación a Excel (P-22) se resolvió con DI-54. Los gráficos son SVG dibujados a mano (`web/js/graficos.js`), sin biblioteca. | `invoke/dominio/tablero.py`, `web/js/tablero-vistas.js` | Provisoria |
+| DI-54 | **Cada vista del tablero se exporta a Excel** con la misma ruta y `?formato=xlsx`: los mismos roles (el encuestador recibe 403 también acá) y los mismos números, porque el libro se arma con el diccionario que ya devolvió la vista, sin volver a contar. Una hoja por tabla más una «Ficha» con estudio, período y hora del corte; las horas, en la zona del estudio. Las tasas siguen la regla de los 30 casos: con base suficiente, número con formato de porcentaje; con menos, el texto «x de y», y donde hay espacio, numerador y denominador al lado. La ficha técnica sigue siendo la cifra que se entrega al cliente. | `invoke/servicios/tablero_excel.py`, `invoke/api.py`, botón «Exportar a Excel» | Tomada |
 
 ### Hallazgos de la validación contra Asterisk real
 
@@ -278,7 +279,7 @@ Ninguno bloquea arrancar la prueba de audio; algunos sí bloquean el piloto.
 | P-19 | Acceso de dirección al tablero: ¿alcanza con que entre como administrador, o hace falta un rol de solo lectura (`lectura_direccion`) que abra únicamente la vista Resumen, sin nombres de encuestadores ni poder crear estudios? Hoy entra como administrador (DI-53). | Dirección | — |
 | P-20 | Período por defecto del tablero: hoy abre en el operativo completo (DI-53). Si se prefiere el día en curso o los últimos 7 días, es un cambio de una línea en `web/js/tablero-vistas.js`. | Coordinación de campo | — |
 | P-21 | Días sobre los que se calcula el ritmo de la proyección de cierre: 5 días de campo (DI-53). Es una convención de investigación; se cambia en `DIAS_RITMO`. | Investigación | — |
-| P-22 | Exportar las vistas del tablero a Excel para un informe de cliente. No se hizo: el tablero es para operar y la ficha técnica y la exportación siguen donde están. | Investigación | — |
+| P-22 | ~~Exportar las vistas del tablero a Excel.~~ **Cerrado**: cada vista se baja como libro de Excel (DI-54). | — | — |
 
 ## Encargo de cierre de la Fase 1
 
@@ -341,8 +342,11 @@ Estado de los criterios de aceptación de `specs/INVOKE 2 — Tablero propio de 
 | 1.500 casos y 30 días: cada vista en menos de 3 s | Cumplido | DI-51 | `test_cada_vista_carga_en_menos_de_3_segundos` |
 | Suite verde | Cumplido | — | `pytest -q`, `node --test tests/js/*.test.mjs`, `tsc -p .` |
 | Manual: secciones del tablero en investigador y supervisor | Cumplido, y también en administrador | `docs/manual.md` | — |
+| Exportación a Excel (decisión abierta, P-22) | Cumplido | DI-54 | `test_excel_operativo_lleva_los_numeros_de_la_vista`, `test_excel_sala_muestra_y_resumen`, la matriz de roles también con `formato=xlsx`; en Chromium, el botón baja las cuatro vistas |
 
-Decisiones abiertas del encargo: P-19 a P-22, con los valores provisorios de DI-53.
+Decisiones abiertas del encargo: P-19 a P-21 siguen con los valores provisorios de DI-53; P-22 (exportación) quedó resuelta con DI-54.
+
+Para desplegarlo en el entorno ya instalado: `docs/aplicar-tablero.md`.
 
 ## Trazabilidad por fase
 

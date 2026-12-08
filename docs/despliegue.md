@@ -920,6 +920,10 @@ Los despliegues hechos con la versión de noviembre de 2026 conectan Asterisk di
 
 Los despliegues anteriores a la segunda tanda (C5 a C10) tienen `web/js/config.js` versionado, el dialplan que rechaza a los puestos de un dígito y un `INVOKE_TRUNK` sin el `+598`. El paso a la versión nueva, en orden y con la reconciliación del `extensions.conf` corregido a mano en la VM, está en `docs/aplicar-correcciones-segunda-tanda.md`.
 
+### Una sola vez: tablero de operativos
+
+El tablero (Fase 2) suma dos migraciones, rutas nuevas en Functions y una página en Hosting; no toca el PBX ni Cloud Run. El paso desde un entorno ya desplegado, con el armado del rollup y su comparación contra el log, está en `docs/aplicar-tablero.md`.
+
 ## Operar
 
 ### Qué mirar todos los días

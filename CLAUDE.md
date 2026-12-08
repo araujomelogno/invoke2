@@ -32,6 +32,7 @@ Las decisiones de implementación están en `docs/decisiones.md`.
 12. **Versionado de definiciones**: un estudio fija su versión del diccionario y de fórmulas al activarse; un reporte histórico se
     calcula con esas versiones. Cambiar una fórmula es una versión nueva, no una edición.
 13. **Alcance de la Fase 1**: solo los reportes que el piloto usa. No portar la biblioteca de reportes del legacy.
+14. **Todo pedido que cambia lo desplegado trae su guía de despliegue** en `docs/` (como `docs/aplicar-tablero.md` o `docs/aplicar-correcciones-segunda-tanda.md`): qué cambia y qué no, orden, si corta llamadas, comandos para pegar con su **Comprobá**, «Si algo falla» y «Volver atrás». Va en el mismo PR que el cambio, se suma a `GUIAS` en `tests/test_despliegue_doc.py` y `docs/despliegue.md` la enlaza.
 
 ## Cómo verificar antes de proponer un cambio
 
