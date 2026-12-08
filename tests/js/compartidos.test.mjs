@@ -12,11 +12,11 @@ const leer = (p) => JSON.parse(readFileSync(new URL(p, raiz), 'utf8'));
 const expr = leer('tests/compartidos/expresiones.json');
 for (const [i, c] of expr.casos.entries()) {
   test(`expresión #${i} ${c.nota ?? JSON.stringify(c.expr)}`, () => {
-    const { respuestas, ficha } = expr.contexto;
+    const { respuestas, guia } = expr.contexto;
     if (c.error) {
-      assert.throws(() => evaluar(c.expr, respuestas, ficha));
+      assert.throws(() => evaluar(c.expr, respuestas, guia));
     } else {
-      assert.deepEqual(evaluar(c.expr, respuestas, ficha), c.esperado);
+      assert.deepEqual(evaluar(c.expr, respuestas, guia), c.esperado);
     }
   });
 }

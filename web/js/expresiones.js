@@ -13,6 +13,8 @@ const NUMERICO = /^[+-]?(\d+\.?\d*|\.\d+)([eE][+-]?\d+)?$/;
 
 export class ErrorExpresion extends Error {}
 
+const SIN_FICHA = '{"ficha": …} ya no existe: usá {"guia": "clave"} con una propiedad del catálogo';
+
 /** @param {unknown} v @returns {number|null} */
 function numero(v) {
   if (typeof v === 'number') return Number.isFinite(v) ? v : null;
@@ -70,10 +72,10 @@ function texto(v) {
 /**
  * @param {unknown} expr
  * @param {Record<string, unknown>} [respuestas]
- * @param {Record<string, unknown>} [ficha]
+ * @param {Record<string, unknown>} [guia] propiedades de guía del caso (C14)
  * @returns {unknown}
  */
-export function evaluar(expr, respuestas = {}, ficha = {}) {
+export function evaluar(expr, respuestas = {}, guia = {}) {
   let contador = 0;
   let profundidad = 0;
 
@@ -98,7 +100,8 @@ export function evaluar(expr, respuestas = {}, ficha = {}) {
     if (Array.isArray(e)) throw new ErrorExpresion('las listas solo van como argumentos de un operador');
     if (typeof e !== 'object') throw new ErrorExpresion('nodo inválido');
     if ('var' in e) return respuestas[e.var] ?? null;
-    if ('ficha' in e) return ficha[e.ficha] ?? null;
+    if ('guia' in e) return guia[e.guia] ?? null;
+    if ('ficha' in e) throw new ErrorExpresion(SIN_FICHA);
     const op = e.op;
     const args = e.args ?? [];
     if (!Array.isArray(args)) throw new ErrorExpresion('args debe ser una lista');
@@ -120,6 +123,11 @@ export function evaluar(expr, respuestas = {}, ficha = {}) {
         if (a === null || b === null) return null;
         if (op === '/') return b === 0 ? null : normalizar(a / b);
         return normalizar(op === '+' ? a + b : op === '-' ? a - b : a * b);
+      }
+      case 'entre': {
+        aridad(args, 3, op);
+        const [x, a, b] = args.map((v) => numero(ev(v)));
+        return x !== null && a !== null && b !== null && a <= x && x <= b;
       }
       case 'in': {
         if (args.length < 2) throw new ErrorExpresion('in espera al menos 2 argumentos');

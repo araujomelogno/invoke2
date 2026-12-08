@@ -24,6 +24,7 @@ import secrets
 from collections import Counter
 
 from .. import db
+from ..dominio.cuestionario import RESERVADAS_GUIA
 from ..enrutador import ErrorHttp
 from . import propiedades
 
@@ -419,15 +420,21 @@ def propiedades_del_caso(cur, caso_id: int) -> list[dict]:
         WHERE v.caso_id = %s""", (caso_id,))
 
 
-def guia_del_caso(filas: list[dict]) -> tuple[dict, dict]:
+def guia_del_caso(filas: list[dict], caso: dict | None = None) -> tuple[dict, dict]:
     """Lo que el motor del cuestionario recibe de la guía (C13), en sus dos formas.
 
     - valores, para las expresiones: la clave de la categoría, el número o el texto.
     - textos, para {guia.clave}: la etiqueta de la categoría, el número como vino, el texto.
     Un valor categórico sin mapear o un número ilegible no tienen valor: muestran vacío.
+
+    Desde C14 suma las reservadas `estrato` y `area` del caso, como texto. Es lo mismo que arma
+    invoke.caso_guia en la base para las cuotas: tests/test_c14.py verifica que coincidan.
     """
     valores: dict = {}
     textos: dict = {}
+    for r in RESERVADAS_GUIA:
+        if caso and caso.get(r) is not None:
+            valores[r] = textos[r] = caso[r]
     for f in filas:
         if f["tipo"] == "categorica":
             if f.get("categoria") is None:
@@ -465,7 +472,7 @@ def ficha_caso(cur, caso_id: int) -> dict:
         FROM invoke.caso_propiedad v JOIN invoke.propiedad_guia p ON p.id = v.propiedad_id
         LEFT JOIN invoke.propiedad_categoria c ON c.id = v.categoria_id
         WHERE v.caso_id = %s ORDER BY p.orden, p.etiqueta""", (caso_id,))
-    caso["guia"], caso["guia_textos"] = guia_del_caso(caso["propiedades_guia"])
+    caso["guia"], caso["guia_textos"] = guia_del_caso(caso["propiedades_guia"], caso)
     caso["telefonos"] = db.todos(cur, """
         SELECT t.id, t.numero, t.orden, EXISTS (SELECT 1 FROM invoke.lista_negra l WHERE l.numero_normalizado = t.numero_normalizado) AS bloqueado
         FROM invoke.telefono t WHERE t.caso_id = %s ORDER BY t.orden""", (caso_id,))

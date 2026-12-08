@@ -9,7 +9,8 @@ JavaScript arbitrario, y una batería de casos compartida
 Gramática:
     expr := null | true | false | número | texto
           | {"var": "P1"}               respuesta vigente (None si no hay)
-          | {"ficha": "nombre"}         propiedad de la ficha del contacto
+          | {"guia": "clave"}           propiedad de guía del caso (C14): en una categórica, la clave
+                                        de la categoría; además, las reservadas estrato y area
           | {"op": OP, "args": [expr, ...]}
 
 Operadores y semántica (idéntica en JS):
@@ -17,6 +18,8 @@ Operadores y semántica (idéntica en JS):
     <  <=  >  >=     solo números; con null o no numérico devuelven false
     and  or  not     cortocircuito, devuelven booleano
     +  -  *  /       aritmética; null si algún operando es null o no numérico, o si /0
+    entre            entre(x, a, b): a <= x <= b, con los dos extremos; con x vacío o no
+                     numérico es falso (C14)
     in               args[0] está en la lista args[1:] (con la igualdad de ==)
     contiene         respuesta múltiple args[0] (lista) contiene args[1]
     vacio            null, "", [] → true
@@ -25,6 +28,10 @@ Operadores y semántica (idéntica en JS):
     min  max         sobre números, ignorando null
     redondear        redondear(x, decimales) mitad lejos de cero
     concat           texto
+
+`{"ficha": …}` ya no existe (C14): se escribe `{"guia": …}`. Las cuotas se evalúan en la base con
+una tercera implementación (invoke.condicion_eval, 0019) que cubre SUBCONJUNTO_CUOTAS, los
+operadores que produce el armador visual.
 """
 from __future__ import annotations
 
@@ -93,9 +100,9 @@ def _redondear(x: float, decimales: int) -> float:
     return math.copysign(math.floor(abs(x) * f + 0.5) / f, x)
 
 
-def evaluar(expr: Any, respuestas: Mapping[str, Any] | None = None, ficha: Mapping[str, Any] | None = None) -> Any:
+def evaluar(expr: Any, respuestas: Mapping[str, Any] | None = None, guia: Mapping[str, Any] | None = None) -> Any:
     respuestas = respuestas or {}
-    ficha = ficha or {}
+    guia = guia or {}
     contador = [0]
     profundidad = [0]
 
@@ -120,8 +127,10 @@ def evaluar(expr: Any, respuestas: Mapping[str, Any] | None = None, ficha: Mappi
             raise ErrorExpresion(f"nodo inválido: {e!r}")
         if "var" in e:
             return respuestas.get(e["var"])
+        if "guia" in e:
+            return guia.get(e["guia"])
         if "ficha" in e:
-            return ficha.get(e["ficha"])
+            raise ErrorExpresion(_SIN_FICHA)
         op = e.get("op")
         args = e.get("args", [])
         if not isinstance(args, list):
@@ -170,6 +179,12 @@ def _o(ev, args):
 def _no(ev, args):
     _aridad(args, 1, "not")
     return not verdadero(ev(args[0]))
+
+
+def _entre(ev, args):
+    _aridad(args, 3, "entre")
+    x, a, b = (_numero(ev(v)) for v in args)
+    return x is not None and a is not None and b is not None and a <= x <= b
 
 
 def _en(ev, args):
@@ -254,6 +269,7 @@ _OPERADORES: dict[str, Callable] = {
     "-": _arit(lambda x, y: x - y, "-"),
     "*": _arit(lambda x, y: x * y, "*"),
     "/": _arit(lambda x, y: None if y == 0 else x / y, "/"),
+    "entre": _entre,
     "in": _en,
     "contiene": _contiene,
     "vacio": _vacio,
@@ -266,6 +282,13 @@ _OPERADORES: dict[str, Callable] = {
 }
 
 OPERADORES = tuple(sorted(_OPERADORES))
+
+# Los operadores que produce el armador de condiciones (C14), que son los que la base sabe evaluar
+# en una cuota. tests/test_c14.py verifica que coincidan con web/js/condiciones.js y con
+# invoke.condicion_operadores(), y que la base pase la batería compartida para todos ellos.
+SUBCONJUNTO_CUOTAS = ("!=", "<", "<=", "==", ">", ">=", "and", "cantidad", "contiene", "entre", "in", "not", "or", "vacio")
+
+_SIN_FICHA = '{"ficha": …} ya no existe: usá {"guia": "clave"} con una propiedad del catálogo'
 
 
 def variables(expr: Any) -> set[str]:
@@ -283,6 +306,36 @@ def variables(expr: Any) -> set[str]:
     return encontradas
 
 
+def propiedades(expr: Any) -> set[str]:
+    """Propiedades de guía que lee una expresión (C14)."""
+    encontradas: set[str] = set()
+
+    def rec(e: Any) -> None:
+        if isinstance(e, dict):
+            if isinstance(e.get("guia"), str):
+                encontradas.add(e["guia"])
+            for a in e.get("args", []) or []:
+                rec(a)
+
+    rec(expr)
+    return encontradas
+
+
+def operadores(expr: Any) -> set[str]:
+    """Operadores que usa una expresión."""
+    encontrados: set[str] = set()
+
+    def rec(e: Any) -> None:
+        if isinstance(e, dict):
+            if "op" in e:
+                encontrados.add(e["op"])
+            for a in e.get("args", []) or []:
+                rec(a)
+
+    rec(expr)
+    return encontrados
+
+
 def validar(expr: Any) -> list[str]:
     """Errores estructurales de una expresión, sin evaluarla."""
     errores: list[str] = []
@@ -296,8 +349,11 @@ def validar(expr: Any) -> list[str]:
         if not isinstance(e, dict):
             errores.append(f"{ruta}: nodo inválido")
             return
-        if "var" in e or "ficha" in e:
-            clave = "var" if "var" in e else "ficha"
+        if "ficha" in e:
+            errores.append(f"{ruta}: {_SIN_FICHA}")
+            return
+        if "var" in e or "guia" in e:
+            clave = "var" if "var" in e else "guia"
             if not isinstance(e[clave], str) or len(e) != 1:
                 errores.append(f"{ruta}: {clave} debe ser un texto y único campo")
             return

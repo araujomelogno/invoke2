@@ -305,7 +305,18 @@ En todos los casos:
 
 Las guías cargadas antes de que existiera el catálogo quedaron con todas sus columnas «solo para la ficha». Eran de prueba: se vuelven a cargar con el mapeo.
 
-**Cuotas.** Una cuota es **por pregunta** (códigos de respuesta), **por un dato de la ficha** (ej. segmento = Privado, de una columna cargada «solo para la ficha») o **por área**, con un objetivo absoluto o un % del objetivo del estudio. Las de ficha y área evitan que el sistema entregue casos que ya no sirven. Las de pregunta se controlan en cada pantalla durante la entrevista. Los casos derivados cuentan para la cuota.
+**Cuotas.** Una cuota es un nombre, un objetivo (absoluto, o un % del objetivo del estudio) y **qué casos caen en ella**: una condición armada con el mismo armador del editor (ver «Editor de cuestionario»). Puede mirar propiedades de guía, `estrato`, `area` y respuestas, combinadas: «Segmento es Privado», «EDAD entre 18 y 29», «Departamento es Montevideo y CANALES contiene Web». Las completas, incluidos los casos derivados, cuentan para la cuota.
+
+Dónde se controla sale de la condición, y el formulario lo dice:
+
+- **Antes de discar**, si solo mira propiedades de guía, `estrato` o `area`. Cuando se llena, el sistema deja de entregar los casos que la cumplen: nadie llama a quien ya no sirve.
+- **Durante la entrevista**, si mira al menos una respuesta. Cuando está llena, el caso que cae en ella con sus respuestas recibe el aviso **Fuera de cuota**. Se mira recién cuando todas las preguntas que usa tienen respuesta, así una condición con «no es» o «no contiene» no corta a nadie por una pregunta que todavía no se hizo. Una cuota mixta (guía y respuestas) se controla acá: no saca a nadie del pool.
+
+![Nueva cuota: la condición, dónde se controla y la vista previa](img/cuota-vista-previa.jpg)
+
+Mientras armás una cuota que se controla antes de discar, la **vista previa** dice cuántos casos de la muestra cargada caen en ella. Si el objetivo es mayor, avisa «Cuota imposible con la muestra cargada» (se puede guardar igual, por ejemplo si falta cargar otra guía).
+
+La tabla de cuotas muestra cada condición en castellano, dónde se controla y el avance. Las cuotas que existían antes de este cambio se convirtieron solas a su condición: una por área pasó a «Área es alguna de…», una por propiedad a «Propiedad es alguna de…» (con las categorías del catálogo) y una por pregunta a «Pregunta contiene…».
 
 ### Tablero: Operativo y Resumen
 
@@ -345,18 +356,30 @@ El editor produce el mismo documento que ejecuta el puesto. La vista previa usa 
 - **Pantallas**: un speech y una o más preguntas. Pueden tener reglas de **flujo** (ir a otra pantalla o terminar con una disposición) y **validaciones** que cruzan respuestas.
 - **Preguntas**: simple, múltiple, grilla, texto, número, código, fecha, hora y fórmula. Las opciones pueden ser «otro» (pide especificar), «exclusiva» (como Ns/Nc en una múltiple) o «fija» (no se baraja).
 
-**Condiciones.** «Mostrar solo si» acepta una condición simple (`EDAD >= 18`, `CANALES contiene 1`) o, para lo compuesto, el árbol en JSON:
+**Condiciones.** «Mostrar solo si», las reglas de **flujo** de una pantalla y sus **validaciones** se arman con el mismo **armador**, sin escribir nada. Es el mismo que usan las cuotas.
 
-```json
-{"op": "and", "args": [
-  {"op": ">=", "args": [{"var": "EDAD"}, 18]},
-  {"op": "in", "args": [{"ficha": "segmento"}, "premium", "privado"]}
-]}
-```
+![El armador: «EDAD entre 18 y 29» y un grupo O negado](img/armador.jpg)
 
-`{"ficha": "segmento"}` lee la propiedad de guía `segmento` del caso. En una categórica vale la **clave** de la categoría (`privado`), que no cambia aunque se corrija la etiqueta.
+- **+ Condición** agrega una fila. El botón de la izquierda abre, con buscador, todo lo que se puede preguntar: las **preguntas** del cuestionario, cada **fila de una grilla** (`G.a`), el texto de un «otro» (`P1.otro`), las **propiedades de guía** activas del catálogo y las columnas `estrato` y `area` del caso. Después se elige el operador y el valor; si es una categoría o una opción, se elige de la lista.
+- Los operadores dependen de lo que elegiste:
 
-Operadores: `== != < <= > >= and or not in contiene vacio cantidad si min max redondear concat + - * /`. No se puede escribir JavaScript: el lenguaje es chico a propósito, para que el navegador y el servidor lo evalúen igual.
+| Qué es | Operadores |
+| --- | --- |
+| Pregunta simple, fila de grilla o propiedad categórica | es, no es, es alguna de, no es ninguna de, está vacía |
+| Número, código, fórmula o propiedad numérica | =, ≠, <, ≤, >, ≥, **entre** (incluye los dos extremos: entre 18 y 29 incluye al de 18 y al de 29), está vacía |
+| Texto, «otro», fecha, hora o propiedad de texto | es, no es, es alguna de, no es ninguna de, está vacía |
+| Pregunta múltiple | contiene (una o varias opciones: alcanza con que tenga alguna), no contiene (ninguna), cantidad elegida (=, <, ≥…), está vacía |
+
+- **+ Grupo** agrega un grupo dentro del grupo. Cada grupo dice si se tienen que cumplir **todas (Y)** o **alguna (O)**, y se puede **negar (NO)**. Así se arma, por ejemplo, «EDAD entre 18 y 29 **y no** (Segmento es Premium **o** CANALES contiene Web)».
+- Debajo, la condición se lee **en castellano**, como en el ejemplo. Es la forma de revisar que dice lo que querés.
+- **Ver JSON** muestra el árbol que se guarda, para quien lo necesite. **Editar como texto** permite pegarlo o escribirlo; una condición escrita a mano que el armador no sabe dibujar (por ejemplo, con una cuenta adentro) se muestra como JSON de solo lectura y se puede seguir editando como texto.
+- Una condición incompleta (sin pregunta, sin valor) no se aplica: el editor dice qué le falta.
+
+Una propiedad de guía categórica se compara por la **clave** de la categoría (`privado`), que no cambia aunque se corrija la etiqueta. El armador muestra la etiqueta.
+
+**Flujo y validaciones.** En las propiedades de la pantalla, **+ Regla** agrega una regla de flujo: una condición y qué hacer si se cumple, **ir a la pantalla** elegida o **terminar con la disposición** indicada. Las reglas se miran en orden, de arriba abajo (↑ sube una), y se aplica la primera que se cumple. **+ Validación** agrega una condición que tiene que cumplirse para seguir, con el mensaje que ve el encuestador si no se cumple.
+
+Por debajo, las condiciones son un lenguaje chico, en JSON, que evalúan igual el navegador, el servidor y, para las cuotas, la base. No se puede escribir JavaScript.
 
 **Textos con datos.** El speech, el texto de la pregunta, la ayuda, las opciones y las filas de una grilla admiten tres referencias:
 
@@ -449,7 +472,7 @@ Grupos: C completas · I interrumpidas no promovidas · R rechazos · NC elegibl
 
 ## Preguntas frecuentes
 
-**¿Por qué no me llega ningún caso?** Puede que estés en pausa, que el estudio ya haya llegado a su objetivo, que todos los casos estén esperando su próximo reintento o que las cuotas de la ficha estén llenas. La supervisión ve el estado de tu puesto en la sala.
+**¿Por qué no me llega ningún caso?** Puede que estés en pausa, que el estudio ya haya llegado a su objetivo, que todos los casos estén esperando su próximo reintento o que las cuotas que se controlan antes de discar estén llenas y los casos que quedan caigan en ellas. La supervisión ve el estado de tu puesto en la sala.
 
 **¿Puedo cambiar una disposición que puse mal?** No desde el puesto: lo registrado es un hecho y no se edita. Avisale a la supervisión, que puede aplicar los estados extendidos (Recall, Retomar, Corregir) o promover una parcial.
 

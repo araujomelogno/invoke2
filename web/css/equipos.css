@@ -426,3 +426,25 @@ input.buscar-destino { display: block; margin-bottom: 0.3rem; padding: 0.35rem 0
   border: 1px solid var(--border); border-radius: 6px; background: transparent; font: inherit; color: inherit; }
 button.item-ref { cursor: pointer; }
 button.item-ref:hover, button.item-ref:focus { border-color: var(--orange); }
+
+/* C14: armador de condiciones */
+.armador { display: block; }
+.arm-grupo { border-left: 3px solid var(--orange); background: var(--gray-xlight); border-radius: 4px; padding: 0.45rem 0.6rem; margin: 0.35rem 0; }
+.arm-grupo .arm-grupo { background: var(--white); border-left-color: var(--blue); }
+.arm-grupo.arm-neg { border-left-color: var(--red); background: var(--red-light); }
+.arm-cab, .arm-acc, .arm-cond { display: flex; flex-wrap: wrap; align-items: center; gap: 0.35rem; }
+.arm-cab select.fselect, select.fselect.arm-op, select.fselect.arm-valor { width: auto; }
+.arm-hijos { margin: 0.35rem 0; }
+.arm-cond { padding: 0.3rem 0; border-bottom: 1px dashed var(--border); }
+.arm-cond:last-child { border-bottom: none; }
+.arm-huerfana .arm-operando { border-color: var(--red); color: var(--red); }
+input.arm-num { width: 96px; }
+input.arm-texto { width: auto; flex: 1 1 160px; }
+.arm-casillas { display: flex; flex-wrap: wrap; gap: 0.15rem 0.8rem; }
+.arm-quitar { margin-left: auto; }
+.arm-lectura { font-size: 0.85rem; background: var(--blue-light); border-radius: 4px; padding: 0.4rem 0.6rem; margin-top: 0.35rem; }
+.arm-pie { justify-content: space-between; margin-top: 0.25rem; }
+.arm-momento { font-size: 0.8rem; color: var(--dark); }
+.arm-json { font-size: 0.75rem; max-height: 220px; overflow: auto; background: var(--gray-xlight); border: 1px solid var(--border); padding: 0.5rem; white-space: pre-wrap; }
+.arm-origen { font-size: 0.7rem; text-transform: uppercase; letter-spacing: 0.04em; color: var(--gray); margin: 0.5rem 0 0.15rem; }
+.regla { border: 1px solid var(--border); border-radius: 6px; padding: 0.5rem 0.7rem; margin-bottom: 0.5rem; background: var(--white); }

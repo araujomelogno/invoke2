@@ -78,10 +78,9 @@ def main() -> None:
         for i in range(40):
             n = NOMBRES[i % len(NOMBRES)]
             segmento = random.choice(["Premium", "Privado"])
-            c = db.uno(cur, """INSERT INTO invoke.caso (estudio_id, guia_id, identificador, propiedades, estrato)
-                               VALUES (%s, %s, %s, %s, %s) RETURNING id""",
-                       (e["id"], g["id"], f"CLI-{1000 + i}", db.Jsonb({"segmento": segmento}),  # solo para la cuota por propiedad, hasta C14
-                        random.choice(["Montevideo", "Interior"])))
+            c = db.uno(cur, """INSERT INTO invoke.caso (estudio_id, guia_id, identificador, estrato)
+                               VALUES (%s, %s, %s, %s) RETURNING id""",
+                       (e["id"], g["id"], f"CLI-{1000 + i}", random.choice(["Montevideo", "Interior"])))
             for clave, crudo in (("nombre", n), ("saludo", "tardes"), ("empresa", "Banco Ejemplo"), ("segmento", segmento)):
                 pid, cats = props[clave]
                 cur.execute("""INSERT INTO invoke.caso_propiedad (caso_id, propiedad_id, categoria_id, valor_texto, valor_crudo)
@@ -89,10 +88,13 @@ def main() -> None:
             cur.execute("INSERT INTO invoke.telefono (caso_id, estudio_id, numero) VALUES (%s, %s, %s)",
                         (c["id"], e["id"], f"09{random.randint(1000000, 9999999)}"))
             casos.append(c["id"])
-        cur.execute("""INSERT INTO invoke.cuota (estudio_id, nombre, tipo, propiedad, valores, objetivo)
-                       VALUES (%s, 'Segmento Privado', 'propiedad', 'segmento', '{Privado}', 40)""", (e["id"],))
-        cur.execute("""INSERT INTO invoke.cuota (estudio_id, nombre, tipo, pregunta, valores, objetivo)
-                       VALUES (%s, 'Usa sucursal', 'pregunta', 'CANALES', '{1}', 60)""", (e["id"],))
+        # C14: una cuota es una condición. La primera solo mira la guía (se controla antes de discar);
+        # la segunda, una respuesta (durante la entrevista).
+        for nombre, condicion, objetivo in (
+                ("Segmento Privado", {"op": "==", "args": [{"guia": "segmento"}, "privado"]}, 40),
+                ("Usa sucursal", {"op": "contiene", "args": [{"var": "CANALES"}, "1"]}, 60)):
+            cur.execute("INSERT INTO invoke.cuota (estudio_id, nombre, condicion, objetivo) VALUES (%s, %s, %s, %s)",
+                        (e["id"], nombre, db.Jsonb(condicion), objetivo))
         # Intentos simulados para los reportes.
         pids = [r["id"] for r in db.todos(cur, "SELECT id FROM invoke.participante WHERE usuario_uid LIKE 'dev-enc%%' ORDER BY id")]
         for pid in pids:

@@ -12,6 +12,7 @@ import re
 import unicodedata
 
 from .. import db
+from ..dominio.cuestionario import RESERVADAS_GUIA
 from ..enrutador import ErrorHttp, Usuario
 
 TIPOS = ("categorica", "numerica", "texto")
@@ -66,6 +67,12 @@ def _propiedad(cur, propiedad_id: int) -> dict:
     return p
 
 
+def _no_reservada(clave: str) -> None:
+    """estrato y area son columnas del caso que el cuestionario y las cuotas citan como {"guia": …} (C14)."""
+    if clave in RESERVADAS_GUIA:
+        raise ErrorHttp(422, f"«{clave}» es una columna reservada de la guía: el cuestionario y las cuotas ya la usan como propiedad")
+
+
 def crear(cur, u: Usuario, datos: dict) -> dict:
     etiqueta = (datos.get("etiqueta") or "").strip()
     clave = (datos.get("clave") or "").strip() or clave_sugerida(etiqueta)
@@ -74,6 +81,7 @@ def crear(cur, u: Usuario, datos: dict) -> dict:
         raise ErrorHttp(400, "la propiedad necesita una etiqueta")
     if tipo not in TIPOS:
         raise ErrorHttp(400, "el tipo es categorica, numerica o texto")
+    _no_reservada(clave)
     _autor(cur, u)
     orden = datos.get("orden")
     if orden is None:
@@ -93,6 +101,8 @@ def actualizar(cur, u: Usuario, propiedad_id: int, datos: dict) -> dict:
     for k in ("clave", "etiqueta", "descripcion"):
         if k in campos:
             campos[k] = (campos[k] or "").strip()
+    if "clave" in campos:
+        _no_reservada(campos["clave"])
     _autor(cur, u)
     sets = ", ".join(f"{k} = %s" for k in campos)
     if not db.uno(cur, f"UPDATE invoke.propiedad_guia SET {sets} WHERE id = %s RETURNING id", (*campos.values(), propiedad_id)):

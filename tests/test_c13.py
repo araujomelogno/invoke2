@@ -145,8 +145,8 @@ def test_una_categorica_muestra_la_etiqueta_y_la_condicion_ve_la_clave(cur, esc)
     _, ciudad, nombre, edad = _catalogo(cur, esc)
     mvd = next(x for x in ciudad["categorias"] if x["clave"] == "mvd")
     d = _cuestionario("Hola {guia.nombre}, de {guia.ciudad}, {guia.edad} años.")
-    # Hasta C14 el operando de una expresión se sigue llamando «ficha»; ya lee los valores de guía.
-    d["bloques"][0]["pantallas"][0]["siguiente"] = [{"si": {"op": "==", "args": [{"ficha": "ciudad"}, "mvd"]}, "fin": 20}]
+    # Desde C14 el operando de una expresión es {"guia": …}, y lee la clave de la categoría.
+    d["bloques"][0]["pantallas"][0]["siguiente"] = [{"si": {"op": "==", "args": [{"guia": "ciudad"}, "mvd"]}, "fin": 20}]
     e = esc.estudio(cuestionario=d)
     caso = esc.caso(e)
     for prop, cat, num, texto, crudo in ((ciudad, mvd["id"], None, None, "montevideo"), (nombre, None, None, "Ana", "Ana"),

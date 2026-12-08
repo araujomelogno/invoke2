@@ -18,9 +18,9 @@ def test_expresiones(caso):
     ctx = EXPR["contexto"]
     if caso.get("error"):
         with pytest.raises(ex.ErrorExpresion):
-            ex.evaluar(caso["expr"], ctx["respuestas"], ctx["ficha"])
+            ex.evaluar(caso["expr"], ctx["respuestas"], ctx["guia"])
     else:
-        assert ex.evaluar(caso["expr"], ctx["respuestas"], ctx["ficha"]) == caso["esperado"]
+        assert ex.evaluar(caso["expr"], ctx["respuestas"], ctx["guia"]) == caso["esperado"]
 
 
 def test_definicion_de_ejemplo_valida():

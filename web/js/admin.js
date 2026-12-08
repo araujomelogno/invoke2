@@ -7,6 +7,8 @@
  */
 import { $, $$, api, barraLateral, descargar, encabezado, esc, exigir, fechaHora, modal, salir, toast } from './comun.js';
 import { CLAVE_VALIDA, claveSugerida, destinoDe, hayProblemas, mapeoInicial, opcionDe, valoresPropuestos } from './guia-mapeo.js';
+import { montarArmador } from './armador.js';
+import { desdeArbol, leer, operandos } from './condiciones.js';
 
 /** @type {any} */
 const S = { yo: null, vista: 'estudios', estudio: null };
@@ -527,36 +529,79 @@ async function historialPropiedad(p) {
 // ───────────────────────────── cuotas ─────────────────────────────
 
 async function cuotas() {
-  const lista = await api('GET', `/api/estudios/${S.estudio.id}/cuotas`);
+  const [lista, ops] = await Promise.all([api('GET', `/api/estudios/${S.estudio.id}/cuotas`), operandosCuota()]);
+  /** @param {any} q */
+  const lectura = (q) => { const m = desdeArbol(q.condicion); return m ? leer(m, ops, { html: true }) : `<span class="mono small">${esc(JSON.stringify(q.condicion))}</span>`; };
   $('#main').innerHTML = encabezado('Cuotas', nombreEstudio(), 'Avance calculado sobre completas, incluidas las de origen fuera de marco (cuentan para cuota, no para la tasa de respuesta).') +
-    `<div class="card"><div class="card-body tight"><div class="table-wrap"><table><thead><tr><th>Cuota</th><th>Tipo</th><th>Condición</th><th>Avance</th><th>Fuera de marco</th><th></th></tr></thead><tbody>
+    `<div class="card"><div class="card-body tight"><div class="table-wrap"><table id="tabla-cuotas"><thead><tr><th>Cuota</th><th>Condición</th><th>Se controla</th><th>Avance</th><th>Fuera de marco</th><th></th></tr></thead><tbody>
     ${lista.map((/** @type {any} */ q) => {
       const pct = q.objetivo ? Math.min(100, (q.logradas / q.objetivo) * 100) : 0;
-      return `<tr><td class="td-strong">${esc(q.nombre)}</td><td>${esc(q.tipo)}</td><td class="td-muted">${esc(q.pregunta || q.propiedad || 'área')} ∈ {${esc(q.valores.join(', '))}}</td>
+      return `<tr><td class="td-strong">${esc(q.nombre)}${q.activa ? '' : ' <span class="badge badge-user">inactiva</span>'}</td><td class="small">${lectura(q)}</td>
+        <td class="small">${q.momento === 'pool' ? 'antes de discar' : 'en la entrevista'}</td>
         <td style="min-width:180px">${q.logradas} / ${q.objetivo ?? '—'}<div class="medidor ${pct >= 100 ? 'alto' : ''}"><div style="width:${pct}%"></div></div></td>
-        <td>${q.logradas_fuera_marco}</td><td>${ADMIN ? `<button class="btn btn-outline btn-sm btn-del" data-borrar="${q.cuota_id}">Borrar</button>` : ''}</td></tr>`;
+        <td>${q.logradas_fuera_marco}</td><td style="white-space:nowrap">${ADMIN ? `<button class="btn btn-outline btn-sm" data-editar="${q.cuota_id}">Editar</button>
+          <button class="btn btn-outline btn-sm btn-del" data-borrar="${q.cuota_id}">Borrar</button>` : ''}</td></tr>`;
     }).join('') || '<tr><td colspan="6" class="empty-state">Sin cuotas.</td></tr>'}</tbody></table></div></div></div>`;
   if (!ADMIN) return;
   $('#ph-acciones').innerHTML = '<button class="btn btn-orange" id="nueva">Nueva cuota</button>';
   $$('[data-borrar]').forEach((b) => { b.onclick = async () => { await api('DELETE', `/api/cuotas/${b.dataset.borrar}`); cuotas(); }; });
-  $('#nueva').onclick = async () => {
-    const d = await modal({ titulo: 'Nueva cuota', cuerpo: `<div class="form-group"><label>Nombre</label><input type="text" id="q-nom" /></div>
-      <div class="form-row"><div class="form-group"><label>Tipo</label><select class="fselect" id="q-tipo"><option value="pregunta">Por pregunta</option><option value="propiedad">Por propiedad de la ficha</option><option value="area">Por área</option></select></div>
-      <div class="form-group"><label>Pregunta o propiedad</label><input type="text" id="q-var" placeholder="SEXO / departamento" /></div></div>
-      <div class="form-group"><label>Valores (separados por coma)</label><input type="text" id="q-val" placeholder="1,2" /></div>
-      <div class="form-row"><div class="form-group"><label>Objetivo absoluto</label><input type="number" id="q-obj" /></div>
-      <div class="form-group"><label>o % del objetivo del estudio</label><input type="number" id="q-pct" /></div></div>`,
-    pie: '<button class="btn btn-orange" data-ok>Crear</button>' }, (caja, cerrar) => {
-      $('[data-ok]', caja).onclick = () => {
-        const tipo = $('#q-tipo', caja).value, v = $('#q-var', caja).value.trim();
-        cerrar({ nombre: $('#q-nom', caja).value.trim(), tipo, pregunta: tipo === 'pregunta' ? v : null, propiedad: tipo === 'propiedad' ? v : null,
-          valores: $('#q-val', caja).value, objetivo: $('#q-obj', caja).value ? Number($('#q-obj', caja).value) : null,
-          porcentaje: $('#q-pct', caja).value ? Number($('#q-pct', caja).value) : null });
-      };
-    });
-    if (!d) return;
-    try { await api('POST', `/api/estudios/${S.estudio.id}/cuotas`, d); cuotas(); } catch (e) { toast(/** @type {any} */ (e).message, 'err'); }
-  };
+  $$('[data-editar]').forEach((b) => { b.onclick = () => editarCuota(lista.find((/** @type {any} */ q) => String(q.cuota_id) === b.dataset.editar), ops); });
+  $('#nueva').onclick = () => editarCuota(null, ops);
+}
+
+/** Lo que una cuota puede usar: las preguntas del cuestionario del estudio, el catálogo y las reservadas. */
+async function operandosCuota() {
+  const [catalogo, versiones] = await Promise.all([
+    api('GET', '/api/propiedades?activas=1').catch(() => []),
+    api('GET', `/api/estudios/${S.estudio.id}/cuestionarios`).catch(() => []),
+  ]);
+  const v = versiones.find((/** @type {any} */ x) => x.publicado_en) ?? versiones[0];
+  const def = v ? (await api('GET', `/api/cuestionarios/${v.id}`).catch(() => null))?.definicion : null;
+  return operandos(def, catalogo);
+}
+
+/** Alta o edición de una cuota: nombre, objetivo y la condición armada, con su vista previa (P1). @param {any} q @param {any[]} ops */
+async function editarCuota(q, ops) {
+  /** @type {any} */ let arm = null;
+  /** @type {any} */ let reloj = null;
+  const d = await modal({ titulo: q ? `Cuota «${q.nombre}»` : 'Nueva cuota', ancho: 820, cuerpo: `<div class="form-group"><label>Nombre</label><input type="text" id="q-nom" value="${esc(q?.nombre ?? '')}" /></div>
+      <div class="form-row"><div class="form-group"><label>Objetivo absoluto</label><input type="number" id="q-obj" value="${esc(q?.objetivo_absoluto ?? '')}" /></div>
+      <div class="form-group"><label>o % del objetivo del estudio</label><input type="number" id="q-pct" value="${esc(q?.porcentaje ?? '')}" /></div></div>
+      ${q ? `<label class="check-inline mb"><input type="checkbox" id="q-activa" ${q.activa ? 'checked' : ''} /> Activa</label>` : ''}
+      <div class="form-group"><label>Qué casos caen en la cuota</label><div id="q-arm"></div></div>
+      <div id="q-previa" class="small"></div>`,
+  pie: `<button class="btn btn-orange" data-ok>${q ? 'Guardar' : 'Crear'}</button>` }, (caja, cerrar) => {
+    const datos = () => ({ nombre: $('#q-nom', caja).value.trim(), objetivo: $('#q-obj', caja).value ? Number($('#q-obj', caja).value) : null,
+      porcentaje: $('#q-pct', caja).value ? Number($('#q-pct', caja).value) : null, ...(q ? { activa: $('#q-activa', caja).checked } : {}) });
+    const previa = async () => {
+      const r = arm.valor();
+      const caj = $('#q-previa', caja);
+      if (!r.ok || !r.expr) { caj.innerHTML = ''; return; }
+      try {
+        const v = await api('POST', `/api/estudios/${S.estudio.id}/cuotas/vista-previa`, { ...datos(), condicion: r.expr });
+        caj.innerHTML = v.momento === 'pool'
+          ? `<div class="alert ${v.aviso ? 'alert-warn' : 'alert-info'}" id="q-previa-n"><div><b>${v.casos}</b> de ${v.muestra} casos de la muestra cargada caen en esta cuota.${v.aviso ? `<br>${esc(v.aviso)}` : ''}</div></div>`
+          : '<div class="muted">La vista previa cuenta casos de la muestra en las cuotas por propiedades de guía; esta se controla durante la entrevista.</div>';
+      } catch (e) { caj.innerHTML = `<div class="alert alert-error">${esc(/** @type {any} */ (e).message)}</div>`; }
+    };
+    const programar = () => { clearTimeout(reloj); reloj = setTimeout(previa, 350); };
+    arm = montarArmador($('#q-arm', caja), { expr: q?.condicion, operandos: ops, cuota: true, alCambiar: programar, vacio: 'Agregá al menos una condición.' });
+    $('#q-obj', caja).oninput = programar;
+    $('#q-pct', caja).oninput = programar;
+    $('[data-ok]', caja).onclick = () => {
+      const r = arm.valor();
+      if (!r.ok) { toast(`La condición está incompleta: ${r.error}`, 'err'); return; }
+      if (!r.expr) { toast('Agregá al menos una condición.', 'err'); return; }
+      cerrar({ ...datos(), condicion: r.expr });
+    };
+  });
+  clearTimeout(reloj);
+  if (!d) return;
+  try {
+    if (q) await api('PATCH', `/api/cuotas/${q.cuota_id}`, d);
+    else await api('POST', `/api/estudios/${S.estudio.id}/cuotas`, d);
+    cuotas();
+  } catch (e) { toast(/** @type {any} */ (e).message, 'err'); }
 }
 
 // ───────────────────────────── reportes ─────────────────────────────

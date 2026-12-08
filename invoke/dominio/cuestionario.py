@@ -151,6 +151,35 @@ def _expresiones(definicion: Mapping[str, Any]):
                         yield f"{q['id']}.{o['codigo']}.mostrar_si", o["mostrar_si"]
 
 
+def _condiciones(definicion: Mapping[str, Any]):
+    """Las expresiones con una ubicación legible, como la de los textos: (ubicación, campo, expresión)."""
+    for b in definicion.get("bloques", []):
+        if "mostrar_si" in b:
+            yield f"Bloque {b['id']}", "mostrar solo si", b["mostrar_si"]
+        for p in b.get("pantallas", []):
+            lugar = f"Bloque {b['id']} › Pantalla {p['id']}"
+            if "mostrar_si" in p:
+                yield lugar, "mostrar solo si", p["mostrar_si"]
+            for i, r in enumerate(p.get("siguiente", [])):
+                if "si" in r:
+                    yield lugar, f"flujo, regla {i + 1}", r["si"]
+            for i, v in enumerate(p.get("validaciones", [])):
+                yield lugar, f"validación {i + 1}", v.get("si")
+            for q in p.get("preguntas", []):
+                lq = f"{lugar} › Pregunta {q['id']}"
+                if "mostrar_si" in q:
+                    yield lq, "mostrar solo si", q["mostrar_si"]
+                if "expresion" in q:
+                    yield lq, "fórmula", q["expresion"]
+                for o in q.get("opciones", []) + q.get("filas", []):
+                    if "mostrar_si" in o:
+                        yield lq, f"mostrar solo si de {o['codigo']}", o["mostrar_si"]
+
+
+# Columnas reservadas de la guía que el cuestionario y las cuotas pueden citar como propiedad (C14):
+# están en el caso, no en el catálogo, y el catálogo no admite esas claves.
+RESERVADAS_GUIA = ("estrato", "area")
+
 # ─────────────────────────── referencias en los textos (C13) ───────────────────────────
 
 _LLAVE = re.compile(r"\{([^{}]*)\}")
@@ -203,23 +232,37 @@ def _variables(definicion: Mapping[str, Any]) -> tuple[set[str], set[str]]:
 
 
 def claves_guia(definicion: Mapping[str, Any]) -> list[str]:
-    """Las propiedades de guía que el cuestionario cita, en orden de aparición."""
+    """Las propiedades del catálogo que el cuestionario cita, en textos o condiciones, en orden de aparición."""
     vistas: dict[str, None] = {}
     for _, _, t in textos(definicion):
         for m in _LLAVE.finditer(t):
             g = _REF_GUIA.fullmatch(m.group(1))
             if g:
                 vistas.setdefault(g.group(1), None)
-    return list(vistas)
+    for _, _, e in _condiciones(definicion):
+        for clave in sorted(ex.propiedades(e)):
+            vistas.setdefault(clave, None)
+    return [k for k in vistas if k not in RESERVADAS_GUIA]
 
 
 def validar_referencias(definicion: Mapping[str, Any], catalogo: Mapping[str, bool]) -> list[dict]:
-    """Toda llave de un texto contra la gramática y contra lo que existe (C13).
+    """Toda llave de un texto contra la gramática y contra lo que existe (C13), y desde C14 también
+    cada operando {"guia": …} de una condición.
 
     `catalogo` es clave → activa. Devuelve un error por referencia, con dónde está.
     """
     nombres, con_texto = _variables(definicion)
     errores: list[dict] = []
+
+    def propiedad(clave: str) -> str | None:
+        if clave in RESERVADAS_GUIA:
+            return None
+        if clave not in catalogo:
+            return f"la propiedad de guía «{clave}» no existe en el catálogo"
+        if not catalogo[clave]:
+            return f"la propiedad de guía «{clave}» está desactivada"
+        return None
+
     for lugar, campo, t in textos(definicion):
         def error(ref: str, msg: str) -> None:
             errores.append({"ubicacion": lugar, "campo": campo, "referencia": ref, "error": msg})  # noqa: B023
@@ -229,11 +272,9 @@ def validar_referencias(definicion: Mapping[str, Any], catalogo: Mapping[str, bo
             g = _REF_GUIA.fullmatch(cuerpo)
             v = _REF_VAR.fullmatch(cuerpo)
             if g:
-                clave = g.group(1)
-                if clave not in catalogo:
-                    error(ref, f"la propiedad de guía «{clave}» no existe en el catálogo")
-                elif not catalogo[clave]:
-                    error(ref, f"la propiedad de guía «{clave}» está desactivada")
+                msg = propiedad(g.group(1))
+                if msg:
+                    error(ref, msg)
             elif cuerpo.strip().startswith("ficha."):
                 error(ref, f"{{ficha.x}} ya no existe: usá {{guia.{cuerpo.strip()[6:].strip()}}} con una propiedad del catálogo")
             elif v and v.group(1) != "guia":
@@ -250,6 +291,11 @@ def validar_referencias(definicion: Mapping[str, Any], catalogo: Mapping[str, bo
         resto = _LLAVE.sub("", t)
         if "{" in resto or "}" in resto:
             error("{" if "{" in resto else "}", "hay una llave sin cerrar o sin abrir")
+    for lugar, campo, e in _condiciones(definicion):
+        for clave in sorted(ex.propiedades(e)):
+            msg = propiedad(clave)
+            if msg:
+                errores.append({"ubicacion": lugar, "campo": campo, "referencia": f'{{"guia": "{clave}"}}', "error": msg})
     return errores
 
 

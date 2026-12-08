@@ -2,7 +2,7 @@
 
 Dec 8, 2026 · @Equipos
 
-Instrucciones paso a paso para llevar el entorno ya desplegado (`invoke-equipos`) a la versión con el pedido `specs/INVOKE 2 — C11 clasificar sin llamada pierde el intento.md`: **C11** (DI-55, DI-56), **C12, el catálogo de propiedades de guía** (DI-57 a DI-60) y **C13, las referencias del cuestionario** (DI-61 a DI-63). Se siguen en orden. Para un despliegue nuevo, de cero, no hace falta este documento: `docs/despliegue.md` ya incluye todo.
+Instrucciones paso a paso para llevar el entorno ya desplegado (`invoke-equipos`) a la versión con el pedido `specs/INVOKE 2 — C11 clasificar sin llamada pierde el intento.md`: **C11** (DI-55, DI-56), **C12, el catálogo de propiedades de guía** (DI-57 a DI-60), **C13, las referencias del cuestionario** (DI-61 a DI-63) y **C14, el armador de condiciones y las cuotas como condición** (DI-64 a DI-69). Se siguen en orden. Para un despliegue nuevo, de cero, no hace falta este documento: `docs/despliegue.md` ya incluye todo.
 
 Supone aplicado el tablero (`docs/DESPLIEGUE - tablero de operativos.md`), es decir, la base en la migración `0016`.
 
@@ -34,7 +34,19 @@ Y con C13, el cuestionario cita los datos de la guía de una sola forma, y se ve
 | Functions | `{guia.clave}` reemplaza a `{ficha.x}`. **Guardar borrador** devuelve las referencias rotas con su ubicación y guarda igual; **Publicar** responde 422 si hay una sola, y una versión publicada no se vuelve a publicar (409). Al activar un estudio, avisa de cada propiedad citada que ninguna guía del estudio carga. La ficha del caso trae los valores de guía para el motor |
 | Hosting | En el editor, **+ Propiedad de guía** y **+ Respuesta** al lado de cada texto, y la lista de referencias rotas. En el puesto, la ayuda, las opciones y las filas de grilla también reemplazan las referencias |
 
-**`{ficha.x}` deja de mostrarse.** Una versión **ya publicada** que use `{ficha.nombre}` sigue funcionando, pero desde C esa llave sale vacía en el puesto. El paso B4 lista las que hay; el encargo parte de que no hay cuestionarios en uso real.
+**`{ficha.x}` deja de mostrarse.** Una versión **ya publicada** que use `{ficha.nombre}` sigue funcionando, pero desde la parte C esa llave sale vacía en el puesto. El paso B4 lista las que hay; el encargo parte de que no hay cuestionarios en uso real.
+
+Y con C14, las condiciones se arman sin escribir, y una cuota pasa a ser una condición:
+
+| Dónde | Qué |
+| --- | --- |
+| Base | Migración `0019`: el lenguaje de condiciones evaluado en la base (`invoke.condicion_eval`, solo los operadores que produce el armador), la cuota como `condicion` con su `momento` (antes de discar o en la entrevista), la conversión de las cuotas existentes y el pool que saca los casos de las cuotas llenas por esa condición. El catálogo deja de aceptar las claves `estrato` y `area` |
+| Functions | Las cuotas se crean y editan con `condicion` (sin `tipo` ni `valores`) y se validan contra la base y el catálogo. Ruta nueva `POST /api/estudios/{id}/cuotas/vista-previa`. En las condiciones del cuestionario, el operando `{"guia": clave}` reemplaza a `{"ficha": …}` y se valida al guardar y al publicar, como las referencias de C13. Nuevo operador `entre` |
+| Hosting | En el editor, «Mostrar solo si», las reglas de flujo y las validaciones se arman con el **armador** (sin campo de JSON a la vista). En Administración → **Cuotas**, la condición en castellano, dónde se controla y el formulario con el armador y la vista previa |
+
+**La migración cambia el pool en el momento.** Desde B3, una cuota llena que solo mira propiedades de guía, `estrato` o `area` saca del pool a los casos que la cumplen, con la misma regla que antes para área y propiedad, pero leyendo el catálogo (DI-66). Entre B3 y C, la administración vieja muestra las cuotas pero **no puede crear ni editar** ninguna: la base ya exige la condición.
+
+**`{"ficha": …}` deja de funcionar en las condiciones.** Un cuestionario vigente que lo use en un «mostrar solo si», una regla o una validación da error en el puesto desde la parte C. B4 lo lista junto con `{ficha.x}`.
 
 **No cambia:** el PBX (`infra/asterisk`), los servicios de Cloud Run (`ari`, `pacer`, `sala`), los secretos ni `web/js/config.js`. El flujo normal (llamar, hablar, colgar, clasificar) es el mismo, y la clasificación automática de las llamadas que no conectan tampoco cambia. Las guías ya cargadas no se tocan: sus columnas siguen «solo para la ficha», y el catálogo arranca vacío.
 
@@ -45,13 +57,13 @@ Y con C13, el cuestionario cita los datos de la guía de una sola forma, y se ve
 | Parte | Qué | Corta llamadas | Tiempo |
 | --- | --- | --- | --- |
 | A | Tu máquina: versión nueva | No | 2 minutos |
-| B | VM `pbx`: medir el alcance, migrar y listar los cuestionarios con `{ficha.x}` | No. La migración tarda menos de un segundo | 10 minutos |
+| B | VM `pbx`: medir el alcance, revisar las cuotas, migrar y listar los cuestionarios con `{ficha.x}` o `{"ficha": …}` | No. Las migraciones tardan menos de un segundo | 15 minutos |
 | C | Functions y Hosting | No, pero un encuestador con un caso abierto tiene que recargar el puesto después | 10 minutos |
-| D | Prueba en el puesto, la supervisión, la administración y el editor | — | 20 minutos |
+| D | Prueba en el puesto, la supervisión, la administración y el editor | — | 30 minutos |
 
 Conviene hacerlo **fuera del horario de campo**, o con la sala avisada: en C, los puestos abiertos siguen con la página vieja hasta que recargan, y la API nueva ya les rechaza la clasificación sin llamada (con el mensaje que dice cuál es la salida).
 
-El orden importa: la base primero (las rutas nuevas leen la vista de la `0017` y las tablas de la `0018`), después Functions y al final Hosting. Functions y Hosting se despliegan juntos con el script, en ese orden.
+El orden importa: la base primero (las rutas nuevas leen la vista de la `0017`, las tablas de la `0018` y la columna `condicion` de la `0019`), después Functions y al final Hosting. Functions y Hosting se despliegan juntos con el script, en ese orden.
 
 ## Antes de empezar
 
@@ -80,10 +92,11 @@ setopt interactivecomments
 git fetch
 git checkout VERSION
 git status --short
-ls web/js/config.js web/js/estacion-reglas.js web/js/guia-mapeo.js web/js/referencias.js db/migrations/0017_telefono_no_discable.sql db/migrations/0018_propiedades_guia.sql
+ls web/js/config.js web/js/estacion-reglas.js web/js/guia-mapeo.js web/js/referencias.js web/js/condiciones.js web/js/armador.js
+ls db/migrations/0017_telefono_no_discable.sql db/migrations/0018_propiedades_guia.sql db/migrations/0019_cuotas_como_condicion.sql
 ```
 
-**Comprobá:** `git status` no muestra cambios, y el `ls` lista los seis archivos sin error. Si falta `web/js/config.js`, reponelo con `cp ~/invoke-config.js web/js/config.js`: está fuera del repositorio y `git checkout` no lo trae.
+**Comprobá:** `git status` no muestra cambios, y los dos `ls` listan los nueve archivos sin error. Si falta `web/js/config.js`, reponelo con `cp ~/invoke-config.js web/js/config.js`: está fuera del repositorio y `git checkout` no lo trae.
 
 ---
 
@@ -106,6 +119,7 @@ sudo git -C /opt/invoke fetch
 sudo git -C /opt/invoke cat-file -e $VERSION:db/migrations/0017_telefono_no_discable.sql && echo "la versión trae C11"
 sudo git -C /opt/invoke cat-file -e $VERSION:db/migrations/0018_propiedades_guia.sql && echo "la versión trae C12"
 sudo git -C /opt/invoke cat-file -e $VERSION:web/js/referencias.js && echo "la versión trae C13"
+sudo git -C /opt/invoke cat-file -e $VERSION:db/migrations/0019_cuotas_como_condicion.sql && echo "la versión trae C14"
 sudo git -C /opt/invoke rev-parse HEAD | sudo tee /root/invoke-antes-c11.commit
 sudo git -C /opt/invoke status --short
 sudo git -C /opt/invoke diff --stat HEAD $VERSION -- infra/asterisk
@@ -113,7 +127,7 @@ sudo git -C /opt/invoke diff --stat HEAD $VERSION -- infra/asterisk
 
 **Comprobá:**
 
-- Imprime `la versión trae C11`, `la versión trae C12` y `la versión trae C13`.
+- Imprime `la versión trae C11`, `la versión trae C12`, `la versión trae C13` y `la versión trae C14`.
 - `status` no muestra nada. Si muestra archivos modificados, alguien tocó la VM a mano: pará y averiguá qué antes de seguir.
 - El último comando **no muestra nada**: no cambia nada del PBX.
 
@@ -152,7 +166,28 @@ Los casos afectados dejaron una huella: fueron liberados con motivo «clasificad
 
 ### B3. Migración
 
-**Dónde:** la VM `pbx`, en la misma sesión de B2 (usa `ADMIN_DSN`). Es el paso 7.1 de `docs/despliegue.md`:
+**Dónde:** la VM `pbx`, en la misma sesión de B2 (usa `ADMIN_DSN`).
+
+**Antes de migrar, las cuotas.** La `0019` convierte cada cuota en su condición. Se guarda cuántas logradas tiene cada una, para compararlas después, y se miran dos cosas que la harían fallar o cambiar:
+
+```bash
+sudo docker run --rm --network host postgres:16 psql "$ADMIN_DSN" -Atc \
+  "SELECT cuota_id, nombre, logradas FROM invoke.cuota_avance ORDER BY 1" | tee ~/cuotas-antes.txt
+sudo docker run --rm --network host postgres:16 psql "$ADMIN_DSN" -Atc \
+  "SELECT 'clave reservada en el catálogo: ' || clave FROM invoke.propiedad_guia WHERE clave IN ('estrato', 'area')"
+sudo docker run --rm --network host postgres:16 psql "$ADMIN_DSN" -Atc \
+  "SELECT 'cuota por propiedad que no está en el catálogo: ' || e.codigo || ' / ' || q.nombre || ' (' || q.propiedad || ')'
+   FROM invoke.cuota q JOIN invoke.estudio e ON e.id = q.estudio_id
+   WHERE q.tipo = 'propiedad' AND NOT EXISTS (SELECT 1 FROM invoke.propiedad_guia p WHERE p.clave = q.propiedad)"
+```
+
+**Comprobá:**
+
+- El primer comando lista las cuotas (o nada, si no hay) y las guarda en `~/cuotas-antes.txt`.
+- El segundo **no imprime nada**. Si imprime una clave, la migración va a fallar: ver «Si algo falla».
+- El tercero, lo mismo. Si lista cuotas de un estudio activo real, después de migrar van a contar **cero**: leían una columna cargada «solo para la ficha», y desde C12 una cuota lee el catálogo. Anotalas: después del despliegue hay que crear esa propiedad en el catálogo y volver a cargar la guía con el mapeo. De estudios de prueba o cerrados, seguí.
+
+**La migración.** Es el paso 7.1 de `docs/despliegue.md`:
 
 ```bash
 sudo docker run --rm --network host -v /opt/invoke:/app:ro -w /app \
@@ -162,32 +197,44 @@ sudo docker run --rm --network host postgres:16 psql "$ADMIN_DSN" -Atc \
   "SELECT invoke.espera_no_discable(), (SELECT count(*) FROM invoke.casos_no_discables)"
 sudo docker run --rm --network host postgres:16 psql "$ADMIN_DSN" -Atc \
   "SELECT invoke.regla_telefono(), (SELECT count(*) FROM invoke.propiedad_guia)"
+sudo docker run --rm --network host postgres:16 psql "$ADMIN_DSN" -Atc \
+  "SELECT cuota_id, nombre, logradas FROM invoke.cuota_avance ORDER BY 1" > ~/cuotas-despues.txt
+diff ~/cuotas-antes.txt ~/cuotas-despues.txt && echo "mismas logradas"
+sudo docker run --rm --network host postgres:16 psql "$ADMIN_DSN" -Atc \
+  "SELECT nombre, momento, condicion FROM invoke.cuota ORDER BY id"
 ```
 
 **Comprobá:**
 
-- La salida de `migrar.py` incluye `aplicada 0017_telefono_no_discable.sql` y `aplicada 0018_propiedades_guia.sql`, y termina con `accesos verificados`: la aplicación puede leer la lista nueva y no puede escribir la proyección ni el historial del catálogo.
+- La salida de `migrar.py` incluye `aplicada 0017_telefono_no_discable.sql`, `aplicada 0018_propiedades_guia.sql` y `aplicada 0019_cuotas_como_condicion.sql`, y termina con `accesos verificados`: la aplicación puede leer la lista nueva y evaluar las condiciones, y no puede escribir la proyección ni el historial del catálogo.
 - La primera consulta imprime `04:00:00|0`: la espera de 4 horas, y la lista vacía (nadie usó todavía el motivo nuevo).
 - La segunda imprime `{"largos": [8], "primeros": ["2", "4", "9"]}|0`: la regla del teléfono que va a mostrar la pantalla de carga, y el catálogo vacío.
+- El `diff` imprime `mismas logradas`. Si difiere, mirá qué cuotas: deberían ser solo las que listó el tercer comando de antes (ver «Si algo falla»).
+- La última lista cada cuota con su condición: un área como `{"op": "in", "args": [{"guia": "area"}, …]}`, una pregunta como `contiene`, y `momento` en `pool` (área y propiedad) o `entrevista` (pregunta).
 
-Las dos migraciones son aditivas para la versión que sigue corriendo: las Functions viejas nunca mandan el motivo nuevo ni leen el catálogo, así que para ellas nada cambia.
+Las `0017` y `0018` son aditivas para la versión que sigue corriendo. La `0019` no del todo: las cuotas se siguen contando y el pool las respeta, pero la administración vieja ya no puede crear ni editar cuotas hasta la parte C.
 
-### B4. Cuestionarios vigentes que todavía usan `{ficha.x}`
+### B4. Cuestionarios vigentes que todavía usan `{ficha.x}` o `{"ficha": …}`
 
 **Dónde:** la VM `pbx`, en la misma sesión de B2 y B3 (usa `ADMIN_DSN`). Al final cierra la sesión de `gcloud`.
 
 ```bash
 sudo docker run --rm --network host postgres:16 psql "$ADMIN_DSN" -c \
-  "SELECT e.codigo, e.estado, q.version
+  "SELECT e.codigo, e.estado, q.version,
+          q.definicion::text LIKE '%{ficha.%' AS en_textos,
+          q.definicion::text LIKE '%\"ficha\":%' AS en_condiciones
    FROM invoke.cuestionario_vigente q JOIN invoke.estudio e ON e.id = q.estudio_id
-   WHERE q.definicion::text LIKE '%{ficha.%' ORDER BY 1"
+   WHERE q.definicion::text LIKE '%{ficha.%' OR q.definicion::text LIKE '%\"ficha\":%' ORDER BY 1"
 gcloud auth revoke --all
 ```
 
 **Comprobá y anotá el resultado.**
 
 - **Ninguna fila, o solo estudios de prueba o cerrados:** seguí.
-- **Un estudio activo de un operativo real:** desde la parte C, su speech muestra vacío donde decía `{ficha.x}`. Antes de seguir, coordiná con quien lo diseñó: después del despliegue hay que crear esas propiedades en el catálogo, volver a cargar la guía con el mapeo y publicar una versión con `{guia.x}`. El editor no deja publicar mientras quede un `{ficha.x}`.
+- **Un estudio activo de un operativo real con `en_textos`:** desde la parte C, su speech muestra vacío donde decía `{ficha.x}`.
+- **Un estudio activo de un operativo real con `en_condiciones`:** desde la parte C, el puesto da error al evaluar esa condición. Es más grave: no lo despliegues sin antes acordar con quien lo diseñó cuándo publicar la versión corregida.
+
+En los dos casos, después del despliegue hay que crear esas propiedades en el catálogo, volver a cargar la guía con el mapeo y publicar una versión con `{guia.x}` y `{"guia": …}`. El editor no deja publicar mientras quede uno.
 
 Salí de la VM con `exit`.
 
@@ -216,6 +263,9 @@ curl -s -w '\n%{http_code}\n' https://$PROYECTO.web.app/api/supervision/estudios
 curl -s -o /dev/null -w '%{http_code}\n' https://$PROYECTO.web.app/js/guia-mapeo.js
 curl -s -w '\n%{http_code}\n' https://$PROYECTO.web.app/api/propiedades
 curl -s -o /dev/null -w '%{http_code}\n' https://$PROYECTO.web.app/js/referencias.js
+curl -s -o /dev/null -w '%{http_code}\n' https://$PROYECTO.web.app/js/condiciones.js
+curl -s -o /dev/null -w '%{http_code}\n' https://$PROYECTO.web.app/js/armador.js
+curl -s -w '\n%{http_code}\n' -X POST https://$PROYECTO.web.app/api/estudios/1/cuotas/vista-previa
 ```
 
 Lo que tiene que dar, en orden:
@@ -226,6 +276,9 @@ Lo que tiene que dar, en orden:
 4. `200`: la administración nueva está publicada.
 5. `{"error": "falta el token de sesión"}` y `401`: las rutas del catálogo existen.
 6. `200`: el editor nuevo está publicado.
+7. `200`: el armador está publicado.
+8. `200`: lo mismo, su otra mitad.
+9. `{"error": "falta el token de sesión"}` y `401`: la vista previa de cuotas existe. Si da `404`, Functions quedó en la versión anterior.
 
 **Avisale a la sala** que recarguen el puesto (Ctrl+Shift+R, o Cmd+Shift+R en macOS).
 
@@ -266,7 +319,13 @@ Para C13, como investigador, en el **Editor** con el mismo estudio de prueba (o 
 10. **Lo roto se lista y no se publica.** Escribí a mano `{guia.departamento }` (con un espacio antes de la llave) y `{ficha.nombre}` en el speech, **Aplicar** y **Guardar borrador**: el borrador se guarda y arriba aparece «2 referencias rotas» con el bloque, la pantalla y el campo de cada una. **Publicar** dice «No se publicó». Corregí las dos y publicá.
 11. **En el puesto.** Activá el estudio de prueba y pedí un caso de la guía del punto 7 con departamento Montevideo: donde dice `{guia.departamento}` el puesto muestra «Montevideo», la etiqueta.
 
-Si los once puntos dan bien, el pedido está desplegado hasta C13. El estudio de prueba se puede cerrar; la propiedad queda en el catálogo (desactivala si no se va a usar).
+Para C14, en el mismo estudio de prueba, con la propiedad «Departamento» del punto 6:
+
+12. **El armador.** En el **Editor**, abrí una pregunta. «Mostrar solo si» ya no tiene campos para escribir: tocá **+ Condición**, buscá `depar`, elegí «Departamento», operador **es**, valor **Montevideo**. Debajo se lee «Departamento es Montevideo». **Aplicar**, abrí otra pregunta y volvé: la condición está igual. **Ver JSON** muestra `{"op": "==", "args": [{"guia": "departamento"}, "montevideo"]}`. Escribí a mano, en otra pregunta, una condición con **Editar como texto** y `{"op": "==", "args": [{"guia": "noexiste"}, 1]}`: al **Guardar borrador**, la lista de referencias rotas la marca con su campo («mostrar solo si»). Borrala y publicá.
+13. **Una cuota antes de discar.** Como administrador, en **Cuotas** del estudio de prueba, **Nueva cuota**: nombre «Montevideo», objetivo `100`, y en la condición «Departamento es Montevideo». Abajo dice «Se controla antes de discar» y la vista previa «1 de 2 casos de la muestra cargada caen en esta cuota» (la línea con el teléfono de 9 dígitos no entró), con el aviso «Cuota imposible con la muestra cargada». Cambiá el objetivo a `0` y creala. En la tabla aparece «Departamento es Montevideo», «antes de discar».
+14. **El pool la respeta.** Como encuestador, pedí casos en el estudio de prueba y devolvelos a la cola: sale el de Salto, y el de Montevideo ya no, porque la cuota está llena con objetivo 0. No hace falta llamar. Borrá la cuota al terminar.
+
+Si los catorce puntos dan bien, el pedido está desplegado hasta C14. El estudio de prueba se puede cerrar; la propiedad queda en el catálogo (desactivala si no se va a usar).
 
 ## Si algo falla
 
@@ -284,11 +343,19 @@ Si los once puntos dan bien, el pedido está desplegado hasta C13. El estudio de
 | D10: guarda sin listar nada, o publica con `{ficha.nombre}` | Functions viejas: repetí C1. El editor nuevo contra Functions viejas no recibe la lista |
 | D11: el puesto muestra `{guia.departamento}` tal cual, o vacío | Tal cual: Hosting viejo, recargá forzando. Vacío: el caso no tiene valor en esa propiedad (una categoría sin mapear no tiene valor), o es de una guía cargada sin mapeo |
 | Al activar aparece «ninguna guía del estudio carga esa propiedad» | Es un aviso, no un error: el estudio quedó activo. Cargá la guía con esa columna mapeada a la propiedad |
+| B3: la migración falla con `propiedad_guia_clave_no_reservada` | Hay una propiedad del catálogo que se llama `estrato` o `area`, que desde C14 son las columnas del caso. Si no tiene valores cargados, cambiale la clave desde **Propiedades de guía** con la versión vieja y repetí B3. Si tiene valores, no sigas: hay que decidir con quien la creó |
+| B3: el `diff` de las cuotas difiere | Si son las cuotas por propiedad que listó el chequeo previo, es lo esperado (leían lo cargado «solo para la ficha»): creá la propiedad y recargá la guía con el mapeo. Si es otra, anotá cuál y cuánto, y avisá: la conversión está en DI-66 |
+| Entre B3 y C, «no se pudo guardar la cuota» en la administración | Es lo esperado: la base ya exige la condición. Seguí con C |
+| D12: «Mostrar solo si» sigue con campos para escribir | Hosting viejo o caché: recargá forzando |
+| D12: al publicar, «referencia `{"guia": "x"}`» en la lista | La propiedad no existe o está desactivada en el catálogo |
+| D13: la vista previa no aparece o da error | Functions viejas (`404` en C2): repetí C1 |
 | D7: la carga va directo, sin mapeo | Hosting viejo: recargá forzando. La API nueva sin mapeo carga como antes, así que no hay daño, pero las columnas quedan «solo para la ficha» |
 
 ## Volver atrás
 
 Las migraciones no se deshacen. La `0017` solo agrega una función, una vista y un control sobre un motivo que la versión anterior no usa; la `0018`, tablas nuevas que la versión anterior no lee. Lo cargado en el catálogo queda guardado y vuelve a verse al reinstalar la versión nueva.
+
+La `0019` tampoco se deshace, y es la que deja una diferencia con la versión anterior: las cuotas siguen contándose y el pool las sigue respetando por su condición, pero con Functions viejas **no se pueden crear ni editar cuotas** (la base exige `condicion`, que la versión vieja no manda). Las columnas viejas de la cuota (`tipo`, `pregunta`, `propiedad`, `valores`) se conservaron con sus valores, así que la tabla de cuotas vieja las sigue mostrando.
 
 1. **Hosting.** Consola de Firebase → Hosting → historial de versiones → restaurar la anterior. El puesto vuelve a dejar clasificar sin llamada **en el navegador**, pero la API vieja también lo acepta, así que hay que volver Functions también.
 2. **Functions.** En tu máquina, con el commit anterior:
@@ -303,6 +370,6 @@ Las migraciones no se deshacen. La `0017` solo agrega una función, una vista y 
    `web/js/config.js` no se pierde: está fuera del repositorio.
 3. **VM `pbx`.** No hace falta: el PBX no cambió. Si querés dejar el repositorio de la VM como estaba, `sudo git -C /opt/invoke checkout $(sudo cat /root/invoke-antes-c11.commit)`.
 
-Con Functions viejas, **Publicar** vuelve a aceptar referencias rotas, y una versión publicada con `{guia.x}` muestra esas llaves vacías en el puesto: el motor viejo no las conoce.
+Con Functions viejas, **Publicar** vuelve a aceptar referencias rotas, y una versión publicada con `{guia.x}` muestra esas llaves vacías en el puesto: el motor viejo no las conoce. Una condición con `{"guia": …}` o `entre`, publicada con la versión nueva, da error en el puesto viejo: antes de volver atrás, buscalas con la consulta de B4 cambiando `ficha` por `guia`.
 
 Volver atrás reabre el defecto: los intentos clasificados sin llamada vuelven a perderse. Hacelo solo si la versión nueva impide trabajar. Con la versión anterior, una guía cargada con la nueva se sigue trabajando; su ficha en el puesto muestra solo lo que fue «solo para la ficha».

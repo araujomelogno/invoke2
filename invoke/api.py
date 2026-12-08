@@ -193,6 +193,12 @@ def cuotas_crear(p):
         return cuotas.crear(cur, p.entero("id"), p.json())
 
 
+@app.ruta("POST", "/api/estudios/{id}/cuotas/vista-previa", *ADMIN)
+def cuotas_vista_previa(p):
+    with db.transaccion() as cur:
+        return cuotas.vista_previa(cur, p.entero("id"), p.json())
+
+
 @app.ruta("PATCH", "/api/cuotas/{id}", *ADMIN)
 def cuotas_actualizar(p):
     with db.transaccion() as cur:
