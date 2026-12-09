@@ -41,13 +41,13 @@ def _asignar(cur, u, e) -> None:
 
 
 def _agenda_personal(esc, u, e, en_horas: float = 2.0) -> dict:
-    """Un caso que el encuestador agendó para sí (la reserva de hoy: agenda_participante)."""
+    """Un caso que el encuestador agendó para sí (la reserva: reservado_para)."""
     caso = esc.caso(e)
     desde = db.uno(esc.cur, "SELECT clock_timestamp() + make_interval(secs => %s) AS t", (en_horas * 3600,))["t"]
     esc.sesion(u, e)
     db.evento(esc.cur, "caso_asignado", caso_id=caso["id"], participante_id=u.participante_id)
     esc.intento(u, caso, 4, 5, agenda={"desde": desde.isoformat(), "preservar_encuestador": True})
-    assert esc.caso_estado(caso["id"])["agenda_participante"] == u.participante_id
+    assert esc.caso_estado(caso["id"])["reservado_para"] == u.participante_id
     return caso
 
 
@@ -132,10 +132,10 @@ def test_r19_1_se_liberan_las_reservas_y_reactivarlo_no_las_devuelve(cur, esc):
     for c in (c1, c2):
         ce = esc.caso_estado(c["id"])
         # Queda como agenda general: con su ventana, para cualquiera.
-        assert ce["agenda_participante"] is None and ce["estado"] == "agendado" and ce["agenda_desde"] is not None
+        assert ce["reservado_para"] is None and ce["estado"] == "agendado" and ce["agenda_desde"] is not None
     _reactivar(cur, a, admin)
     assert _eventos(cur, "usuario_reactivado", participante_id=a.participante_id)[0]["autor"] == admin.uid
-    assert all(esc.caso_estado(c["id"])["agenda_participante"] is None for c in (c1, c2))
+    assert all(esc.caso_estado(c["id"])["reservado_para"] is None for c in (c1, c2))
     # No se lo saca de sus estudios: reactivado, vuelve a ellos.
     assert {f["estudio_id"] for f in db.todos(cur, "SELECT estudio_id FROM invoke.estudio_usuario WHERE usuario_uid = %s",
                                               (a.uid,))} == {e["id"], otro_e["id"]}
@@ -154,7 +154,7 @@ def test_r19_1_la_reconstruccion_reproduce_las_liberaciones(cur, esc):
     finally:
         cur.execute("SET ROLE invoke_app")
     despues = esc.caso_estado(caso["id"])
-    for k in ("estado", "agenda_participante", "agenda_desde", "agenda_hasta", "asignado_a", "intentos"):
+    for k in ("estado", "reservado_para", "reserva_hasta", "reserva_origen", "agenda_desde", "agenda_hasta", "asignado_a", "intentos"):
         assert despues[k] == antes[k], k
 
 
@@ -224,10 +224,10 @@ def test_r19_2_sacar_a_alguien_del_estudio_libera_sus_reservas_de_ese_estudio(cu
     _asignar(cur, b, e)
     c1, c2 = _agenda_personal(esc, a, e), _agenda_personal(esc, a, otro_e)
     estudios.asignar_encuestadores(cur, e["id"], [b.uid], admin.uid)
-    assert esc.caso_estado(c1["id"])["agenda_participante"] is None
+    assert esc.caso_estado(c1["id"])["reservado_para"] is None
     r = _eventos(cur, "reserva_liberada", caso_id=c1["id"])
     assert r[0]["datos"]["motivo"] == "encuestador_fuera_del_estudio" and r[0]["autor"] == admin.uid
-    assert esc.caso_estado(c2["id"])["agenda_participante"] == a.participante_id, "la del otro estudio sigue"
+    assert esc.caso_estado(c2["id"])["reservado_para"] == a.participante_id, "la del otro estudio sigue"
     # Volver a guardar la misma asignación no toca a nadie.
     estudios.asignar_encuestadores(cur, e["id"], [b.uid], admin.uid)
     assert len(_eventos(cur, "reserva_liberada")) == 1
@@ -324,11 +324,11 @@ def test_r19_3_pausar_conserva_las_reservas_y_cerrar_las_libera(cur, esc):
     _asignar(cur, a, e)
     caso = _agenda_personal(esc, a, e)
     estudios.actualizar(cur, e["id"], {"estado": "pausado"}, admin.uid)
-    assert esc.caso_estado(caso["id"])["agenda_participante"] == a.participante_id
+    assert esc.caso_estado(caso["id"])["reservado_para"] == a.participante_id
     estudios.actualizar(cur, e["id"], {"estado": "activo"}, admin.uid)
-    assert esc.caso_estado(caso["id"])["agenda_participante"] == a.participante_id, "vuelve a valer"
+    assert esc.caso_estado(caso["id"])["reservado_para"] == a.participante_id, "vuelve a valer"
     estudios.actualizar(cur, e["id"], {"estado": "cerrado"}, admin.uid)
-    assert esc.caso_estado(caso["id"])["agenda_participante"] is None
+    assert esc.caso_estado(caso["id"])["reservado_para"] is None
     r = _eventos(cur, "reserva_liberada", caso_id=caso["id"])
     assert len(r) == 1 and r[0]["datos"]["motivo"] == "caso_cerrado" and r[0]["autor"] == admin.uid
 

@@ -938,6 +938,10 @@ C17 suma la migración `0021`: qué se disca lo dice una tabla de tipos de núme
 
 C19 suma la migración `0022`: liberar una agenda personal es un hecho (`reserva_liberada`), y la base libera las de un usuario al desactivarlo, las de un encuestador al sacarlo de un estudio y las de un estudio al cerrarlo; a un usuario desactivado no se lo puede asignar a un estudio, y el discador automático no reserva casos de un estudio que no está activo. Cambian Functions y Hosting: desactivar le cierra la sesión al puesto, pausar o cerrar un estudio saca de él a los encuestadores, la advertencia antes de desactivar y las listas de usuarios y estudios con filtro por defecto. No toca el PBX ni Cloud Run, y no corta llamadas. El paso desde un entorno ya desplegado, con las agendas que quedaron a nombre de usuarios desactivados antes, está en `docs/DESPLIEGUE - C19 desactivar usuarios y estudios.md`.
 
+### Una sola vez: C18a, reservas de casos
+
+C18a suma la migración `0023`: «Que la retome yo» reserva el caso para quien lo agendó (el hecho `caso_reservado`), exclusivo hasta el cierre del día de operación (el final de la última franja del estudio); nadie más lo recibe, por ningún camino, y el asignador da las reservas propias antes que cualquier agenda general. Las agendas personales que ya existían pasan a ser reservas. Cambia el `pacer` (vence las reservas cada 30 s) y el Hosting (en power y predictivo el puesto pide las reservas y las agendas, que llegan en preview). No cambia Functions ni el PBX. Conviene fuera del horario de campo: la migración cambia `asignar_caso`. El paso desde un entorno ya desplegado, con el control de que ninguna agenda personal se pierde, está en `docs/DESPLIEGUE - C18a reservas de casos.md`.
+
 ## Operar
 
 ### Qué mirar todos los días

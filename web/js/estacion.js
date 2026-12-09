@@ -7,19 +7,21 @@
  * El modo de discado del estudio decide quién inicia la llamada:
  *   manual   el encuestador marca con el teclado (panel visible)
  *   preview  pide el caso y el sistema disca
- *   power / predictivo   el caso llega por la sala cuando alguien atiende
+ *   power / predictivo   el caso llega por la sala cuando alguien atiende; las reservas y
+ *                        las agendas, en preview (el puesto las pide al quedar libre)
  */
 import { $, $$, api, conectarSala, crearFiltro, duracion, esc, exigir, fechaHora, hora, modal, salir, toast } from './comun.js';
 import { Motor, COMPLETA, FUERA_DE_CUOTA } from './motor.js';
 import { vigilar } from './calidad.js';
-import { DESACTIVADO, NO_ATENDIO, NO_DISCABLE, SIN_LLAMADA, avisoCierre, cuerpoSalteo, puedeClasificar, textoCierre, tipoDeCierre } from './estacion-reglas.js';
+import { DESACTIVADO, ESPERA_AUTO_MS, NO_ATENDIO, NO_DISCABLE, SIN_LLAMADA, avisoCierre, cuerpoSalteo, esAuto, puedeClasificar, puedeLlamar,
+  textoCierre, tipoDeCierre } from './estacion-reglas.js';
 
 /** @type {any} */
 const S = {
   yo: null, sesion: null, modo: 'preview', catalogo: null, motor: null, cuestionario: null,
   caso: null, llamada: null, llamadaDesde: 0, conectada: false, estado: 'desconectado',
   respuestas: {}, historial: [], pantalla: null, pantallaDesde: 0, telefono: null, sala: null,
-  mudo: false, ultimoCaso: null, fin: null,
+  mudo: false, ultimoCaso: null, fin: null, enPreview: false, esperaAuto: 0, pidiendo: false,
 };
 
 const main = () => $('#main');
@@ -127,6 +129,8 @@ async function abrirTurno(estudioId, prueba) {
   conectarAudio();
   const actual = await api('GET', '/api/estacion/caso');
   if (actual.caso) await mostrarCaso(actual.caso);
+  clearInterval(S.esperaAuto);
+  if (esAuto(S.modo)) S.esperaAuto = setInterval(() => { pedirEnAuto().catch(() => { /* se reintenta */ }); }, ESPERA_AUTO_MS);
 }
 
 async function conectarAudio() {
@@ -176,6 +180,7 @@ async function terminarTurno() {
 /** Deja el puesto sin sesión: sin sala, sin audio, sin caso. */
 async function soltarPuesto() {
   S.sesion = null;
+  clearInterval(S.esperaAuto);
   S.sala?.cerrar();
   S.sala = null;
   const tel = S.telefono;
@@ -333,6 +338,7 @@ async function cambiarEstado(estado) {
     pintarEstado();
     pintarEspera();
     if (estado === 'disponible' && S.modo === 'preview') await pedirCaso();
+    if (estado === 'disponible' && esAuto(S.modo)) await pedirEnAuto();
   } catch (e) { toast(/** @type {any} */ (e).message, 'err'); }
 }
 
@@ -349,11 +355,29 @@ async function siguienteOEsperar() {
   pintarLlamada();
   if (S.estado === 'disponible' && S.modo === 'preview') return pedirCaso().catch(() => pintarEspera());
   pintarEspera();
+  if (S.estado === 'disponible' && esAuto(S.modo)) await pedirEnAuto().catch(() => { /* se reintenta */ });
+}
+
+/**
+ * Power y predictivo (C18): ¿hay una reserva, una agenda o una abandonada previa para mí? Llega en
+ * preview. Sin aviso si no hay nada: el puesto sigue esperando que el discador le pase una llamada.
+ */
+async function pedirEnAuto() {
+  if (!S.sesion || S.caso || S.pidiendo || S.estado !== 'disponible' || !esAuto(S.modo)) return;
+  S.pidiendo = true;
+  try {
+    const r = await api('POST', '/api/estacion/siguiente');
+    if (r.sesion_cerrada) { await sesionCerrada(r.sesion_cerrada); return; }
+    if (r.caso && !S.caso) await mostrarCaso(r.caso);
+  } finally {
+    S.pidiendo = false;
+  }
 }
 
 /** @param {any} caso @param {boolean} [conectada] */
 async function mostrarCaso(caso, conectada = false) {
   S.caso = caso;
+  S.enPreview = !conectada;
   S.ultimoCaso = caso.id;
   S.fin = null;
   S.respuestas = await api('GET', `/api/estacion/casos/${caso.id}/respuestas`);
@@ -378,7 +402,7 @@ function pintarFicha() {
       ${c.agenda_desde ? `<dt>Agenda</dt><dd>${fechaHora(c.agenda_desde)} – ${fechaHora(c.agenda_hasta)}</dd>` : ''}</dl>
     <div class="tel-list mt">${c.telefonos.map((/** @type {any} */ t) => `<div class="tel"><span class="num">${esc(t.numero)}</span>
       ${t.bloqueado ? '<span class="badge badge-err">No llamar</span>'
-        : S.modo === 'power' || S.modo === 'predictivo' ? '' : `<button class="btn btn-green btn-sm" data-tel="${t.id}" ${S.llamada ? 'disabled' : ''}>Llamar</button>`}</div>`).join('')}</div>`;
+        : !puedeLlamar(S.modo, S.enPreview) ? '' : `<button class="btn btn-green btn-sm" data-tel="${t.id}" ${S.llamada ? 'disabled' : ''}>Llamar</button>`}</div>`).join('')}</div>`;
   $$('[data-tel]').forEach((b) => { b.onclick = () => llamar(Number(b.dataset.tel)); });
   $('#historial').innerHTML = c.historial?.length
     ? `<ul>${c.historial.map((/** @type {any} */ h) => `<li><b>${fechaHora(h.originada_en)}</b> · ${esc(h.disp_tel_etiqueta || 'en curso')}

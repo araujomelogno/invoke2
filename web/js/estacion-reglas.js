@@ -81,3 +81,24 @@ export const DESACTIVADO = 'Tu usuario fue desactivado. Si es un error, avisale 
 
 /** El aviso de la pausa por una llamada que no se atendió a tiempo (power y predictivo). */
 export const NO_ATENDIO = 'No interactuaste con la llamada a tiempo y el puesto pasó a pausa. Atendé a la persona: al clasificar, el puesto vuelve a disponible.';
+
+/**
+ * C18: en power y predictivo el discador entrega las llamadas atendidas, pero las reservas, las
+ * agendas y las abandonadas previas llegan en preview (el encuestador ve la ficha y disca él). El
+ * puesto las pide al quedar libre y, mientras espera, cada `ESPERA_AUTO_MS`.
+ */
+export const ESPERA_AUTO_MS = 60000;
+
+/** @param {string} modo */
+export function esAuto(modo) {
+  return modo === 'power' || modo === 'predictivo';
+}
+
+/**
+ * ¿El puesto muestra «Llamar»? En preview y manual siempre; en power y predictivo, solo con un caso
+ * que llegó en preview (uno que entregó el discador ya está en llamada).
+ * @param {string} modo @param {boolean} enPreview
+ */
+export function puedeLlamar(modo, enPreview) {
+  return !esAuto(modo) || enPreview;
+}

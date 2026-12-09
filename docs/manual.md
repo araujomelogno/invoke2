@@ -61,7 +61,7 @@ El modo lo elige la administración para cada estudio y figura al lado del nombr
 | --- | --- | --- |
 | preview | El sistema, cuando vos tocás «Llamar» | Quedás **Disponible** y el caso aparece solo. Leés la ficha y el historial, y tocás **Llamar** en el teléfono que corresponda |
 | manual | Vos, con el teclado | Pedí un caso o marcá un número en el **Teclado**. Si el número no está en la muestra, el sistema te pregunta quién es antes de llamar |
-| power / predictivo | El sistema, antes de que estés libre | Quedás **Disponible** y esperás. Cuando alguien atiende, su ficha y la primera pantalla aparecen al instante y la llamada ya está conectada |
+| power / predictivo | El sistema, antes de que estés libre | Quedás **Disponible** y esperás. Cuando alguien atiende, su ficha y la primera pantalla aparecen al instante y la llamada ya está conectada. Un caso que reservaste («Que la retome yo»), una agenda o un caso que el sistema abandonó antes te llega **como en preview**: ves la ficha y tocás **Llamar** |
 
 ![Puesto en modo preview con el caso en pantalla, antes de llamar](img/puesto-caso.jpg)
 
@@ -137,7 +137,9 @@ Si la llamada **no llegó a conectarse** (no contesta, ocupado, fuera de servici
 | Pidió que no lo llamen nunca más | 5 No volver a llamar | — |
 | Un mensaje de la compañía dice que el número no existe | 7 Fuera de servicio | — |
 
-**Agendar.** Elegí el día y la franja horaria en que la persona dijo que puede. Con **Que la retome yo** marcado, la llamada vuelve a vos si estás conectado en ese horario. Las agendas con la franja más ajustada se ofrecen primero.
+**Agendar.** Elegí el día y la franja horaria en que la persona dijo que puede. Con **Que la retome yo** marcado, el caso queda **reservado para vos**: nadie más lo recibe, ni a mano, y te llega antes que cualquier otra agenda, desde que empieza la ventana. Si en la ventana no lo llamaste, o no contestaron, sigue siendo tuyo hasta el cierre de ese día (el final de la última franja del estudio); después lo puede atender cualquiera. Sin la casilla, la agenda es para cualquier encuestador. Si un caso que tenías reservado lo volvés a agendar sin la casilla, deja de ser tuyo.
+
+**Qué caso te llega.** En este orden: (1) los que tenés reservados cuya ventana es ahora; (2) los que tenés reservados cuya ventana ya pasó, hasta el cierre del día; (3) las agendas para cualquiera cuya ventana empezó hace menos de media hora y termina en menos de media hora; (4) el resto de las agendas para cualquiera que están en su ventana; (5) los demás casos. Una reserva tuya para más tarde no te llega antes de su ventana.
 
 **No vuelvas a llamar a mano a quien el sistema abandonó.** Si alguien atendió en power o predictivo y no había encuestador libre, la llamada queda como abandonada y el caso vuelve más tarde en preview, con la ficha en pantalla. Es para no molestar dos veces a la misma persona.
 
@@ -213,6 +215,8 @@ En los estudios con sobre-discado, arriba de los puestos aparecen los indicadore
 - **Descartadas**: llamadas que el sistema cortó antes de que atendieran porque la sala se vació. No son abandonos.
 
 **Si el abandono real supera el umbral**, bajá N desde la consola con **Fijar N**. Si desmarcás «ajuste automático», el valor queda fijo hasta que lo vuelvas a cambiar. Un abandono quema el caso: es preferible tener encuestadores esperando que números quemados.
+
+**Las agendas no las disca el discador.** Un caso reservado para un encuestador le llega a él en preview: lo ve y lo disca él, como hoy las agendas. El discador nunca lo toma, aunque ese encuestador no esté conectado; si no lo atiende, la reserva vence al cierre del día y el caso vuelve al pool como agenda vencida.
 
 ### Parciales, AMD y casos derivados
 
