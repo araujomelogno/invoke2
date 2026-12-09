@@ -436,15 +436,50 @@ def cargar_guia(cur, estudio_id: int, nombre: str, contenido_csv: str, autor: st
     return resumen
 
 
-def actualizar_guia(cur, guia_id: int, datos: dict) -> dict:
+def actualizar_guia(cur, guia_id: int, datos: dict, autor: str | None = None) -> dict:
+    """Editar una guía. C22: activarla o desactivarla deja un hecho con quién (lo escribe la base,
+    R22.2); al desactivarla, `liberar_reservas` libera además sus reservas (R22.5). Sin eso las
+    reservas se conservan (R22.4, P-C22b): si se reactiva en el día, siguen siendo de quien las tenía."""
     campos = {k: v for k, v in datos.items() if k in ("nombre", "prioridad", "activa", "tope_fuera_marco", "agendar_por_grupo")}
+    liberar = bool(datos.get("liberar_reservas"))
     if not campos:
         raise ErrorHttp(400, "nada para actualizar")
+    if liberar and campos.get("activa") is not False:
+        raise ErrorHttp(400, "las reservas de una guía se liberan solo al desactivarla")
+    cur.execute("SELECT set_config('invoke.autor', %s, true)", (autor or "sistema",))
     sets = ", ".join(f"{k} = %s" for k in campos)
     g = db.uno(cur, f"UPDATE invoke.guia SET {sets} WHERE id = %s RETURNING *", (*campos.values(), guia_id))
     if not g:
         raise ErrorHttp(404, "guía inexistente")
+    if liberar:
+        g["reservas_liberadas"] = db.uno(cur, "SELECT invoke.liberar_reservas_guia(%s, %s) AS n",
+                                         (guia_id, autor or "sistema"))["n"]
     return g
+
+
+def consecuencias_desactivar_guia(cur, guia_id: int) -> dict:
+    """C22, R22.1: lo que deja de entregarse si se desactiva la guía, calculado en el momento."""
+    g = db.uno(cur, "SELECT nombre, activa FROM invoke.guia WHERE id = %s", (guia_id,))
+    if not g:
+        raise ErrorHttp(404, "guía inexistente")
+    c = db.uno(cur, "SELECT * FROM invoke.consecuencias_desactivar_guia(%s)", (guia_id,))
+    return {**c, "nombre": g["nombre"], "activa": g["activa"], "texto": texto_consecuencias_guia(c)}
+
+
+def texto_consecuencias_guia(c: dict) -> str:
+    """«Esta guía tiene 12 casos agendados, 5 de ellos reservados para un encuestador. Mientras esté
+    desactivada no se van a entregar.» Vacío si no tiene ninguno: se desactiva sin diálogo."""
+    n, r = c.get("agendados") or 0, c.get("reservados") or 0
+    if not n:
+        return ""
+    casos = "un caso agendado" if n == 1 else f"{n} casos agendados"
+    if r == n:
+        res = ", reservado para un encuestador" if n == 1 else ", todos reservados para un encuestador"
+    elif r:
+        res = f", {'uno' if r == 1 else r} de ellos {'reservado' if r == 1 else 'reservados'} para un encuestador"
+    else:
+        res = ""
+    return f"Esta guía tiene {casos}{res}. Mientras esté desactivada no se {'va' if n == 1 else 'van'} a entregar."
 
 
 def propiedades_del_caso(cur, caso_id: int) -> list[dict]:

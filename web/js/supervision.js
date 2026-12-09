@@ -6,7 +6,8 @@
  * y, en power/predictivo, los indicadores del discador con el control de N.
  */
 import { $, $$, api, barraLateral, conectarSala, crearFiltro, duracion, encabezado, esc, exigir, fechaHora, hora, modal, salir, toast } from './comun.js';
-import { GENERAL, NOTA_MAX, OPCIONES_FECHA, encuestadorDe, rangosDeFecha, situacion, ventana } from './agendas-reglas.js';
+import { GENERAL, NOTA_MAX, OPCIONES_CLASE, OPCIONES_ENTREGA, OPCIONES_FECHA, encuestadorDe, entrega, motivosNoEntrega, rangosDeFecha, situacion,
+  textoAlertaHard, textoNoSeEntregan, ventana } from './agendas-reglas.js';
 import { LIMITE_PARTE, avisoSinGrabacion, duracionTotal, estadoPedido, hayEnCurso, partesEstimadas, quedan, rangoPorDefecto, tamano, textoFiltro }
   from './descargas-reglas.js';
 
@@ -212,6 +213,10 @@ function filtroAgendas() {
         opciones: [[GENERAL, 'agenda general (cualquiera)'], ...(S.encuestadores || []).map((/** @type {any} */ u) => [u.uid, u.nombre])] },
       { clave: 'tipo', etiqueta: 'Tipo', valor: (x) => (x.personal ? 'personal' : 'general'), opciones: [['personal', 'personal (reservada)'], ['general', 'general']] },
       { clave: 'situacion', etiqueta: 'Situación', valor: situacion, opciones: [['vigente', 'vigentes'], ['huerfana', 'huérfanas'], ['vencida', 'vencidas']] },
+      // C21 y C22 (R21.4, R22.3): las que no se van a entregar, por cuota llena o guía desactivada.
+      { clave: 'entrega', etiqueta: 'Entrega', valor: entrega, opciones: OPCIONES_ENTREGA },
+      // C23 (R23.4): hard o soft.
+      { clave: 'clase', etiqueta: 'Clase', valor: (x) => x.clase, opciones: OPCIONES_CLASE },
       { clave: 'fecha', etiqueta: 'Fecha', valor: (x) => rangosDeFecha(x, new Date()), opciones: OPCIONES_FECHA },
     ],
     alCambiar: () => tablaAgendas() });
@@ -224,7 +229,7 @@ async function pintarAgendas() {
       <div class="card-body"><form class="row" id="buscar-caso"><input type="search" class="finput" id="q-caso" style="flex:1;min-width:220px"
         placeholder="Teléfono (como sea: 099 123 456, +598…), número de caso o identificador" autocomplete="off" />
         <button class="btn btn-orange">Buscar</button></form><div id="resultado-busqueda" class="mt"></div></div></div>
-    <div id="aviso-huerfanas"></div>
+    <div id="aviso-huerfanas"></div><div id="aviso-no-entrega"></div>
     <div class="card"><div class="card-header"><span class="card-header-title">Agendas del estudio</span>
       <span class="row" id="acciones-bloque"></span></div><div id="barra-agendas"></div><div class="card-body tight" id="tabla-agendas"></div></div>`;
   $('#ph-acciones').innerHTML = selectorEstudio();
@@ -256,20 +261,30 @@ function tablaAgendas() {
     Reasignalas o liberalas para que no se pierdan.</span><button class="btn btn-outline btn-sm" id="ver-huerfanas">Ver solo las huérfanas</button></div>` : '';
   const verH = $('#ver-huerfanas');
   if (verH) verH.onclick = () => { f.estado.sel.situacion = 'huerfana'; $('#barra-agendas').innerHTML = `<div class="card-header">${f.barra()}</div>`; tablaAgendas(); };
+  // R21.4, R21.6 y R22.3: cuántas no se van a entregar y por qué, también arriba de todo.
+  const noEntrega = textoNoSeEntregan(filas);
+  $('#aviso-no-entrega').innerHTML = noEntrega ? `<div class="alert alert-warn mb"><span style="flex:1"><b>${esc(noEntrega)}</b>
+    Mientras la cuota siga llena o la guía desactivada no le llegan a nadie: liberalas, reactivá la guía o avisale al encuestador.</span>
+    <button class="btn btn-outline btn-sm" id="ver-no-entrega">Ver solo esas</button></div>` : '';
+  const verN = $('#ver-no-entrega');
+  if (verN) verN.onclick = () => { f.estado.sel.entrega = 'no_se_entrega'; $('#barra-agendas').innerHTML = `<div class="card-header">${f.barra()}</div>`; tablaAgendas(); };
   S.marcadas ??= new Set();
   const marcadas = /** @type {Set<number>} */ (S.marcadas);
   caja.innerHTML = !filas.length ? '<div class="empty-state"><span class="ei">📅</span>Este estudio no tiene casos agendados ni reservados.</div>' : !vis.length ? f.vacio()
     : `<div class="table-wrap"><table><thead><tr><th><input type="checkbox" id="marcar-todas" aria-label="Marcar todas" ${vis.every((/** @type {any} */ x) => marcadas.has(x.caso_id)) ? 'checked' : ''} /></th>
-      <th>Caso</th><th>Ventana</th><th>Para</th><th>Situación</th><th>Nota</th><th></th></tr></thead><tbody>
-    ${vis.map((/** @type {any} */ x) => `<tr class="${x.huerfana ? 'fila-huerfana' : ''}">
+      <th>Caso</th><th>Ventana</th><th>Clase</th><th>Para</th><th>Situación</th><th>Nota</th><th></th></tr></thead><tbody>
+    ${vis.map((/** @type {any} */ x) => `<tr class="${x.huerfana || x.alerta ? 'fila-huerfana' : ''}">
       <td><input type="checkbox" data-marcar="${x.caso_id}" ${marcadas.has(x.caso_id) ? 'checked' : ''} aria-label="Marcar el caso ${esc(x.identificador || x.caso_id)}" /></td>
       <td style="white-space:nowrap"><span class="td-strong">${esc(x.identificador || x.caso_id)}</span><div class="small mono">${esc(x.telefono || '—')}</div></td>
       <td>${esc(ventana(x, ahora))}${x.reserva_hasta ? `<div class="small muted">exclusiva hasta ${esc(new Date(x.reserva_hasta).toDateString() === ahora.toDateString()
         ? hora(x.reserva_hasta) : fechaHora(x.reserva_hasta))}</div>` : ''}</td>
+      <td>${x.clase === 'hard' ? '<span class="badge badge-warn" title="La persona se comprometió a esa hora">hard</span>' : '<span class="badge badge-off" title="Una preferencia de horario">soft</span>'}</td>
       <td>${x.para ? `<span style="white-space:nowrap">${esc(x.para)} <span class="${x.conectado ? 'text-ok' : 'muted'}" title="${x.conectado ? 'conectado' : 'no conectado'}">${x.conectado ? '●' : '○'}</span></span>
         <div class="small muted">${x.origen === 'supervisor' ? 'asignada por la supervisión' : 'la agendó para sí'}${x.conectado ? '' : ' · no conectado'}</div>` : '<span class="muted">cualquiera (general)</span>'}</td>
       <td>${x.vencida ? '<span class="badge badge-err">vencida</span>' : x.huerfana ? '<span class="badge badge-warn">huérfana</span>' : '<span class="badge badge-ok">vigente</span>'}
-        ${x.abierto_por ? `<span class="badge badge-warn">la tiene abierta ${esc(x.abierto_por)}</span>` : ''}</td>
+        ${x.abierto_por ? `<span class="badge badge-warn">la tiene abierta ${esc(x.abierto_por)}</span>` : ''}
+        ${textoAlertaHard(x) ? `<span class="badge badge-warn">${esc(textoAlertaHard(x))}</span>` : ''}
+        ${motivosNoEntrega(x).map((m) => `<span class="badge badge-err" title="No se le va a entregar a nadie">no se entrega: ${esc(m)}</span>`).join(' ')}</td>
       <td class="td-muted">${esc(x.nota || '')}</td>
       <td><div class="row" style="flex-wrap:nowrap"><button class="btn btn-outline btn-sm" data-reasignar="${x.caso_id}" ${x.abierto_por ? 'disabled' : ''}>Reasignar</button>
         ${x.para ? `<button class="btn btn-outline btn-sm btn-del" data-liberar="${x.caso_id}">Liberar</button>` : ''}</div></td></tr>`).join('')}</tbody></table></div>`;

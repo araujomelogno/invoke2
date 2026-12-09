@@ -77,3 +77,16 @@ def agotamiento_pool(conteo: Mapping[str, int], objetivo: int | None) -> dict:
         "faltan": faltan,
         "alcanza": alcanza,
     }
+
+
+def cumplimiento_agendas(conteo: Mapping[str, int]) -> dict:
+    """C23, R23.7: de las agendas cuya ventana ya terminó, qué parte se marcó hard y qué parte de las
+    hard se llamó dentro de su ventana. Si la parte de hard sube y el cumplimiento baja, la etiqueta
+    se está usando como atajo (el riesgo del pedido): se habla con la sala, no se cambia el código."""
+    return {
+        "agendas": conteo["agendas"],
+        "hard": conteo["hard"],
+        "hard_en_ventana": conteo["hard_en_ventana"],
+        "parte_hard": Tasa("Agendas marcadas hard", conteo["hard"], conteo["agendas"]).como_dict(),
+        "cumplimiento_hard": Tasa("Hard llamadas dentro de su ventana", conteo["hard_en_ventana"], conteo["hard"]).como_dict(),
+    }

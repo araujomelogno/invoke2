@@ -102,3 +102,33 @@ export function esAuto(modo) {
 export function puedeLlamar(modo, enPreview) {
   return !esAuto(modo) || enPreview;
 }
+
+/**
+ * C23, R23.2: las dos clases de agenda, con el texto que explica la diferencia (compromiso contra
+ * preferencia), no con las palabras «hard» y «soft» solas. Ninguna viene elegida.
+ */
+export const CLASES_AGENDA = /** @type {const} */ ([
+  { clave: 'hard', titulo: 'Se comprometió a esa hora',
+    ayuda: '«Llamame el jueves a las 15 que ahí puedo hablar.» Si no se llama a esa hora, se rompe el acuerdo: va antes que las preferencias.' },
+  { clave: 'soft', titulo: 'Es una preferencia',
+    ayuda: '«Probá a la tarde», «en general estoy después de las 18». Llamar a otra hora no rompe nada; a esa hora rinde más.' },
+]);
+
+/** R23.6: el largo sugerido de la ventana, en minutos: angosta para un compromiso, ancha para una preferencia. */
+export const VENTANA_SUGERIDA_MIN = { hard: 30, soft: 180 };
+
+/**
+ * R23.6: la hora «hasta» que se sugiere al elegir la clase, a partir de la hora «desde» («HH:MM»).
+ * Es ayuda de carga: el encuestador la puede cambiar. No pasa de las 23:59 del mismo día.
+ * @param {'hard'|'soft'} clase @param {string} desde @returns {string}
+ */
+export function hastaSugerido(clase, desde) {
+  const [h, m] = desde.split(':').map(Number);
+  const fin = Math.min(h * 60 + m + VENTANA_SUGERIDA_MIN[clase], 23 * 60 + 59);
+  return `${String(Math.floor(fin / 60)).padStart(2, '0')}:${String(fin % 60).padStart(2, '0')}`;
+}
+
+/** R23.2: se puede confirmar una agenda recién cuando se eligió la clase. @param {string|null|undefined} clase */
+export function agendaCompleta(clase) {
+  return clase === 'hard' || clase === 'soft';
+}

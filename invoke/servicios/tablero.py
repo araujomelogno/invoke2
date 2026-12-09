@@ -262,6 +262,22 @@ def muestra(cur, estudio_id: int) -> dict:
                               count(*) FILTER (WHERE simbolo = 'C')::int AS completas
                        FROM invoke.clasificar_casos(%s, 'parcial', %s)""", (estudio_id, ahora))
     fuera = reportes.fuera_de_marco(cur, estudio_id)
+    # C23, R23.7: sobre el log (regla 2), cada agenda cuya ventana ya terminó; una agenda sin clase
+    # (antes de la 0026) es soft. Cumplida = alguna llamada al caso empezó dentro de la ventana.
+    ag = db.uno(cur, """
+        WITH a AS (
+          SELECT e.caso_id, COALESCE(e.datos ->> 'clase', 'soft') AS clase,
+                 (e.datos ->> 'agenda_desde')::timestamptz AS desde,
+                 COALESCE((e.datos ->> 'agenda_hasta')::timestamptz,
+                          (e.datos ->> 'agenda_desde')::timestamptz + interval '1 hour') AS hasta
+          FROM invoke.evento e
+          WHERE e.estudio_id = %s AND e.tipo = 'disposicion_encuesta' AND e.datos ? 'agenda_desde')
+        SELECT count(*)::int AS agendas,
+               count(*) FILTER (WHERE a.clase = 'hard')::int AS hard,
+               count(*) FILTER (WHERE a.clase = 'hard' AND EXISTS (
+                 SELECT 1 FROM invoke.evento l WHERE l.caso_id = a.caso_id AND l.tipo = 'llamada_originada'
+                   AND l.ocurrido_en BETWEEN a.desde AND a.hasta))::int AS hard_en_ventana
+        FROM a WHERE a.hasta < %s""", (estudio_id, ahora))
     return {
         "estudio": _cabecera(est),
         "hasta": ahora,
@@ -279,6 +295,7 @@ def muestra(cur, estudio_id: int) -> dict:
         "fuera_de_marco": {"por_origen": fuera["por_origen"], "alertas_por_estrato": fuera["alertas_por_estrato"],
                            "umbral": None if est["umbral_alerta_derivados"] is None else float(est["umbral_alerta_derivados"])},
         "agotamiento": calc.agotamiento_pool(k, est["objetivo_completas"]),
+        "agendas": calc.cumplimiento_agendas(ag),
     }
 
 

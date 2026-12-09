@@ -81,6 +81,7 @@ class Campo:
                 datos["motivo"] = "cortó a la mitad"
             if cod == 5:
                 datos["agenda_desde"] = (t + dt.timedelta(days=1)).isoformat()
+                datos["clase"] = "soft"
             self.ev("disposicion_encuesta", t1 + dt.timedelta(minutes=8, seconds=10), caso_id=caso["id"], llamada_id=lid,
                     participante_id=quien.participante_id, datos=datos)
             return lid

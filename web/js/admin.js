@@ -256,7 +256,36 @@ async function muestra() {
       <td>${g.tope_fuera_marco != null ? `${(g.tope_fuera_marco * 100).toFixed(0)}%` : 'sin tope'}</td><td>${g.prioridad}</td><td class="td-muted mono">${esc(g.semilla)}</td>
       <td>${ADMIN ? `<button class="btn btn-outline btn-sm" data-guia="${g.id}" data-activa="${g.activa}">${g.activa ? 'Desactivar' : 'Activar'}</button>` : g.activa ? 'sí' : 'no'}</td>
       <td class="td-muted">${fechaHora(g.cargada_en)}</td></tr>`).join('');
-    $$('[data-guia]').forEach((b) => { b.onclick = async () => { await api('PATCH', `/api/guias/${b.dataset.guia}`, { activa: b.dataset.activa !== 'true' }); muestra(); }; });
+    $$('[data-guia]').forEach((b) => {
+      b.onclick = async () => {
+        const activar = b.dataset.activa !== 'true';
+        try {
+          /** @type {any} */ const cambio = { activa: activar };
+          if (!activar) {
+            // C22, R22.1: antes de desactivar, lo que se lleva puesto, calculado en el momento. Sin
+            // agendas vivas se desactiva sin diálogo. R22.5: liberar las reservas es opcional.
+            const c = await api('GET', `/api/guias/${b.dataset.guia}/consecuencias`);
+            if (c.texto) {
+              const r = await modal({ titulo: `Desactivar «${c.nombre}»`,
+                cuerpo: `<p>${esc(c.texto)}</p>
+                  ${c.reservados ? `<label class="check-inline"><input type="checkbox" id="g-liberar" /> Liberar también las reservas de esta guía</label>
+                  <div class="field-hint">Para una guía que estaba mal cargada y no va a volver. Si no las liberás y la reactivás en el día, las agendas siguen siendo de quien las tenía.</div>` : ''}
+                  <p class="small muted">Queda registrado que la desactivaste vos, con cuántos casos agendados tenía.</p>`,
+                pie: '<button class="btn btn-outline" data-no>Cancelar</button><button class="btn btn-danger" data-ok>Desactivar</button>' },
+              (caja, cerrar) => {
+                $('[data-ok]', caja).onclick = () => cerrar({ liberar: !!$('#g-liberar', caja)?.checked });
+                $('[data-no]', caja).onclick = () => cerrar(null);
+              });
+              if (!r) return;
+              if (r.liberar) cambio.liberar_reservas = true;
+            }
+          }
+          const g = await api('PATCH', `/api/guias/${b.dataset.guia}`, cambio);
+          if (g.reservas_liberadas) toast(`${g.reservas_liberadas === 1 ? 'Una reserva liberada' : `${g.reservas_liberadas} reservas liberadas`}.`, 'ok');
+          muestra();
+        } catch (e) { toast(/** @type {any} */ (e).message, 'err'); }
+      };
+    });
   }
   filasGuias();
   if (!ADMIN) return;

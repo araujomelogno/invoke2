@@ -76,3 +76,52 @@ export function textoAgendasHoy(r) {
 
 /** El largo máximo de la nota al encuestador (la base lo vuelve a mirar). */
 export const NOTA_MAX = 200;
+
+// ───────────── C21 a C23 (specs/INVOKE 2 — C21 y C22 cuota llena y guía desactivada…) ─────────────
+
+/**
+ * C21 y C22: por qué una fila no se va a entregar (vacío si se entrega). Se calcula en la base en el
+ * momento: si la cuota se desocupa o la guía se reactiva, la marca desaparece sola.
+ * @param {{fuera_de_cuota?: string|null, guia_desactivada?: boolean, guia?: string|null}} f @returns {string[]}
+ */
+export function motivosNoEntrega(f) {
+  const m = [];
+  if (f.fuera_de_cuota) m.push(`fuera de cuota («${f.fuera_de_cuota}»)`);
+  if (f.guia_desactivada) m.push(`guía desactivada${f.guia ? ` («${f.guia}»)` : ''}`);
+  return m;
+}
+
+/** Valor del desplegable «Entrega». @param {any} f */
+export function entrega(f) {
+  return motivosNoEntrega(f).length ? 'no_se_entrega' : 'se_entrega';
+}
+
+export const OPCIONES_ENTREGA = /** @type {[string, string][]} */ ([
+  ['no_se_entrega', 'no se van a entregar'], ['se_entrega', 'se entregan'],
+]);
+
+export const OPCIONES_CLASE = /** @type {[string, string][]} */ ([
+  ['hard', 'hard (compromiso de hora)'], ['soft', 'soft (preferencia)'],
+]);
+
+/**
+ * R23.4: la alerta de una hard que hay que rescatar: su ventana está por empezar, o ya pasó sin que
+ * nadie llamara. Vacío si no hay nada que rescatar.
+ * @param {{alerta?: string|null}} f
+ */
+export function textoAlertaHard(f) {
+  return f.alerta === 'por_empezar' ? 'compromiso por empezar' : f.alerta === 'se_paso' ? 'compromiso: se pasó sin llamada' : '';
+}
+
+/**
+ * R21.4, R21.6 y R22.3: el aviso de arriba del listado. «3 agendas o reservas no se van a entregar:
+ * 2 fuera de cuota, 1 por guía desactivada.» Vacío si no hay ninguna.
+ * @param {any[]} filas
+ */
+export function textoNoSeEntregan(filas) {
+  const no = filas.filter((f) => entrega(f) === 'no_se_entrega');
+  if (!no.length) return '';
+  const cuota = no.filter((f) => f.fuera_de_cuota).length, guia = no.filter((f) => f.guia_desactivada).length;
+  const partes = [cuota ? `${cuota} fuera de cuota` : '', guia ? `${guia} por guía desactivada` : ''].filter(Boolean);
+  return `${no.length === 1 ? 'Una agenda o reserva no se va' : `${no.length} agendas o reservas no se van`} a entregar: ${partes.join(', ')}.`;
+}
