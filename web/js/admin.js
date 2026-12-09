@@ -49,7 +49,9 @@ const badgeEstado = (estado) => `<span class="est est-${{ activo: 'completa', bo
 async function estudios() {
   const lista = await api('GET', '/api/estudios');
   const f = crearFiltro({ id: 'admin-estudios', placeholder: 'Buscar por código, nombre o cliente', buscarEn: (e) => [e.codigo, e.nombre, e.cliente],
-    desplegables: [{ clave: 'estado', etiqueta: 'Estado', valor: (e) => e.estado, opciones: ESTADOS_ESTUDIO },
+    // C19: por defecto, los no cerrados; «Estado: todos» o «cerrado» muestran el resto.
+    desplegables: [{ clave: 'estado', etiqueta: 'Estado', valor: (e) => (e.estado === 'cerrado' ? ['cerrado'] : [e.estado, 'abiertos']),
+      opciones: [['abiertos', 'no cerrados'], ...ESTADOS_ESTUDIO], inicial: 'abiertos' },
       { clave: 'modo', etiqueta: 'Modo', valor: (e) => e.modo_discado, opciones: MODOS }],
     alCambiar: () => filas() });
   $('#main').innerHTML = encabezado('Estudios', '', 'Elegí un estudio para configurarlo, cargar muestra o ver sus reportes.') +
@@ -103,7 +105,8 @@ async function parametros() {
   const e = S.estudio = await api('GET', `/api/estudios/${S.estudio.id}`);
   const usuarios = ADMIN ? await api('GET', '/api/usuarios') : [];
   const asignados = new Set(e.encuestadores.map((/** @type {any} */ u) => u.uid));
-  const encuestadores = usuarios.filter((/** @type {any} */ u) => u.roles.includes('encuestador'));
+  // C19: un encuestador desactivado no se puede elegir; si ya estaba asignado se ve atenuado.
+  const encuestadores = usuarios.filter((/** @type {any} */ u) => u.roles.includes('encuestador') && (u.activo || asignados.has(u.uid)));
   // Lo asignado es lo tildado ahora, no lo guardado: el filtro mira la casilla.
   const tildado = (/** @type {any} */ u) => !!$(`[data-uid="${CSS.escape(u.uid)}"]`)?.checked;
   const fEnc = crearFiltro({ id: 'admin-encuestadores', placeholder: 'Buscar encuestador', buscarEn: (u) => [u.nombre, u.email],
@@ -149,14 +152,17 @@ async function parametros() {
     </div>
     ${ADMIN ? `<div class="card mt"><div class="card-header"><span class="card-header-title">Encuestadores asignados</span></div><div class="card-body">
       ${encuestadores.length ? fEnc.barra() : ''}<div id="enc-vacio"></div>
-      <div class="pick-list">${encuestadores.map((/** @type {any} */ u) => `<label class="pick" data-pick="${esc(u.uid)}">
-        <input type="checkbox" data-uid="${esc(u.uid)}" ${asignados.has(u.uid) ? 'checked' : ''} /><div class="pick-avatar">${esc(u.nombre[0])}</div>
-        <div><div class="pick-name">${esc(u.nombre)}</div><div class="pick-email">${esc(u.email)}</div></div></label>`).join('') || '<div class="empty-state">No hay encuestadores dados de alta.</div>'}</div>
+      <div class="pick-list">${encuestadores.map((/** @type {any} */ u) => `<label class="pick${u.activo ? '' : ' pick-inactivo'}" data-pick="${esc(u.uid)}"${u.activo ? '' : ' title="Usuario desactivado: no se puede asignar. Si ya estaba asignado, sigue asignado para cuando lo reactiven."'}>
+        <input type="checkbox" data-uid="${esc(u.uid)}" ${asignados.has(u.uid) ? 'checked' : ''} ${u.activo ? '' : 'disabled'} /><div class="pick-avatar">${esc(u.nombre[0])}</div>
+        <div><div class="pick-name">${esc(u.nombre)}${u.activo ? '' : ' <span class="badge badge-off">inactivo</span>'}</div><div class="pick-email">${esc(u.email)}</div></div></label>`).join('') || '<div class="empty-state">No hay encuestadores dados de alta.</div>'}</div>
       <button class="btn btn-outline btn-sm mt" id="guardar-enc">Guardar asignación</button></div></div>` : ''}`;
   if (ADMIN) {
     $('#ph-acciones').innerHTML = `${e.estado !== 'activo' ? '<button class="btn btn-green" data-estado="activo">Activar</button>' : '<button class="btn btn-outline" data-estado="pausado">Pausar</button>'}
       ${e.estado !== 'cerrado' ? '<button class="btn btn-outline btn-del" data-estado="cerrado">Cerrar</button>' : ''}<button class="btn btn-orange" id="guardar">Guardar</button>`;
-    $$('[data-estado]').forEach((b) => { b.onclick = () => guardarParametros({ estado: b.dataset.estado }); });
+    $$('[data-estado]').forEach((b) => { b.onclick = async () => {
+      if (b.dataset.estado !== 'activo' && e.estado === 'activo' && !(await confirmarPausa(b.dataset.estado))) return;
+      guardarParametros({ estado: b.dataset.estado });
+    }; });
     $('#guardar').onclick = () => guardarParametros(leerParametros());
     $('#franja-mas').onclick = () => $('#franjas').insertAdjacentHTML('beforeend', filaFranja({ nombre: '', desde: '', hasta: '' }));
     // El filtro que quedó de antes se aplica al abrir; al tildar no se vuelve a filtrar, para que
@@ -192,11 +198,25 @@ function leerParametros() {
 }
 
 /** @param {any} d */
+/** C19, R19.3: pausar o cerrar saca del estudio a quien está trabajando en él. @param {string} estado */
+function confirmarPausa(estado) {
+  const cerrar = estado === 'cerrado';
+  return modal({ titulo: cerrar ? 'Cerrar el estudio' : 'Pausar el estudio', cuerpo: `<p>Los encuestadores que están trabajando en él vuelven a la elección de estudio, con el aviso «El estudio se ${cerrar ? 'cerró' : 'pausó'}», y el discador deja de llamar en segundos. Quien está en una llamada la termina y la clasifica antes de salir.</p>
+    ${cerrar ? '<p>Las agendas personales del estudio quedan libres.</p>' : '<p>Las agendas personales se conservan: vuelven a valer si se lo reactiva.</p>'}`,
+  pie: `<button class="btn btn-ghost" data-no>Cancelar</button><button class="btn btn-orange${cerrar ? ' btn-del' : ''}" data-si>${cerrar ? 'Cerrar' : 'Pausar'}</button>` },
+  (caja, fin) => { $('[data-no]', caja).onclick = () => fin(false); $('[data-si]', caja).onclick = () => fin(true); }).then(Boolean);
+}
+
 async function guardarParametros(d) {
   try {
     S.estudio = await api('PATCH', `/api/estudios/${S.estudio.id}`, d);
     toast('Estudio actualizado.', 'ok');
     parametros();
+    if (d.estado && d.estado !== 'activo') {
+      // C19: quién quedó en llamada y sale al clasificar.
+      for (const a of S.estudio.avisos || []) toast(a, '');
+      return;
+    }
     // C13, P1: avisos que no bloquean, como una propiedad de guía que ninguna guía cargó todavía.
     if (S.estudio.avisos?.length) {
       await modal({ titulo: 'Se activó, con avisos', cuerpo: `<div class="alert alert-warn"><div>${S.estudio.avisos.map((/** @type {string} */ a) => esc(a)).join('<br>')}</div></div>
@@ -853,7 +873,10 @@ async function usuarios() {
   const lista = await api('GET', '/api/usuarios');
   const f = crearFiltro({ id: 'admin-usuarios', placeholder: 'Buscar por nombre o correo', buscarEn: (u) => [u.nombre, u.email],
     desplegables: [{ clave: 'rol', etiqueta: 'Rol', valor: (u) => u.roles,
-      opciones: [['encuestador', 'encuestador'], ['supervisor', 'supervisor'], ['administrador', 'administrador'], ['investigador', 'investigador']] }],
+      opciones: [['encuestador', 'encuestador'], ['supervisor', 'supervisor'], ['administrador', 'administrador'], ['investigador', 'investigador']] },
+    // C19: por defecto, solo los activos.
+    { clave: 'activo', etiqueta: 'Estado', valor: (u) => (u.activo ? 'activo' : 'inactivo'),
+      opciones: [['activo', 'activos'], ['inactivo', 'inactivos']], inicial: 'activo' }],
     alCambiar: () => filas() });
   $('#main').innerHTML = encabezado('Usuarios', '', 'Firebase Auth autentica; los roles viven en INVOKE 2. Alta de encuestador: usuario, URL, auricular y prueba de audio automatizada.') +
     `<div class="card"><div class="card-header">${f.barra()}</div><div class="card-body tight"><div class="table-wrap"><table><thead><tr><th>Nombre</th><th>Correo</th><th>Roles</th><th>Estado</th><th></th></tr></thead>
@@ -900,5 +923,16 @@ async function editarUsuario(u) {
     };
   });
   if (!d) return;
-  try { await api('POST', '/api/usuarios', d); toast('Usuario guardado.', 'ok'); usuarios(); } catch (e) { toast(/** @type {any} */ (e).message, 'err'); }
+  if (u?.activo && !d.activo && !(await confirmarDesactivar(u))) return;
+  try { await api('POST', '/api/usuarios', d); toast(u?.activo && !d.activo ? 'Usuario desactivado.' : 'Usuario guardado.', 'ok'); usuarios(); }
+  catch (e) { toast(/** @type {any} */ (e).message, 'err'); }
+}
+
+/** C19, R19.4: antes de desactivar, qué se va a cerrar. @param {any} u @returns {Promise<boolean>} */
+async function confirmarDesactivar(u) {
+  const c = await api('GET', `/api/usuarios/${encodeURIComponent(u.uid)}/consecuencias`);
+  return modal({ titulo: `Desactivar a ${u.nombre}`, cuerpo: `<p id="desactivar-texto">${esc(c.texto)}</p>
+    <p class="small muted">No va a poder entrar. Sigue asignado a sus estudios (si se lo reactiva, vuelve a ellos), y reportes, tablero y grabaciones lo siguen mostrando. Las agendas liberadas no vuelven al reactivarlo.</p>`,
+  pie: '<button class="btn btn-ghost" data-no>Cancelar</button><button class="btn btn-orange btn-del" data-si>Desactivar</button>' },
+  (caja, cerrar) => { $('[data-no]', caja).onclick = () => cerrar(false); $('[data-si]', caja).onclick = () => cerrar(true); }).then(Boolean);
 }

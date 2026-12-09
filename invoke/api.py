@@ -55,7 +55,13 @@ def usuarios_requisitos(p):
 @app.ruta("POST", "/api/usuarios", *ADMIN)
 def usuarios_guardar(p):
     with db.transaccion() as cur:
-        return usuarios.guardar(cur, p.json())
+        return usuarios.guardar(cur, p.json(), p.usuario.uid)
+
+
+@app.ruta("GET", "/api/usuarios/{uid}/consecuencias", *ADMIN)
+def usuarios_consecuencias(p):
+    with db.transaccion() as cur:
+        return usuarios.consecuencias(cur, p.params["uid"])
 
 
 @app.ruta("GET", "/api/estudios", *GESTION)
@@ -85,7 +91,7 @@ def estudios_actualizar(p):
 @app.ruta("PUT", "/api/estudios/{id}/encuestadores", *ADMIN)
 def estudios_encuestadores(p):
     with db.transaccion() as cur:
-        estudios.asignar_encuestadores(cur, p.entero("id"), p.json().get("uids", []))
+        estudios.asignar_encuestadores(cur, p.entero("id"), p.json().get("uids", []), p.usuario.uid)
         return estudios.obtener(cur, p.entero("id"))
 
 
@@ -521,6 +527,9 @@ def est_estado(p):
 @app.ruta("POST", "/api/estacion/siguiente", *ENC)
 def est_siguiente(p):
     with db.transaccion() as cur:
+        cierre = estacion.cerrar_si_no_activo(cur, p.usuario)
+        if cierre:
+            return {"caso": None, "sesion_cerrada": cierre}
         return {"caso": estacion.siguiente_caso(cur, p.usuario)}
 
 
@@ -542,6 +551,7 @@ def est_saltar(p):
     with db.transaccion() as cur:
         d = p.json()
         estacion.saltar_caso(cur, p.usuario, p.entero("id"), d.get("motivo", ""), d.get("detalle", ""))
+        return {"sesion_cerrada": estacion.cerrar_si_no_activo(cur, p.usuario)}
 
 
 @app.ruta("POST", "/api/estacion/numero/clasificar", *ENC)
@@ -602,7 +612,8 @@ def est_cuotas(p):
 @app.ruta("POST", "/api/estacion/finalizar", *ENC)
 def est_finalizar(p):
     with db.transaccion() as cur:
-        return estacion.finalizar(cur, p.usuario, p.json())
+        r = estacion.finalizar(cur, p.usuario, p.json())
+        return {**r, "sesion_cerrada": estacion.cerrar_si_no_activo(cur, p.usuario)}
 
 
 @app.ruta("POST", "/api/estacion/calidad", *ENC)

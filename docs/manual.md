@@ -93,6 +93,10 @@ En los tres casos, si tenías un caso en pantalla vuelve a la cola sin contar in
 
 **Una sola pestaña.** Si abrís el puesto en otra pestaña o en otro equipo, la sesión anterior se cierra y esa pestaña deja de trabajar.
 
+**Si el estudio se pausa o se cierra.** El puesto dice «El estudio se pausó» (o «se cerró») y vuelve a la elección de estudio, donde ese estudio ya no aparece; el caso que tenías en pantalla sin llamar vuelve a la cola sin contar intento. Si estabas en una llamada, no se corta: terminala y clasificala como siempre, y recién ahí el puesto sale del estudio. El discador automático deja de llamar en ese estudio en segundos.
+
+**Si te desactivan.** El puesto dice «Tu usuario fue desactivado» y deja de trabajar: la llamada en curso se corta, el caso vuelve a la cola y las agendas que dejaste para vos quedan libres para cualquier encuestador. Si es un error, avisale a la coordinación: al reactivarte volvés a tus estudios, pero las agendas liberadas no vuelven.
+
 ### Durante la entrevista
 
 1. Cuando atiendan y corresponda encuestar, tocá **Empezar encuesta**. En power y predictivo empieza sola.
@@ -249,6 +253,16 @@ El tablero no es en vivo: cada vez que cambiás el estudio o el período lee lo 
 5. **Encuestadores asignados**: marcá quiénes trabajan en el estudio. Con muchos encuestadores, buscá por nombre o elegí **Asignación: asignados** para ver solo los tildados (cuenta lo que está tildado en pantalla, aunque todavía no guardaste).
 6. **Activar**. Un estudio sin cuestionario publicado no se puede activar. Al activarse, quedan fijas las versiones del diccionario y de las fórmulas con las que se va a reportar.
    Si el cuestionario usa `{guia.ciudad}` y ninguna guía del estudio carga esa propiedad, la activación lo avisa: el speech la mostraría vacía. No la bloquea, porque puede ser una guía que todavía no se cargó.
+
+**Pausar y cerrar.** **Pausar** y **Cerrar** piden confirmación, porque sacan del estudio a quien está trabajando en él: cada puesto ve «El estudio se pausó» (o «se cerró») y vuelve a la elección de estudio, y el discador deja de llamar en segundos. Quien está en una llamada la termina y la clasifica antes de salir; el aviso de arriba dice cuántos quedaron así. Pausar conserva las agendas personales («Que la retome yo»), que vuelven a valer si se reactiva el estudio; **cerrar las libera**: quedan como agendas generales. La lista de **Estudios** muestra por defecto los no cerrados; para ver los cerrados, elegí **Estado: todos** o **cerrado**.
+
+**Desactivar un usuario.** En **Usuarios → Editar**, destildá **Activo**. Antes de guardar, el sistema dice qué se va a cerrar, por ejemplo «Ana está en llamada en el estudio X y tiene 4 agendas personales para hoy que van a quedar libres para cualquier encuestador». Al confirmar, en un solo paso:
+
+- se le cierra la sesión: la llamada en curso se corta, el caso que tenía vuelve a la cola sin contar intento (como cuando la supervisión cierra un puesto) y el puesto dice «Tu usuario fue desactivado»;
+- sus agendas personales, de todos los estudios, quedan como agendas generales;
+- no puede volver a entrar.
+
+No se lo saca de sus estudios: en «Encuestadores asignados» aparece atenuado, con la marca «inactivo», y no se lo puede tildar en otro. Si se lo reactiva, vuelve a sus estudios; las agendas liberadas no vuelven. Sacar a un encuestador de un estudio también libera sus agendas personales de ese estudio. Reportes, tablero y grabaciones lo siguen mostrando: la historia no cambia. Quién lo desactivó o reactivó, y cuándo, queda registrado. La lista de **Usuarios** muestra por defecto solo los activos; para ver los demás, elegí **Estado: todos** o **inactivos**.
 
 ![Parámetros del estudio](img/parametros.jpg)
 

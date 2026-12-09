@@ -21,7 +21,7 @@ export function coincide(campos, texto) {
 }
 
 /**
- * @typedef {{ clave: string, etiqueta: string, valor: (x: any) => unknown, opciones: [string, string][] }} Desplegable
+ * @typedef {{ clave: string, etiqueta: string, valor: (x: any) => unknown, opciones: [string, string][], inicial?: string }} Desplegable
  * @typedef {{ buscarEn: (x: any) => unknown[], desplegables?: Desplegable[] }} DefFiltro
  * @typedef {{ texto: string, sel: Record<string, string> }} EstadoFiltro
  */

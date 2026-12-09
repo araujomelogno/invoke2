@@ -256,6 +256,7 @@ tbody tr:hover td { background: #FAFAFA; }
 .pick:last-child { border-bottom: none; }
 .pick:hover { background: #faf7f5; }
 .pick input { width: 16px; height: 16px; accent-color: var(--orange); flex: 0 0 auto; }
+.pick-inactivo { opacity: 0.55; cursor: not-allowed; }
 .pick-avatar { width: 26px; height: 26px; border-radius: 50%; background: var(--orange); color: #fff; display: flex; align-items: center; justify-content: center; font-size: 0.72rem; font-weight: 700; flex: 0 0 auto; }
 .pick-name { font-size: 0.84rem; font-weight: 600; color: var(--dark); }
 .pick-email { font-size: 0.72rem; color: var(--gray); }

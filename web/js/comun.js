@@ -259,12 +259,15 @@ const FILTROS = new Map();
  *   id: string,
  *   buscarEn: (x: any) => unknown[],
  *   placeholder?: string,
- *   desplegables?: { clave: string, etiqueta: string, valor: (x: any) => unknown, opciones: [string, string][] }[],
+ *   desplegables?: { clave: string, etiqueta: string, valor: (x: any) => unknown, opciones: [string, string][], inicial?: string }[],
  *   alCambiar: () => void,
  * }} def
  */
 export function crearFiltro(def) {
-  const estado = ESTADOS_FILTRO.get(def.id) || { texto: '', sel: {} };
+  // C19: un desplegable puede empezar elegido (usuarios activos, estudios no cerrados). «Limpiar
+  // filtro» vuelve a todos, así un listado nunca queda vacío sin salida.
+  const estado = ESTADOS_FILTRO.get(def.id)
+    || { texto: '', sel: Object.fromEntries((def.desplegables || []).filter((d) => d.inicial).map((d) => [d.clave, String(d.inicial)])) };
   ESTADOS_FILTRO.set(def.id, estado);
   let total = 0, visibles = 0;
   const pintarCuenta = () => {

@@ -43,6 +43,9 @@ export function textoCierre(cierre, hora) {
     sin_latido: 'porque se perdió la conexión',
     inactividad: `porque no hubo actividad durante ${cierre.inactividad_min || 20} minutos`,
     supervisor: `porque la cerró la supervisión${cierre.cerrada_por ? ` (${cierre.cerrada_por})` : ''}`,
+    estudio_pausado: 'porque el estudio se pausó',
+    estudio_cerrado: 'porque el estudio se cerró',
+    desactivado: 'porque tu usuario fue desactivado',
   }[cierre.motivo];
   return porque ? `Tu sesión se cerró a las ${hora} ${porque}.` : `Tu sesión se cerró a las ${hora}.`;
 }
@@ -51,15 +54,30 @@ export function textoCierre(cierre, hora) {
  * Qué hace el puesto con un `sesion_finalizada` que le llega por la sala.
  *   propio     lo cerró esta misma pestaña («Salir»): nada
  *   otra       se abrió una sesión en otra pestaña o dispositivo: esta deja de trabajar
- *   ajeno      la supervisión, la conexión o la inactividad: se avisa y se vuelve a elegir estudio
+ *   ajeno      la supervisión, la conexión, la inactividad, o el estudio se pausó o se cerró (C19):
+ *              se avisa y se vuelve a elegir estudio
+ *   desactivado el usuario fue desactivado (C19): se avisa y el puesto no sigue, porque la API ya
+ *              no le contesta
  * @param {string | undefined} motivo
- * @returns {'propio' | 'otra' | 'ajeno'}
+ * @returns {'propio' | 'otra' | 'ajeno' | 'desactivado'}
  */
 export function tipoDeCierre(motivo) {
   if (motivo === 'nueva_sesion') return 'otra';
-  if (motivo === 'supervisor' || motivo === 'sin_latido' || motivo === 'inactividad') return 'ajeno';
+  if (motivo === 'desactivado') return 'desactivado';
+  if (['supervisor', 'sin_latido', 'inactividad', 'estudio_pausado', 'estudio_cerrado'].includes(motivo ?? '')) return 'ajeno';
   return 'propio';
 }
+
+/** Lo que dice el puesto en el momento del cierre, si lo dice. @param {string | undefined} motivo */
+export function avisoCierre(motivo) {
+  return /** @type {Record<string, string>} */ ({
+    supervisor: 'La supervisión cerró tu sesión.',
+    estudio_pausado: 'El estudio se pausó.',
+    estudio_cerrado: 'El estudio se cerró.',
+  })[motivo ?? ''] ?? '';
+}
+
+export const DESACTIVADO = 'Tu usuario fue desactivado. Si es un error, avisale a la coordinación.';
 
 /** El aviso de la pausa por una llamada que no se atendió a tiempo (power y predictivo). */
 export const NO_ATENDIO = 'No interactuaste con la llamada a tiempo y el puesto pasó a pausa. Atendé a la persona: al clasificar, el puesto vuelve a disponible.';

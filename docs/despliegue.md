@@ -934,6 +934,10 @@ C11 suma la migración `0017` (el salteo por «teléfono no discable» y la list
 
 C17 suma la migración `0021`: qué se disca lo dice una tabla de tipos de número (fijo, celular, 0800, 0900, corto) con su plantilla de discado, que reemplaza a `INVOKE_TRUNK`, y una lista de números que nunca se discan que la base hace cumplir. Cambia `ari` (disca la cadena de la plantilla y hace la prueba de discado), Functions y Hosting (Administración → **Telefonía**, el puesto disca cortos a mano). No toca el PBX. El paso desde un entorno ya desplegado, con la copia de `INVOKE_TRUNK` a las plantillas y la prueba contra el tronco, está en `docs/DESPLIEGUE - C17 tipos de número discables.md`.
 
+### Una sola vez: C19, desactivar usuarios y estudios
+
+C19 suma la migración `0022`: liberar una agenda personal es un hecho (`reserva_liberada`), y la base libera las de un usuario al desactivarlo, las de un encuestador al sacarlo de un estudio y las de un estudio al cerrarlo; a un usuario desactivado no se lo puede asignar a un estudio, y el discador automático no reserva casos de un estudio que no está activo. Cambian Functions y Hosting: desactivar le cierra la sesión al puesto, pausar o cerrar un estudio saca de él a los encuestadores, la advertencia antes de desactivar y las listas de usuarios y estudios con filtro por defecto. No toca el PBX ni Cloud Run, y no corta llamadas. El paso desde un entorno ya desplegado, con las agendas que quedaron a nombre de usuarios desactivados antes, está en `docs/DESPLIEGUE - C19 desactivar usuarios y estudios.md`.
+
 ## Operar
 
 ### Qué mirar todos los días

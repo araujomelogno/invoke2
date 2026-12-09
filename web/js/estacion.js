@@ -12,7 +12,7 @@
 import { $, $$, api, conectarSala, crearFiltro, duracion, esc, exigir, fechaHora, hora, modal, salir, toast } from './comun.js';
 import { Motor, COMPLETA, FUERA_DE_CUOTA } from './motor.js';
 import { vigilar } from './calidad.js';
-import { NO_ATENDIO, NO_DISCABLE, SIN_LLAMADA, cuerpoSalteo, puedeClasificar, textoCierre, tipoDeCierre } from './estacion-reglas.js';
+import { DESACTIVADO, NO_ATENDIO, NO_DISCABLE, SIN_LLAMADA, avisoCierre, cuerpoSalteo, puedeClasificar, textoCierre, tipoDeCierre } from './estacion-reglas.js';
 
 /** @type {any} */
 const S = {
@@ -196,8 +196,13 @@ async function sesionCerrada(datos) {
   const tipo = tipoDeCierre(datos?.motivo);
   if (tipo === 'propio' || !S.sesion) return;
   await soltarPuesto();
+  if (tipo === 'desactivado') {
+    // C19: la API ya no le contesta a un usuario desactivado; no hay estudio que elegir.
+    main().innerHTML = `<div class="ficha-wrap" style="max-width:720px"><div class="alert alert-warn" id="aviso-desactivado">${esc(DESACTIVADO)}</div></div>`;
+    return;
+  }
   if (tipo === 'otra') toast('Abriste el puesto en otra pestaña o dispositivo: esta dejó de trabajar.', 'err');
-  else if (datos.motivo === 'supervisor') toast('La supervisión cerró tu sesión.', 'err');
+  else if (avisoCierre(datos.motivo)) toast(avisoCierre(datos.motivo), 'err');
   await elegirEstudio(); // con el motivo y la hora arriba
 }
 
@@ -333,6 +338,7 @@ async function cambiarEstado(estado) {
 
 async function pedirCaso() {
   const r = await api('POST', '/api/estacion/siguiente');
+  if (r.sesion_cerrada) { await sesionCerrada(r.sesion_cerrada); return; }
   if (!r.caso) { toast('No hay casos disponibles en este momento.', ''); return; }
   await mostrarCaso(r.caso);
 }
@@ -415,8 +421,9 @@ async function devolverALaCola() {
   });
   if (!r) return;
   try {
-    await api('POST', `/api/estacion/casos/${S.caso.id}/saltar`, r);
+    const res = await api('POST', `/api/estacion/casos/${S.caso.id}/saltar`, r);
     if (r.motivo === NO_DISCABLE) toast('Caso devuelto: queda para que la coordinación corrija el teléfono.', 'ok');
+    if (res?.sesion_cerrada) { await sesionCerrada(res.sesion_cerrada); return; }
     await siguienteOEsperar();
   } catch (e) { toast(/** @type {any} */ (e).message, 'err'); }
 }
@@ -760,9 +767,11 @@ async function clasificar() {
 async function finalizar(datos) {
   try {
     if (S.pausaAlTerminar) { datos.siguiente_estado = 'pausa'; S.pausaAlTerminar = false; }
-    await api('POST', '/api/estacion/finalizar', { caso_id: S.caso.id, llamada_id: S.llamada, ...datos });
+    const res = await api('POST', '/api/estacion/finalizar', { caso_id: S.caso.id, llamada_id: S.llamada, ...datos });
     if (S.llamada && !datos.mantenerLlamada) await api('POST', '/api/estacion/llamada/colgar', {}).catch(() => { /* ya colgada */ });
     toast('Intento clasificado.', 'ok');
+    // C19: el estudio se pausó o se cerró mientras estaba en llamada: recién ahora sale.
+    if (res?.sesion_cerrada) { await sesionCerrada(res.sesion_cerrada); return; }
     S.estado = datos.siguiente_estado || 'disponible';
     pintarEstado();
     await siguienteOEsperar();
