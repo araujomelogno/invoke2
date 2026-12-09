@@ -22,7 +22,8 @@ GUIAS = [DOCS / "despliegue.md", DOCS / "aplicar-correcciones-primer-despliegue.
          DOCS / "DESPLIEGUE - C17 tipos de número discables.md",
          DOCS / "DESPLIEGUE - C19 desactivar usuarios y estudios.md",
          DOCS / "DESPLIEGUE - C18a reservas de casos.md",
-         DOCS / "DESPLIEGUE - C18b asignación del supervisor y agendas.md"]
+         DOCS / "DESPLIEGUE - C18b asignación del supervisor y agendas.md",
+         DOCS / "DESPLIEGUE - C20 descarga de grabaciones.md"]
 
 # Un marcador <algo>: `<` pegado a una letra y cerrado en la misma línea. No toca
 # los heredocs (<<EOF), las redirecciones (< archivo, </dev/null) ni <(…).
@@ -42,7 +43,7 @@ def bloques(guia: pathlib.Path) -> list[tuple[str, str]]:
 BLOQUES = [b for guia in GUIAS for b in bloques(guia)]
 
 
-@pytest.mark.parametrize("guia,minimo", [(GUIAS[0], 30), (GUIAS[1], 15), (GUIAS[2], 15), (GUIAS[3], 6), (GUIAS[4], 8), (GUIAS[5], 9), (GUIAS[6], 12), (GUIAS[7], 10), (GUIAS[8], 10), (GUIAS[9], 9)], ids=lambda g: getattr(g, "name", g))
+@pytest.mark.parametrize("guia,minimo", [(GUIAS[0], 30), (GUIAS[1], 15), (GUIAS[2], 15), (GUIAS[3], 6), (GUIAS[4], 8), (GUIAS[5], 9), (GUIAS[6], 12), (GUIAS[7], 10), (GUIAS[8], 10), (GUIAS[9], 9), (GUIAS[10], 12)], ids=lambda g: getattr(g, "name", g))
 def test_hay_bloques(guia, minimo):
     assert len(bloques(guia)) >= minimo
 

@@ -11,7 +11,7 @@ from . import db
 from .auth import autenticar
 from .config import config
 from .enrutador import Enrutador, ErrorHttp, Peticion, Respuesta
-from .servicios import (agendas, cuestionarios, cuotas, estacion, estudios, exportacion, grabaciones, muestra, propiedades,
+from .servicios import (agendas, cuestionarios, cuotas, descargas, estacion, estudios, exportacion, grabaciones, muestra, propiedades,
                         reportes, sesiones, supervision, tablero, tablero_excel, telefonia, usuarios)
 
 log = logging.getLogger("invoke.api")
@@ -523,6 +523,57 @@ def sup_liberar(p):
     d = p.json()
     with db.transaccion() as cur:
         return agendas.liberar(cur, p.usuario, p.entero("id"), list(d.get("casos") or []))
+
+
+# C20: descarga de grabaciones. El pedido se arma afuera (services/descargas, Cloud Run Job).
+@app.ruta("GET", "/api/supervision/estudios/{id}/descargas/opciones", *SUPERV)
+def sup_descargas_opciones(p):
+    with db.transaccion() as cur:
+        caso = p.query.get("caso")
+        if caso is not None and not caso.isdigit():
+            raise ErrorHttp(400, "caso inválido")
+        return descargas.opciones(cur, p.entero("id"), int(caso) if caso else None)
+
+
+@app.ruta("POST", "/api/supervision/estudios/{id}/descargas/resumen", *SUPERV)
+def sup_descargas_resumen(p):
+    with db.transaccion() as cur:
+        return descargas.resumen(cur, p.entero("id"), p.json() or {})
+
+
+@app.ruta("POST", "/api/supervision/estudios/{id}/descargas", *SUPERV)
+def sup_descargas_pedir(p):
+    with db.transaccion() as cur:
+        r = descargas.pedir(cur, p.usuario, p.entero("id"), p.json() or {})
+    descargas.lanzar_trabajo()          # después del commit: el trabajo tiene que ver el pedido
+    return r
+
+
+@app.ruta("GET", "/api/supervision/descargas", *SUPERV)
+def sup_descargas_mias(p):
+    with db.transaccion() as cur:
+        filas = descargas.mias(cur, p.usuario)
+    if descargas.hay_trabado(filas):
+        descargas.lanzar_trabajo()
+    return filas
+
+
+@app.ruta("POST", "/api/supervision/descargas/{did}/reintentar", *SUPERV)
+def sup_descargas_reintentar(p):
+    with db.transaccion() as cur:
+        r = descargas.reintentar(cur, p.usuario, p.entero("did"))
+    descargas.lanzar_trabajo()
+    return r
+
+
+@app.ruta("GET", "/api/supervision/descargas/{did}/enlace", *SUPERV)
+def sup_descargas_enlace(p):
+    try:
+        parte = int(p.query.get("parte") or 1)
+    except ValueError:
+        raise ErrorHttp(400, "parte inválida") from None
+    with db.transaccion() as cur:
+        return descargas.enlace(cur, p.usuario, p.entero("did"), parte)
 
 
 # ───────────────────────────── puesto del encuestador ─────────────────────────────

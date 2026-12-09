@@ -70,7 +70,7 @@ test('editor: el resaltado marca la coincidencia en las letras del original, con
 // P1: la regla «todo listado que crece tiene el filtro», vigilada con la lista del pedido.
 const LISTADOS = {
   'admin.js': ['admin-estudios', 'admin-encuestadores', 'admin-guias', 'admin-cuotas', 'admin-productividad', 'admin-usuarios', 'admin-propiedades'],
-  'supervision.js': ['sup-puestos', 'sup-parciales', 'sup-amd', 'sup-fuera', 'sup-revision', 'sup-no-discables', 'sup-agendas'],
+  'supervision.js': ['sup-puestos', 'sup-parciales', 'sup-amd', 'sup-fuera', 'sup-revision', 'sup-no-discables', 'sup-agendas', 'sup-descargas'],
   'estacion.js': ['puesto-estudios'],
   'tablero.js': ['tablero-resumen', 'tablero-sala'],
   'editor.js': ['editor-estructura'],
@@ -88,5 +88,5 @@ test('los dieciséis listados (y los no discables de C11 y las agendas de C18b) 
     // Ningún listado se filtra por su cuenta: la búsqueda vive en filtro.js.
     assert.doesNotMatch(fuente, /aplicarFiltro|normalize\('NFD'\)/, `${archivo} no filtra por su cuenta`);
   }
-  assert.equal(n, 18);
+  assert.equal(n, 19);
 });

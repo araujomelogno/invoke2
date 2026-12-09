@@ -1,0 +1,112 @@
+"""C20: trabajo de Cloud Run (Job) que arma los pedidos de descarga de grabaciones.
+
+Lo lanza la API cada vez que alguien pide o reintenta una descarga (y «Mis descargas» si ve un
+pedido trabado). Toma pedidos de la cola (`invoke.tomar_descarga`, con SKIP LOCKED: dos
+ejecuciones a la vez no se pisan) hasta vaciarla y termina. Lee las grabaciones del bucket de
+grabaciones y deja los ZIP en `DESCARGAS_BUCKET`, cuya regla de ciclo de vida los borra al día.
+
+Variables: DATABASE_URL (como los demás servicios) y DESCARGAS_BUCKET.
+"""
+from __future__ import annotations
+
+import contextlib
+import logging
+import os
+import secrets
+import sys
+from typing import BinaryIO, Iterator
+
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))))
+
+from invoke import db  # noqa: E402
+from services.descargas import armado  # noqa: E402
+
+log = logging.getLogger("invoke.descargas")
+
+
+class LectorGcs:
+    def __init__(self, cliente):
+        self.cliente = cliente
+
+    def leer(self, uri: str) -> bytes | None:
+        from google.api_core.exceptions import NotFound
+
+        nombre_bucket, objeto = uri[5:].split("/", 1)
+        try:
+            return self.cliente.bucket(nombre_bucket).blob(objeto).download_as_bytes()
+        except NotFound:
+            return None
+
+
+class DestinoGcs:
+    def __init__(self, cliente, bucket: str):
+        self.cliente, self.bucket = cliente, bucket
+
+    @contextlib.contextmanager
+    def escribir(self, objeto: str) -> Iterator[BinaryIO]:
+        blob = self.cliente.bucket(self.bucket).blob(objeto)
+        with blob.open("wb", content_type="application/zip", chunk_size=32 * 1024 * 1024) as fp:
+            yield fp
+
+    def borrar(self, objeto: str) -> None:
+        self.cliente.bucket(self.bucket).blob(objeto).delete()
+
+
+def filas_del_pedido(d: dict) -> list[dict]:
+    with db.transaccion() as cur:
+        return db.todos(cur, """
+            SELECT l.*, e.codigo AS estudio FROM invoke.llamadas_para_descarga(%s, %s) l
+            JOIN invoke.estudio e ON e.id = %s
+            WHERE l.uri IS NOT NULL ORDER BY l.originada_en""", (d["estudio_id"], db.Jsonb(d["filtro"]), d["estudio_id"]))
+
+
+def tomar() -> dict | None:
+    with db.transaccion() as cur:
+        d = db.uno(cur, "SELECT * FROM invoke.tomar_descarga()")
+        if d:
+            d["estudio"] = db.uno(cur, "SELECT codigo FROM invoke.estudio WHERE id = %s", (d["estudio_id"],))["codigo"]
+        return d
+
+
+def avance(did: int, pct: int) -> None:
+    with db.transaccion() as cur:
+        cur.execute("SELECT invoke.avance_descarga(%s, %s)", (did, pct))
+
+
+def procesar(d: dict, lector: armado.Lector, destino: armado.Destino, *, limite_parte: int = armado.LIMITE_PARTE) -> None:
+    """Arma un pedido ya tomado y deja el resultado (lista o fallo) en la base."""
+    try:
+        filas = filas_del_pedido(d)
+        if not filas:
+            raise RuntimeError("ninguna grabación del pedido está en el bucket")
+        partes, n = armado.armar(d, filas, lector, destino, prefijo=f"{d['estudio']}/{d['id']}-{secrets.token_hex(4)}",
+                                 avance=lambda p: avance(d["id"], p), limite_parte=limite_parte)
+        with db.transaccion() as cur:
+            cur.execute("SELECT invoke.descarga_lista(%s, %s, %s)", (d["id"], db.Jsonb(partes), n))
+        log.info("descarga %s lista: %s grabaciones en %s partes", d["id"], n, len(partes))
+    except Exception as e:  # noqa: BLE001 - el pedido queda en fallo y se puede reintentar
+        log.exception("descarga %s falló", d["id"])
+        with db.transaccion() as cur:
+            cur.execute("SELECT invoke.descarga_fallida(%s, %s)", (d["id"], f"{type(e).__name__}: {e}"))
+
+
+def vaciar_cola(lector: armado.Lector, destino: armado.Destino, **kw) -> int:
+    n = 0
+    while (d := tomar()) is not None:
+        procesar(d, lector, destino, **kw)
+        n += 1
+    return n
+
+
+def main() -> None:
+    logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s %(message)s")
+    from google.cloud import storage
+
+    bucket = os.environ["DESCARGAS_BUCKET"]
+    cliente = storage.Client()
+    n = vaciar_cola(LectorGcs(cliente), DestinoGcs(cliente, bucket))
+    log.info("cola vacía: %s pedidos armados", n)
+
+
+if __name__ == "__main__":
+    main()

@@ -25,8 +25,9 @@ def escuchar(cur, llamada_id: str) -> dict:
     return {"url": url_firmada(g["uri"]), "vence_en_minutos": 15}
 
 
-def url_firmada(uri: str, minutos: int = 15) -> str:
-    """URL temporal para escuchar una grabación desde la consola.
+def url_firmada(uri: str, minutos: int = 15, *, segundos: int | None = None, descargar_como: str | None = None) -> str:
+    """URL temporal para escuchar una grabación desde la consola, o para bajar un ZIP de C20
+    (`descargar_como`: el navegador lo guarda con ese nombre en lugar de abrirlo).
 
     En Cloud Functions y Cloud Run no hay clave privada: se firma con la cuenta de
     servicio vía IAM (requiere roles/iam.serviceAccountTokenCreator sobre sí misma).
@@ -43,7 +44,9 @@ def url_firmada(uri: str, minutos: int = 15) -> str:
     credenciales, _ = google.auth.default(scopes=["https://www.googleapis.com/auth/cloud-platform"])
     credenciales.refresh(gar.Request())
     blob = storage.Client(credentials=credenciales).bucket(nombre_bucket).blob(objeto)
+    extra = {"response_disposition": f'attachment; filename="{descargar_como}"'} if descargar_como else {}
     return blob.generate_signed_url(
-        version="v4", expiration=dt.timedelta(minutes=minutos), method="GET",
+        version="v4", expiration=dt.timedelta(seconds=segundos) if segundos else dt.timedelta(minutes=minutos), method="GET",
+        **extra,
         service_account_email=getattr(credenciales, "service_account_email", None),
         access_token=credenciales.token)

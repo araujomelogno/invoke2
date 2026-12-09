@@ -21,7 +21,7 @@ Una persona puede tener varios roles. En ese caso, la barra lateral muestra acce
 
 **Opus por encuestador.** En **Administración → Usuarios** se puede marcar «Habilitar Opus en su puesto». Por defecto ningún puesto lo tiene: hablan G.711 y el servidor solo puentea el audio. Opus es para una conexión doméstica que lo justifique, porque obliga al servidor a transcodificar. Toma efecto en el próximo inicio de turno.
 
-**Filtrar un listado.** Arriba de cada listado que crece con el uso (estudios, encuestadores, guías, cuotas, usuarios, propiedades de guía, puestos de la sala, parciales, revisión de AMD, casos fuera de marco, teléfonos no discables, productividad, el resumen y la sala del tablero, la estructura del cuestionario y la lista de estudios del puesto) hay una caja de búsqueda y, donde sirve, uno o dos desplegables (estado, modo, rol, tipo…). Funciona igual en todas las pantallas:
+**Filtrar un listado.** Arriba de cada listado que crece con el uso (estudios, encuestadores, guías, cuotas, usuarios, propiedades de guía, puestos de la sala, parciales, revisión de AMD, casos fuera de marco, teléfonos no discables, agendas, mis descargas de grabaciones, productividad, el resumen y la sala del tablero, la estructura del cuestionario y la lista de estudios del puesto) hay una caja de búsqueda y, donde sirve, uno o dos desplegables (estado, modo, rol, tipo…). Funciona igual en todas las pantallas:
 
 - Busca mientras escribís, sin distinguir mayúsculas ni tildes: «nunez» encuentra «Núñez» y «montevideo» encuentra «Montevideo». Con varias palabras, tienen que aparecer todas.
 - A la derecha, la cuenta de lo que se ve: «12 de 48».
@@ -242,6 +242,36 @@ En **Supervisión → Agendas y asignación**, con el estudio elegido arriba.
 **Agendas huérfanas.** Una reserva de alguien que no está conectado a este estudio y cuya ventana empieza en menos de 30 minutos se resalta, y arriba del listado aparece el aviso con cuántas hay. Reasignala o liberala: si nadie la toma, vence al cierre del día. El listado se actualiza solo cada minuto.
 
 Cuando un encuestador se desactiva o se lo saca del estudio, sus reservas se liberan solas (ver «Desactivar un usuario», en la sección del administrador).
+
+### Descargar grabaciones
+
+En **Supervisión → Descargar grabaciones**, con el estudio elegido arriba. Sirve para llevarse muchas grabaciones juntas (las completas de un encuestador, las de un día, las de un caso); para escuchar una sola, **Escuchar** sigue estando en la revisión de AMD y en la de fuera de marco.
+
+![Descargar grabaciones: el pedido, su resumen y «Mis descargas»](img/descargas.jpg)
+
+**Armar el pedido.** Lo único obligatorio es el rango de fechas (de la llamada, inclusive), para que nadie pida un estudio entero sin querer. Los demás filtros se combinan y, si no tocás ninguno, valen todos:
+
+| Filtro | Qué elige |
+| --- | --- |
+| Disposición de teléfono | La de esa llamada, una o varias (por ejemplo, solo 4: contestó una persona) |
+| Disposición de encuesta | La del intento, una o varias (por ejemplo, completa) |
+| Encuestador | Uno o varios, también los que ya no están activos |
+| Número llamado | El que se discó en esa llamada, aunque se haya agregado durante la encuesta. Escrito como sea |
+| Número original del caso | El que vino en la guía. Escrito como sea |
+
+Entran solo las llamadas de encuesta que conectaron: son las que se graban. Mientras cambiás el filtro, abajo se ve cuántas grabaciones hay, cuántos minutos, cuánto va a pesar y cuántas llamadas del filtro **no tienen grabación**, con el porqué: en power y predictivo el discador graba una muestra (el porcentaje del estudio), y una grabación recién hecha tarda unos minutos en subir desde el PBX. Si no hay ninguna grabación, el pedido no se puede confirmar.
+
+**WAV o MP3.** WAV es la grabación original, unos 0,96 MB por minuto. MP3 pesa cuatro veces menos y alcanza de sobra para voz telefónica: elegilo salvo que necesites el original.
+
+**Pedir y esperar.** **Pedir la descarga** no baja nada todavía: el pedido se arma aparte, sin frenar la sala, y aparece en **Mis descargas** «en cola», después «armando» con el porcentaje y al final «lista». La lista se actualiza sola; podés seguir trabajando en otra vista y volver. Si pasa de 4 GB, llega en varios ZIP numerados («Parte 1 de 3»…).
+
+**Bajar.** Con el pedido listo, **Descargar** baja el ZIP. Vale **24 horas**: después el botón dice «Vencido, pedilo de nuevo», el archivo se borra solo y **Pedir de nuevo** abre el mismo filtro. Adentro, una grabación por llamada con un nombre que se entiende sin abrir nada, `fecha_hora_caso_encuestador_disptel-dispenc` (por ejemplo `2026-12-09_143015_H-17_Ana-Perez_4-3.mp3`; «sin» si la llamada no tiene esa disposición), y un `indice.csv` que abre en Excel con una fila por grabación: llamada, caso, identificador, encuestador, fecha y hora, duración, disposiciones, número llamado, número original, archivo y parte. Si una grabación ya no está en el bucket, el índice lo anota.
+
+**Si falla.** El pedido queda en «falló» con el motivo y **Reintentar** lo vuelve a poner en la cola.
+
+**Las grabaciones de un caso.** En **Agendas y asignación**, buscá el caso y tocá **Grabaciones…**: se abre el pedido con solo ese caso y el rango de sus llamadas.
+
+**Queda registrado.** Las grabaciones son la voz de personas: cada pedido (quién, cuándo, con qué filtro y cuántas grabaciones) y cada vez que se genera el enlace de descarga quedan en el log. Cada uno ve solo sus pedidos; los encuestadores no tienen acceso.
 
 ### Parciales, AMD y casos derivados
 

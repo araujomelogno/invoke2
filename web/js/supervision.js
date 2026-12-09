@@ -7,6 +7,8 @@
  */
 import { $, $$, api, barraLateral, conectarSala, crearFiltro, duracion, encabezado, esc, exigir, fechaHora, hora, modal, salir, toast } from './comun.js';
 import { GENERAL, NOTA_MAX, OPCIONES_FECHA, encuestadorDe, rangosDeFecha, situacion, ventana } from './agendas-reglas.js';
+import { LIMITE_PARTE, avisoSinGrabacion, duracionTotal, estadoPedido, hayEnCurso, partesEstimadas, quedan, rangoPorDefecto, tamano, textoFiltro }
+  from './descargas-reglas.js';
 
 /** @type {any} */
 const S = { yo: null, estudios: [], estudio: null, foto: null, vista: 'sala', telefono: null, sala: null, vivo: false };
@@ -21,6 +23,11 @@ S.sala = conectarSala({ rol: 'supervisor', estudio: S.estudio }, (m) => {
 setInterval(() => { if (S.vista === 'sala' && S.foto) pintarSala(); }, 1000);
 // R18.8: una agenda se vuelve huérfana con el reloj; el listado se refresca solo cada minuto.
 setInterval(() => { if (S.vista === 'agendas' && !$('.modal-backdrop')) cargarAgendas(); }, 60_000);
+// R20.2: «Mis descargas» se mira cada 5 segundos mientras algo se arma; si no, cada minuto (vencen).
+setInterval(() => {
+  if (S.vista !== 'descargas' || $('.modal-backdrop')) return;
+  if (hayEnCurso(S.pedidos || []) || Date.now() - (S.pedidosEn || 0) > 60_000) cargarPedidos();
+}, 5_000);
 
 function pintar() {
   const items = [
@@ -30,11 +37,12 @@ function pintar() {
     { id: 'amd', icono: '🤖', texto: 'Revisión de AMD' },
     { id: 'fuera', icono: '🔗', texto: 'Fuera de marco' },
     { id: 'nodiscables', icono: '☎️', texto: 'Teléfonos no discables' },
+    { id: 'descargas', icono: '⬇️', texto: 'Descargar grabaciones' },
   ];
   $('#app').innerHTML = barraLateral(S.yo, items, S.vista) + '<main class="main" id="main"></main>';
   $$('[data-nav]').forEach((b) => { b.onclick = () => { S.vista = b.dataset.nav; pintar(); }; });
   $('#salir').onclick = salir;
-  ({ sala: pintarSala, agendas: pintarAgendas, parciales: pintarParciales, amd: pintarAmd, fuera: pintarFuera, nodiscables: pintarNoDiscables })[S.vista]();
+  ({ sala: pintarSala, agendas: pintarAgendas, parciales: pintarParciales, amd: pintarAmd, fuera: pintarFuera, nodiscables: pintarNoDiscables, descargas: pintarDescargas })[S.vista]();
 }
 
 function selectorEstudio() {
@@ -317,11 +325,14 @@ async function buscarCaso() {
       <td>${c.telefonos.map((/** @type {any} */ t) => `<span class="mono">${esc(t.numero)}</span>${t.lista_negra ? ' <span class="badge badge-err">no volver a llamar</span>' : ''}`).join('<br>') || '—'}</td>
       <td>${esc(c.estado)}${c.reservado_para ? ` · reservado para ${esc(c.reservado_para)}` : ''}</td><td>${c.intentos}</td>
       <td class="td-muted">${esc(c.ultima_disp_enc || c.ultima_disp_tel || '—')}</td>
-      <td>${c.asignable ? `<button class="btn btn-orange btn-sm" data-asignar="${c.caso_id}">Asignar…</button>` : ''}
+      <td><div class="row" style="flex-wrap:nowrap">${c.asignable ? `<button class="btn btn-orange btn-sm" data-asignar="${c.caso_id}">Asignar…</button>` : ''}
+        <button class="btn btn-outline btn-sm" data-grabaciones="${c.caso_id}" title="Descargar las grabaciones de este caso">Grabaciones…</button></div>
         ${c.aviso ? `<div class="small ${c.asignable ? 'muted' : 'text-err'}">${esc(c.aviso)}</div>` : ''}</td></tr>`).join('')}</tbody></table></div>`;
   $$('[data-asignar]').forEach((b) => {
     b.onclick = () => elegirEncuestador([Number(b.dataset.asignar)], 'Asignar el caso', () => buscarCaso());
   });
+  // R20.8: el atajo arma el pedido con ese caso y el rango de sus llamadas.
+  $$('[data-grabaciones]').forEach((b) => { b.onclick = () => irADescargas({ caso: Number(b.dataset.grabaciones) }); });
 }
 
 /**
@@ -350,6 +361,221 @@ async function elegirEncuestador(casos, titulo, despues) {
     despues?.();
     cargarAgendas();
   } catch (e) { toast(/** @type {any} */ (e).message, 'err'); }
+}
+
+// ───────────────────────────── descargar grabaciones (C20) ─────────────────────────────
+
+/** El pedido que se está armando en el formulario: sobrevive a la recarga de la lista. */
+S.pedido = null;
+// Un desplegable múltiple abierto se cierra al tocar afuera (o al abrir otro).
+document.addEventListener('click', (ev) => {
+  $$('details.multi[open]').forEach((/** @type {any} */ d) => { if (!d.contains(/** @type {Node} */ (ev.target))) d.open = false; });
+});
+
+/** R20.8: abrir la vista con un filtro ya puesto (desde la búsqueda de un caso, o «Pedir de nuevo»).
+ * @param {any} filtro */
+function irADescargas(filtro) {
+  S.pedidoInicial = filtro;
+  S.vista = 'descargas';
+  pintar();
+}
+
+function filtroPedidos() {
+  return S.fPedidos ??= crearFiltro({ id: 'sup-descargas', placeholder: 'Buscar por estudio o filtro',
+    buscarEn: (d) => [d.estudio, textoFiltro(d.filtro, S.opcionesDescarga || {})],
+    desplegables: [{ clave: 'estado', etiqueta: 'Estado', valor: (d) => estadoPedido(d, new Date()).clave,
+      opciones: [['en_cola', 'en cola'], ['armando', 'armando'], ['lista', 'listas'], ['vencida', 'vencidas'], ['fallo', 'fallaron']] }],
+    alCambiar: () => tablaPedidos() });
+}
+
+/** Un desplegable de opciones múltiples. Ninguna marcada = todas.
+ * @param {string} id @param {string} etiqueta @param {[string|number, string][]} opciones @param {any[]} [marcadas] @param {string} [todas] */
+function multiple(id, etiqueta, opciones, marcadas = [], todas = 'todas') {
+  const m = new Set(marcadas.map(String));
+  return `<div class="form-group"><label>${esc(etiqueta)}</label><details class="multi" id="${id}" data-todas="${esc(todas)}"><summary>${esc(todas)}</summary>
+    <div class="multi-lista">${opciones.map(([v, t]) => `<label class="check-inline"><input type="checkbox" value="${esc(v)}" ${m.has(String(v)) ? 'checked' : ''} /> ${esc(t)}</label>`).join('')
+      || '<span class="small muted">No hay opciones.</span>'}</div></details></div>`;
+}
+
+/** @param {string} id */
+const marcadasDe = (id) => $$(`#${id} input:checked`).map((/** @type {any} */ c) => c.value);
+
+function resumirMultiple(/** @type {string} */ id) {
+  const caja = $(`#${id}`);
+  if (!caja) return;
+  const m = $$('input:checked', caja).map((/** @type {any} */ c) => c.parentElement.textContent.trim());
+  $('summary', caja).textContent = !m.length ? caja.dataset.todas : m.length <= 2 ? m.join(', ') : `${m.length} elegidas`;
+}
+
+async function pintarDescargas() {
+  $('#main').innerHTML = encabezado('Descargar', 'grabaciones',
+    'Armá un pedido con un filtro: se arma aparte (no frena la sala) y lo bajás desde «Mis descargas» durante 24 horas.') +
+    `<div class="card mb"><div class="card-header"><span class="card-header-title">Nuevo pedido</span></div><div class="card-body" id="form-descarga">
+      <div class="empty-state">Cargando…</div></div></div>
+    <div class="card"><div class="card-header"><span class="card-header-title">Mis descargas</span></div><div id="barra-pedidos"></div>
+      <div class="card-body tight" id="tabla-pedidos"></div></div>`;
+  $('#ph-acciones').innerHTML = selectorEstudio();
+  enlazarSelector(() => { S.pedidoInicial = null; pintarDescargas(); });
+  const inicial = S.pedidoInicial;
+  S.pedidoInicial = null;
+  try {
+    S.opcionesDescarga = await api('GET', `/api/supervision/estudios/${S.estudio}/descargas/opciones${inicial?.caso ? `?caso=${inicial.caso}` : ''}`);
+  } catch (e) { toast(/** @type {any} */ (e).message, 'err'); return; }
+  const op = S.opcionesDescarga;
+  /** @type {any} */
+  let f = { ...rangoPorDefecto(new Date()), formato: 'wav', ...(inicial || {}) };
+  if (inicial?.caso && op.caso) {
+    if (!op.caso.llamadas) toast('Ese caso no tiene llamadas conectadas: no hay grabaciones para bajar.', 'err');
+    else f = { ...f, desde: op.caso.desde, hasta: op.caso.hasta };
+  }
+  formularioDescarga(f);
+  $('#barra-pedidos').innerHTML = `<div class="card-header">${filtroPedidos().barra()}</div>`;
+  await cargarPedidos();
+}
+
+/** R20.1 y R20.7: el formulario, con el resumen que se recalcula solo. @param {any} f */
+function formularioDescarga(f) {
+  const op = S.opcionesDescarga;
+  $('#form-descarga').innerHTML = `
+    ${f.caso ? `<div class="alert alert-info mb"><span style="flex:1">Solo las llamadas del caso <b>${esc(op.caso?.identificador || f.caso)}</b>.</span>
+      <button class="btn btn-outline btn-sm" id="quitar-caso">Quitar el caso</button></div>` : ''}
+    <div class="grid-3">
+      <div class="form-group"><label>Desde</label><input type="date" class="finput" id="d-desde" value="${esc(f.desde)}" required /></div>
+      <div class="form-group"><label>Hasta</label><input type="date" class="finput" id="d-hasta" value="${esc(f.hasta)}" required />
+        <div class="field-hint">Fecha de la llamada, inclusive. Obligatoria.</div></div>
+      <div class="form-group"><label>Formato</label><div class="row" style="padding-top:.45rem">
+        <label class="check-inline"><input type="radio" name="d-formato" value="wav" ${f.formato !== 'mp3' ? 'checked' : ''} /> WAV original</label>
+        <label class="check-inline"><input type="radio" name="d-formato" value="mp3" ${f.formato === 'mp3' ? 'checked' : ''} /> MP3 (pesa 4 veces menos)</label></div></div>
+      ${multiple('d-tel', 'Disposición de teléfono', op.telefono.map((/** @type {any} */ x) => [x.codigo, `${x.codigo} · ${x.etiqueta}`]), f.disp_tel)}
+      ${multiple('d-enc', 'Disposición de encuesta', op.encuesta.map((/** @type {any} */ x) => [x.codigo, `${x.codigo} · ${x.etiqueta}`]), f.disp_enc)}
+      ${multiple('d-quien', 'Encuestador', op.encuestadores.map((/** @type {any} */ u) => [u.uid, `${u.nombre}${u.activo ? '' : ' (inactivo)'}`]), f.encuestadores, 'todos')}
+      <div class="form-group"><label>Número llamado</label><input type="search" class="finput" id="d-llamado" value="${esc(f.numero_llamado || '')}"
+        placeholder="como sea: 099 123 456, +598…" autocomplete="off" /><div class="field-hint">El que se discó, aunque se haya agregado en la encuesta.</div></div>
+      <div class="form-group"><label>Número original del caso</label><input type="search" class="finput" id="d-original" value="${esc(f.numero_original || '')}"
+        placeholder="el que vino en la guía" autocomplete="off" /></div>
+    </div>
+    <div id="d-resumen" aria-live="polite"></div>`;
+  S.pedido = f;
+  const leer = () => {
+    /** @type {any} */
+    const n = { desde: $('#d-desde').value, hasta: $('#d-hasta').value, formato: $('[name=d-formato]:checked').value,
+      disp_tel: marcadasDe('d-tel').map(Number), disp_enc: marcadasDe('d-enc').map(Number), encuestadores: marcadasDe('d-quien'),
+      numero_llamado: $('#d-llamado').value.trim(), numero_original: $('#d-original').value.trim() };
+    if (S.pedido?.caso) n.caso = S.pedido.caso;
+    return n;
+  };
+  /** @type {any} */
+  let espera = null;
+  const cambio = () => { ['d-tel', 'd-enc', 'd-quien'].forEach(resumirMultiple); S.pedido = leer(); clearTimeout(espera); espera = setTimeout(resumen, 350); };
+  $$('#form-descarga input').forEach((/** @type {any} */ i) => { i.addEventListener(i.type === 'search' ? 'input' : 'change', cambio); });
+  const quitar = $('#quitar-caso');
+  if (quitar) quitar.onclick = () => { const { caso, ...resto } = leer(); formularioDescarga(resto); };
+  ['d-tel', 'd-enc', 'd-quien'].forEach(resumirMultiple);
+  resumen();
+}
+
+/** R20.1: cuántas, cuántos minutos, cuánto pesa y cuántas no tienen grabación, antes de confirmar. */
+async function resumen() {
+  const caja = $('#d-resumen');
+  if (!caja) return;
+  const pedido = S.pedido;
+  if (!pedido.desde || !pedido.hasta) {
+    caja.innerHTML = '<div class="alert alert-warn">Elegí el rango de fechas: es obligatorio, para no pedir un estudio entero sin querer.</div>';
+    return;
+  }
+  /** @type {any} */
+  let r;
+  try { r = await api('POST', `/api/supervision/estudios/${S.estudio}/descargas/resumen`, pedido); }
+  catch (e) { caja.innerHTML = `<div class="alert alert-error">${esc(/** @type {any} */ (e).message)}</div>`; return; }
+  if (S.pedido !== pedido) return;          // ya cambió el filtro: este resumen llegó tarde
+  const partes = partesEstimadas(r.bytes);
+  const avisos = avisoSinGrabacion(r);
+  caja.innerHTML = `<div class="stat-grid mt">
+      <div class="stat s-total"><div class="stat-num">${r.grabaciones}</div><div class="stat-label">${r.grabaciones === 1 ? 'Grabación' : 'Grabaciones'}</div></div>
+      <div class="stat"><div class="stat-num">${esc(duracionTotal(r.segundos))}</div><div class="stat-label">De audio</div></div>
+      <div class="stat"><div class="stat-num">${esc(tamano(r.bytes))}</div><div class="stat-label">${r.formato === 'mp3' ? 'En MP3, aproximado' : 'En WAV'}${partes > 1 ? ` · en ${partes} partes` : ''}</div></div>
+      <div class="stat ${r.sin_grabar + r.por_subir ? 's-warn' : 's-ok'}"><div class="stat-num">${r.sin_grabar + r.por_subir}</div><div class="stat-label">Llamadas sin grabación</div></div>
+    </div>
+    ${avisos.map((a) => `<div class="alert alert-warn mb">${esc(a)}</div>`).join('')}
+    ${partes > 1 ? `<div class="alert alert-info mb">Pasa de ${tamano(LIMITE_PARTE)}: llega en ${partes} archivos ZIP numerados, cada uno con su índice.</div>` : ''}
+    <div class="row between"><span class="small muted">${r.grabaciones ? 'Cada grabación con un nombre legible y un indice.csv con una fila por llamada.' : 'Con este filtro no hay ninguna grabación: no hay nada que pedir.'}</span>
+      <button class="btn btn-orange" id="d-pedir" ${r.grabaciones ? '' : 'disabled'}>Pedir la descarga</button></div>`;
+  $('#d-pedir').onclick = () => pedirDescarga(pedido, r);
+}
+
+/** @param {any} pedido @param {any} r */
+async function pedirDescarga(pedido, r) {
+  const b = $('#d-pedir');
+  b.disabled = true;
+  try {
+    await api('POST', `/api/supervision/estudios/${S.estudio}/descargas`, pedido);
+    toast(`Pedido en cola: ${r.grabaciones} ${r.grabaciones === 1 ? 'grabación' : 'grabaciones'}. Te avisa acá abajo cuando esté listo.`, 'ok');
+    await cargarPedidos();
+  } catch (e) { toast(/** @type {any} */ (e).message, 'err'); }
+  finally { b.disabled = false; }
+}
+
+async function cargarPedidos() {
+  if (!$('#tabla-pedidos')) return;
+  try { S.pedidos = await api('GET', '/api/supervision/descargas'); S.pedidosEn = Date.now(); }
+  catch (e) { toast(/** @type {any} */ (e).message, 'err'); return; }
+  tablaPedidos();
+}
+
+/** R20.2 y R20.4: estado, filtro, y lo que se puede hacer con cada pedido. */
+function tablaPedidos() {
+  const caja = $('#tabla-pedidos');
+  if (!caja) return;
+  const todos = S.pedidos || [], f = filtroPedidos(), ahora = new Date();
+  const vis = f.aplicar(todos);
+  const op = S.opcionesDescarga || {};
+  caja.innerHTML = !todos.length ? '<div class="empty-state"><span class="ei">⬇️</span>Todavía no pediste ninguna descarga.</div>' : !vis.length ? f.vacio()
+    : `<div class="table-wrap"><table><thead><tr><th>Pedido</th><th>Filtro</th><th>Contenido</th><th>Estado</th><th></th></tr></thead><tbody>
+    ${vis.map((/** @type {any} */ d) => {
+      const st = estadoPedido(d, ahora);
+      const ops = d.estudio_id === S.estudio ? op : {};
+      let acciones = '';
+      if (st.clave === 'lista') {
+        acciones = d.partes.map((/** @type {any} */ p) => `<button class="btn btn-orange btn-sm" data-bajar="${d.id}" data-parte="${p.numero}">
+          ${d.partes.length > 1 ? `Parte ${p.numero} de ${d.partes.length}` : 'Descargar'} · ${esc(tamano(p.bytes))}</button>`).join('') +
+          `<div class="small muted">vence en ${esc(quedan(d.vence_en, ahora))}</div>`;
+      } else if (st.clave === 'vencida') {
+        acciones = `<span class="small muted">Vencido, pedilo de nuevo.</span> <button class="btn btn-outline btn-sm" data-repetir="${d.id}">Pedir de nuevo</button>`;
+      } else if (st.clave === 'fallo') {
+        acciones = `<button class="btn btn-outline btn-sm" data-reintentar="${d.id}">Reintentar</button>`;
+      }
+      return `<tr><td style="white-space:nowrap"><span class="td-strong">${esc(d.estudio)}</span><div class="small muted">${esc(fechaHora(d.pedido_en))}</div></td>
+        <td class="td-muted">${esc(textoFiltro(d.filtro, ops))}</td>
+        <td style="white-space:nowrap">${d.grabaciones} ${d.grabaciones === 1 ? 'grabación' : 'grabaciones'}<div class="small muted">${d.formato.toUpperCase()} · ${esc(tamano(d.partes.length ? d.partes.reduce((/** @type {number} */ a, /** @type {any} */ p) => a + (p.bytes || 0), 0) : d.bytes_estimados))}</div></td>
+        <td><span class="badge ${st.clase}">${esc(st.texto)}</span>
+          ${st.clave === 'armando' ? `<div class="medidor"><div style="width:${d.progreso || 0}%"></div></div>` : ''}
+          ${st.clave === 'fallo' && d.error ? `<div class="small text-err">${esc(d.error)}</div>` : ''}</td>
+        <td><div class="row">${acciones}</div></td></tr>`;
+    }).join('')}</tbody></table></div>`;
+  $$('[data-bajar]').forEach((b) => { b.onclick = () => bajar(Number(b.dataset.bajar), Number(b.dataset.parte)); });
+  $$('[data-reintentar]').forEach((b) => {
+    b.onclick = async () => {
+      try { await api('POST', `/api/supervision/descargas/${b.dataset.reintentar}/reintentar`); toast('Vuelve a la cola.', 'ok'); cargarPedidos(); }
+      catch (e) { toast(/** @type {any} */ (e).message, 'err'); }
+    };
+  });
+  $$('[data-repetir]').forEach((b) => {
+    b.onclick = () => {
+      const d = todos.find((/** @type {any} */ x) => x.id === Number(b.dataset.repetir));
+      if (d.estudio_id !== S.estudio) { S.estudio = d.estudio_id; S.sala?.enviar({ tipo: 'estudio', estudio: S.estudio }); }
+      irADescargas({ ...d.filtro, formato: d.formato });
+    };
+  });
+}
+
+/** R20.4: el enlace firmado se pide en el momento (cada uno queda registrado, R20.5). @param {number} id @param {number} parte */
+async function bajar(id, parte) {
+  try {
+    const r = await api('GET', `/api/supervision/descargas/${id}/enlace?parte=${parte}`);
+    const a = document.createElement('a');
+    a.href = r.url; a.download = r.nombre; a.rel = 'noopener';
+    document.body.appendChild(a); a.click(); a.remove();
+  } catch (e) { toast(/** @type {any} */ (e).message, 'err'); cargarPedidos(); }
 }
 
 // ───────────────────────────── parciales ─────────────────────────────
