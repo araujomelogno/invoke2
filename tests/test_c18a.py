@@ -421,7 +421,8 @@ def test_r18_3_la_funcion_es_de_una_migracion_nueva():
     from migrar import migraciones
 
     nombres = [r.name for r in migraciones() if "FUNCTION invoke.asignar_caso" in r.read_text(encoding="utf-8")]
-    assert nombres[-1].startswith("0023")
+    assert {n[:4] for n in nombres} >= {"0023", "0024"}, "0023 la reescribe (reservas) y 0024 la ajusta (C18b)"
+    assert not any(n < "0023" for n in nombres[-2:])
 
 
 def test_r18_2_el_pacer_las_vence_en_su_vuelta_de_cierres(monkeypatch, conn, esc):

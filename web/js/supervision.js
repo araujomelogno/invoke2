@@ -5,7 +5,8 @@
  * tiempo en ese estado, la calidad de red de cada puesto, la escucha de llamadas
  * y, en power/predictivo, los indicadores del discador con el control de N.
  */
-import { $, $$, api, barraLateral, conectarSala, crearFiltro, duracion, encabezado, esc, exigir, fechaHora, modal, salir, toast } from './comun.js';
+import { $, $$, api, barraLateral, conectarSala, crearFiltro, duracion, encabezado, esc, exigir, fechaHora, hora, modal, salir, toast } from './comun.js';
+import { GENERAL, NOTA_MAX, OPCIONES_FECHA, encuestadorDe, rangosDeFecha, situacion, ventana } from './agendas-reglas.js';
 
 /** @type {any} */
 const S = { yo: null, estudios: [], estudio: null, foto: null, vista: 'sala', telefono: null, sala: null, vivo: false };
@@ -18,10 +19,13 @@ S.sala = conectarSala({ rol: 'supervisor', estudio: S.estudio }, (m) => {
   if (m.tipo === 'sala') { S.foto = m; S.fotoEn = Date.now(); if (S.vista === 'sala') pintarSala(); }
 }, (vivo) => { S.vivo = vivo; const e = $('#vivo'); if (e) e.className = `en-vivo ${vivo ? '' : 'off'}`; });
 setInterval(() => { if (S.vista === 'sala' && S.foto) pintarSala(); }, 1000);
+// R18.8: una agenda se vuelve huérfana con el reloj; el listado se refresca solo cada minuto.
+setInterval(() => { if (S.vista === 'agendas' && !$('.modal-backdrop')) cargarAgendas(); }, 60_000);
 
 function pintar() {
   const items = [
     { id: 'sala', icono: '🎧', texto: 'Sala en vivo', seccion: 'Operación' },
+    { id: 'agendas', icono: '📅', texto: 'Agendas y asignación' },
     { id: 'parciales', icono: '✂️', texto: 'Parciales' },
     { id: 'amd', icono: '🤖', texto: 'Revisión de AMD' },
     { id: 'fuera', icono: '🔗', texto: 'Fuera de marco' },
@@ -30,7 +34,7 @@ function pintar() {
   $('#app').innerHTML = barraLateral(S.yo, items, S.vista) + '<main class="main" id="main"></main>';
   $$('[data-nav]').forEach((b) => { b.onclick = () => { S.vista = b.dataset.nav; pintar(); }; });
   $('#salir').onclick = salir;
-  ({ sala: pintarSala, parciales: pintarParciales, amd: pintarAmd, fuera: pintarFuera, nodiscables: pintarNoDiscables })[S.vista]();
+  ({ sala: pintarSala, agendas: pintarAgendas, parciales: pintarParciales, amd: pintarAmd, fuera: pintarFuera, nodiscables: pintarNoDiscables })[S.vista]();
 }
 
 function selectorEstudio() {
@@ -186,6 +190,166 @@ async function cerrarSesionPuesto(p) {
 async function escuchar(pid, susurro) {
   try { await api('POST', `/api/supervision/escuchar/${pid}`, { susurro }); toast(susurro ? 'Susurrando al encuestador.' : 'Escuchando la llamada.', 'ok'); }
   catch (e) { toast(/** @type {any} */ (e).message, 'err'); }
+}
+
+// ───────────────────────────── agendas y asignación (C18b) ─────────────────────────────
+
+/** R18.5: el listado se filtra por encuestador, tipo, situación y fecha, y se busca por caso,
+ * teléfono, encuestador o nota. */
+function filtroAgendas() {
+  return S.fAgendas ??= crearFiltro({ id: 'sup-agendas', placeholder: 'Buscar por caso, teléfono, encuestador o nota',
+    buscarEn: (x) => [x.identificador, x.caso_id, x.telefono, x.para, x.nota],
+    desplegables: [
+      { clave: 'encuestador', etiqueta: 'Encuestador', valor: encuestadorDe,
+        opciones: [[GENERAL, 'agenda general (cualquiera)'], ...(S.encuestadores || []).map((/** @type {any} */ u) => [u.uid, u.nombre])] },
+      { clave: 'tipo', etiqueta: 'Tipo', valor: (x) => (x.personal ? 'personal' : 'general'), opciones: [['personal', 'personal (reservada)'], ['general', 'general']] },
+      { clave: 'situacion', etiqueta: 'Situación', valor: situacion, opciones: [['vigente', 'vigentes'], ['huerfana', 'huérfanas'], ['vencida', 'vencidas']] },
+      { clave: 'fecha', etiqueta: 'Fecha', valor: (x) => rangosDeFecha(x, new Date()), opciones: OPCIONES_FECHA },
+    ],
+    alCambiar: () => tablaAgendas() });
+}
+
+async function pintarAgendas() {
+  $('#main').innerHTML = encabezado('Agendas', 'y asignación',
+    'Buscá un caso y asignáselo a un encuestador: es lo próximo que le llega. Abajo, las agendas del estudio: reasignalas o liberalas.') +
+    `<div class="card mb"><div class="card-header"><span class="card-header-title">Asignar un caso</span></div>
+      <div class="card-body"><form class="row" id="buscar-caso"><input type="search" class="finput" id="q-caso" style="flex:1;min-width:220px"
+        placeholder="Teléfono (como sea: 099 123 456, +598…), número de caso o identificador" autocomplete="off" />
+        <button class="btn btn-orange">Buscar</button></form><div id="resultado-busqueda" class="mt"></div></div></div>
+    <div id="aviso-huerfanas"></div>
+    <div class="card"><div class="card-header"><span class="card-header-title">Agendas del estudio</span>
+      <span class="row" id="acciones-bloque"></span></div><div id="barra-agendas"></div><div class="card-body tight" id="tabla-agendas"></div></div>`;
+  $('#ph-acciones').innerHTML = selectorEstudio();
+  enlazarSelector(() => { S.fAgendas = null; pintarAgendas(); });
+  $('#buscar-caso').onsubmit = (/** @type {Event} */ ev) => { ev.preventDefault(); buscarCaso(); };
+  S.encuestadores = await api('GET', `/api/supervision/estudios/${S.estudio}/encuestadores`);
+  S.fAgendas = null;
+  $('#barra-agendas').innerHTML = `<div class="card-header">${filtroAgendas().barra()}</div>`;
+  await cargarAgendas();
+}
+
+async function cargarAgendas() {
+  if (!$('#tabla-agendas')) return;
+  try { S.agendas = await api('GET', `/api/supervision/estudios/${S.estudio}/agendas`); }
+  catch (e) { toast(/** @type {any} */ (e).message, 'err'); return; }
+  S.marcadas = new Set([...(S.marcadas || [])].filter((id) => S.agendas.some((/** @type {any} */ f) => f.caso_id === id)));
+  tablaAgendas();
+}
+
+function tablaAgendas() {
+  const caja = $('#tabla-agendas');
+  if (!caja) return;
+  const filas = S.agendas || [], f = filtroAgendas(), ahora = new Date();
+  const vis = f.aplicar(filas);
+  // R18.8: las huérfanas se ven arriba de todo, aunque el filtro no las muestre.
+  const huerfanas = filas.filter((/** @type {any} */ x) => x.huerfana);
+  $('#aviso-huerfanas').innerHTML = huerfanas.length ? `<div class="alert alert-warn mb"><span style="flex:1"><b>${huerfanas.length} ${huerfanas.length === 1 ? 'agenda huérfana' : 'agendas huérfanas'}:</b>
+    ${huerfanas.length === 1 ? 'es de alguien que no está conectado y su ventana' : 'son de alguien que no está conectado y su ventana'} empieza en menos de 30 minutos.
+    Reasignalas o liberalas para que no se pierdan.</span><button class="btn btn-outline btn-sm" id="ver-huerfanas">Ver solo las huérfanas</button></div>` : '';
+  const verH = $('#ver-huerfanas');
+  if (verH) verH.onclick = () => { f.estado.sel.situacion = 'huerfana'; $('#barra-agendas').innerHTML = `<div class="card-header">${f.barra()}</div>`; tablaAgendas(); };
+  S.marcadas ??= new Set();
+  const marcadas = /** @type {Set<number>} */ (S.marcadas);
+  caja.innerHTML = !filas.length ? '<div class="empty-state"><span class="ei">📅</span>Este estudio no tiene casos agendados ni reservados.</div>' : !vis.length ? f.vacio()
+    : `<div class="table-wrap"><table><thead><tr><th><input type="checkbox" id="marcar-todas" aria-label="Marcar todas" ${vis.every((/** @type {any} */ x) => marcadas.has(x.caso_id)) ? 'checked' : ''} /></th>
+      <th>Caso</th><th>Ventana</th><th>Para</th><th>Situación</th><th>Nota</th><th></th></tr></thead><tbody>
+    ${vis.map((/** @type {any} */ x) => `<tr class="${x.huerfana ? 'fila-huerfana' : ''}">
+      <td><input type="checkbox" data-marcar="${x.caso_id}" ${marcadas.has(x.caso_id) ? 'checked' : ''} aria-label="Marcar el caso ${esc(x.identificador || x.caso_id)}" /></td>
+      <td style="white-space:nowrap"><span class="td-strong">${esc(x.identificador || x.caso_id)}</span><div class="small mono">${esc(x.telefono || '—')}</div></td>
+      <td>${esc(ventana(x, ahora))}${x.reserva_hasta ? `<div class="small muted">exclusiva hasta ${esc(new Date(x.reserva_hasta).toDateString() === ahora.toDateString()
+        ? hora(x.reserva_hasta) : fechaHora(x.reserva_hasta))}</div>` : ''}</td>
+      <td>${x.para ? `<span style="white-space:nowrap">${esc(x.para)} <span class="${x.conectado ? 'text-ok' : 'muted'}" title="${x.conectado ? 'conectado' : 'no conectado'}">${x.conectado ? '●' : '○'}</span></span>
+        <div class="small muted">${x.origen === 'supervisor' ? 'asignada por la supervisión' : 'la agendó para sí'}${x.conectado ? '' : ' · no conectado'}</div>` : '<span class="muted">cualquiera (general)</span>'}</td>
+      <td>${x.vencida ? '<span class="badge badge-err">vencida</span>' : x.huerfana ? '<span class="badge badge-warn">huérfana</span>' : '<span class="badge badge-ok">vigente</span>'}
+        ${x.abierto_por ? `<span class="badge badge-warn">la tiene abierta ${esc(x.abierto_por)}</span>` : ''}</td>
+      <td class="td-muted">${esc(x.nota || '')}</td>
+      <td><div class="row" style="flex-wrap:nowrap"><button class="btn btn-outline btn-sm" data-reasignar="${x.caso_id}" ${x.abierto_por ? 'disabled' : ''}>Reasignar</button>
+        ${x.para ? `<button class="btn btn-outline btn-sm btn-del" data-liberar="${x.caso_id}">Liberar</button>` : ''}</div></td></tr>`).join('')}</tbody></table></div>`;
+  $$('[data-marcar]').forEach((/** @type {any} */ c) => {
+    c.onchange = () => { const id = Number(c.dataset.marcar); c.checked ? marcadas.add(id) : marcadas.delete(id); accionesBloque(); };
+  });
+  $$('[data-reasignar]').forEach((b) => { b.onclick = () => elegirEncuestador([Number(b.dataset.reasignar)], 'Reasignar el caso'); });
+  $$('[data-liberar]').forEach((b) => { b.onclick = () => liberar([Number(b.dataset.liberar)]); });
+  const todas = $('#marcar-todas');
+  if (todas) todas.onchange = () => { vis.forEach((/** @type {any} */ x) => (todas.checked ? marcadas.add(x.caso_id) : marcadas.delete(x.caso_id))); tablaAgendas(); };
+  accionesBloque();
+}
+
+/** R18.5: reasignar o liberar varias de una vez, con confirmación. */
+function accionesBloque() {
+  const n = S.marcadas?.size || 0;
+  $('#acciones-bloque').innerHTML = n ? `<span class="small">${n} ${n === 1 ? 'marcada' : 'marcadas'}</span>
+    <button class="btn btn-orange btn-sm" id="bloque-reasignar">Reasignar…</button><button class="btn btn-outline btn-sm" id="bloque-liberar">Liberar</button>` : '';
+  if (!n) return;
+  const ids = [...S.marcadas];
+  $('#bloque-reasignar').onclick = () => elegirEncuestador(ids, `Reasignar ${n === 1 ? 'un caso' : `${n} casos`}`);
+  $('#bloque-liberar').onclick = () => liberar(ids);
+}
+
+/** R18.5: liberar al pool general, con confirmación. @param {number[]} ids */
+async function liberar(ids) {
+  const n = ids.length;
+  const reservadas = S.agendas.filter((/** @type {any} */ x) => ids.includes(x.caso_id) && x.para).length;
+  const ok = await modal({ titulo: `Liberar ${n === 1 ? 'un caso' : `${n} casos`}`,
+    cuerpo: `<p>${reservadas ? `${reservadas === 1 ? 'La reserva deja' : `Las ${reservadas} reservas dejan`} de ser de su encuestador: el caso queda como agenda general (lo atiende cualquiera) o vuelve al pool si no tenía horario.` : 'Ninguno de los marcados está reservado: no hay nada que liberar.'}</p>
+      <p class="small muted">Queda registrado que lo liberaste vos.</p>`,
+    pie: '<button class="btn btn-outline" data-no>Cancelar</button><button class="btn btn-danger" data-ok>Liberar</button>' },
+  (caja, cerrar) => { $('[data-ok]', caja).onclick = () => cerrar(true); $('[data-no]', caja).onclick = () => cerrar(false); });
+  if (!ok) return;
+  try {
+    const r = await api('POST', `/api/supervision/estudios/${S.estudio}/liberar`, { casos: ids });
+    toast(r.liberados === 1 ? 'Liberada.' : `${r.liberados} liberadas.`, 'ok');
+    S.marcadas?.clear(); cargarAgendas();
+  } catch (e) { toast(/** @type {any} */ (e).message, 'err'); }
+}
+
+async function buscarCaso() {
+  const q = $('#q-caso').value.trim();
+  const caja = $('#resultado-busqueda');
+  if (!q) { caja.innerHTML = ''; return; }
+  let filas;
+  try { filas = await api('GET', `/api/supervision/estudios/${S.estudio}/casos?q=${encodeURIComponent(q)}`); }
+  catch (e) { toast(/** @type {any} */ (e).message, 'err'); return; }
+  caja.innerHTML = !filas.length ? '<div class="empty-state">No hay ningún caso de este estudio con ese teléfono, número o identificador.</div>'
+    : `${filas.length > 1 ? `<div class="alert alert-warn">${filas.length} casos con ese dato: elegí el que corresponde.</div>` : ''}
+    <div class="table-wrap"><table><thead><tr><th>Caso</th><th>Teléfonos</th><th>Estado</th><th>Intentos</th><th>Última disposición</th><th></th></tr></thead><tbody>
+    ${filas.map((/** @type {any} */ c) => `<tr><td class="td-strong">${esc(c.identificador || c.caso_id)}</td>
+      <td>${c.telefonos.map((/** @type {any} */ t) => `<span class="mono">${esc(t.numero)}</span>${t.lista_negra ? ' <span class="badge badge-err">no volver a llamar</span>' : ''}`).join('<br>') || '—'}</td>
+      <td>${esc(c.estado)}${c.reservado_para ? ` · reservado para ${esc(c.reservado_para)}` : ''}</td><td>${c.intentos}</td>
+      <td class="td-muted">${esc(c.ultima_disp_enc || c.ultima_disp_tel || '—')}</td>
+      <td>${c.asignable ? `<button class="btn btn-orange btn-sm" data-asignar="${c.caso_id}">Asignar…</button>` : ''}
+        ${c.aviso ? `<div class="small ${c.asignable ? 'muted' : 'text-err'}">${esc(c.aviso)}</div>` : ''}</td></tr>`).join('')}</tbody></table></div>`;
+  $$('[data-asignar]').forEach((b) => {
+    b.onclick = () => elegirEncuestador([Number(b.dataset.asignar)], 'Asignar el caso', () => buscarCaso());
+  });
+}
+
+/**
+ * Elegir a quién (R18.4, R19.2: solo usuarios activos del estudio), con una nota corta opcional.
+ * @param {number[]} casos @param {string} titulo @param {() => void} [despues]
+ */
+async function elegirEncuestador(casos, titulo, despues) {
+  const lista = S.encuestadores || [];
+  if (!lista.length) return toast('Este estudio no tiene encuestadores activos asignados.', 'err');
+  const r = await modal({ titulo, cuerpo: `<div class="form-group"><label>Encuestador</label>
+      <select class="fselect" id="para">${lista.map((/** @type {any} */ u) => `<option value="${esc(u.uid)}">${esc(u.nombre)}${u.conectado ? ' · conectado' : ' · no conectado'}</option>`).join('')}</select>
+      <div class="field-hint">Si no está conectado, le llega al entrar. Es exclusivo hasta el cierre del día de operación.</div></div>
+    <div class="form-group"><label>Nota para el encuestador (opcional)</label><textarea class="finput" id="nota" maxlength="${NOTA_MAX}" rows="2"
+      placeholder="Ej.: pidió que la llame una mujer"></textarea><div class="field-hint">Hasta ${NOTA_MAX} caracteres. La ve al abrir el caso.</div></div>`,
+  pie: '<button class="btn btn-outline" data-no>Cancelar</button><button class="btn btn-orange" data-ok>Asignar</button>' },
+  (caja, cerrar) => {
+    $('[data-ok]', caja).onclick = () => cerrar({ uid: $('#para', caja).value, nota: $('#nota', caja).value.trim() });
+    $('[data-no]', caja).onclick = () => cerrar(null);
+  });
+  if (!r) return;
+  try {
+    await api('POST', `/api/supervision/estudios/${S.estudio}/asignar`, { casos, uid: r.uid, nota: r.nota });
+    const quien = lista.find((/** @type {any} */ u) => u.uid === r.uid)?.nombre || '';
+    toast(casos.length === 1 ? `Asignado a ${quien}: es lo próximo que le llega.` : `${casos.length} casos asignados a ${quien}.`, 'ok');
+    S.marcadas?.clear();
+    despues?.();
+    cargarAgendas();
+  } catch (e) { toast(/** @type {any} */ (e).message, 'err'); }
 }
 
 // ───────────────────────────── parciales ─────────────────────────────

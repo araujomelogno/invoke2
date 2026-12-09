@@ -139,7 +139,11 @@ Si la llamada **no llegó a conectarse** (no contesta, ocupado, fuera de servici
 
 **Agendar.** Elegí el día y la franja horaria en que la persona dijo que puede. Con **Que la retome yo** marcado, el caso queda **reservado para vos**: nadie más lo recibe, ni a mano, y te llega antes que cualquier otra agenda, desde que empieza la ventana. Si en la ventana no lo llamaste, o no contestaron, sigue siendo tuyo hasta el cierre de ese día (el final de la última franja del estudio); después lo puede atender cualquiera. Sin la casilla, la agenda es para cualquier encuestador. Si un caso que tenías reservado lo volvés a agendar sin la casilla, deja de ser tuyo.
 
-**Qué caso te llega.** En este orden: (1) los que tenés reservados cuya ventana es ahora; (2) los que tenés reservados cuya ventana ya pasó, hasta el cierre del día; (3) las agendas para cualquiera cuya ventana empezó hace menos de media hora y termina en menos de media hora; (4) el resto de las agendas para cualquiera que están en su ventana; (5) los demás casos. Una reserva tuya para más tarde no te llega antes de su ventana.
+**Qué caso te llega.** En este orden: (1) los que tenés reservados cuya ventana es ahora; (2) los que tenés reservados cuya ventana ya pasó, hasta el cierre del día; (3) las agendas para cualquiera cuya ventana empezó hace menos de media hora y termina en menos de media hora; (4) el resto de las agendas para cualquiera que están en su ventana; (5) los demás casos. Una reserva tuya para más tarde no te llega antes de su ventana. Un caso que te asignó la supervisión cuenta como reservado para vos: si tiene agenda, llega en su ventana; si no, es lo próximo que te llega (sin esperar el reintento). Si estás con otro caso, te llega al terminarlo.
+
+**Tus agendas de hoy.** Arriba, junto al estado del audio, el puesto muestra «Tus agendas de hoy: N · próxima HH:MM»: cuántos casos tenés reservados hasta el cierre de hoy y a qué hora empieza la ventana de la próxima. Se actualiza al terminar cada caso y cada minuto. Sirve para no irte con algo prometido: si te vas antes, avisale a la supervisión para que lo reasigne.
+
+**La nota de la supervisión.** Si la supervisión te asignó el caso con una nota («pidió que la llame una mujer», «llamar al celular»), la ves en un recuadro azul arriba de la ficha, con el nombre de quien la dejó.
 
 **No vuelvas a llamar a mano a quien el sistema abandonó.** Si alguien atendió en power o predictivo y no había encuestador libre, la llamada queda como abandonada y el caso vuelve más tarde en preview, con la ficha en pantalla. Es para no molestar dos veces a la misma persona.
 
@@ -218,6 +222,27 @@ En los estudios con sobre-discado, arriba de los puestos aparecen los indicadore
 
 **Las agendas no las disca el discador.** Un caso reservado para un encuestador le llega a él en preview: lo ve y lo disca él, como hoy las agendas. El discador nunca lo toma, aunque ese encuestador no esté conectado; si no lo atiende, la reserva vence al cierre del día y el caso vuelve al pool como agenda vencida.
 
+### Agendas y asignación
+
+En **Supervisión → Agendas y asignación**, con el estudio elegido arriba.
+
+**Asignar un caso a un encuestador.** Buscá el caso por teléfono (escrito como sea: `099 123 456`, `+598 99 123 456`, `0059899123456` son el mismo), por número de caso o por identificador. Ves su estado, los intentos y la última disposición. Si el teléfono está en más de un caso, se listan todos y elegís. Tocá **Asignar…**, elegí al encuestador (solo aparecen los activos asignados al estudio, con si están conectados) y, si querés, dejale una nota de hasta 200 caracteres. El caso queda **reservado** para él hasta el cierre del día de operación: es lo próximo que le llega (si está con otro caso, al terminarlo; si no está conectado, al entrar). No espera el reintento, pero si el caso tenía agenda no se llama antes de su ventana. En power y predictivo le llega en preview: lo ve y lo disca él.
+
+| Si el caso… | Qué pasa |
+| --- | --- |
+| está cerrado (completa, rechazo definitivo, intentos agotados) | Se muestra, pero no se puede asignar |
+| tiene el número en la lista de no volver a llamar, o un número que ya no se disca | No se puede asignar; se dice por qué |
+| lo tiene abierto otro encuestador ahora | No se puede asignar hasta que lo suelte; se dice quién lo tiene |
+| ya está reservado para otro | Se puede: asignarlo lo **reasigna**. Queda la liberación del anterior y la reserva nueva, con tu nombre |
+
+**El listado de agendas.** Debajo están todos los casos agendados o reservados del estudio, por hora de la ventana: caso y teléfono, ventana y hasta cuándo es exclusiva, para quién (o «cualquiera») y si la agendó él o se la asignó la supervisión, la situación y la nota. Se filtra por encuestador, tipo (personal o general), situación (vigentes, huérfanas, vencidas) y fecha (hoy, mañana, próximos 7 días, más adelante, días anteriores, sin horario), y se busca por caso, teléfono, encuestador o nota.
+
+**Reasignar y liberar.** Cada fila tiene **Reasignar** (elegís a otro encuestador) y **Liberar** (el caso deja de ser de alguien: queda como agenda para cualquiera, o vuelve al pool si no tenía horario). Las dos piden confirmación y quedan registradas con tu nombre. Para el encuestador que faltó: marcá las filas (o todas con la casilla del encabezado, después de filtrar por él) y usá **Reasignar…** o **Liberar** arriba del listado.
+
+**Agendas huérfanas.** Una reserva de alguien que no está conectado a este estudio y cuya ventana empieza en menos de 30 minutos se resalta, y arriba del listado aparece el aviso con cuántas hay. Reasignala o liberala: si nadie la toma, vence al cierre del día. El listado se actualiza solo cada minuto.
+
+Cuando un encuestador se desactiva o se lo saca del estudio, sus reservas se liberan solas (ver «Desactivar un usuario», en la sección del administrador).
+
 ### Parciales, AMD y casos derivados
 
 **Promover una parcial.** En **Parciales** están las entrevistas interrumpidas. Una parcial nunca cuenta sola como completa: solo vos podés promoverla, con un motivo, y queda registrado quién lo hizo y cuándo.
@@ -228,7 +253,7 @@ En los estudios con sobre-discado, arriba de los puestos aparecen los indicadore
 
 **Revisión prioritaria de grabaciones.** En la misma pantalla están las completas de origen fuera de marco, con su grabación: se escuchan antes que el resto.
 
-Las listas de esta sección tienen el mismo filtro: en **Parciales** y en la revisión prioritaria se busca por encuestador o por identificador del caso; en **Casos fuera de marco**, por encuestador; en **Teléfonos no discables**, por caso, número o quien lo reportó.
+Las listas de esta sección tienen el mismo filtro: en **Parciales** y en la revisión prioritaria se busca por encuestador o por identificador del caso; en **Casos fuera de marco**, por encuestador; en **Teléfonos no discables**, por caso, número o quien lo reportó; en **Agendas y asignación**, como se explica arriba.
 
 **Teléfonos no discables.** Cuando un encuestador devuelve un caso porque el número no se puede discar, el caso aparece en **Teléfonos no discables** con el número, quién lo reportó y su comentario. No es un intento y no entra en ninguna tasa. El caso vuelve a salir solo a las 4 horas, así que conviene resolverlo antes: con **Agregar teléfono** cargás el número correcto (el viejo queda en la muestra, pero el discado ya no lo elige) o con **Cerrar caso** le aplicás un estado extendido, con motivo. En los dos casos sale de la lista.
 

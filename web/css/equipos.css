@@ -466,3 +466,10 @@ input.arm-texto { width: auto; flex: 1 1 160px; }
 mark { background: #ffe08a; color: inherit; padding: 0 1px; border-radius: 2px; }
 .arbol .item.preg.fuera { opacity: 0.55; }
 .arbol .preg-texto { display: block; font-size: 0.72rem; font-weight: 400; margin-top: 0.15rem; white-space: normal; }
+
+/* C18b: agendas y asignación */
+tr.fila-huerfana td { background: var(--amber-light); }
+.text-err { color: var(--red); }
+.agendas-hoy { font-size: 0.78rem; font-weight: 700; color: var(--blue); background: var(--blue-light); border-radius: 999px; padding: 0.2rem 0.7rem; }
+.nota-supervisor { background: var(--blue-light); border-left: 3px solid var(--blue); color: #23476E; padding: 0.55rem 0.8rem; border-radius: 4px; font-size: 0.85rem; margin-bottom: 0.8rem; }
+.text-ok { color: var(--green); }

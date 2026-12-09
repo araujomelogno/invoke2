@@ -942,6 +942,10 @@ C19 suma la migración `0022`: liberar una agenda personal es un hecho (`reserva
 
 C18a suma la migración `0023`: «Que la retome yo» reserva el caso para quien lo agendó (el hecho `caso_reservado`), exclusivo hasta el cierre del día de operación (el final de la última franja del estudio); nadie más lo recibe, por ningún camino, y el asignador da las reservas propias antes que cualquier agenda general. Las agendas personales que ya existían pasan a ser reservas. Cambia el `pacer` (vence las reservas cada 30 s) y el Hosting (en power y predictivo el puesto pide las reservas y las agendas, que llegan en preview). No cambia Functions ni el PBX. Conviene fuera del horario de campo: la migración cambia `asignar_caso`. El paso desde un entorno ya desplegado, con el control de que ninguna agenda personal se pierde, está en `docs/DESPLIEGUE - C18a reservas de casos.md`.
 
+### Una sola vez: C18b, asignación del supervisor y agendas
+
+C18b suma la migración `0024`: el supervisor reserva un caso para un encuestador (`reservar_caso`, origen `supervisor`, con una nota corta), lo reasigna (liberación y reserva nueva) o lo libera (`liberar_reserva`); la base no deja asignar un caso cerrado, sin teléfono que se pueda llamar o abierto por otro. Un caso asignado no espera su reintento, pero sí la ventana de su agenda. Cambian Functions (búsqueda, listado, asignar, liberar y «tus agendas de hoy») y el Hosting (la vista **Agendas y asignación** de la consola, el contador y la nota en el puesto). No cambia Cloud Run ni el PBX. El paso desde un entorno ya desplegado está en `docs/DESPLIEGUE - C18b asignación del supervisor y agendas.md`.
+
 ## Operar
 
 ### Qué mirar todos los días

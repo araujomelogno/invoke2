@@ -15,13 +15,14 @@ import { Motor, COMPLETA, FUERA_DE_CUOTA } from './motor.js';
 import { vigilar } from './calidad.js';
 import { DESACTIVADO, ESPERA_AUTO_MS, NO_ATENDIO, NO_DISCABLE, SIN_LLAMADA, avisoCierre, cuerpoSalteo, esAuto, puedeClasificar, puedeLlamar,
   textoCierre, tipoDeCierre } from './estacion-reglas.js';
+import { textoAgendasHoy } from './agendas-reglas.js';
 
 /** @type {any} */
 const S = {
   yo: null, sesion: null, modo: 'preview', catalogo: null, motor: null, cuestionario: null,
   caso: null, llamada: null, llamadaDesde: 0, conectada: false, estado: 'desconectado',
   respuestas: {}, historial: [], pantalla: null, pantallaDesde: 0, telefono: null, sala: null,
-  mudo: false, ultimoCaso: null, fin: null, enPreview: false, esperaAuto: 0, pidiendo: false,
+  mudo: false, ultimoCaso: null, fin: null, enPreview: false, esperaAuto: 0, pidiendo: false, relojAgendas: 0,
 };
 
 const main = () => $('#main');
@@ -131,6 +132,21 @@ async function abrirTurno(estudioId, prueba) {
   if (actual.caso) await mostrarCaso(actual.caso);
   clearInterval(S.esperaAuto);
   if (esAuto(S.modo)) S.esperaAuto = setInterval(() => { pedirEnAuto().catch(() => { /* se reintenta */ }); }, ESPERA_AUTO_MS);
+  // R18.7: «Tus agendas de hoy», al entrar, después de cada caso y cada minuto.
+  clearInterval(S.relojAgendas);
+  S.relojAgendas = setInterval(contarAgendas, 60_000);
+  contarAgendas();
+}
+
+/** R18.7: cuántas reservas tiene hoy y a qué hora empieza la próxima ventana. */
+async function contarAgendas() {
+  const caja = $('#tb-agendas');
+  if (!caja || !S.sesion) return;
+  try {
+    const t = textoAgendasHoy(await api('GET', '/api/estacion/agendas-hoy'));
+    caja.textContent = t;
+    caja.classList.toggle('hidden', !t);
+  } catch { /* el próximo minuto */ }
 }
 
 async function conectarAudio() {
@@ -181,6 +197,8 @@ async function terminarTurno() {
 async function soltarPuesto() {
   S.sesion = null;
   clearInterval(S.esperaAuto);
+  clearInterval(S.relojAgendas);
+  $('#tb-agendas')?.classList.add('hidden');
   S.sala?.cerrar();
   S.sala = null;
   const tel = S.telefono;
@@ -353,6 +371,7 @@ async function siguienteOEsperar() {
   S.caso = null; S.llamada = null; S.conectada = false; S.respuestas = {}; S.historial = []; S.fin = null;
   pintarFicha();
   pintarLlamada();
+  contarAgendas();
   if (S.estado === 'disponible' && S.modo === 'preview') return pedirCaso().catch(() => pintarEspera());
   pintarEspera();
   if (S.estado === 'disponible' && esAuto(S.modo)) await pedirEnAuto().catch(() => { /* se reintenta */ });
@@ -385,6 +404,7 @@ async function mostrarCaso(caso, conectada = false) {
   S.historial = [];
   pintarFicha();
   pintarLlamada();
+  contarAgendas();
   if (conectada) iniciarEntrevista();
   else pintarPrevia();
 }
@@ -394,7 +414,9 @@ function pintarFicha() {
   if (!c) { $('#ficha').innerHTML = '<div class="muted small">Sin caso en pantalla.</div>'; $('#historial').innerHTML = '—'; $('#ficha-origen').innerHTML = ''; return; }
   const props = Object.entries(c.propiedades || {});
   $('#ficha-origen').innerHTML = c.origen !== 'marco' ? `<span class="badge badge-warn">${esc(c.origen)}</span>` : '';
-  $('#ficha').innerHTML = `<dl>${c.identificador ? `<dt>Id</dt><dd>${esc(c.identificador)}</dd>` : ''}
+  // R18.4: la nota que dejó el supervisor al asignarlo.
+  const nota = c.nota_supervisor;
+  $('#ficha').innerHTML = `${nota ? `<div class="nota-supervisor" id="nota-supervisor"><b>Nota de ${esc(nota.autor)}:</b> ${esc(nota.nota || 'te asignó este caso.')}</div>` : ''}<dl>${c.identificador ? `<dt>Id</dt><dd>${esc(c.identificador)}</dd>` : ''}
       ${(c.propiedades_guia || []).map((/** @type {any} */ p) => `<dt>${esc(p.etiqueta)}</dt><dd>${esc(p.valor)}</dd>`).join('')}
       ${props.map(([k, v]) => `<dt>${esc(k)}</dt><dd>${esc(v)}</dd>`).join('')}
       ${c.estrato ? `<dt>Estrato</dt><dd>${esc(c.estrato)}</dd>` : ''}

@@ -11,7 +11,7 @@ from . import db
 from .auth import autenticar
 from .config import config
 from .enrutador import Enrutador, ErrorHttp, Peticion, Respuesta
-from .servicios import (cuestionarios, cuotas, estacion, estudios, exportacion, grabaciones, muestra, propiedades,
+from .servicios import (agendas, cuestionarios, cuotas, estacion, estudios, exportacion, grabaciones, muestra, propiedades,
                         reportes, sesiones, supervision, tablero, tablero_excel, telefonia, usuarios)
 
 log = logging.getLogger("invoke.api")
@@ -491,6 +491,40 @@ def sup_fuera(p):
         return supervision.fuera_de_marco_por_encuestador(cur, p.entero("id"))
 
 
+# C18b: asignar casos y administrar las agendas desde la sala.
+@app.ruta("GET", "/api/supervision/estudios/{id}/casos", *SUPERV)
+def sup_buscar_casos(p):
+    with db.transaccion() as cur:
+        return agendas.buscar(cur, p.entero("id"), p.query.get("q", ""))
+
+
+@app.ruta("GET", "/api/supervision/estudios/{id}/encuestadores", *SUPERV)
+def sup_encuestadores(p):
+    with db.transaccion() as cur:
+        return agendas.encuestadores(cur, p.entero("id"))
+
+
+@app.ruta("GET", "/api/supervision/estudios/{id}/agendas", *SUPERV)
+def sup_agendas(p):
+    with db.transaccion() as cur:
+        return agendas.listado(cur, p.entero("id"))
+
+
+@app.ruta("POST", "/api/supervision/estudios/{id}/asignar", *SUPERV)
+def sup_asignar(p):
+    d = p.json()
+    with db.transaccion() as cur:
+        return agendas.asignar(cur, p.usuario, p.entero("id"), list(d.get("casos") or []), str(d.get("uid") or ""),
+                               str(d.get("nota") or ""))
+
+
+@app.ruta("POST", "/api/supervision/estudios/{id}/liberar", *SUPERV)
+def sup_liberar(p):
+    d = p.json()
+    with db.transaccion() as cur:
+        return agendas.liberar(cur, p.usuario, p.entero("id"), list(d.get("casos") or []))
+
+
 # ───────────────────────────── puesto del encuestador ─────────────────────────────
 
 @app.ruta("GET", "/api/estacion/estudios", *ENC)
@@ -531,6 +565,12 @@ def est_siguiente(p):
         if cierre:
             return {"caso": None, "sesion_cerrada": cierre}
         return {"caso": estacion.siguiente_caso(cur, p.usuario)}
+
+
+@app.ruta("GET", "/api/estacion/agendas-hoy", *ENC)
+def est_agendas_hoy(p):
+    with db.transaccion() as cur:
+        return agendas.mis_agendas_hoy(cur, p.usuario)
 
 
 @app.ruta("GET", "/api/estacion/caso", *ENC)

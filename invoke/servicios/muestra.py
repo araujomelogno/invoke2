@@ -525,4 +525,8 @@ def ficha_caso(cur, caso_id: int) -> dict:
         LEFT JOIN invoke.disposicion_telefono dt ON dt.version_diccionario = e.version_diccionario AND dt.codigo = l.disp_tel
         LEFT JOIN invoke.participante p ON p.id = l.participante_id
         WHERE l.caso_id = %s ORDER BY l.originada_en DESC LIMIT 30""", (caso_id,))
+    # C18b, R18.4: la nota que dejó el supervisor al asignarlo, mientras siga reservado.
+    from .agendas import nota_del_caso
+
+    caso["nota_supervisor"] = nota_del_caso(cur, caso_id)
     return caso
