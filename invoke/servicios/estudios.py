@@ -6,6 +6,7 @@ from typing import Any
 from .. import db
 from ..dominio.cuestionario import claves_guia
 from ..enrutador import ErrorHttp
+from . import sesiones
 
 # Campos que el administrador puede editar. Las versiones de diccionario y
 # fórmulas se fijan al activar (trigger estudio_versiones_fijas).
@@ -46,7 +47,7 @@ def obtener(cur, estudio_id: int) -> dict:
                (SELECT count(*) FROM invoke.caso c WHERE c.guia_id = g.id AND c.origen <> 'marco') AS fuera_marco
         FROM invoke.guia g WHERE g.estudio_id = %s ORDER BY g.prioridad DESC, g.id""", (estudio_id,))
     e["encuestadores"] = db.todos(cur, """
-        SELECT u.uid, u.nombre, u.email FROM invoke.estudio_usuario eu JOIN invoke.usuario u ON u.uid = eu.usuario_uid
+        SELECT u.uid, u.nombre, u.email, u.activo FROM invoke.estudio_usuario eu JOIN invoke.usuario u ON u.uid = eu.usuario_uid
         WHERE eu.estudio_id = %s ORDER BY u.nombre""", (estudio_id,))
     return e
 
@@ -103,10 +104,20 @@ def cambiar_estado(cur, estudio_id: int, estado: str, autor: str) -> list[str]:
         if not vig:
             raise ErrorHttp(409, "no se activa un estudio sin cuestionario publicado")
         avisos = propiedades_sin_cargar(cur, estudio_id, vig["definicion"])
+    # La base libera las reservas al cerrar, con quién lo hizo (0022).
+    cur.execute("SELECT set_config('invoke.autor', %s, true)", (autor,))
     cur.execute(
         """UPDATE invoke.estudio SET estado = %s,
                cerrado_en = CASE WHEN %s = 'cerrado' THEN now() ELSE NULL END
            WHERE id = %s""", (estado, estado, estudio_id))
+    if estado in sesiones.POR_ESTADO:
+        # C19, R19.3: quien trabajaba en el estudio vuelve a elegir estudio; una llamada en curso
+        # termina y se clasifica.
+        r = sesiones.cerrar_por_estudio(cur, estudio_id, estado, autor)
+        if r["en_llamada"]:
+            n = len(r["en_llamada"])
+            avisos.append(f"{n} encuestador{'es' if n > 1 else ''} en llamada: la terminan, la clasifican y "
+                          "recién ahí salen del estudio.")
     return avisos
 
 
@@ -148,10 +159,23 @@ def _reintentos(cur, estudio_id: int, reglas: list[dict]) -> None:
             (estudio_id, r["codigo_telefono"], r["espera_min"], r.get("tope"), r["ventana"]))
 
 
-def asignar_encuestadores(cur, estudio_id: int, uids: list[str]) -> None:
-    cur.execute("DELETE FROM invoke.estudio_usuario WHERE estudio_id = %s", (estudio_id,))
-    for uid in uids:
-        cur.execute("INSERT INTO invoke.estudio_usuario (estudio_id, usuario_uid) VALUES (%s, %s)", (estudio_id, uid))
+def asignar_encuestadores(cur, estudio_id: int, uids: list[str], autor: str | None = None) -> None:
+    """Deja asignados exactamente estos. Solo se tocan los que cambian: sacar a alguien libera sus
+    reservas en el estudio, y a un usuario desactivado no se lo puede sumar (los dos en la base,
+    0022); uno desactivado que ya estaba asignado se queda, para cuando lo reactiven."""
+    cur.execute("SELECT set_config('invoke.autor', %s, true)", (autor or "sistema",))
+    cur.execute("DELETE FROM invoke.estudio_usuario WHERE estudio_id = %s AND NOT (usuario_uid = ANY(%s))",
+                (estudio_id, list(uids)))
+    nuevos = db.todos(cur, """SELECT u.uid, u.nombre, u.activo FROM unnest(%s::text[]) AS x(uid)
+                              JOIN invoke.usuario u ON u.uid = x.uid
+                              WHERE NOT EXISTS (SELECT 1 FROM invoke.estudio_usuario eu
+                                                WHERE eu.estudio_id = %s AND eu.usuario_uid = x.uid)""",
+                      (list(uids), estudio_id))
+    inactivos = [n["nombre"] for n in nuevos if not n["activo"]]
+    if inactivos:
+        raise ErrorHttp(409, f"un usuario desactivado no se puede asignar a un estudio: {', '.join(inactivos)}")
+    for n in nuevos:
+        cur.execute("INSERT INTO invoke.estudio_usuario (estudio_id, usuario_uid) VALUES (%s, %s)", (estudio_id, n["uid"]))
 
 
 def catalogo(cur, estudio_id: int) -> dict:

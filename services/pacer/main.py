@@ -106,6 +106,13 @@ def ciclo_estudio(est: dict) -> pc.Decision:
 def cierres(cfg) -> None:
     for c in sesiones.cerrar_vencidas(cfg.sesion_sin_latido_s, cfg.sesion_inactividad_s):
         log.info("sesión del participante %s cerrada: %s (%s)", c["participante_id"], c["motivo"], c["cerrada_en"])
+    # C18, R18.2: las reservas cuya exclusividad terminó vuelven al pool como agendas generales.
+    # El asignador también las vence antes de elegir; esto deja el hecho a tiempo en los estudios
+    # en los que nadie está pidiendo casos.
+    with db.transaccion() as cur:
+        n = db.uno(cur, "SELECT invoke.vencer_reservas(NULL) AS n")["n"]
+    if n:
+        log.info("%s reservas vencidas liberadas", n)
 
 
 def bucle() -> None:

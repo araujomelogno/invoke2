@@ -184,7 +184,7 @@ def no_discables(cur, estudio_id: int) -> list[dict]:
     return db.todos(cur, """
         SELECT n.caso_id, c.identificador, n.reportado_en, n.reportes, n.detalle, p.nombre AS encuestador,
                coalesce((SELECT jsonb_agg(jsonb_build_object('numero', t.numero,
-                                 'discable', invoke.telefono_discable(t.numero_normalizado)) ORDER BY t.orden, t.id)
+                                 'discable', invoke.telefono_discable(t.numero_normalizado) IS NOT NULL) ORDER BY t.orden, t.id)
                          FROM invoke.telefono t WHERE t.caso_id = c.id), '[]') AS telefonos
         FROM invoke.casos_no_discables n JOIN invoke.caso c ON c.id = n.caso_id
         LEFT JOIN invoke.participante p ON p.id = n.participante_id

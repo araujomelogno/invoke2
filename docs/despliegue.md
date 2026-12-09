@@ -25,7 +25,7 @@ Instrucciones paso a paso para desplegar INVOKE 2 de cero en Google Cloud y Fire
 | 8 | PBX Asterisk | Tu máquina y la VM `pbx` |
 | 9 | TURN | Tu máquina y la VM `turn` |
 | 10 | Firebase: autenticación y app web | Consola de Firebase y tu máquina |
-| 11 | Servicios de Cloud Run (`ari`, `sala`, `pacer`) | Tu máquina |
+| 11 | Servicios de Cloud Run (`ari`, `sala`, `pacer`) y el trabajo `descargas` | Tu máquina |
 | 12 | Functions y Hosting | Tu máquina |
 | 13 | Primer administrador | Consola de Firebase y VM `pbx` |
 | 14 | Verificación de punta a punta | Navegador y teléfono |
@@ -109,7 +109,7 @@ Sin esa opción, zsh no reconoce los comentarios `#` de los bloques: un comentar
 | Dominio para el `From` | `TRUNK_DOMINIO` (muchas veces es el mismo host) |
 | Usuario y clave | `TRUNK_USUARIO` y el secreto `TRUNK_CLAVE` |
 | ¿Autentica por IP o exige registro? | Por IP: hay que darle la IP pública del PBX (paso 2). Con registro: paso 8.2 |
-| Formato del número a discar | `INVOKE_TRUNK`. El sistema disca el número **normalizado**: solo los ocho dígitos del número nacional, sin espacios, sin el 0 y sin el 598 (`099 123 456` → `99123456`). El prefijo lo pone la plantilla. Para un proveedor que exige E.164 con el signo, como Twilio: `PJSIP/+598{numero}@trunk`; si pide otro formato, va en la plantilla (por ejemplo `PJSIP/0{numero}@trunk`) |
+| Formato del número a discar | La **plantilla de cada tipo de número** (C17), en Administración → **Telefonía**. El sistema disca el número **normalizado**: sin espacios, sin el 0 y sin el 598 (`099 123 456` → `99123456`). El prefijo lo pone la plantilla. Fijos y celulares vienen con `PJSIP/+598{numero}@trunk` (E.164 con el signo, como pide Twilio); 0800, 0900 y cortos con `PJSIP/{numero}@trunk`. Si el proveedor pide otro formato, se cambia la plantilla, sin redesplegar. `INVOKE_TRUNK` queda solo para comandos encolados antes de la migración `0021`: dejalo igual que la plantilla de fijos |
 | Número que se presenta (caller ID) | `INVOKE_CALLER_ID`, si el proveedor lo permite |
 | Códecs | Tiene que aceptar G.711 A-law (PCMA) |
 | Canales simultáneos contratados | En predictivo se originan varias llamadas por encuestador libre |
@@ -346,6 +346,16 @@ gcloud storage buckets create gs://$PROYECTO-grabaciones --location=$REGION \
   --uniform-bucket-level-access --public-access-prevention
 ```
 
+**Descargas (C20).** Un bucket aparte para los ZIP que pide la supervisión, con una regla que los borra al día. Aparte, y no una carpeta del de grabaciones: así esa regla no puede alcanzar nunca a una grabación.
+
+```bash
+source ~/invoke-despliegue.env
+gcloud storage buckets create gs://$PROYECTO-descargas --location=$REGION \
+  --uniform-bucket-level-access --public-access-prevention
+echo '{"rule": [{"action": {"type": "Delete"}, "condition": {"age": 1}}]}' > /tmp/descargas-ciclo.json
+gcloud storage buckets update gs://$PROYECTO-descargas --lifecycle-file=/tmp/descargas-ciclo.json
+```
+
 **Retención.** El plazo está pendiente de decisión (P-11 en `docs/decisiones.md`). Cuando se decida, se aplica como regla de ciclo de vida. Por ejemplo, para borrar a los 365 días:
 
 ```bash
@@ -359,7 +369,7 @@ gcloud storage buckets update gs://$PROYECTO-grabaciones --lifecycle-file=/tmp/r
 | --- | --- | --- |
 | `invoke-pbx` | VM del PBX | Leer `TRUNK_CLAVE`, `ARI_CLAVE` y `DB_CLAVE_ASTERISK`; conectarse a Cloud SQL por el proxy (`roles/cloudsql.client`) |
 | `invoke-turn` | VM del TURN | Leer `TURN_SECRETO` |
-| `invoke-run` | `ari`, `sala` y `pacer` en Cloud Run | Leer `DATABASE_URL` y `ARI_CLAVE`; subir grabaciones |
+| `invoke-run` | `ari`, `sala` y `pacer` en Cloud Run, y el trabajo `descargas` | Leer `DATABASE_URL` y `ARI_CLAVE`; subir y leer grabaciones; escribir y borrar en el bucket de descargas |
 | Cuenta por defecto de Compute | Functions y Cloud Build | Leer `DATABASE_URL` y `TURN_SECRETO`; firmar URL de grabaciones; crear usuarios en Firebase Auth; construir imágenes |
 
 ```bash
@@ -388,6 +398,11 @@ for s in DATABASE_URL TURN_SECRETO; do leer_secreto $s $SA_COMPUTE; done
 # Grabaciones: ari sube; Functions lee para firmar la URL de escucha de la consola
 gcloud storage buckets add-iam-policy-binding gs://$PROYECTO-grabaciones \
   --member=serviceAccount:$SA_RUN --role=roles/storage.objectCreator
+# C20: el trabajo descargas lee las grabaciones y deja (o borra) los ZIP en su bucket
+gcloud storage buckets add-iam-policy-binding gs://$PROYECTO-grabaciones \
+  --member=serviceAccount:$SA_RUN --role=roles/storage.objectViewer
+gcloud storage buckets add-iam-policy-binding gs://$PROYECTO-descargas \
+  --member=serviceAccount:$SA_RUN --role=roles/storage.objectAdmin
 gcloud storage buckets add-iam-policy-binding gs://$PROYECTO-grabaciones \
   --member=serviceAccount:$SA_COMPUTE --role=roles/storage.objectViewer
 # Functions firma URL con su propia identidad
@@ -483,6 +498,8 @@ sudo docker run --rm --network host -v /opt/invoke:/app:ro -w /app \
 ```
 
 **Comprobá:** la salida lista `aplicada 0001_…` hasta la última migración y termina con `accesos verificados`.
+
+Si el proveedor no usa `PJSIP/+598{numero}@trunk` (0.3), cambiá las plantillas ahora o desde Administración → **Telefonía** después del paso 13, antes de la primera llamada. Cómo hacerlo desde acá está en `docs/DESPLIEGUE - C17 a C20 números cortos, reservas de casos, desactivación y descarga.md`, paso B4. La lista de números que nunca se discan trae solo el 911: completala ahí también (B5).
 
 ### 7.2 Crear los usuarios con login
 
@@ -740,7 +757,7 @@ Guardá los valores `apiKey`, `authDomain`, `projectId` y `appId` que imprime el
 
 ### 11.1 Construir las imágenes
 
-Cloud Build construye las tres imágenes (`infra/cloudrun/cloudbuild.yaml`). La etiqueta es el commit, así cada versión queda identificada y se puede volver atrás.
+Cloud Build construye las imágenes de los tres servicios y del trabajo de descargas (`infra/cloudrun/cloudbuild.yaml`). La etiqueta es el commit, así cada versión queda identificada y se puede volver atrás.
 
 ```bash
 source ~/invoke-despliegue.env
@@ -750,7 +767,7 @@ gcloud builds submit --config infra/cloudrun/cloudbuild.yaml \
   --substitutions=_REGION=$REGION,_ETIQUETA=$ETIQUETA .
 ```
 
-**Comprobá:** `gcloud artifacts docker images list $REGION-docker.pkg.dev/$PROYECTO/invoke --include-tags` muestra `ari`, `sala` y `pacer` con la etiqueta `$ETIQUETA`.
+**Comprobá:** `gcloud artifacts docker images list $REGION-docker.pkg.dev/$PROYECTO/invoke --include-tags` muestra `ari`, `sala`, `pacer` y `descargas` con la etiqueta `$ETIQUETA`.
 
 ### 11.2 Desplegar
 
@@ -777,6 +794,14 @@ gcloud run deploy sala --image=$IMG/sala:$ETIQUETA "${COMUN[@]}" \
   --min-instances=1 --max-instances=3 --timeout=3600 --session-affinity --allow-unauthenticated \
   --set-secrets=DATABASE_URL=DATABASE_URL:latest --set-env-vars=FIREBASE_PROJECT=$PROYECTO
 
+# descargas (C20): un trabajo, no un servicio. Lo lanza la API al pedir y termina al vaciar la cola.
+gcloud run jobs create descargas --image=$IMG/descargas:$ETIQUETA --region=$REGION \
+  --service-account=invoke-run@$PROYECTO.iam.gserviceaccount.com --vpc-connector=invoke-vpc --vpc-egress=private-ranges-only \
+  --tasks=1 --max-retries=0 --task-timeout=3h --cpu=1 --memory=1Gi \
+  --set-secrets=DATABASE_URL=DATABASE_URL:latest --set-env-vars=DESCARGAS_BUCKET=$PROYECTO-descargas
+gcloud run jobs add-iam-policy-binding descargas --region=$REGION \
+  --member=serviceAccount:$SA_COMPUTE --role=roles/run.invoker
+
 echo "export SALA_URL=$(gcloud run services describe sala --region=$REGION --format='value(status.url)')" >> ~/invoke-despliegue.env
 source ~/invoke-despliegue.env
 echo "$SALA_URL"
@@ -790,6 +815,7 @@ La sala es pública porque el navegador se conecta directo, pero el primer mensa
 - `gcloud run services logs read ari --region=$REGION --limit=30` muestra `conectado a ARI`.
 - En la VM `pbx`: `sudo docker exec invoke-pbx asterisk -rx "ari show apps"` muestra `invoke`.
 - Los logs de `pacer` no muestran errores de conexión a la base.
+- `gcloud run jobs execute descargas --region=$REGION --wait` termina bien, y sus logs dicen `cola vacía: 0 pedidos armados`.
 
 ## Paso 12 — Functions y Hosting
 
@@ -831,10 +857,11 @@ SIP_WSS=wss://$PBX_NOMBRE:8089/ws
 SIP_DOMINIO=$PBX_NOMBRE
 TURN_URLS=turn:$TURN_NOMBRE:3478?transport=udp,turns:$TURN_NOMBRE:5349?transport=tcp
 STUN_URLS=stun:$TURN_NOMBRE:3478
+DESCARGAS_JOB=projects/$PROYECTO/locations/$REGION/jobs/descargas
 EOF
 ```
 
-`INVOKE_DB_POOL` coincide con la concurrencia de `functions/main.py`. **`INVOKE_AUTH_DEV` no se define nunca en un despliegue**: deja entrar sin contraseña. Los secretos (`DATABASE_URL`, `TURN_SECRETO`) no van en este archivo: la función los toma de Secret Manager.
+`INVOKE_DB_POOL` coincide con la concurrencia de `functions/main.py`. `DESCARGAS_JOB` es el trabajo que la API lanza cuando la supervisión pide una descarga de grabaciones (C20). **`INVOKE_AUTH_DEV` no se define nunca en un despliegue**: deja entrar sin contraseña. Los secretos (`DATABASE_URL`, `TURN_SECRETO`) no van en este archivo: la función los toma de Secret Manager.
 
 ### 12.3 Desplegar
 
@@ -903,7 +930,7 @@ En este orden, **fuera del horario de campo**:
 
 1. **Base.** En la VM `pbx`: `sudo git -C /opt/invoke fetch && sudo git -C /opt/invoke checkout VERSION`, y las migraciones como en 7.1 (con `gcloud auth login` como al principio del paso 7, y `gcloud auth revoke --all` al terminar). Son aditivas: el código anterior sigue funcionando con el esquema nuevo.
 2. **Functions.** En tu máquina, con el repositorio en la misma versión: `source ~/invoke-despliegue.env` y `bash scripts/desplegar_web.sh functions`.
-3. **Cloud Run.** 11.1 y 11.2 con la etiqueta nueva, en el orden `sala`, `pacer` y por último `ari`. Al reiniciar, `ari` recupera los puestos desde la base y los navegadores reconectan solos, cada uno a su puente `puesto-<id>`, que Asterisk conserva. Para volver atrás: `gcloud run services update-traffic SERVICIO --region=$REGION --to-revisions=REVISION_ANTERIOR=100` (`gcloud run revisions list --service=SERVICIO --region=$REGION` las lista).
+3. **Cloud Run.** 11.1 y 11.2 con la etiqueta nueva, en el orden `sala`, `pacer` y por último `ari`; el trabajo `descargas` se actualiza con `gcloud run jobs update descargas --region=$REGION --image=$IMG/descargas:$ETIQUETA` (un pedido que se esté armando termina con la imagen vieja). Al reiniciar, `ari` recupera los puestos desde la base y los navegadores reconectan solos, cada uno a su puente `puesto-<id>`, que Asterisk conserva. Para volver atrás: `gcloud run services update-traffic SERVICIO --region=$REGION --to-revisions=REVISION_ANTERIOR=100` (`gcloud run revisions list --service=SERVICIO --region=$REGION` las lista).
 4. **Hosting.** `bash scripts/desplegar_web.sh hosting`, con el `web/js/config.js` del entorno en su lugar (12.1).
 5. **PBX**, solo si cambió `infra/asterisk`: prueba de laboratorio (apéndice A), y después en la VM `pbx`:
    - si cambió `instalar_sqlproxy.sh` o `invoke-sqlproxy.service`: `sudo /opt/invoke/infra/asterisk/instalar_sqlproxy.sh`;
@@ -927,6 +954,10 @@ El tablero (Fase 2) suma dos migraciones, rutas nuevas en Functions y una págin
 ### Una sola vez: C11, clasificar sin llamada; C12, propiedades de guía; C13, referencias del cuestionario; C14, el armador y las cuotas; C16, la sesión del encuestador, y C15, los filtros
 
 C11 suma la migración `0017` (el salteo por «teléfono no discable» y la lista de la coordinación), la respuesta 400 a una clasificación sin llamada y los cambios del puesto y de la consola de supervisión. C12 suma la `0018` (el catálogo de propiedades de guía, su historial con autor y la regla del teléfono en palabras), la sección **Propiedades de guía** y la carga de guía con mapeo y revisión. C13 no trae migración: `{guia.clave}` reemplaza a `{ficha.x}` en el cuestionario, el servidor valida cada referencia al guardar y al publicar, y el editor las pega desde el catálogo. C14 suma la `0019`: las condiciones se arman sin escribir y una cuota pasa a ser una condición, evaluada en la base, que se controla antes de discar o durante la entrevista según lo que mire; las cuotas existentes se convierten solas, con un control de logradas antes y después. C16 suma la `0020` (el latido de cada puesto y qué sesiones cerrar) y cambia los tres servicios de Cloud Run: la `sala` guarda el latido, el `pacer` cierra las sesiones sin latido o inactivas y no cuenta a los puestos que se fueron, y la consola puede cerrar la sesión de un puesto; el `pacer` va después de que los puestos recarguen el Hosting nuevo. C15 no trae migración: cada listado que crece con el uso suma una caja de búsqueda sin tildes, desplegables, la cuenta «12 de 48» y «Limpiar filtro» (`web/js/filtro.js`), y la revisión de AMD trae el identificador del caso. Ninguno toca el PBX. El paso desde un entorno ya desplegado, con la medición de cuántos casos afectó el defecto de C11, está en `docs/DESPLIEGUE - C11 clasificar sin llamada pierde el intento.md`.
+
+### Una sola vez: C17, números cortos; C19, desactivar usuarios y estudios; C18, reservas de casos y asignación del supervisor, y C20, descarga de grabaciones
+
+C17 suma la migración `0021`: qué se disca lo dice una tabla de tipos de número (fijo, celular, 0800, 0900, corto) con su plantilla de discado, que reemplaza a `INVOKE_TRUNK`, y una lista de números que nunca se discan que la base hace cumplir; cambia `ari` (disca la cadena de la plantilla y hace la prueba de discado) y aparece Administración → **Telefonía**. C19 suma la `0022`: liberar una reserva es un hecho (`reserva_liberada`), y la base libera las de un usuario al desactivarlo, las de un encuestador al sacarlo de un estudio y las de un estudio al cerrarlo; a un usuario desactivado no se lo puede asignar a un estudio, desactivar le cierra la sesión al puesto y pausar o cerrar un estudio saca de él a los encuestadores. C18 suma la `0023` y la `0024`: «Que la retome yo» reserva el caso para quien lo agendó (el hecho `caso_reservado`), exclusivo hasta el cierre del día de operación, el asignador da las reservas propias antes que cualquier agenda general y las agendas personales que ya existían pasan a ser reservas; el supervisor reserva, reasigna y libera casos desde la vista **Agendas y asignación**, y el `pacer` vence las reservas cada 30 s. C20 suma la `0025` (qué llamadas entran en un pedido de descarga y la cola de pedidos, que la aplicación solo lee), un bucket (`$PROYECTO-descargas`, que borra al día), el permiso de `invoke-run` para leer las grabaciones, un Cloud Run **Job** (`descargas`, con ffmpeg) que arma los ZIP fuera de la sala, la variable `DESCARGAS_JOB` de Functions y la vista **Descargar grabaciones** de la consola. Ninguno toca el PBX ni la `sala`. Va fuera del horario de campo: `ari` se reinicia y la `0023` cambia `asignar_caso`. El paso desde un entorno ya desplegado, con la copia de `INVOKE_TRUNK` a las plantillas, el control de que ninguna agenda personal se pierde y la prueba contra el tronco, está en `docs/DESPLIEGUE - C17 a C20 números cortos, reservas de casos, desactivación y descarga.md`.
 
 ## Operar
 
@@ -953,6 +984,7 @@ Una grabación ocupa unos 0,96 MB por minuto. Con 30 llamadas conversando todo e
 | Proxy de Cloud SQL | Cuando una versión cambia `VERSION` en `infra/asterisk/instalar_sqlproxy.sh` | Como en «Actualizar una versión», punto 5 |
 | Parches del sistema de las VM | Automático | `unattended-upgrades` de Ubuntu viene activo |
 | Certificados | Automático | certbot renueva 30 días antes del vencimiento. Comprobar con `sudo certbot certificates` |
+| Descargas de grabaciones | Una vez por semana | Quién se llevó qué y cuánto (C20, R20.5): en la VM `pbx`, `psql "$ADMIN_DSN" -c "SELECT date_trunc('week', ocurrido_en)::date AS semana, autor, count(*) AS pedidos, sum((datos ->> 'grabaciones')::int) AS grabaciones, pg_size_pretty(sum((datos ->> 'bytes_estimados')::bigint)) AS peso FROM invoke.evento WHERE tipo = 'descarga_pedida' GROUP BY 1, 2 ORDER BY 1 DESC, 4 DESC"`. El egreso cuesta unos US$0,19 por GiB bajado |
 | Copias de la base | Automático | Backup diario y recuperación a un punto en el tiempo (paso 4). Como el log de eventos es inmutable, recuperar a un instante reproduce exactamente los reportes de ese instante |
 
 ### Apagar entre pruebas

@@ -1,4 +1,4 @@
-# Construye las imágenes de los tres servicios de Cloud Run en Cloud Build (no hace
+# Construye las imágenes de los tres servicios de Cloud Run y del trabajo de descargas (C20) en Cloud Build (no hace
 # falta Docker en la máquina de quien despliega). Desde la raíz del repositorio:
 #
 #   gcloud builds submit --config infra/cloudrun/cloudbuild.yaml \
@@ -21,7 +21,12 @@ steps:
     name: gcr.io/cloud-builders/docker
     args: [build, -t, '${_REGION}-docker.pkg.dev/$PROJECT_ID/invoke/pacer:${_ETIQUETA}', -f, infra/cloudrun/Dockerfile.pacer, .]
     waitFor: ['-']
+  - id: descargas
+    name: gcr.io/cloud-builders/docker
+    args: [build, -t, '${_REGION}-docker.pkg.dev/$PROJECT_ID/invoke/descargas:${_ETIQUETA}', -f, infra/cloudrun/Dockerfile.descargas, .]
+    waitFor: ['-']
 images:
   - '${_REGION}-docker.pkg.dev/$PROJECT_ID/invoke/ari:${_ETIQUETA}'
   - '${_REGION}-docker.pkg.dev/$PROJECT_ID/invoke/sala:${_ETIQUETA}'
   - '${_REGION}-docker.pkg.dev/$PROJECT_ID/invoke/pacer:${_ETIQUETA}'
+  - '${_REGION}-docker.pkg.dev/$PROJECT_ID/invoke/descargas:${_ETIQUETA}'

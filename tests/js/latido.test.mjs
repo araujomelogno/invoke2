@@ -3,7 +3,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { INTERVALO_MS, crearLatido } from '../../web/js/latido.js';
-import { NO_ATENDIO, textoCierre, tipoDeCierre } from '../../web/js/estacion-reglas.js';
+import { DESACTIVADO, NO_ATENDIO, avisoCierre, textoCierre, tipoDeCierre } from '../../web/js/estacion-reglas.js';
 
 function reloj(t = 1_000_000) {
   return { ahora: () => t, pasar: (/** @type {number} */ ms) => { t += ms; } };
@@ -61,6 +61,17 @@ test('qué hace el puesto con cada cierre', () => {
   assert.equal(tipoDeCierre(undefined), 'propio');
   assert.equal(tipoDeCierre('nueva_sesion'), 'otra');
   for (const m of ['supervisor', 'sin_latido', 'inactividad']) assert.equal(tipoDeCierre(m), 'ajeno', m);
+});
+
+test('C19: el estudio se pausó o se cerró, o el usuario fue desactivado', () => {
+  for (const m of ['estudio_pausado', 'estudio_cerrado']) assert.equal(tipoDeCierre(m), 'ajeno', m);
+  assert.equal(tipoDeCierre('desactivado'), 'desactivado', 'no vuelve a elegir estudio: la API ya no le contesta');
+  assert.equal(avisoCierre('estudio_pausado'), 'El estudio se pausó.');
+  assert.equal(avisoCierre('estudio_cerrado'), 'El estudio se cerró.');
+  assert.equal(avisoCierre('sin_latido'), '', 'la conexión no avisa en el momento: lo dice la elección de estudio');
+  assert.equal(textoCierre({ motivo: 'estudio_pausado' }, '15:42'), 'Tu sesión se cerró a las 15:42 porque el estudio se pausó.');
+  assert.equal(textoCierre({ motivo: 'estudio_cerrado' }, '15:42'), 'Tu sesión se cerró a las 15:42 porque el estudio se cerró.');
+  assert.match(DESACTIVADO, /^Tu usuario fue desactivado\./);
 });
 
 test('el aviso de la pausa por no atender dice qué hacer', () => {

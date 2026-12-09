@@ -296,7 +296,7 @@ def test_llamada_huerfana_rechazada(cur, esc):
     e = esc.estudio()
     a = esc.usuario()
     db.evento(cur, "llamada_originada", estudio_id=e["id"], llamada_id="00000000-0000-0000-0000-000000000001",
-              participante_id=a.participante_id, datos={"numero": "099", "tipo": "encuesta"})
+              participante_id=a.participante_id, datos={"numero": "099 123 456", "tipo": "encuesta"})
     with pytest.raises(psycopg.errors.RaiseException, match="huérfanas"):
         db.evento(cur, "disposicion_telefono", estudio_id=e["id"], llamada_id="00000000-0000-0000-0000-000000000001",
                   datos={"codigo": 6})

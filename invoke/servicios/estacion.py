@@ -90,6 +90,23 @@ def cambiar_estado(cur, u: Usuario, estado: str) -> dict:
     return _estado(cur, pid)
 
 
+def cerrar_si_no_activo(cur, u: Usuario) -> dict | None:
+    """C19, R19.3: si el estudio de la sesión se pausó o se cerró mientras el encuestador tenía una
+    llamada, al terminar con ella (clasificar, devolver el caso o pedir otro) sale del estudio.
+    Devuelve el cierre ({motivo, sesion_id}) para que el puesto vuelva a la elección de estudio sin
+    esperar el aviso de la sala; None si sigue trabajando."""
+    pid = _participante(cur, u)
+    pe = _estado(cur, pid)
+    if pe["estado"] == "desconectado" or not pe.get("estudio_id"):
+        return None
+    est = db.uno(cur, "SELECT estado FROM invoke.estudio WHERE id = %s", (pe["estudio_id"],))
+    motivo = sesiones.POR_ESTADO.get(est["estado"]) if est else None
+    if not motivo or sesiones.tiene_llamada(cur, pid):
+        return None
+    datos = sesiones.cerrar(cur, pid, motivo, autor="sistema")
+    return datos and {"motivo": motivo, "sesion_id": datos.get("sesion_id")}
+
+
 def siguiente_caso(cur, u: Usuario) -> dict | None:
     pid = _participante(cur, u)
     pe = _estado(cur, pid)
@@ -131,21 +148,54 @@ def saltar_caso(cur, u: Usuario, caso_id: int, motivo: str, detalle: str = "") -
 
 # ─────────────────────────────── discado ───────────────────────────────
 
+PROHIBIDO = "Este número no se puede discar"
+
+
+class DiscadoProhibido(ErrorHttp):
+    """Un discado hacia la lista de números que nunca se discan (C17, R17.4). La ruta deshace lo
+    que se iba a hacer y, en una transacción aparte, deja el intento como hecho con quién fue."""
+
+    def __init__(self, numero: str, normalizado: str):
+        super().__init__(409, f"{PROHIBIDO}: {normalizado} está en la lista de números que nunca se discan.")
+        self.numero, self.normalizado = numero, normalizado
+
+
+def registrar_prohibido(cur, u: Usuario, numero: str, normalizado: str) -> None:
+    pid = _participante(cur, u)
+    db.evento(cur, "discado_prohibido", estudio_id=_estado(cur, pid)["estudio_id"], participante_id=pid,
+              autor=u.uid, datos={"numero": numero, "numero_normalizado": normalizado})
+
+
 def clasificar_numero(cur, u: Usuario, numero: str, caso_actual_id: int | None) -> dict:
     pid = _participante(cur, u)
     pe = _estado(cur, pid)
-    return db.uno(cur, "SELECT invoke.clasificar_numero(%s, %s, %s) AS r",
-                  (pe["estudio_id"], numero, caso_actual_id))["r"]
+    r = db.uno(cur, "SELECT invoke.clasificar_numero(%s, %s, %s) AS r",
+               (pe["estudio_id"], numero, caso_actual_id))["r"]
+    if r["situacion"] == "prohibido":
+        # Es lo que la estación pregunta al apretar Llamar: el intento queda acá (R17.4).
+        registrar_prohibido(cur, u, numero, r["numero_normalizado"])
+        r["mensaje"] = f"{PROHIBIDO}."
+    return r
 
 
 def _discable(cur, numero: str) -> str:
-    """Normaliza con la función de la base y corta con un 400 si no se puede discar (C9)."""
+    """Normaliza con la función de la base y corta si no se puede discar a mano: un número de
+    cualquier tipo (C17, R17.5) que no esté en la lista de los que nunca se discan."""
     r = db.uno(cur, """SELECT invoke.normalizar_telefono(%s) AS n,
-                              invoke.telefono_discable(invoke.normalizar_telefono(%s)) AS ok""", (numero, numero))
-    if not r["ok"]:
-        raise ErrorHttp(400, f"«{numero}» no es un número uruguayo discable: tiene que quedar en ocho dígitos "
-                             "que empiecen con 2, 4 o 9 (sin el 0 ni el 598)")
+                              invoke.numero_es_prohibido(invoke.normalizar_telefono(%s)) AS prohibido,
+                              invoke.tipo_de_numero(invoke.normalizar_telefono(%s)) AS tipo""", (numero, numero, numero))
+    if r["prohibido"]:
+        raise DiscadoProhibido(numero, r["n"])
+    if not r["tipo"]:
+        raise ErrorHttp(400, f"«{numero}» no es un número que se pueda discar. Se disca un número de alguno de "
+                             f"estos tipos: {_tipos_discables(cur)}")
     return r["n"]
+
+
+def _tipos_discables(cur) -> str:
+    """Todos los tipos, también los que no se cargan en la guía: a mano se disca cualquiera."""
+    return "; ".join(f"{t['nombre']} (ej. {t['ejemplo']})"
+                     for t in db.todos(cur, "SELECT nombre, ejemplo FROM invoke.tipo_numero ORDER BY orden, clave"))
 
 
 def resolver_numero(cur, u: Usuario, datos: dict) -> dict:
@@ -218,8 +268,10 @@ def llamar(cur, u: Usuario, datos: dict) -> dict:
         if tel["bloqueado"]:
             raise ErrorHttp(409, "ese número está en la lista de no volver a llamar")
         if not tel["discable"]:
-            # Solo un teléfono cargado antes de la 0013: los nuevos no entran a la base.
-            raise ErrorHttp(409, f"«{tel['numero']}» no es un número uruguayo discable (ocho dígitos)")
+            if db.uno(cur, "SELECT invoke.numero_es_prohibido(%s) AS p", (tel["numero_normalizado"],))["p"]:
+                raise DiscadoProhibido(tel["numero"], tel["numero_normalizado"])
+            # Solo un teléfono cargado antes de la 0013, o de un tipo que se borró después.
+            raise ErrorHttp(409, f"«{tel['numero']}» no es de ningún tipo de número que se pueda discar")
         numero, normalizado = tel["numero"], tel["numero_normalizado"]
         db.evento(cur, "llamada_originada", estudio_id=est["id"], caso_id=caso_id, llamada_id=llamada,
                   participante_id=pid,

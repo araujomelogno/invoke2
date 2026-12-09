@@ -16,7 +16,14 @@ from ..enrutador import ErrorHttp, Usuario
 
 # Cierres que el encuestador no hizo: el caso vuelve aunque tenga una llamada, la llamada se cuelga,
 # y al volver a entrar se le dice por qué. El motivo con que el caso vuelve a la cola, por cada uno.
-AJENOS = {"supervisor": "cierre_supervisor", "sin_latido": "sin_latido", "inactividad": "inactividad"}
+AJENOS = {"supervisor": "cierre_supervisor", "sin_latido": "sin_latido", "inactividad": "inactividad",
+          # C19: desactivar al usuario, y pausar o cerrar el estudio. Al pausar o cerrar no se corta una
+          # llamada en curso: esa sesión se cierra recién cuando el encuestador clasifica.
+          "desactivado": "usuario_desactivado", "estudio_pausado": "estudio_pausado",
+          "estudio_cerrado": "estudio_cerrado"}
+
+# El motivo del cierre según el estado al que pasó el estudio.
+POR_ESTADO = {"pausado": "estudio_pausado", "cerrado": "estudio_cerrado"}
 
 
 def latir(cur, participante_id: int, sin_interaccion_s: float | None) -> None:
@@ -129,3 +136,34 @@ def datos_evento(cur, evento_id: int) -> dict:
     """Lo que la sala le agrega al aviso de un cierre o una pausa: el aviso de la base no trae datos."""
     f = db.uno(cur, "SELECT datos, ocurrido_en FROM invoke.evento WHERE id = %s", (evento_id,))
     return {"datos": f["datos"], "ocurrido_en": f["ocurrido_en"]} if f else {}
+
+
+def tiene_llamada(cur, participante_id: int) -> bool:
+    """Una llamada en curso, o una que terminó y todavía no se clasificó, o una entrevista. No mira
+    `llamada_id`: el puesto cuelga después de clasificar, y hasta que Asterisk lo informa la llamada
+    sigue anotada aunque ya no haya nada que hacer con ella."""
+    pe = db.uno(cur, "SELECT estado FROM invoke.participante_estado WHERE participante_id = %s", (participante_id,))
+    if pe and pe["estado"] in ("en_llamada", "clasificando"):
+        return True
+    return db.uno(cur, """SELECT 1 FROM invoke.caso_estado WHERE asignado_a = %s AND estado = 'en_llamada'""",
+                  (participante_id,)) is not None
+
+
+def cerrar_por_estudio(cur, estudio_id: int, estado: str, autor: str) -> dict:
+    """C19, R19.3: pausar o cerrar un estudio saca de él a quien estaba trabajando, con el mismo
+    cierre de C16. Quien tiene una llamada (en curso o sin clasificar) la termina y la clasifica:
+    su sesión se cierra en ese momento (estacion.cerrar_si_no_activo). Las sesiones de escucha de
+    la consola no se tocan."""
+    motivo = POR_ESTADO[estado]
+    cerradas, en_llamada = [], []
+    for f in db.todos(cur, """
+            SELECT pe.participante_id FROM invoke.participante_estado pe
+            LEFT JOIN invoke.latido l ON l.participante_id = pe.participante_id
+            WHERE pe.estudio_id = %s AND pe.estado <> 'desconectado' AND NOT COALESCE(l.escucha, false)
+            ORDER BY pe.participante_id""", (estudio_id,)):
+        pid = f["participante_id"]
+        if tiene_llamada(cur, pid):
+            en_llamada.append(pid)
+        elif cerrar(cur, pid, motivo, autor=autor) is not None:
+            cerradas.append(pid)
+    return {"cerradas": cerradas, "en_llamada": en_llamada}

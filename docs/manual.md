@@ -21,7 +21,7 @@ Una persona puede tener varios roles. En ese caso, la barra lateral muestra acce
 
 **Opus por encuestador.** En **Administración → Usuarios** se puede marcar «Habilitar Opus en su puesto». Por defecto ningún puesto lo tiene: hablan G.711 y el servidor solo puentea el audio. Opus es para una conexión doméstica que lo justifique, porque obliga al servidor a transcodificar. Toma efecto en el próximo inicio de turno.
 
-**Filtrar un listado.** Arriba de cada listado que crece con el uso (estudios, encuestadores, guías, cuotas, usuarios, propiedades de guía, puestos de la sala, parciales, revisión de AMD, casos fuera de marco, teléfonos no discables, productividad, el resumen y la sala del tablero, la estructura del cuestionario y la lista de estudios del puesto) hay una caja de búsqueda y, donde sirve, uno o dos desplegables (estado, modo, rol, tipo…). Funciona igual en todas las pantallas:
+**Filtrar un listado.** Arriba de cada listado que crece con el uso (estudios, encuestadores, guías, cuotas, usuarios, propiedades de guía, puestos de la sala, parciales, revisión de AMD, casos fuera de marco, teléfonos no discables, agendas, mis descargas de grabaciones, productividad, el resumen y la sala del tablero, la estructura del cuestionario y la lista de estudios del puesto) hay una caja de búsqueda y, donde sirve, uno o dos desplegables (estado, modo, rol, tipo…). Funciona igual en todas las pantallas:
 
 - Busca mientras escribís, sin distinguir mayúsculas ni tildes: «nunez» encuentra «Núñez» y «montevideo» encuentra «Montevideo». Con varias palabras, tienen que aparecer todas.
 - A la derecha, la cuenta de lo que se ve: «12 de 48».
@@ -61,7 +61,7 @@ El modo lo elige la administración para cada estudio y figura al lado del nombr
 | --- | --- | --- |
 | preview | El sistema, cuando vos tocás «Llamar» | Quedás **Disponible** y el caso aparece solo. Leés la ficha y el historial, y tocás **Llamar** en el teléfono que corresponda |
 | manual | Vos, con el teclado | Pedí un caso o marcá un número en el **Teclado**. Si el número no está en la muestra, el sistema te pregunta quién es antes de llamar |
-| power / predictivo | El sistema, antes de que estés libre | Quedás **Disponible** y esperás. Cuando alguien atiende, su ficha y la primera pantalla aparecen al instante y la llamada ya está conectada |
+| power / predictivo | El sistema, antes de que estés libre | Quedás **Disponible** y esperás. Cuando alguien atiende, su ficha y la primera pantalla aparecen al instante y la llamada ya está conectada. Un caso que reservaste («Que la retome yo»), una agenda o un caso que el sistema abandonó antes te llega **como en preview**: ves la ficha y tocás **Llamar** |
 
 ![Puesto en modo preview con el caso en pantalla, antes de llamar](img/puesto-caso.jpg)
 
@@ -92,6 +92,10 @@ En los tres casos, si tenías un caso en pantalla vuelve a la cola sin contar in
 **En power y predictivo, atendé enseguida.** La llamada llega ya conectada. Si en los 15 segundos siguientes no tocás nada en el puesto, el puesto pasa a **pausa** para que el discador no te mande otra, y la supervisión lo ve marcado. La llamada sigue siendo tuya: atendé a la persona y, al clasificar, el puesto vuelve a disponible.
 
 **Una sola pestaña.** Si abrís el puesto en otra pestaña o en otro equipo, la sesión anterior se cierra y esa pestaña deja de trabajar.
+
+**Si el estudio se pausa o se cierra.** El puesto dice «El estudio se pausó» (o «se cerró») y vuelve a la elección de estudio, donde ese estudio ya no aparece; el caso que tenías en pantalla sin llamar vuelve a la cola sin contar intento. Si estabas en una llamada, no se corta: terminala y clasificala como siempre, y recién ahí el puesto sale del estudio. El discador automático deja de llamar en ese estudio en segundos.
+
+**Si te desactivan.** El puesto dice «Tu usuario fue desactivado» y deja de trabajar: la llamada en curso se corta, el caso vuelve a la cola y las agendas que dejaste para vos quedan libres para cualquier encuestador. Si es un error, avisale a la coordinación: al reactivarte volvés a tus estudios, pero las agendas liberadas no vuelven.
 
 ### Durante la entrevista
 
@@ -133,7 +137,13 @@ Si la llamada **no llegó a conectarse** (no contesta, ocupado, fuera de servici
 | Pidió que no lo llamen nunca más | 5 No volver a llamar | — |
 | Un mensaje de la compañía dice que el número no existe | 7 Fuera de servicio | — |
 
-**Agendar.** Elegí el día y la franja horaria en que la persona dijo que puede. Con **Que la retome yo** marcado, la llamada vuelve a vos si estás conectado en ese horario. Las agendas con la franja más ajustada se ofrecen primero.
+**Agendar.** Elegí el día y la franja horaria en que la persona dijo que puede. Con **Que la retome yo** marcado, el caso queda **reservado para vos**: nadie más lo recibe, ni a mano, y te llega antes que cualquier otra agenda, desde que empieza la ventana. Si en la ventana no lo llamaste, o no contestaron, sigue siendo tuyo hasta el cierre de ese día (el final de la última franja del estudio); después lo puede atender cualquiera. Sin la casilla, la agenda es para cualquier encuestador. Si un caso que tenías reservado lo volvés a agendar sin la casilla, deja de ser tuyo.
+
+**Qué caso te llega.** En este orden: (1) los que tenés reservados cuya ventana es ahora; (2) los que tenés reservados cuya ventana ya pasó, hasta el cierre del día; (3) las agendas para cualquiera cuya ventana empezó hace menos de media hora y termina en menos de media hora; (4) el resto de las agendas para cualquiera que están en su ventana; (5) los demás casos. Una reserva tuya para más tarde no te llega antes de su ventana. Un caso que te asignó la supervisión cuenta como reservado para vos: si tiene agenda, llega en su ventana; si no, es lo próximo que te llega (sin esperar el reintento). Si estás con otro caso, te llega al terminarlo.
+
+**Tus agendas de hoy.** Arriba, junto al estado del audio, el puesto muestra «Tus agendas de hoy: N · próxima HH:MM»: cuántos casos tenés reservados hasta el cierre de hoy y a qué hora empieza la ventana de la próxima. Se actualiza al terminar cada caso y cada minuto. Sirve para no irte con algo prometido: si te vas antes, avisale a la supervisión para que lo reasigne.
+
+**La nota de la supervisión.** Si la supervisión te asignó el caso con una nota («pidió que la llame una mujer», «llamar al celular»), la ves en un recuadro azul arriba de la ficha, con el nombre de quien la dejó.
 
 **No vuelvas a llamar a mano a quien el sistema abandonó.** Si alguien atendió en power o predictivo y no había encuestador libre, la llamada queda como abandonada y el caso vuelve más tarde en preview, con la ficha en pantalla. Es para no molestar dos veces a la misma persona.
 
@@ -150,6 +160,8 @@ Toda llamada pertenece a un caso. Si marcás un número que no está en la muest
 - El diálogo **no se puede saltear**: es el único momento en que sabés la respuesta.
 - Si el estudio no admite casos fuera de marco, la opción «persona derivada» aparece deshabilitada y explica por qué. No clasifiques mal para poder llamar.
 - Si el número ya estaba en otro caso de la muestra, el sistema te avisa y no crea un duplicado.
+
+**Qué números se pueden marcar.** Además de fijos y celulares (con o sin 0 o +598), el teclado disca un **0800**, un **0900** y un **número corto** de 3 o 4 dígitos (por ejemplo un interno o el 1930). Si el número no es de ningún tipo, el puesto te dice cuáles se aceptan con un ejemplo de cada uno. Los números de emergencia (911 y los que agregue el administrador) **nunca se discan**: el puesto dice «Este número no se puede discar.» y queda registrado que se intentó. El discador automático (power y predictivo) solo disca los tipos que el administrador habilitó para él; por defecto, fijos y celulares: un caso que solo tiene un 0800 o un corto no sale en power ni en predictivo, se llama desde un puesto en modo manual.
 
 ## Supervisor
 
@@ -208,6 +220,59 @@ En los estudios con sobre-discado, arriba de los puestos aparecen los indicadore
 
 **Si el abandono real supera el umbral**, bajá N desde la consola con **Fijar N**. Si desmarcás «ajuste automático», el valor queda fijo hasta que lo vuelvas a cambiar. Un abandono quema el caso: es preferible tener encuestadores esperando que números quemados.
 
+**Las agendas no las disca el discador.** Un caso reservado para un encuestador le llega a él en preview: lo ve y lo disca él, como hoy las agendas. El discador nunca lo toma, aunque ese encuestador no esté conectado; si no lo atiende, la reserva vence al cierre del día y el caso vuelve al pool como agenda vencida.
+
+### Agendas y asignación
+
+En **Supervisión → Agendas y asignación**, con el estudio elegido arriba.
+
+**Asignar un caso a un encuestador.** Buscá el caso por teléfono (escrito como sea: `099 123 456`, `+598 99 123 456`, `0059899123456` son el mismo), por número de caso o por identificador. Ves su estado, los intentos y la última disposición. Si el teléfono está en más de un caso, se listan todos y elegís. Tocá **Asignar…**, elegí al encuestador (solo aparecen los activos asignados al estudio, con si están conectados) y, si querés, dejale una nota de hasta 200 caracteres. El caso queda **reservado** para él hasta el cierre del día de operación: es lo próximo que le llega (si está con otro caso, al terminarlo; si no está conectado, al entrar). No espera el reintento, pero si el caso tenía agenda no se llama antes de su ventana. En power y predictivo le llega en preview: lo ve y lo disca él.
+
+| Si el caso… | Qué pasa |
+| --- | --- |
+| está cerrado (completa, rechazo definitivo, intentos agotados) | Se muestra, pero no se puede asignar |
+| tiene el número en la lista de no volver a llamar, o un número que ya no se disca | No se puede asignar; se dice por qué |
+| lo tiene abierto otro encuestador ahora | No se puede asignar hasta que lo suelte; se dice quién lo tiene |
+| ya está reservado para otro | Se puede: asignarlo lo **reasigna**. Queda la liberación del anterior y la reserva nueva, con tu nombre |
+
+**El listado de agendas.** Debajo están todos los casos agendados o reservados del estudio, por hora de la ventana: caso y teléfono, ventana y hasta cuándo es exclusiva, para quién (o «cualquiera») y si la agendó él o se la asignó la supervisión, la situación y la nota. Se filtra por encuestador, tipo (personal o general), situación (vigentes, huérfanas, vencidas) y fecha (hoy, mañana, próximos 7 días, más adelante, días anteriores, sin horario), y se busca por caso, teléfono, encuestador o nota.
+
+**Reasignar y liberar.** Cada fila tiene **Reasignar** (elegís a otro encuestador) y **Liberar** (el caso deja de ser de alguien: queda como agenda para cualquiera, o vuelve al pool si no tenía horario). Las dos piden confirmación y quedan registradas con tu nombre. Para el encuestador que faltó: marcá las filas (o todas con la casilla del encabezado, después de filtrar por él) y usá **Reasignar…** o **Liberar** arriba del listado.
+
+**Agendas huérfanas.** Una reserva de alguien que no está conectado a este estudio y cuya ventana empieza en menos de 30 minutos se resalta, y arriba del listado aparece el aviso con cuántas hay. Reasignala o liberala: si nadie la toma, vence al cierre del día. El listado se actualiza solo cada minuto.
+
+Cuando un encuestador se desactiva o se lo saca del estudio, sus reservas se liberan solas (ver «Desactivar un usuario», en la sección del administrador).
+
+### Descargar grabaciones
+
+En **Supervisión → Descargar grabaciones**, con el estudio elegido arriba. Sirve para llevarse muchas grabaciones juntas (las completas de un encuestador, las de un día, las de un caso); para escuchar una sola, **Escuchar** sigue estando en la revisión de AMD y en la de fuera de marco.
+
+![Descargar grabaciones: el pedido, su resumen y «Mis descargas»](img/descargas.jpg)
+
+**Armar el pedido.** Lo único obligatorio es el rango de fechas (de la llamada, inclusive), para que nadie pida un estudio entero sin querer. Los demás filtros se combinan y, si no tocás ninguno, valen todos:
+
+| Filtro | Qué elige |
+| --- | --- |
+| Disposición de teléfono | La de esa llamada, una o varias (por ejemplo, solo 4: contestó una persona) |
+| Disposición de encuesta | La del intento, una o varias (por ejemplo, completa) |
+| Encuestador | Uno o varios, también los que ya no están activos |
+| Número llamado | El que se discó en esa llamada, aunque se haya agregado durante la encuesta. Escrito como sea |
+| Número original del caso | El que vino en la guía. Escrito como sea |
+
+Entran solo las llamadas de encuesta que conectaron: son las que se graban. Mientras cambiás el filtro, abajo se ve cuántas grabaciones hay, cuántos minutos, cuánto va a pesar y cuántas llamadas del filtro **no tienen grabación**, con el porqué: en power y predictivo el discador graba una muestra (el porcentaje del estudio), y una grabación recién hecha tarda unos minutos en subir desde el PBX. Si no hay ninguna grabación, el pedido no se puede confirmar.
+
+**WAV o MP3.** WAV es la grabación original, unos 0,96 MB por minuto. MP3 pesa cuatro veces menos y alcanza de sobra para voz telefónica: elegilo salvo que necesites el original.
+
+**Pedir y esperar.** **Pedir la descarga** no baja nada todavía: el pedido se arma aparte, sin frenar la sala, y aparece en **Mis descargas** «en cola», después «armando» con el porcentaje y al final «lista». La lista se actualiza sola; podés seguir trabajando en otra vista y volver. Si pasa de 4 GB, llega en varios ZIP numerados («Parte 1 de 3»…).
+
+**Bajar.** Con el pedido listo, **Descargar** baja el ZIP. Vale **24 horas**: después el botón dice «Vencido, pedilo de nuevo», el archivo se borra solo y **Pedir de nuevo** abre el mismo filtro. Adentro, una grabación por llamada con un nombre que se entiende sin abrir nada, `fecha_hora_caso_encuestador_disptel-dispenc` (por ejemplo `2026-12-09_143015_H-17_Ana-Perez_4-3.mp3`; «sin» si la llamada no tiene esa disposición), y un `indice.csv` que abre en Excel con una fila por grabación: llamada, caso, identificador, encuestador, fecha y hora, duración, disposiciones, número llamado, número original, archivo y parte. Si una grabación ya no está en el bucket, el índice lo anota.
+
+**Si falla.** El pedido queda en «falló» con el motivo y **Reintentar** lo vuelve a poner en la cola.
+
+**Las grabaciones de un caso.** En **Agendas y asignación**, buscá el caso y tocá **Grabaciones…**: se abre el pedido con solo ese caso y el rango de sus llamadas.
+
+**Queda registrado.** Las grabaciones son la voz de personas: cada pedido (quién, cuándo, con qué filtro y cuántas grabaciones) y cada vez que se genera el enlace de descarga quedan en el log. Cada uno ve solo sus pedidos; los encuestadores no tienen acceso.
+
 ### Parciales, AMD y casos derivados
 
 **Promover una parcial.** En **Parciales** están las entrevistas interrumpidas. Una parcial nunca cuenta sola como completa: solo vos podés promoverla, con un motivo, y queda registrado quién lo hizo y cuándo.
@@ -218,7 +283,7 @@ En los estudios con sobre-discado, arriba de los puestos aparecen los indicadore
 
 **Revisión prioritaria de grabaciones.** En la misma pantalla están las completas de origen fuera de marco, con su grabación: se escuchan antes que el resto.
 
-Las listas de esta sección tienen el mismo filtro: en **Parciales** y en la revisión prioritaria se busca por encuestador o por identificador del caso; en **Casos fuera de marco**, por encuestador; en **Teléfonos no discables**, por caso, número o quien lo reportó.
+Las listas de esta sección tienen el mismo filtro: en **Parciales** y en la revisión prioritaria se busca por encuestador o por identificador del caso; en **Casos fuera de marco**, por encuestador; en **Teléfonos no discables**, por caso, número o quien lo reportó; en **Agendas y asignación**, como se explica arriba.
 
 **Teléfonos no discables.** Cuando un encuestador devuelve un caso porque el número no se puede discar, el caso aparece en **Teléfonos no discables** con el número, quién lo reportó y su comentario. No es un intento y no entra en ninguna tasa. El caso vuelve a salir solo a las 4 horas, así que conviene resolverlo antes: con **Agregar teléfono** cargás el número correcto (el viejo queda en la muestra, pero el discado ya no lo elige) o con **Cerrar caso** le aplicás un estado extendido, con motivo. En los dos casos sale de la lista.
 
@@ -247,6 +312,16 @@ El tablero no es en vivo: cada vez que cambiás el estudio o el período lee lo 
 5. **Encuestadores asignados**: marcá quiénes trabajan en el estudio. Con muchos encuestadores, buscá por nombre o elegí **Asignación: asignados** para ver solo los tildados (cuenta lo que está tildado en pantalla, aunque todavía no guardaste).
 6. **Activar**. Un estudio sin cuestionario publicado no se puede activar. Al activarse, quedan fijas las versiones del diccionario y de las fórmulas con las que se va a reportar.
    Si el cuestionario usa `{guia.ciudad}` y ninguna guía del estudio carga esa propiedad, la activación lo avisa: el speech la mostraría vacía. No la bloquea, porque puede ser una guía que todavía no se cargó.
+
+**Pausar y cerrar.** **Pausar** y **Cerrar** piden confirmación, porque sacan del estudio a quien está trabajando en él: cada puesto ve «El estudio se pausó» (o «se cerró») y vuelve a la elección de estudio, y el discador deja de llamar en segundos. Quien está en una llamada la termina y la clasifica antes de salir; el aviso de arriba dice cuántos quedaron así. Pausar conserva las agendas personales («Que la retome yo»), que vuelven a valer si se reactiva el estudio; **cerrar las libera**: quedan como agendas generales. La lista de **Estudios** muestra por defecto los no cerrados; para ver los cerrados, elegí **Estado: todos** o **cerrado**.
+
+**Desactivar un usuario.** En **Usuarios → Editar**, destildá **Activo**. Antes de guardar, el sistema dice qué se va a cerrar, por ejemplo «Ana está en llamada en el estudio X y tiene 4 agendas personales para hoy que van a quedar libres para cualquier encuestador». Al confirmar, en un solo paso:
+
+- se le cierra la sesión: la llamada en curso se corta, el caso que tenía vuelve a la cola sin contar intento (como cuando la supervisión cierra un puesto) y el puesto dice «Tu usuario fue desactivado»;
+- sus agendas personales, de todos los estudios, quedan como agendas generales;
+- no puede volver a entrar.
+
+No se lo saca de sus estudios: en «Encuestadores asignados» aparece atenuado, con la marca «inactivo», y no se lo puede tildar en otro. Si se lo reactiva, vuelve a sus estudios; las agendas liberadas no vuelven. Sacar a un encuestador de un estudio también libera sus agendas personales de ese estudio. Reportes, tablero y grabaciones lo siguen mostrando: la historia no cambia. Quién lo desactivó o reactivó, y cuándo, queda registrado. La lista de **Usuarios** muestra por defecto solo los activos; para ver los demás, elegí **Estado: todos** o **inactivos**.
 
 ![Parámetros del estudio](img/parametros.jpg)
 
@@ -307,7 +382,7 @@ telefono;telefono2;identificador;estrato;area;nombre;segmento
 099123456;24001234;CLI-1001;Montevideo;2;Ana Pérez;Premium
 ```
 
-**El formato del teléfono** está arriba del formulario, antes de elegir el archivo, con ejemplos de lo que se acepta y lo que no. Después de quitar espacios, puntos, guiones, paréntesis, el prefijo del país (+598 o 00598) y el 0 inicial, el número tiene que tener **8 dígitos y empezar con 2, 4 o 9**: `099 123 456`, `+598 99 123 456` y `2400 1234` sirven; uno de 7 o 9 dígitos, o de otro país, no. Ese texto sale de la misma regla que aplica el sistema al discar.
+**El formato del teléfono** está arriba del formulario, antes de elegir el archivo, con ejemplos de lo que se acepta y lo que no. Después de quitar espacios, puntos, guiones, paréntesis, el prefijo del país (+598 o 00598) y el 0 inicial, el número tiene que ser de alguno de los **tipos que se cargan en la guía** (por defecto fijo y celular, 8 dígitos que empiezan con 2, 4 o 9, y los 0800 y 0900): `099 123 456`, `+598 99 123 456`, `2400 1234` y `0800 1234` sirven; uno de 9 dígitos, o de otro país, no. Un número corto (3 o 4 dígitos) no se carga en la guía (se disca a mano desde el puesto), y un número de la lista de **números que nunca se discan** (911) tampoco. El motivo de cada fila rechazada lo dice. Ese texto sale de la misma tabla de tipos que aplica el sistema al discar (**Administración → Telefonía**).
 
 La carga tiene tres pasos. Elegís el archivo y tocás **Siguiente: mapear columnas**.
 
@@ -366,6 +441,29 @@ Dónde se controla sale de la condición, y el formulario lo dice:
 Mientras armás una cuota que se controla antes de discar, la **vista previa** dice cuántos casos de la muestra cargada caen en ella. Si el objetivo es mayor, avisa «Cuota imposible con la muestra cargada» (se puede guardar igual, por ejemplo si falta cargar otra guía).
 
 La tabla de cuotas muestra cada condición en castellano, dónde se controla y el avance. Las cuotas que existían antes de este cambio se convirtieron solas a su condición: una por área pasó a «Área es alguna de…», una por propiedad a «Propiedad es alguna de…» (con las categorías del catálogo) y una por pregunta a «Pregunta contiene…».
+
+### Telefonía: tipos de número y números que nunca se discan
+
+**Administración → Telefonía** (solo administrador) tiene tres partes.
+
+**Tipos de número.** Cada tipo tiene un nombre, un **patrón** sobre el número ya normalizado (sin espacios, sin +598 y sin el 0 inicial), un ejemplo, dónde se usa y la **plantilla** de discado que recibe Asterisk. Vienen cargados cinco:
+
+| Tipo | Números | Guía | Discador automático | Plantilla |
+| --- | --- | --- | --- | --- |
+| Fijo | 8 dígitos que empiezan con 2 o 4 (2400 1234) | sí | sí | `PJSIP/+598{numero}@trunk` |
+| Celular | 8 dígitos que empiezan con 9 (099 123 456) | sí | sí | `PJSIP/+598{numero}@trunk` |
+| Gratuito | 0800 y 0805 más 4 dígitos | sí | no | `PJSIP/{numero}@trunk` |
+| Tarifado | 0900 a 0908 más 4 dígitos | sí | no | `PJSIP/{numero}@trunk` |
+| Corto | 3 o 4 dígitos (1930) | no | no | `PJSIP/{numero}@trunk` |
+
+- **Editar** cambia nombre, patrón, ejemplo, plantilla y los dos usos. El patrón se escribe con dígitos, clases (`[24]`, `[0-8]`) y repeticiones (`{7}`, `{3,4}`); el sistema no acepta un patrón que se solape con el de otro tipo ni un ejemplo que no lo cumpla, y lo dice.
+- La **plantilla** lleva `{numero}` una vez; el número llega sin el 0 inicial (en Uruguay, 0800 1234 se guarda como 8001234). Si el proveedor pide otro prefijo para algún tipo, se cambia acá, sin tocar código.
+- **Probar** disca un número de prueba con la plantilla que está en pantalla (guardada o no) y dice si la troncal atendió o la causa por la que no (por ejemplo «Unallocated number»). La prueba no es una llamada de ningún caso ni cuenta como intento, y no conecta el audio a tu puesto: solo verifica que la troncal acepta la cadena.
+- Un tipo nuevo empieza sin usar en la guía ni en el discador automático. No se puede borrar un tipo que tiene teléfonos cargados.
+
+**Números que nunca se discan.** Viene el 911. **Agregar** pide el número y el motivo (obligatorio); se compara ya normalizado, así que `0 911` y `911` son el mismo. Nadie puede discarlo: ni el puesto, ni el discador, ni la prueba de troncal. Cada intento queda registrado con quién y cuándo.
+
+**Historial.** Cada cambio en tipos o en la lista queda con quién, cuándo y cómo estaba antes y después.
 
 ### Tablero: Operativo y Resumen
 

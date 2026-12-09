@@ -37,3 +37,15 @@ test('el puesto bloquea «Clasificar» y «Empezar encuesta» sin llamada, nunca
     assert.match(cuerpo, /habilitarClasificar\(\)/, f);
   }
 });
+
+// C18: en power y predictivo, las reservas y las agendas llegan en preview.
+test('en power y predictivo el puesto pide las reservas al quedar libre y las disca él', async () => {
+  const { ESPERA_AUTO_MS, esAuto, puedeLlamar } = await import('../../web/js/estacion-reglas.js');
+  assert.deepEqual(['manual', 'preview', 'power', 'predictivo'].map(esAuto), [false, false, true, true]);
+  assert.equal(puedeLlamar('preview', false), true);
+  assert.equal(puedeLlamar('manual', false), true);
+  assert.equal(puedeLlamar('power', false), false, 'una llamada que entregó el discador ya está conectada');
+  assert.equal(puedeLlamar('power', true), true, 'una reserva que llegó en preview la disca el encuestador');
+  assert.equal(puedeLlamar('predictivo', true), true);
+  assert.ok(ESPERA_AUTO_MS <= 60000);
+});

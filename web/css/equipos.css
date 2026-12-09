@@ -256,6 +256,7 @@ tbody tr:hover td { background: #FAFAFA; }
 .pick:last-child { border-bottom: none; }
 .pick:hover { background: #faf7f5; }
 .pick input { width: 16px; height: 16px; accent-color: var(--orange); flex: 0 0 auto; }
+.pick-inactivo { opacity: 0.55; cursor: not-allowed; }
 .pick-avatar { width: 26px; height: 26px; border-radius: 50%; background: var(--orange); color: #fff; display: flex; align-items: center; justify-content: center; font-size: 0.72rem; font-weight: 700; flex: 0 0 auto; }
 .pick-name { font-size: 0.84rem; font-weight: 600; color: var(--dark); }
 .pick-email { font-size: 0.72rem; color: var(--gray); }
@@ -465,3 +466,22 @@ input.arm-texto { width: auto; flex: 1 1 160px; }
 mark { background: #ffe08a; color: inherit; padding: 0 1px; border-radius: 2px; }
 .arbol .item.preg.fuera { opacity: 0.55; }
 .arbol .preg-texto { display: block; font-size: 0.72rem; font-weight: 400; margin-top: 0.15rem; white-space: normal; }
+
+/* C18b: agendas y asignación */
+tr.fila-huerfana td { background: var(--amber-light); }
+.text-err { color: var(--red); }
+.agendas-hoy { font-size: 0.78rem; font-weight: 700; color: var(--blue); background: var(--blue-light); border-radius: 999px; padding: 0.2rem 0.7rem; }
+.nota-supervisor { background: var(--blue-light); border-left: 3px solid var(--blue); color: #23476E; padding: 0.55rem 0.8rem; border-radius: 4px; font-size: 0.85rem; margin-bottom: 0.8rem; }
+.text-ok { color: var(--green); }
+
+/* C20: desplegable de opciones múltiples (ninguna marcada = todas) */
+details.multi { position: relative; }
+details.multi > summary { list-style: none; cursor: pointer; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+  padding: 0.75rem 2.25rem 0.75rem 1rem; border: 1.5px solid var(--border); border-radius: 3px; background: var(--white);
+  font-size: 0.9rem; font-weight: 500; color: var(--dark2); position: relative; }
+details.multi > summary::after { content: '▾'; position: absolute; right: 1rem; top: 50%; transform: translateY(-50%); color: var(--gray); }
+details.multi > summary::-webkit-details-marker { display: none; }
+details.multi[open] > summary { border-color: var(--orange); }
+.multi-lista { position: absolute; z-index: 20; left: 0; right: 0; top: calc(100% + 4px); max-height: 260px; overflow: auto; background: var(--white);
+  border: 1px solid var(--border); border-radius: 4px; box-shadow: 0 6px 20px rgba(0, 0, 0, 0.12); padding: 0.5rem 0.75rem;
+  display: flex; flex-direction: column; gap: 0.4rem; }

@@ -150,13 +150,14 @@ def ejecutar_comando(puerto: PuertoReal, cmd: dict, traductor: Traductor | None 
     tipo = cmd["tipo"]
     if tipo == "originar":
         llamada = str(cmd["llamada_id"])
-        # Se disca el número que normalizó la base (C9): solo dígitos, sin 0 ni 598. El
-        # prefijo internacional lo pone la plantilla (INVOKE_TRUNK=PJSIP/+598{numero}@trunk).
-        # «numero» es el texto de la muestra y queda para mostrar: con espacios ni siquiera
-        # se arma el INVITE.
+        # Se disca el número que normalizó la base (C9): solo dígitos, sin 0 ni 598. La cadena
+        # la arma la base con la plantilla del tipo de número (C17: «cadena», que el disparador
+        # del comando copia del evento de la llamada). INVOKE_TRUNK queda solo para un comando
+        # encolado antes de la 0021. «numero» es el texto de la muestra y queda para mostrar:
+        # con espacios ni siquiera se arma el INVITE.
         if not d.get("numero_normalizado"):
             raise ValueError(f"comando sin numero_normalizado (numero={d.get('numero')!r}): no se disca texto crudo")
-        endpoint = cfg.trunk.format(numero=d["numero_normalizado"])
+        endpoint = d.get("cadena") or cfg.trunk.format(numero=d["numero_normalizado"])
         params = {"endpoint": endpoint, "channelId": llamada, "timeout": d.get("timeout", 30)}
         if cfg.caller_id:
             params["callerId"] = cfg.caller_id
@@ -172,6 +173,20 @@ def ejecutar_comando(puerto: PuertoReal, cmd: dict, traductor: Traductor | None 
         if traductor is not None:
             traductor.registrar_originada(llamada)
         return "originada"
+    if tipo == "probar":
+        # C17, R17.6: prueba de discado de administración. No es una llamada de un caso ni un
+        # intento: un canal «prueba-…» hacia la cadena del tipo, que el traductor cuelga apenas
+        # atienden y cuyo fin (con la causa) queda como prueba_discado_resultado.
+        if not d.get("cadena") or not d.get("prueba"):
+            raise ValueError("prueba de discado sin cadena o sin identificador")
+        canal = f"prueba-{d['prueba']}"
+        params = {"endpoint": d["cadena"], "channelId": canal, "timeout": d.get("timeout", 30),
+                  "app": cfg.ari_app, "appArgs": f"prueba,{d['prueba']}"}
+        if cfg.caller_id:
+            params["callerId"] = cfg.caller_id
+        r = puerto.http.post("/channels", params=params)
+        r.raise_for_status()
+        return f"originada hacia {d['cadena']}"
     if tipo == "colgar":
         puerto.colgar(d.get("canal") or str(cmd["llamada_id"]))
         return "colgada"

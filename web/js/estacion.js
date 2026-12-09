@@ -7,19 +7,22 @@
  * El modo de discado del estudio decide quién inicia la llamada:
  *   manual   el encuestador marca con el teclado (panel visible)
  *   preview  pide el caso y el sistema disca
- *   power / predictivo   el caso llega por la sala cuando alguien atiende
+ *   power / predictivo   el caso llega por la sala cuando alguien atiende; las reservas y
+ *                        las agendas, en preview (el puesto las pide al quedar libre)
  */
 import { $, $$, api, conectarSala, crearFiltro, duracion, esc, exigir, fechaHora, hora, modal, salir, toast } from './comun.js';
 import { Motor, COMPLETA, FUERA_DE_CUOTA } from './motor.js';
 import { vigilar } from './calidad.js';
-import { NO_ATENDIO, NO_DISCABLE, SIN_LLAMADA, cuerpoSalteo, puedeClasificar, textoCierre, tipoDeCierre } from './estacion-reglas.js';
+import { DESACTIVADO, ESPERA_AUTO_MS, NO_ATENDIO, NO_DISCABLE, SIN_LLAMADA, avisoCierre, cuerpoSalteo, esAuto, puedeClasificar, puedeLlamar,
+  textoCierre, tipoDeCierre } from './estacion-reglas.js';
+import { textoAgendasHoy } from './agendas-reglas.js';
 
 /** @type {any} */
 const S = {
   yo: null, sesion: null, modo: 'preview', catalogo: null, motor: null, cuestionario: null,
   caso: null, llamada: null, llamadaDesde: 0, conectada: false, estado: 'desconectado',
   respuestas: {}, historial: [], pantalla: null, pantallaDesde: 0, telefono: null, sala: null,
-  mudo: false, ultimoCaso: null, fin: null,
+  mudo: false, ultimoCaso: null, fin: null, enPreview: false, esperaAuto: 0, pidiendo: false, relojAgendas: 0,
 };
 
 const main = () => $('#main');
@@ -127,6 +130,23 @@ async function abrirTurno(estudioId, prueba) {
   conectarAudio();
   const actual = await api('GET', '/api/estacion/caso');
   if (actual.caso) await mostrarCaso(actual.caso);
+  clearInterval(S.esperaAuto);
+  if (esAuto(S.modo)) S.esperaAuto = setInterval(() => { pedirEnAuto().catch(() => { /* se reintenta */ }); }, ESPERA_AUTO_MS);
+  // R18.7: «Tus agendas de hoy», al entrar, después de cada caso y cada minuto.
+  clearInterval(S.relojAgendas);
+  S.relojAgendas = setInterval(contarAgendas, 60_000);
+  contarAgendas();
+}
+
+/** R18.7: cuántas reservas tiene hoy y a qué hora empieza la próxima ventana. */
+async function contarAgendas() {
+  const caja = $('#tb-agendas');
+  if (!caja || !S.sesion) return;
+  try {
+    const t = textoAgendasHoy(await api('GET', '/api/estacion/agendas-hoy'));
+    caja.textContent = t;
+    caja.classList.toggle('hidden', !t);
+  } catch { /* el próximo minuto */ }
 }
 
 async function conectarAudio() {
@@ -176,6 +196,9 @@ async function terminarTurno() {
 /** Deja el puesto sin sesión: sin sala, sin audio, sin caso. */
 async function soltarPuesto() {
   S.sesion = null;
+  clearInterval(S.esperaAuto);
+  clearInterval(S.relojAgendas);
+  $('#tb-agendas')?.classList.add('hidden');
   S.sala?.cerrar();
   S.sala = null;
   const tel = S.telefono;
@@ -196,8 +219,13 @@ async function sesionCerrada(datos) {
   const tipo = tipoDeCierre(datos?.motivo);
   if (tipo === 'propio' || !S.sesion) return;
   await soltarPuesto();
+  if (tipo === 'desactivado') {
+    // C19: la API ya no le contesta a un usuario desactivado; no hay estudio que elegir.
+    main().innerHTML = `<div class="ficha-wrap" style="max-width:720px"><div class="alert alert-warn" id="aviso-desactivado">${esc(DESACTIVADO)}</div></div>`;
+    return;
+  }
   if (tipo === 'otra') toast('Abriste el puesto en otra pestaña o dispositivo: esta dejó de trabajar.', 'err');
-  else if (datos.motivo === 'supervisor') toast('La supervisión cerró tu sesión.', 'err');
+  else if (avisoCierre(datos.motivo)) toast(avisoCierre(datos.motivo), 'err');
   await elegirEstudio(); // con el motivo y la hora arriba
 }
 
@@ -328,11 +356,13 @@ async function cambiarEstado(estado) {
     pintarEstado();
     pintarEspera();
     if (estado === 'disponible' && S.modo === 'preview') await pedirCaso();
+    if (estado === 'disponible' && esAuto(S.modo)) await pedirEnAuto();
   } catch (e) { toast(/** @type {any} */ (e).message, 'err'); }
 }
 
 async function pedirCaso() {
   const r = await api('POST', '/api/estacion/siguiente');
+  if (r.sesion_cerrada) { await sesionCerrada(r.sesion_cerrada); return; }
   if (!r.caso) { toast('No hay casos disponibles en este momento.', ''); return; }
   await mostrarCaso(r.caso);
 }
@@ -341,13 +371,32 @@ async function siguienteOEsperar() {
   S.caso = null; S.llamada = null; S.conectada = false; S.respuestas = {}; S.historial = []; S.fin = null;
   pintarFicha();
   pintarLlamada();
+  contarAgendas();
   if (S.estado === 'disponible' && S.modo === 'preview') return pedirCaso().catch(() => pintarEspera());
   pintarEspera();
+  if (S.estado === 'disponible' && esAuto(S.modo)) await pedirEnAuto().catch(() => { /* se reintenta */ });
+}
+
+/**
+ * Power y predictivo (C18): ¿hay una reserva, una agenda o una abandonada previa para mí? Llega en
+ * preview. Sin aviso si no hay nada: el puesto sigue esperando que el discador le pase una llamada.
+ */
+async function pedirEnAuto() {
+  if (!S.sesion || S.caso || S.pidiendo || S.estado !== 'disponible' || !esAuto(S.modo)) return;
+  S.pidiendo = true;
+  try {
+    const r = await api('POST', '/api/estacion/siguiente');
+    if (r.sesion_cerrada) { await sesionCerrada(r.sesion_cerrada); return; }
+    if (r.caso && !S.caso) await mostrarCaso(r.caso);
+  } finally {
+    S.pidiendo = false;
+  }
 }
 
 /** @param {any} caso @param {boolean} [conectada] */
 async function mostrarCaso(caso, conectada = false) {
   S.caso = caso;
+  S.enPreview = !conectada;
   S.ultimoCaso = caso.id;
   S.fin = null;
   S.respuestas = await api('GET', `/api/estacion/casos/${caso.id}/respuestas`);
@@ -355,6 +404,7 @@ async function mostrarCaso(caso, conectada = false) {
   S.historial = [];
   pintarFicha();
   pintarLlamada();
+  contarAgendas();
   if (conectada) iniciarEntrevista();
   else pintarPrevia();
 }
@@ -364,7 +414,9 @@ function pintarFicha() {
   if (!c) { $('#ficha').innerHTML = '<div class="muted small">Sin caso en pantalla.</div>'; $('#historial').innerHTML = '—'; $('#ficha-origen').innerHTML = ''; return; }
   const props = Object.entries(c.propiedades || {});
   $('#ficha-origen').innerHTML = c.origen !== 'marco' ? `<span class="badge badge-warn">${esc(c.origen)}</span>` : '';
-  $('#ficha').innerHTML = `<dl>${c.identificador ? `<dt>Id</dt><dd>${esc(c.identificador)}</dd>` : ''}
+  // R18.4: la nota que dejó el supervisor al asignarlo.
+  const nota = c.nota_supervisor;
+  $('#ficha').innerHTML = `${nota ? `<div class="nota-supervisor" id="nota-supervisor"><b>Nota de ${esc(nota.autor)}:</b> ${esc(nota.nota || 'te asignó este caso.')}</div>` : ''}<dl>${c.identificador ? `<dt>Id</dt><dd>${esc(c.identificador)}</dd>` : ''}
       ${(c.propiedades_guia || []).map((/** @type {any} */ p) => `<dt>${esc(p.etiqueta)}</dt><dd>${esc(p.valor)}</dd>`).join('')}
       ${props.map(([k, v]) => `<dt>${esc(k)}</dt><dd>${esc(v)}</dd>`).join('')}
       ${c.estrato ? `<dt>Estrato</dt><dd>${esc(c.estrato)}</dd>` : ''}
@@ -372,7 +424,7 @@ function pintarFicha() {
       ${c.agenda_desde ? `<dt>Agenda</dt><dd>${fechaHora(c.agenda_desde)} – ${fechaHora(c.agenda_hasta)}</dd>` : ''}</dl>
     <div class="tel-list mt">${c.telefonos.map((/** @type {any} */ t) => `<div class="tel"><span class="num">${esc(t.numero)}</span>
       ${t.bloqueado ? '<span class="badge badge-err">No llamar</span>'
-        : S.modo === 'power' || S.modo === 'predictivo' ? '' : `<button class="btn btn-green btn-sm" data-tel="${t.id}" ${S.llamada ? 'disabled' : ''}>Llamar</button>`}</div>`).join('')}</div>`;
+        : !puedeLlamar(S.modo, S.enPreview) ? '' : `<button class="btn btn-green btn-sm" data-tel="${t.id}" ${S.llamada ? 'disabled' : ''}>Llamar</button>`}</div>`).join('')}</div>`;
   $$('[data-tel]').forEach((b) => { b.onclick = () => llamar(Number(b.dataset.tel)); });
   $('#historial').innerHTML = c.historial?.length
     ? `<ul>${c.historial.map((/** @type {any} */ h) => `<li><b>${fechaHora(h.originada_en)}</b> · ${esc(h.disp_tel_etiqueta || 'en curso')}
@@ -415,8 +467,9 @@ async function devolverALaCola() {
   });
   if (!r) return;
   try {
-    await api('POST', `/api/estacion/casos/${S.caso.id}/saltar`, r);
+    const res = await api('POST', `/api/estacion/casos/${S.caso.id}/saltar`, r);
     if (r.motivo === NO_DISCABLE) toast('Caso devuelto: queda para que la coordinación corrija el teléfono.', 'ok');
+    if (res?.sesion_cerrada) { await sesionCerrada(res.sesion_cerrada); return; }
     await siguienteOEsperar();
   } catch (e) { toast(/** @type {any} */ (e).message, 'err'); }
 }
@@ -472,11 +525,14 @@ function dtmf(d) { api('POST', '/api/estacion/llamada/dtmf', { digitos: d }).cat
  */
 async function marcarManual(numero, administrativa = false) {
   numero = (numero || '').trim();
-  if (numero.replace(/\D/g, '').length < 6) return toast('Marcá un número completo.', 'err');
+  // Qué se puede discar lo decide la base (C17: también cortos como el 1930); acá solo que haya algo.
+  if (!/\d/.test(numero)) return toast('Marcá un número.', 'err');
   try {
     if (administrativa) return await llamarAdministrativa(numero);
     const c = await api('POST', '/api/estacion/numero/clasificar', { numero, caso_actual: S.caso?.id ?? null });
-    if (c.situacion === 'no_discable') return toast('Ese número no se puede discar: un número uruguayo queda en ocho dígitos que empiezan con 2, 4 o 9.', 'err');
+    // C17, R17.4: la base ya registró el intento, con quién.
+    if (c.situacion === 'prohibido') return toast('Este número no se puede discar.', 'err');
+    if (c.situacion === 'no_discable') return toast(`Ese número no se puede discar: ${c.numero_normalizado || 'sin dígitos'} no es fijo, celular, 0800, 0900 ni un número corto de 3 o 4 dígitos.`, 'err');
     if (c.situacion === 'lista_negra') return toast('Ese número pidió no ser llamado nunca más.', 'err');
     if (c.situacion === 'en_caso_actual') {
       const t = S.caso.telefonos.find((/** @type {any} */ x) => x.numero.replace(/\D/g, '').endsWith(numero.replace(/\D/g, '').replace(/^0+/, '')));
@@ -757,9 +813,11 @@ async function clasificar() {
 async function finalizar(datos) {
   try {
     if (S.pausaAlTerminar) { datos.siguiente_estado = 'pausa'; S.pausaAlTerminar = false; }
-    await api('POST', '/api/estacion/finalizar', { caso_id: S.caso.id, llamada_id: S.llamada, ...datos });
+    const res = await api('POST', '/api/estacion/finalizar', { caso_id: S.caso.id, llamada_id: S.llamada, ...datos });
     if (S.llamada && !datos.mantenerLlamada) await api('POST', '/api/estacion/llamada/colgar', {}).catch(() => { /* ya colgada */ });
     toast('Intento clasificado.', 'ok');
+    // C19: el estudio se pausó o se cerró mientras estaba en llamada: recién ahora sale.
+    if (res?.sesion_cerrada) { await sesionCerrada(res.sesion_cerrada); return; }
     S.estado = datos.siguiente_estado || 'disponible';
     pintarEstado();
     await siguienteOEsperar();

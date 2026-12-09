@@ -208,7 +208,7 @@ def test_la_revision_antes_de_confirmar(cur, esc):
     # El teléfono de nueve dígitos aparece con su línea antes de confirmar.
     assert rev["telefonos_no_discables"]["total"] == 1
     assert rev["telefonos_no_discables"]["ejemplos"][0] == {
-        "linea": 5, "numero": "0991234040", "motivo": "queda en 9 dígitos (991234040); un número uruguayo tiene 8"}
+        "linea": 5, "numero": "0991234040", "motivo": "queda en 9 dígitos (991234040); un número de la guía tiene 7 o 8"}
     assert rev["lineas_que_no_entran"]["ejemplos"] == [{"linea": 5, "motivo": "ningún teléfono discable"}]
     # NS/NC no está en el catálogo: cantidad de filas y líneas.
     assert rev["categoricas_sin_mapear"] == [{"columna": "Departamento", "propiedad": "departamento", "etiqueta": "Departamento",
@@ -273,8 +273,11 @@ def test_el_mapeo_se_valida(cur, esc):
 
 def test_la_regla_del_telefono_sale_de_la_base(cur):
     r = muestra.regla_telefono(cur)
-    assert r["largos"] == [8] and r["primeros"] == ["2", "4", "9"]
-    assert "8 dígitos y empezar con 2, 4 o 9" in r["texto"]
+    # C17, R17.7: la regla son los tipos que se cargan en la guía, en palabras sacadas de la tabla.
+    assert r["largos"] == [7, 8] and [t["clave"] for t in r["tipos"]] == ["fijo", "celular", "gratuito", "tarifado"]
+    assert "Fijo: 8 dígitos que empiezan con 2 o 4 (ej. 2400 1234)" in r["texto"]
+    assert "Tarifado (0900 a 0908): 7 dígitos que empiezan con 900 a 908 (ej. 0900 1234)" in r["texto"]
+    assert "Corto (3 o 4 dígitos) no se carga en la guía" in r["texto"]
     assert {"099 123 456", "+598 99 123 456", "0059899123456", "2400 1234"} <= {x["numero"] for x in r["acepta"]}
     assert all(not x["discable"] for x in r["rechaza"]) and len(r["rechaza"]) >= 3
 

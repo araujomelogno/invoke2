@@ -11,8 +11,8 @@ from . import db
 from .auth import autenticar
 from .config import config
 from .enrutador import Enrutador, ErrorHttp, Peticion, Respuesta
-from .servicios import (cuestionarios, cuotas, estacion, estudios, exportacion, grabaciones, muestra, propiedades,
-                        reportes, sesiones, supervision, tablero, tablero_excel, usuarios)
+from .servicios import (agendas, cuestionarios, cuotas, descargas, estacion, estudios, exportacion, grabaciones, muestra, propiedades,
+                        reportes, sesiones, supervision, tablero, tablero_excel, telefonia, usuarios)
 
 log = logging.getLogger("invoke.api")
 
@@ -55,7 +55,13 @@ def usuarios_requisitos(p):
 @app.ruta("POST", "/api/usuarios", *ADMIN)
 def usuarios_guardar(p):
     with db.transaccion() as cur:
-        return usuarios.guardar(cur, p.json())
+        return usuarios.guardar(cur, p.json(), p.usuario.uid)
+
+
+@app.ruta("GET", "/api/usuarios/{uid}/consecuencias", *ADMIN)
+def usuarios_consecuencias(p):
+    with db.transaccion() as cur:
+        return usuarios.consecuencias(cur, p.params["uid"])
 
 
 @app.ruta("GET", "/api/estudios", *GESTION)
@@ -85,7 +91,7 @@ def estudios_actualizar(p):
 @app.ruta("PUT", "/api/estudios/{id}/encuestadores", *ADMIN)
 def estudios_encuestadores(p):
     with db.transaccion() as cur:
-        estudios.asignar_encuestadores(cur, p.entero("id"), p.json().get("uids", []))
+        estudios.asignar_encuestadores(cur, p.entero("id"), p.json().get("uids", []), p.usuario.uid)
         return estudios.obtener(cur, p.entero("id"))
 
 
@@ -167,6 +173,56 @@ def categorias_actualizar(p):
 def categorias_borrar(p):
     with db.transaccion() as cur:
         return propiedades.borrar_categoria(cur, p.usuario, p.entero("id"))
+
+
+# ── tipos de número y números que nunca se discan (C17): solo el administrador ──
+
+@app.ruta("GET", "/api/telefonia", *ADMIN)
+def telefonia_listar(p):
+    with db.transaccion() as cur:
+        return telefonia.listar(cur)
+
+
+@app.ruta("POST", "/api/telefonia/tipos", *ADMIN)
+def telefonia_tipo_crear(p):
+    with db.transaccion() as cur:
+        return telefonia.crear_tipo(cur, p.usuario, p.json())
+
+
+@app.ruta("PATCH", "/api/telefonia/tipos/{clave}", *ADMIN)
+def telefonia_tipo_actualizar(p):
+    with db.transaccion() as cur:
+        return telefonia.actualizar_tipo(cur, p.usuario, p.params["clave"], p.json())
+
+
+@app.ruta("DELETE", "/api/telefonia/tipos/{clave}", *ADMIN)
+def telefonia_tipo_borrar(p):
+    with db.transaccion() as cur:
+        telefonia.borrar_tipo(cur, p.usuario, p.params["clave"])
+
+
+@app.ruta("POST", "/api/telefonia/prohibidos", *ADMIN)
+def telefonia_prohibido_agregar(p):
+    with db.transaccion() as cur:
+        return telefonia.agregar_prohibido(cur, p.usuario, p.json())
+
+
+@app.ruta("DELETE", "/api/telefonia/prohibidos/{numero}", *ADMIN)
+def telefonia_prohibido_quitar(p):
+    with db.transaccion() as cur:
+        telefonia.quitar_prohibido(cur, p.usuario, p.params["numero"])
+
+
+@app.ruta("POST", "/api/telefonia/probar", *ADMIN)
+def telefonia_probar(p):
+    with db.transaccion() as cur:
+        return telefonia.probar(cur, p.usuario, p.json())
+
+
+@app.ruta("GET", "/api/telefonia/probar/{prueba}", *ADMIN)
+def telefonia_prueba(p):
+    with db.transaccion() as cur:
+        return telefonia.resultado_prueba(cur, p.params["prueba"])
 
 
 @app.ruta("PATCH", "/api/guias/{id}", *ADMIN)
@@ -435,6 +491,91 @@ def sup_fuera(p):
         return supervision.fuera_de_marco_por_encuestador(cur, p.entero("id"))
 
 
+# C18b: asignar casos y administrar las agendas desde la sala.
+@app.ruta("GET", "/api/supervision/estudios/{id}/casos", *SUPERV)
+def sup_buscar_casos(p):
+    with db.transaccion() as cur:
+        return agendas.buscar(cur, p.entero("id"), p.query.get("q", ""))
+
+
+@app.ruta("GET", "/api/supervision/estudios/{id}/encuestadores", *SUPERV)
+def sup_encuestadores(p):
+    with db.transaccion() as cur:
+        return agendas.encuestadores(cur, p.entero("id"))
+
+
+@app.ruta("GET", "/api/supervision/estudios/{id}/agendas", *SUPERV)
+def sup_agendas(p):
+    with db.transaccion() as cur:
+        return agendas.listado(cur, p.entero("id"))
+
+
+@app.ruta("POST", "/api/supervision/estudios/{id}/asignar", *SUPERV)
+def sup_asignar(p):
+    d = p.json()
+    with db.transaccion() as cur:
+        return agendas.asignar(cur, p.usuario, p.entero("id"), list(d.get("casos") or []), str(d.get("uid") or ""),
+                               str(d.get("nota") or ""))
+
+
+@app.ruta("POST", "/api/supervision/estudios/{id}/liberar", *SUPERV)
+def sup_liberar(p):
+    d = p.json()
+    with db.transaccion() as cur:
+        return agendas.liberar(cur, p.usuario, p.entero("id"), list(d.get("casos") or []))
+
+
+# C20: descarga de grabaciones. El pedido se arma afuera (services/descargas, Cloud Run Job).
+@app.ruta("GET", "/api/supervision/estudios/{id}/descargas/opciones", *SUPERV)
+def sup_descargas_opciones(p):
+    with db.transaccion() as cur:
+        caso = p.query.get("caso")
+        if caso is not None and not caso.isdigit():
+            raise ErrorHttp(400, "caso inválido")
+        return descargas.opciones(cur, p.entero("id"), int(caso) if caso else None)
+
+
+@app.ruta("POST", "/api/supervision/estudios/{id}/descargas/resumen", *SUPERV)
+def sup_descargas_resumen(p):
+    with db.transaccion() as cur:
+        return descargas.resumen(cur, p.entero("id"), p.json() or {})
+
+
+@app.ruta("POST", "/api/supervision/estudios/{id}/descargas", *SUPERV)
+def sup_descargas_pedir(p):
+    with db.transaccion() as cur:
+        r = descargas.pedir(cur, p.usuario, p.entero("id"), p.json() or {})
+    descargas.lanzar_trabajo()          # después del commit: el trabajo tiene que ver el pedido
+    return r
+
+
+@app.ruta("GET", "/api/supervision/descargas", *SUPERV)
+def sup_descargas_mias(p):
+    with db.transaccion() as cur:
+        filas = descargas.mias(cur, p.usuario)
+    if descargas.hay_trabado(filas):
+        descargas.lanzar_trabajo()
+    return filas
+
+
+@app.ruta("POST", "/api/supervision/descargas/{did}/reintentar", *SUPERV)
+def sup_descargas_reintentar(p):
+    with db.transaccion() as cur:
+        r = descargas.reintentar(cur, p.usuario, p.entero("did"))
+    descargas.lanzar_trabajo()
+    return r
+
+
+@app.ruta("GET", "/api/supervision/descargas/{did}/enlace", *SUPERV)
+def sup_descargas_enlace(p):
+    try:
+        parte = int(p.query.get("parte") or 1)
+    except ValueError:
+        raise ErrorHttp(400, "parte inválida") from None
+    with db.transaccion() as cur:
+        return descargas.enlace(cur, p.usuario, p.entero("did"), parte)
+
+
 # ───────────────────────────── puesto del encuestador ─────────────────────────────
 
 @app.ruta("GET", "/api/estacion/estudios", *ENC)
@@ -471,7 +612,16 @@ def est_estado(p):
 @app.ruta("POST", "/api/estacion/siguiente", *ENC)
 def est_siguiente(p):
     with db.transaccion() as cur:
+        cierre = estacion.cerrar_si_no_activo(cur, p.usuario)
+        if cierre:
+            return {"caso": None, "sesion_cerrada": cierre}
         return {"caso": estacion.siguiente_caso(cur, p.usuario)}
+
+
+@app.ruta("GET", "/api/estacion/agendas-hoy", *ENC)
+def est_agendas_hoy(p):
+    with db.transaccion() as cur:
+        return agendas.mis_agendas_hoy(cur, p.usuario)
 
 
 @app.ruta("GET", "/api/estacion/caso", *ENC)
@@ -492,6 +642,7 @@ def est_saltar(p):
     with db.transaccion() as cur:
         d = p.json()
         estacion.saltar_caso(cur, p.usuario, p.entero("id"), d.get("motivo", ""), d.get("detalle", ""))
+        return {"sesion_cerrada": estacion.cerrar_si_no_activo(cur, p.usuario)}
 
 
 @app.ruta("POST", "/api/estacion/numero/clasificar", *ENC)
@@ -501,16 +652,26 @@ def est_clasificar(p):
         return estacion.clasificar_numero(cur, p.usuario, d["numero"], d.get("caso_actual"))
 
 
+def _sin_prohibidos(p, hacer):
+    """Lo que puede terminar en un discado: si el número está en la lista de los que nunca se
+    discan, no queda nada de lo que se iba a hacer, pero sí el intento y quién (C17, R17.4)."""
+    try:
+        with db.transaccion() as cur:
+            return hacer(cur)
+    except estacion.DiscadoProhibido as e:
+        with db.transaccion() as cur:
+            estacion.registrar_prohibido(cur, p.usuario, e.numero, e.normalizado)
+        raise
+
+
 @app.ruta("POST", "/api/estacion/numero/resolver", *ENC)
 def est_resolver(p):
-    with db.transaccion() as cur:
-        return estacion.resolver_numero(cur, p.usuario, p.json())
+    return _sin_prohibidos(p, lambda cur: estacion.resolver_numero(cur, p.usuario, p.json()))
 
 
 @app.ruta("POST", "/api/estacion/llamar", *ENC)
 def est_llamar(p):
-    with db.transaccion() as cur:
-        return estacion.llamar(cur, p.usuario, p.json())
+    return _sin_prohibidos(p, lambda cur: estacion.llamar(cur, p.usuario, p.json()))
 
 
 @app.ruta("POST", "/api/estacion/llamada/{accion}", *ENC)
@@ -542,7 +703,8 @@ def est_cuotas(p):
 @app.ruta("POST", "/api/estacion/finalizar", *ENC)
 def est_finalizar(p):
     with db.transaccion() as cur:
-        return estacion.finalizar(cur, p.usuario, p.json())
+        r = estacion.finalizar(cur, p.usuario, p.json())
+        return {**r, "sesion_cerrada": estacion.cerrar_si_no_activo(cur, p.usuario)}
 
 
 @app.ruta("POST", "/api/estacion/calidad", *ENC)

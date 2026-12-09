@@ -2,8 +2,8 @@
 /**
  * Administración: estudios (modo de discado y sus parámetros, reintentos,
  * franjas, fuera de marco), muestra (carga de guía con mapeo de columnas),
- * cuotas, encuestadores, reportes del piloto, exportación, usuarios y el
- * catálogo de propiedades de guía.
+ * cuotas, encuestadores, reportes del piloto, exportación, usuarios, el
+ * catálogo de propiedades de guía y la telefonía (tipos de número, C17).
  */
 import { $, $$, api, barraLateral, crearFiltro, descargar, encabezado, esc, exigir, fechaHora, modal, salir, toast } from './comun.js';
 import { CLAVE_VALIDA, claveSugerida, destinoDe, hayProblemas, mapeoInicial, opcionDe, valoresPropuestos } from './guia-mapeo.js';
@@ -27,12 +27,12 @@ function pintar() {
       { id: 'exportar', icono: '⬇️', texto: 'Exportar' },
     ] : []),
     { id: 'propiedades', icono: '🏷️', texto: 'Propiedades de guía', seccion: 'Casa' },
-    ...(ADMIN ? [{ id: 'usuarios', icono: '👥', texto: 'Usuarios' }] : []),
+    ...(ADMIN ? [{ id: 'usuarios', icono: '👥', texto: 'Usuarios' }, { id: 'telefonia', icono: '☎️', texto: 'Telefonía' }] : []),
   ];
   $('#app').innerHTML = barraLateral(S.yo, items, S.vista) + '<main class="main" id="main"></main>';
   $$('[data-nav]').forEach((b) => { b.onclick = () => { S.vista = b.dataset.nav; pintar(); }; });
   $('#salir').onclick = salir;
-  const f = /** @type {Record<string, () => Promise<void>>} */ ({ estudios, parametros, muestra, cuotas, reportes, exportar, usuarios, propiedades })[S.vista];
+  const f = /** @type {Record<string, () => Promise<void>>} */ ({ estudios, parametros, muestra, cuotas, reportes, exportar, usuarios, propiedades, telefonia })[S.vista];
   f().catch((e) => { $('#main').innerHTML += `<div class="alert alert-error">${esc(e.message)}</div>`; });
 }
 
@@ -49,7 +49,9 @@ const badgeEstado = (estado) => `<span class="est est-${{ activo: 'completa', bo
 async function estudios() {
   const lista = await api('GET', '/api/estudios');
   const f = crearFiltro({ id: 'admin-estudios', placeholder: 'Buscar por código, nombre o cliente', buscarEn: (e) => [e.codigo, e.nombre, e.cliente],
-    desplegables: [{ clave: 'estado', etiqueta: 'Estado', valor: (e) => e.estado, opciones: ESTADOS_ESTUDIO },
+    // C19: por defecto, los no cerrados; «Estado: todos» o «cerrado» muestran el resto.
+    desplegables: [{ clave: 'estado', etiqueta: 'Estado', valor: (e) => (e.estado === 'cerrado' ? ['cerrado'] : [e.estado, 'abiertos']),
+      opciones: [['abiertos', 'no cerrados'], ...ESTADOS_ESTUDIO], inicial: 'abiertos' },
       { clave: 'modo', etiqueta: 'Modo', valor: (e) => e.modo_discado, opciones: MODOS }],
     alCambiar: () => filas() });
   $('#main').innerHTML = encabezado('Estudios', '', 'Elegí un estudio para configurarlo, cargar muestra o ver sus reportes.') +
@@ -103,7 +105,8 @@ async function parametros() {
   const e = S.estudio = await api('GET', `/api/estudios/${S.estudio.id}`);
   const usuarios = ADMIN ? await api('GET', '/api/usuarios') : [];
   const asignados = new Set(e.encuestadores.map((/** @type {any} */ u) => u.uid));
-  const encuestadores = usuarios.filter((/** @type {any} */ u) => u.roles.includes('encuestador'));
+  // C19: un encuestador desactivado no se puede elegir; si ya estaba asignado se ve atenuado.
+  const encuestadores = usuarios.filter((/** @type {any} */ u) => u.roles.includes('encuestador') && (u.activo || asignados.has(u.uid)));
   // Lo asignado es lo tildado ahora, no lo guardado: el filtro mira la casilla.
   const tildado = (/** @type {any} */ u) => !!$(`[data-uid="${CSS.escape(u.uid)}"]`)?.checked;
   const fEnc = crearFiltro({ id: 'admin-encuestadores', placeholder: 'Buscar encuestador', buscarEn: (u) => [u.nombre, u.email],
@@ -149,14 +152,17 @@ async function parametros() {
     </div>
     ${ADMIN ? `<div class="card mt"><div class="card-header"><span class="card-header-title">Encuestadores asignados</span></div><div class="card-body">
       ${encuestadores.length ? fEnc.barra() : ''}<div id="enc-vacio"></div>
-      <div class="pick-list">${encuestadores.map((/** @type {any} */ u) => `<label class="pick" data-pick="${esc(u.uid)}">
-        <input type="checkbox" data-uid="${esc(u.uid)}" ${asignados.has(u.uid) ? 'checked' : ''} /><div class="pick-avatar">${esc(u.nombre[0])}</div>
-        <div><div class="pick-name">${esc(u.nombre)}</div><div class="pick-email">${esc(u.email)}</div></div></label>`).join('') || '<div class="empty-state">No hay encuestadores dados de alta.</div>'}</div>
+      <div class="pick-list">${encuestadores.map((/** @type {any} */ u) => `<label class="pick${u.activo ? '' : ' pick-inactivo'}" data-pick="${esc(u.uid)}"${u.activo ? '' : ' title="Usuario desactivado: no se puede asignar. Si ya estaba asignado, sigue asignado para cuando lo reactiven."'}>
+        <input type="checkbox" data-uid="${esc(u.uid)}" ${asignados.has(u.uid) ? 'checked' : ''} ${u.activo ? '' : 'disabled'} /><div class="pick-avatar">${esc(u.nombre[0])}</div>
+        <div><div class="pick-name">${esc(u.nombre)}${u.activo ? '' : ' <span class="badge badge-off">inactivo</span>'}</div><div class="pick-email">${esc(u.email)}</div></div></label>`).join('') || '<div class="empty-state">No hay encuestadores dados de alta.</div>'}</div>
       <button class="btn btn-outline btn-sm mt" id="guardar-enc">Guardar asignación</button></div></div>` : ''}`;
   if (ADMIN) {
     $('#ph-acciones').innerHTML = `${e.estado !== 'activo' ? '<button class="btn btn-green" data-estado="activo">Activar</button>' : '<button class="btn btn-outline" data-estado="pausado">Pausar</button>'}
       ${e.estado !== 'cerrado' ? '<button class="btn btn-outline btn-del" data-estado="cerrado">Cerrar</button>' : ''}<button class="btn btn-orange" id="guardar">Guardar</button>`;
-    $$('[data-estado]').forEach((b) => { b.onclick = () => guardarParametros({ estado: b.dataset.estado }); });
+    $$('[data-estado]').forEach((b) => { b.onclick = async () => {
+      if (b.dataset.estado !== 'activo' && e.estado === 'activo' && !(await confirmarPausa(b.dataset.estado))) return;
+      guardarParametros({ estado: b.dataset.estado });
+    }; });
     $('#guardar').onclick = () => guardarParametros(leerParametros());
     $('#franja-mas').onclick = () => $('#franjas').insertAdjacentHTML('beforeend', filaFranja({ nombre: '', desde: '', hasta: '' }));
     // El filtro que quedó de antes se aplica al abrir; al tildar no se vuelve a filtrar, para que
@@ -192,11 +198,25 @@ function leerParametros() {
 }
 
 /** @param {any} d */
+/** C19, R19.3: pausar o cerrar saca del estudio a quien está trabajando en él. @param {string} estado */
+function confirmarPausa(estado) {
+  const cerrar = estado === 'cerrado';
+  return modal({ titulo: cerrar ? 'Cerrar el estudio' : 'Pausar el estudio', cuerpo: `<p>Los encuestadores que están trabajando en él vuelven a la elección de estudio, con el aviso «El estudio se ${cerrar ? 'cerró' : 'pausó'}», y el discador deja de llamar en segundos. Quien está en una llamada la termina y la clasifica antes de salir.</p>
+    ${cerrar ? '<p>Las agendas personales del estudio quedan libres.</p>' : '<p>Las agendas personales se conservan: vuelven a valer si se lo reactiva.</p>'}`,
+  pie: `<button class="btn btn-ghost" data-no>Cancelar</button><button class="btn btn-orange${cerrar ? ' btn-del' : ''}" data-si>${cerrar ? 'Cerrar' : 'Pausar'}</button>` },
+  (caja, fin) => { $('[data-no]', caja).onclick = () => fin(false); $('[data-si]', caja).onclick = () => fin(true); }).then(Boolean);
+}
+
 async function guardarParametros(d) {
   try {
     S.estudio = await api('PATCH', `/api/estudios/${S.estudio.id}`, d);
     toast('Estudio actualizado.', 'ok');
     parametros();
+    if (d.estado && d.estado !== 'activo') {
+      // C19: quién quedó en llamada y sale al clasificar.
+      for (const a of S.estudio.avisos || []) toast(a, '');
+      return;
+    }
     // C13, P1: avisos que no bloquean, como una propiedad de guía que ninguna guía cargó todavía.
     if (S.estudio.avisos?.length) {
       await modal({ titulo: 'Se activó, con avisos', cuerpo: `<div class="alert alert-warn"><div>${S.estudio.avisos.map((/** @type {string} */ a) => esc(a)).join('<br>')}</div></div>
@@ -260,7 +280,8 @@ async function muestra() {
 /** La regla del teléfono, en palabras y con ejemplos que pasaron por la función de la base. @param {any} r */
 function reglaTelefono(r) {
   const fila = (/** @type {any} */ x) => `<tr><td class="mono">${esc(x.numero)}</td><td class="td-muted">→</td><td class="mono">${esc(x.normalizado || 'sin dígitos')}</td>
-    <td>${x.discable ? '<span class="badge badge-ok">se acepta</span>' : '<span class="badge badge-err">se rechaza</span>'}</td></tr>`;
+    <td>${x.discable ? '<span class="badge badge-ok">se acepta</span>' : '<span class="badge badge-err">se rechaza</span>'}</td>
+    <td class="small muted">${x.prohibido ? 'nunca se disca' : x.tipo && !x.discable ? 'se disca a mano' : ''}</td></tr>`;
   return `<div class="alert alert-info"><div><b>Formato de los teléfonos.</b> ${esc(r.texto)}
     <table class="tabla-mini mt"><tbody>${r.acepta.map(fila).join('')}${r.rechaza.map(fila).join('')}</tbody></table>
     <div class="small mt">Un número que no cumple se muestra en la revisión, antes de confirmar la carga; una línea sin ningún teléfono discable no entra.</div></div></div>`;
@@ -575,6 +596,125 @@ async function historialPropiedad(p) {
     </tbody></table></div>` });
 }
 
+// ───────────────────────────── telefonía (C17) ─────────────────────────────
+
+const ACCION_TEL = /** @type {Record<string, string>} */ ({ alta: 'Alta', cambio: 'Cambio', baja: 'Baja' });
+
+/** Tipos de número discables, sus plantillas, la prueba de discado y los números que nunca se discan. */
+async function telefonia() {
+  const d = await api('GET', '/api/telefonia');
+  const si = (/** @type {boolean} */ v) => (v ? '<span class="badge badge-on">sí</span>' : '<span class="badge badge-off">no</span>');
+  $('#main').innerHTML = encabezado('Telefonía', '', 'Qué números se pueden discar, con qué cadena sale cada tipo hacia el tronco y qué números no se discan nunca.') +
+    `<div class="card mb"><div class="card-header"><b>Tipos de número</b><div class="small muted">Un número se disca si es de algún tipo. La plantilla arma la cadena que recibe Asterisk; {numero} es el número normalizado (sin 0 ni 598). Cambiar una plantilla afecta solo a las llamadas que empiezan después.</div></div>
+    <div class="card-body tight"><div class="table-wrap"><table><thead><tr><th>Tipo</th><th>Patrón</th><th>Ejemplo y cadena</th><th>Se usa en</th><th>Plantilla</th></tr></thead><tbody>
+    ${d.tipos.map((/** @type {any} */ t) => `<tr><td style="min-width:200px"><span class="td-strong">${esc(t.nombre)}</span> <span class="kbd small">${esc(t.clave)}</span><div class="small muted">${esc(t.en_palabras)}</div></td>
+      <td class="mono small nowrap">${esc(t.patron)}</td><td class="small"><span class="mono">${esc(t.ejemplo)}</span><div class="muted mono">→ ${esc(t.cadena_ejemplo).replace('@', '<wbr>@')}</div></td>
+      <td class="small nowrap"><div>guía ${si(t.carga_en_guia)}</div><div class="mt">pacer ${si(t.pacer)}</div></td><td class="nowrap"><span class="mono small">${esc(t.plantilla)}</span>
+        <div class="mt"><button class="btn btn-outline btn-sm" data-tipo="${esc(t.clave)}">Editar</button> <button class="btn btn-outline btn-sm" data-probar="${esc(t.clave)}">Probar</button></div></td></tr>`).join('')}
+    </tbody></table></div></div></div>
+    <div class="card mb"><div class="card-header"><b>Números que nunca se discan</b><div class="small muted">Ninguna llamada, a mano o del discador automático, sale hacia uno de estos números. Un intento queda registrado con quién lo hizo. Para discar uno hay que sacarlo de la lista, y eso también queda registrado.</div></div>
+    <div class="card-body tight"><div class="table-wrap"><table><thead><tr><th>Número</th><th>Por qué</th><th>Lo agregó</th><th></th></tr></thead><tbody>
+    ${d.prohibidos.length ? d.prohibidos.map((/** @type {any} */ n) => `<tr><td class="mono td-strong">${esc(n.numero_normalizado)}</td><td>${esc(n.motivo)}</td>
+      <td class="td-muted small">${esc(n.creado_por_nombre)} · ${fechaHora(n.creado_en)}</td>
+      <td><button class="btn btn-outline btn-sm btn-del" data-quitar="${esc(n.numero_normalizado)}">Sacar de la lista</button></td></tr>`).join('')
+      : '<tr><td colspan="4" class="empty-state">La lista está vacía.</td></tr>'}
+    </tbody></table></div>
+    <div class="row mt" style="padding:0 12px 12px;gap:8px;flex-wrap:wrap"><input type="text" id="np-numero" placeholder="Número (ej. 911)" style="max-width:160px" />
+      <input type="text" id="np-motivo" placeholder="Por qué (ej. Emergencias)" style="flex:1;min-width:200px" /><button class="btn btn-orange" id="np-agregar">Agregar</button></div></div></div>
+    <div class="card"><div class="card-header"><b>Historial</b></div><div class="card-body tight"><div class="table-wrap"><table><thead><tr><th>Cuándo</th><th>Quién</th><th>Qué</th></tr></thead><tbody>
+    ${d.historial.map((/** @type {any} */ h) => `<tr><td class="td-muted nowrap">${fechaHora(h.en)}</td><td>${esc(h.autor_nombre)}</td><td class="small">${queTelefonia(h)}</td></tr>`).join('')
+      || '<tr><td colspan="3" class="empty-state">Sin cambios.</td></tr>'}
+    </tbody></table></div></div></div>`;
+  $('#ph-acciones').innerHTML = '<button class="btn btn-orange" id="nuevo-tipo">Nuevo tipo</button>';
+  $('#nuevo-tipo').onclick = () => editarTipo(null);
+  $$('[data-tipo]').forEach((b) => { b.onclick = () => editarTipo(d.tipos.find((/** @type {any} */ t) => t.clave === b.dataset.tipo)); });
+  $$('[data-probar]').forEach((b) => { b.onclick = () => probarDiscado(d.tipos.find((/** @type {any} */ t) => t.clave === b.dataset.probar)); });
+  $$('[data-quitar]').forEach((b) => {
+    b.onclick = async () => {
+      const ok = await modal({ titulo: `Sacar ${b.dataset.quitar} de la lista`, cuerpo: `<p>Desde ahora se va a poder discar <b class="mono">${esc(b.dataset.quitar)}</b>. Queda registrado quién lo sacó.</p>`,
+        pie: '<button class="btn btn-ghost" data-no>Cancelar</button><button class="btn btn-orange" data-si>Sacar de la lista</button>' },
+      (caja, cerrar) => { $('[data-no]', caja).onclick = () => cerrar(false); $('[data-si]', caja).onclick = () => cerrar(true); });
+      if (!ok) return;
+      try { await api('DELETE', `/api/telefonia/prohibidos/${encodeURIComponent(b.dataset.quitar)}`); toast('Sacado de la lista.', 'ok'); }
+      catch (err) { toast(/** @type {any} */ (err).message, 'err'); }
+      telefonia();
+    };
+  });
+  $('#np-agregar').onclick = async () => {
+    try {
+      await api('POST', '/api/telefonia/prohibidos', { numero: $('#np-numero').value, motivo: $('#np-motivo').value });
+      toast('Agregado a la lista.', 'ok');
+      telefonia();
+    } catch (err) { toast(/** @type {any} */ (err).message, 'err'); }
+  };
+}
+
+/** Una línea del historial de telefonía, en palabras. @param {any} h */
+function queTelefonia(h) {
+  const sujeto = h.tabla === 'tipo_numero' ? `tipo «${esc((h.despues || h.antes).nombre)}»` : `número <span class="mono">${esc(h.clave)}</span> en la lista de los que nunca se discan`;
+  if (h.accion !== 'cambio') return `${ACCION_TEL[h.accion]} del ${sujeto}${h.tabla === 'numero_prohibido' ? ` (${esc((h.despues || h.antes).motivo)})` : ''}`;
+  const campos = Object.keys(h.despues).filter((k) => !['modificado_en', 'modificado_por'].includes(k) && JSON.stringify(h.despues[k]) !== JSON.stringify(h.antes[k]));
+  return `Cambio del ${sujeto}: ${campos.map((k) => `${esc(k)} «${esc(h.antes[k])}» → «${esc(h.despues[k])}»`).join(', ')}`;
+}
+
+/** Alta o edición de un tipo de número. @param {any} t */
+async function editarTipo(t) {
+  const v = (/** @type {string} */ k, /** @type {any} */ x = '') => esc(t ? t[k] : x);
+  const cuerpo = `<div class="form-row"><div class="form-group"><label>Nombre</label><input type="text" id="t-nombre" value="${v('nombre')}" /></div>
+      <div class="form-group"><label>Clave</label><input type="text" id="t-clave" class="mono" value="${v('clave')}" ${t ? 'disabled' : ''} /></div></div>
+    <div class="form-row"><div class="form-group"><label>Patrón</label><input type="text" id="t-patron" class="mono" value="${v('patron', '^[0-9]{8}$')}" />
+      <div class="field-hint">Sobre el número normalizado: ^ … $ con dígitos, clases como [24] o [0-8] y repeticiones {n} o {n,m}. No puede solaparse con otro tipo.</div></div>
+      <div class="form-group"><label>Ejemplo</label><input type="text" id="t-ejemplo" class="mono" value="${v('ejemplo')}" /><div class="field-hint">Como lo escribiría quien carga la guía; tiene que cumplir el patrón.</div></div></div>
+    <div class="form-group"><label>Plantilla de discado</label><input type="text" id="t-plantilla" class="mono" value="${v('plantilla', 'PJSIP/{numero}@trunk')}" />
+      <div class="field-hint">Lo que recibe Asterisk. {numero} una sola vez; fijos y celulares usan PJSIP/+598{numero}@trunk.</div></div>
+    <label class="check-inline"><input type="checkbox" id="t-carga" ${t?.carga_en_guia ? 'checked' : ''} /> Se puede cargar en la guía</label>
+    <label class="check-inline"><input type="checkbox" id="t-pacer" ${t?.pacer ? 'checked' : ''} /> Lo puede discar el discador automático (power y predictivo)</label>`;
+  const pie = `${t ? '<button class="btn btn-ghost" data-borrar>Borrar</button>' : ''}<button class="btn btn-orange" data-ok>${t ? 'Guardar' : 'Crear'}</button>`;
+  const r = await modal({ titulo: t ? `Tipo «${t.nombre}»` : 'Nuevo tipo de número', ancho: 720, cuerpo, pie }, (caja, cerrar) => {
+    $('[data-borrar]', caja)?.addEventListener('click', () => cerrar({ borrar: true }));
+    $('[data-ok]', caja).onclick = () => cerrar({ nombre: $('#t-nombre', caja).value, clave: $('#t-clave', caja).value, patron: $('#t-patron', caja).value,
+      ejemplo: $('#t-ejemplo', caja).value, plantilla: $('#t-plantilla', caja).value, carga_en_guia: $('#t-carga', caja).checked, pacer: $('#t-pacer', caja).checked });
+  });
+  if (!r) return;
+  try {
+    if (r.borrar) await api('DELETE', `/api/telefonia/tipos/${encodeURIComponent(t.clave)}`);
+    else if (t) { const { clave: _c, ...datos } = r; await api('PATCH', `/api/telefonia/tipos/${encodeURIComponent(t.clave)}`, datos); }
+    else await api('POST', '/api/telefonia/tipos', r);
+    toast(r.borrar ? 'Tipo borrado.' : 'Tipo guardado.', 'ok');
+  } catch (err) { toast(/** @type {any} */ (err).message, 'err'); }
+  telefonia();
+}
+
+/** R17.6: una llamada de prueba desde el PBX, con la plantilla del tipo o con otra antes de guardarla. @param {any} t */
+async function probarDiscado(t) {
+  const cuerpo = `<p class="small">El PBX llama al número con la plantilla y muestra cómo terminó. No es una llamada de un caso ni un intento. Si atienden, se corta enseguida.</p>
+    <div class="form-row"><div class="form-group"><label>Número</label><input type="text" id="pr-numero" class="mono" value="${esc(t.ejemplo)}" /></div>
+      <div class="form-group"><label>Plantilla</label><input type="text" id="pr-plantilla" class="mono" value="${esc(t.plantilla)}" /></div></div>
+    <div id="pr-res" class="mt"></div>`;
+  await modal({ titulo: `Probar el discado de «${t.nombre}»`, ancho: 640, cuerpo, pie: '<button class="btn btn-orange" data-ok>Llamar</button>' }, (caja) => {
+    $('[data-ok]', caja).onclick = async () => {
+      const res = $('#pr-res', caja);
+      $('[data-ok]', caja).disabled = true;
+      try {
+        const plantilla = $('#pr-plantilla', caja).value.trim();
+        const p = await api('POST', '/api/telefonia/probar', { numero: $('#pr-numero', caja).value, ...(plantilla !== t.plantilla ? { plantilla } : {}) });
+        res.innerHTML = `<div class="alert alert-info">Llamando a <span class="mono">${esc(p.cadena)}</span>…</div>`;
+        for (let i = 0; i < 45; i++) {
+          await new Promise((ok) => setTimeout(ok, 1000));
+          const r = await api('GET', `/api/telefonia/probar/${p.prueba}`);
+          if (!r.terminada) continue;
+          res.innerHTML = r.comando === 'error'
+            ? `<div class="alert alert-error">Asterisk no originó la llamada: ${esc(r.detalle)}</div>`
+            : `<div class="alert ${r.atendio ? 'alert-success' : 'alert-error'}"><b>${r.atendio ? 'Atendieron' : 'No atendieron'}.</b>
+                Causa ${esc(r.causa)}${r.causa_texto ? ` (${esc(r.causa_texto)})` : ''} hacia <span class="mono">${esc(r.cadena)}</span>.</div>`;
+          break;
+        }
+      } catch (err) { res.innerHTML = `<div class="alert alert-error">${esc(/** @type {any} */ (err).message)}</div>`; }
+      $('[data-ok]', caja).disabled = false;
+    };
+  });
+}
+
 // ───────────────────────────── cuotas ─────────────────────────────
 
 async function cuotas() {
@@ -733,7 +873,10 @@ async function usuarios() {
   const lista = await api('GET', '/api/usuarios');
   const f = crearFiltro({ id: 'admin-usuarios', placeholder: 'Buscar por nombre o correo', buscarEn: (u) => [u.nombre, u.email],
     desplegables: [{ clave: 'rol', etiqueta: 'Rol', valor: (u) => u.roles,
-      opciones: [['encuestador', 'encuestador'], ['supervisor', 'supervisor'], ['administrador', 'administrador'], ['investigador', 'investigador']] }],
+      opciones: [['encuestador', 'encuestador'], ['supervisor', 'supervisor'], ['administrador', 'administrador'], ['investigador', 'investigador']] },
+    // C19: por defecto, solo los activos.
+    { clave: 'activo', etiqueta: 'Estado', valor: (u) => (u.activo ? 'activo' : 'inactivo'),
+      opciones: [['activo', 'activos'], ['inactivo', 'inactivos']], inicial: 'activo' }],
     alCambiar: () => filas() });
   $('#main').innerHTML = encabezado('Usuarios', '', 'Firebase Auth autentica; los roles viven en INVOKE 2. Alta de encuestador: usuario, URL, auricular y prueba de audio automatizada.') +
     `<div class="card"><div class="card-header">${f.barra()}</div><div class="card-body tight"><div class="table-wrap"><table><thead><tr><th>Nombre</th><th>Correo</th><th>Roles</th><th>Estado</th><th></th></tr></thead>
@@ -780,5 +923,16 @@ async function editarUsuario(u) {
     };
   });
   if (!d) return;
-  try { await api('POST', '/api/usuarios', d); toast('Usuario guardado.', 'ok'); usuarios(); } catch (e) { toast(/** @type {any} */ (e).message, 'err'); }
+  if (u?.activo && !d.activo && !(await confirmarDesactivar(u))) return;
+  try { await api('POST', '/api/usuarios', d); toast(u?.activo && !d.activo ? 'Usuario desactivado.' : 'Usuario guardado.', 'ok'); usuarios(); }
+  catch (e) { toast(/** @type {any} */ (e).message, 'err'); }
+}
+
+/** C19, R19.4: antes de desactivar, qué se va a cerrar. @param {any} u @returns {Promise<boolean>} */
+async function confirmarDesactivar(u) {
+  const c = await api('GET', `/api/usuarios/${encodeURIComponent(u.uid)}/consecuencias`);
+  return modal({ titulo: `Desactivar a ${u.nombre}`, cuerpo: `<p id="desactivar-texto">${esc(c.texto)}</p>
+    <p class="small muted">No va a poder entrar. Sigue asignado a sus estudios (si se lo reactiva, vuelve a ellos), y reportes, tablero y grabaciones lo siguen mostrando. Las agendas liberadas no vuelven al reactivarlo.</p>`,
+  pie: '<button class="btn btn-ghost" data-no>Cancelar</button><button class="btn btn-orange btn-del" data-si>Desactivar</button>' },
+  (caja, cerrar) => { $('[data-no]', caja).onclick = () => cerrar(false); $('[data-si]', caja).onclick = () => cerrar(true); }).then(Boolean);
 }
