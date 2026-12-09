@@ -336,7 +336,7 @@ function enlazarNoDiscables(cierres) {
   $$('[data-corregir]').forEach((b) => {
     b.onclick = async () => {
       const numero = await modal({ titulo: 'Agregar el teléfono correcto', cuerpo: `<div class="form-group"><label>Número</label><input class="finput" id="num" placeholder="099 123 456" />
-          <div class="field-hint">Ocho dígitos que empiecen con 2, 4 o 9, con o sin 0 o +598. El número viejo queda en la muestra y el discado ya no lo elige.</div></div>`,
+          <div class="field-hint">Un fijo o celular de ocho dígitos (con o sin 0 o +598), un 0800, un 0900 o un número corto. El número viejo queda en la muestra y el discado ya no lo elige.</div></div>`,
         pie: '<button class="btn btn-orange" data-ok>Agregar</button>' }, (caja, cerrar) => { $('[data-ok]', caja).onclick = () => cerrar($('#num', caja).value.trim()); });
       if (!numero) return;
       try { await api('POST', `/api/supervision/casos/${b.dataset.corregir}/telefono`, { numero }); toast('Teléfono agregado.', 'ok'); pintarNoDiscables(); }

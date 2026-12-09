@@ -472,11 +472,14 @@ function dtmf(d) { api('POST', '/api/estacion/llamada/dtmf', { digitos: d }).cat
  */
 async function marcarManual(numero, administrativa = false) {
   numero = (numero || '').trim();
-  if (numero.replace(/\D/g, '').length < 6) return toast('Marcá un número completo.', 'err');
+  // Qué se puede discar lo decide la base (C17: también cortos como el 1930); acá solo que haya algo.
+  if (!/\d/.test(numero)) return toast('Marcá un número.', 'err');
   try {
     if (administrativa) return await llamarAdministrativa(numero);
     const c = await api('POST', '/api/estacion/numero/clasificar', { numero, caso_actual: S.caso?.id ?? null });
-    if (c.situacion === 'no_discable') return toast('Ese número no se puede discar: un número uruguayo queda en ocho dígitos que empiezan con 2, 4 o 9.', 'err');
+    // C17, R17.4: la base ya registró el intento, con quién.
+    if (c.situacion === 'prohibido') return toast('Este número no se puede discar.', 'err');
+    if (c.situacion === 'no_discable') return toast(`Ese número no se puede discar: ${c.numero_normalizado || 'sin dígitos'} no es fijo, celular, 0800, 0900 ni un número corto de 3 o 4 dígitos.`, 'err');
     if (c.situacion === 'lista_negra') return toast('Ese número pidió no ser llamado nunca más.', 'err');
     if (c.situacion === 'en_caso_actual') {
       const t = S.caso.telefonos.find((/** @type {any} */ x) => x.numero.replace(/\D/g, '').endsWith(numero.replace(/\D/g, '').replace(/^0+/, '')));

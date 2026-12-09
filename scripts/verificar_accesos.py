@@ -26,7 +26,7 @@ ESPERADOS = RAIZ / "db" / "accesos_esperados.txt"
 ROLES = ("invoke_app", "invoke_lectura", "asterisk_rt")
 ESQUEMAS = ("invoke", "asterisk")
 
-HECHOS = {"evento", "respuesta", "calidad_red", "propiedad_guia_cambio"}
+HECHOS = {"evento", "respuesta", "calidad_red", "propiedad_guia_cambio", "telefonia_cambio"}
 PROYECCIONES = {"caso_estado", "participante_estado", "lista_negra", "tablero_dia", "tablero_marca"}
 ESCRITURA = {"INSERT", "UPDATE", "DELETE", "TRUNCATE"}
 

@@ -109,7 +109,7 @@ Sin esa opción, zsh no reconoce los comentarios `#` de los bloques: un comentar
 | Dominio para el `From` | `TRUNK_DOMINIO` (muchas veces es el mismo host) |
 | Usuario y clave | `TRUNK_USUARIO` y el secreto `TRUNK_CLAVE` |
 | ¿Autentica por IP o exige registro? | Por IP: hay que darle la IP pública del PBX (paso 2). Con registro: paso 8.2 |
-| Formato del número a discar | `INVOKE_TRUNK`. El sistema disca el número **normalizado**: solo los ocho dígitos del número nacional, sin espacios, sin el 0 y sin el 598 (`099 123 456` → `99123456`). El prefijo lo pone la plantilla. Para un proveedor que exige E.164 con el signo, como Twilio: `PJSIP/+598{numero}@trunk`; si pide otro formato, va en la plantilla (por ejemplo `PJSIP/0{numero}@trunk`) |
+| Formato del número a discar | La **plantilla de cada tipo de número** (C17), en Administración → **Telefonía**. El sistema disca el número **normalizado**: sin espacios, sin el 0 y sin el 598 (`099 123 456` → `99123456`). El prefijo lo pone la plantilla. Fijos y celulares vienen con `PJSIP/+598{numero}@trunk` (E.164 con el signo, como pide Twilio); 0800, 0900 y cortos con `PJSIP/{numero}@trunk`. Si el proveedor pide otro formato, se cambia la plantilla, sin redesplegar. `INVOKE_TRUNK` queda solo para comandos encolados antes de la migración `0021`: dejalo igual que la plantilla de fijos |
 | Número que se presenta (caller ID) | `INVOKE_CALLER_ID`, si el proveedor lo permite |
 | Códecs | Tiene que aceptar G.711 A-law (PCMA) |
 | Canales simultáneos contratados | En predictivo se originan varias llamadas por encuestador libre |
@@ -483,6 +483,8 @@ sudo docker run --rm --network host -v /opt/invoke:/app:ro -w /app \
 ```
 
 **Comprobá:** la salida lista `aplicada 0001_…` hasta la última migración y termina con `accesos verificados`.
+
+Si el proveedor no usa `PJSIP/+598{numero}@trunk` (0.3), cambiá las plantillas ahora o desde Administración → **Telefonía** después del paso 13, antes de la primera llamada. Cómo hacerlo desde acá está en `docs/DESPLIEGUE - C17 tipos de número discables.md`, paso B3. La lista de números que nunca se discan trae solo el 911: completala ahí también (B4).
 
 ### 7.2 Crear los usuarios con login
 
@@ -927,6 +929,10 @@ El tablero (Fase 2) suma dos migraciones, rutas nuevas en Functions y una págin
 ### Una sola vez: C11, clasificar sin llamada; C12, propiedades de guía; C13, referencias del cuestionario; C14, el armador y las cuotas; C16, la sesión del encuestador, y C15, los filtros
 
 C11 suma la migración `0017` (el salteo por «teléfono no discable» y la lista de la coordinación), la respuesta 400 a una clasificación sin llamada y los cambios del puesto y de la consola de supervisión. C12 suma la `0018` (el catálogo de propiedades de guía, su historial con autor y la regla del teléfono en palabras), la sección **Propiedades de guía** y la carga de guía con mapeo y revisión. C13 no trae migración: `{guia.clave}` reemplaza a `{ficha.x}` en el cuestionario, el servidor valida cada referencia al guardar y al publicar, y el editor las pega desde el catálogo. C14 suma la `0019`: las condiciones se arman sin escribir y una cuota pasa a ser una condición, evaluada en la base, que se controla antes de discar o durante la entrevista según lo que mire; las cuotas existentes se convierten solas, con un control de logradas antes y después. C16 suma la `0020` (el latido de cada puesto y qué sesiones cerrar) y cambia los tres servicios de Cloud Run: la `sala` guarda el latido, el `pacer` cierra las sesiones sin latido o inactivas y no cuenta a los puestos que se fueron, y la consola puede cerrar la sesión de un puesto; el `pacer` va después de que los puestos recarguen el Hosting nuevo. C15 no trae migración: cada listado que crece con el uso suma una caja de búsqueda sin tildes, desplegables, la cuenta «12 de 48» y «Limpiar filtro» (`web/js/filtro.js`), y la revisión de AMD trae el identificador del caso. Ninguno toca el PBX. El paso desde un entorno ya desplegado, con la medición de cuántos casos afectó el defecto de C11, está en `docs/DESPLIEGUE - C11 clasificar sin llamada pierde el intento.md`.
+
+### Una sola vez: C17, tipos de número discables
+
+C17 suma la migración `0021`: qué se disca lo dice una tabla de tipos de número (fijo, celular, 0800, 0900, corto) con su plantilla de discado, que reemplaza a `INVOKE_TRUNK`, y una lista de números que nunca se discan que la base hace cumplir. Cambia `ari` (disca la cadena de la plantilla y hace la prueba de discado), Functions y Hosting (Administración → **Telefonía**, el puesto disca cortos a mano). No toca el PBX. El paso desde un entorno ya desplegado, con la copia de `INVOKE_TRUNK` a las plantillas y la prueba contra el tronco, está en `docs/DESPLIEGUE - C17 tipos de número discables.md`.
 
 ## Operar
 

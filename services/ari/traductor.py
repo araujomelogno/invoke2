@@ -62,6 +62,7 @@ class Traductor:
     puestos: dict[str, int] = field(default_factory=dict)        # canal → participante
     snoops: dict[str, int] = field(default_factory=dict)         # canal snoop → supervisor
     colgar_al_terminar: dict[str, str] = field(default_factory=dict)  # reproducción → canal
+    pruebas_atendidas: set[str] = field(default_factory=set)       # C17: pruebas de discado que atendieron
 
     def registrar_originada(self, llamada_id: str) -> None:
         """La llamada existe desde que se origina, no desde que atienden (encargo D3):
@@ -79,6 +80,9 @@ class Traductor:
                 self.llamadas.setdefault(canal, EstadoLlamada(canal))
                 self.puerto.evento("llamada_timbrando", llamada_id=canal, ocurrido_en=ev.get("timestamp"))
         elif tipo == "ChannelDestroyed":
+            if canal and canal.startswith("prueba-"):
+                self._prueba_terminada(canal, ev.get("cause"), ev.get("cause_txt"), ev.get("timestamp"))
+                return
             self._destruido(canal, ev.get("cause"), ev.get("timestamp"))
         elif tipo == "PlaybackFinished":
             # El mensaje de disculpas terminó: recién ahora se corta (antes se cortaba al
@@ -117,6 +121,10 @@ class Traductor:
             self.puerto.continuar_amd(canal)
         elif rol == "cliente":
             self._cliente(args[1], canal, args[2] if len(args) > 2 else None, t)
+        elif rol == "prueba":
+            # C17, R17.6: atendieron la prueba de discado. Alcanza con saberlo: se corta.
+            self.pruebas_atendidas.add(canal)
+            self.puerto.colgar(canal)
         elif rol == "snoop":
             sup = int(args[1])
             self.snoops[canal] = sup
@@ -171,6 +179,14 @@ class Traductor:
             self.puerto.grabar(puente, f"llamada-{llamada_id}")
 
     # ── fin ──
+
+    def _prueba_terminada(self, canal: str, causa: int | None, texto: str | None, t: str | None) -> None:
+        """Fin de una prueba de discado: atendió o no, y la causa Q.850 con que terminó."""
+        atendio = canal in self.pruebas_atendidas
+        self.pruebas_atendidas.discard(canal)
+        self.puerto.evento("prueba_discado_resultado", ocurrido_en=t,
+                           datos={"prueba": canal[len("prueba-"):], "atendio": atendio, "causa": causa,
+                                  "causa_texto": texto})
 
     def _destruido(self, canal: str, causa: int | None, t: str | None) -> None:
         if canal in self.puestos:

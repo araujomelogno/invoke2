@@ -1,0 +1,33 @@
+{
+  "nota": "C17, R17.3: cómo se normaliza y de qué tipo es cada número. Lo corre tests/test_c17.py contra la base (invoke.normalizar_telefono, invoke.telefono_discable, invoke.telefono_cargable). No hay implementación en JavaScript: la estación le pregunta a la base (R17.1). 'tipo' null: no se puede discar; 'prohibido': está en la lista de números que nunca se discan.",
+  "casos": [
+    {"numero": "1930", "normalizado": "1930", "tipo": "corto", "carga": false, "nota": "tabla de la sección C17: antes rechazado"},
+    {"numero": "0800 1234", "normalizado": "8001234", "tipo": "gratuito", "carga": true, "nota": "tabla de la sección C17: antes rechazado"},
+    {"numero": "+598 1930", "normalizado": "1930", "tipo": "corto", "carga": false, "nota": "tabla de la sección C17: antes quedaba 5981930"},
+    {"numero": "598 2 900 1234", "normalizado": "29001234", "tipo": "fijo", "carga": true, "nota": "R17.3"},
+    {"numero": "099 123 456", "normalizado": "99123456", "tipo": "celular", "carga": true},
+    {"numero": "+598 99 123 456", "normalizado": "99123456", "tipo": "celular", "carga": true},
+    {"numero": "0059899123456", "normalizado": "99123456", "tipo": "celular", "carga": true},
+    {"numero": "(099) 123-456", "normalizado": "99123456", "tipo": "celular", "carga": true},
+    {"numero": "2400 1234", "normalizado": "24001234", "tipo": "fijo", "carga": true},
+    {"numero": "4723 4567", "normalizado": "47234567", "tipo": "fijo", "carga": true},
+    {"numero": "0805 1234", "normalizado": "8051234", "tipo": "gratuito", "carga": true, "nota": "805: cobro alternativo (URSEC)"},
+    {"numero": "+598 800 1234", "normalizado": "8001234", "tipo": "gratuito", "carga": true},
+    {"numero": "0900 1234", "normalizado": "9001234", "tipo": "tarifado", "carga": true},
+    {"numero": "0908 1234", "normalizado": "9081234", "tipo": "tarifado", "carga": true, "nota": "900 a 908: valor agregado (URSEC)"},
+    {"numero": "0909 1234", "normalizado": "9091234", "tipo": null, "carga": false, "nota": "909 no está en el plan"},
+    {"numero": "0801 1234", "normalizado": "8011234", "tipo": null, "carga": false},
+    {"numero": "911", "normalizado": "911", "tipo": "corto", "carga": false, "prohibido": true},
+    {"numero": "+598 911", "normalizado": "911", "tipo": "corto", "carga": false, "prohibido": true},
+    {"numero": "104", "normalizado": "104", "tipo": "corto", "carga": false},
+    {"numero": "12", "normalizado": "12", "tipo": null, "carga": false, "nota": "dos dígitos: ningún tipo"},
+    {"numero": "12345", "normalizado": "12345", "tipo": null, "carga": false},
+    {"numero": "099 123 45", "normalizado": "9912345", "tipo": null, "carga": false},
+    {"numero": "0991234567", "normalizado": "991234567", "tipo": null, "carga": false},
+    {"numero": "5123 4567", "normalizado": "51234567", "tipo": null, "carga": false},
+    {"numero": "598 99 980 5351", "normalizado": "999805351", "tipo": null, "carga": false, "nota": "nueve dígitos después del 598 (test_discado)"},
+    {"numero": "5982900123", "normalizado": "2900123", "tipo": null, "carga": false, "nota": "más de nueve dígitos: se quita el 598 como antes"},
+    {"numero": "+54 11 4123 4567", "normalizado": "541141234567", "tipo": null, "carga": false},
+    {"numero": "abc", "normalizado": "", "tipo": null, "carga": false}
+  ]
+}

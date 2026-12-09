@@ -151,6 +151,8 @@ Toda llamada pertenece a un caso. Si marcás un número que no está en la muest
 - Si el estudio no admite casos fuera de marco, la opción «persona derivada» aparece deshabilitada y explica por qué. No clasifiques mal para poder llamar.
 - Si el número ya estaba en otro caso de la muestra, el sistema te avisa y no crea un duplicado.
 
+**Qué números se pueden marcar.** Además de fijos y celulares (con o sin 0 o +598), el teclado disca un **0800**, un **0900** y un **número corto** de 3 o 4 dígitos (por ejemplo un interno o el 1930). Si el número no es de ningún tipo, el puesto te dice cuáles se aceptan con un ejemplo de cada uno. Los números de emergencia (911 y los que agregue el administrador) **nunca se discan**: el puesto dice «Este número no se puede discar.» y queda registrado que se intentó. El discador automático (power y predictivo) solo disca los tipos que el administrador habilitó para él; por defecto, fijos y celulares: un caso que solo tiene un 0800 o un corto no sale en power ni en predictivo, se llama desde un puesto en modo manual.
+
 ## Supervisor
 
 ### Sala en vivo
@@ -307,7 +309,7 @@ telefono;telefono2;identificador;estrato;area;nombre;segmento
 099123456;24001234;CLI-1001;Montevideo;2;Ana Pérez;Premium
 ```
 
-**El formato del teléfono** está arriba del formulario, antes de elegir el archivo, con ejemplos de lo que se acepta y lo que no. Después de quitar espacios, puntos, guiones, paréntesis, el prefijo del país (+598 o 00598) y el 0 inicial, el número tiene que tener **8 dígitos y empezar con 2, 4 o 9**: `099 123 456`, `+598 99 123 456` y `2400 1234` sirven; uno de 7 o 9 dígitos, o de otro país, no. Ese texto sale de la misma regla que aplica el sistema al discar.
+**El formato del teléfono** está arriba del formulario, antes de elegir el archivo, con ejemplos de lo que se acepta y lo que no. Después de quitar espacios, puntos, guiones, paréntesis, el prefijo del país (+598 o 00598) y el 0 inicial, el número tiene que ser de alguno de los **tipos que se cargan en la guía** (por defecto fijo y celular, 8 dígitos que empiezan con 2, 4 o 9, y los 0800 y 0900): `099 123 456`, `+598 99 123 456`, `2400 1234` y `0800 1234` sirven; uno de 9 dígitos, o de otro país, no. Un número corto (3 o 4 dígitos) no se carga en la guía (se disca a mano desde el puesto), y un número de la lista de **números que nunca se discan** (911) tampoco. El motivo de cada fila rechazada lo dice. Ese texto sale de la misma tabla de tipos que aplica el sistema al discar (**Administración → Telefonía**).
 
 La carga tiene tres pasos. Elegís el archivo y tocás **Siguiente: mapear columnas**.
 
@@ -366,6 +368,29 @@ Dónde se controla sale de la condición, y el formulario lo dice:
 Mientras armás una cuota que se controla antes de discar, la **vista previa** dice cuántos casos de la muestra cargada caen en ella. Si el objetivo es mayor, avisa «Cuota imposible con la muestra cargada» (se puede guardar igual, por ejemplo si falta cargar otra guía).
 
 La tabla de cuotas muestra cada condición en castellano, dónde se controla y el avance. Las cuotas que existían antes de este cambio se convirtieron solas a su condición: una por área pasó a «Área es alguna de…», una por propiedad a «Propiedad es alguna de…» (con las categorías del catálogo) y una por pregunta a «Pregunta contiene…».
+
+### Telefonía: tipos de número y números que nunca se discan
+
+**Administración → Telefonía** (solo administrador) tiene tres partes.
+
+**Tipos de número.** Cada tipo tiene un nombre, un **patrón** sobre el número ya normalizado (sin espacios, sin +598 y sin el 0 inicial), un ejemplo, dónde se usa y la **plantilla** de discado que recibe Asterisk. Vienen cargados cinco:
+
+| Tipo | Números | Guía | Discador automático | Plantilla |
+| --- | --- | --- | --- | --- |
+| Fijo | 8 dígitos que empiezan con 2 o 4 (2400 1234) | sí | sí | `PJSIP/+598{numero}@trunk` |
+| Celular | 8 dígitos que empiezan con 9 (099 123 456) | sí | sí | `PJSIP/+598{numero}@trunk` |
+| Gratuito | 0800 y 0805 más 4 dígitos | sí | no | `PJSIP/{numero}@trunk` |
+| Tarifado | 0900 a 0908 más 4 dígitos | sí | no | `PJSIP/{numero}@trunk` |
+| Corto | 3 o 4 dígitos (1930) | no | no | `PJSIP/{numero}@trunk` |
+
+- **Editar** cambia nombre, patrón, ejemplo, plantilla y los dos usos. El patrón se escribe con dígitos, clases (`[24]`, `[0-8]`) y repeticiones (`{7}`, `{3,4}`); el sistema no acepta un patrón que se solape con el de otro tipo ni un ejemplo que no lo cumpla, y lo dice.
+- La **plantilla** lleva `{numero}` una vez; el número llega sin el 0 inicial (en Uruguay, 0800 1234 se guarda como 8001234). Si el proveedor pide otro prefijo para algún tipo, se cambia acá, sin tocar código.
+- **Probar** disca un número de prueba con la plantilla que está en pantalla (guardada o no) y dice si la troncal atendió o la causa por la que no (por ejemplo «Unallocated number»). La prueba no es una llamada de ningún caso ni cuenta como intento, y no conecta el audio a tu puesto: solo verifica que la troncal acepta la cadena.
+- Un tipo nuevo empieza sin usar en la guía ni en el discador automático. No se puede borrar un tipo que tiene teléfonos cargados.
+
+**Números que nunca se discan.** Viene el 911. **Agregar** pide el número y el motivo (obligatorio); se compara ya normalizado, así que `0 911` y `911` son el mismo. Nadie puede discarlo: ni el puesto, ni el discador, ni la prueba de troncal. Cada intento queda registrado con quién y cuándo.
+
+**Historial.** Cada cambio en tipos o en la lista queda con quién, cuándo y cómo estaba antes y después.
 
 ### Tablero: Operativo y Resumen
 

@@ -25,6 +25,10 @@ Segunda tanda de correcciones del despliegue:
   y la red simulada solo atiende en E.164: si el discado no usa el número normalizado
   con el +598 de la plantilla, ninguna llamada llega a destino.
 - C10: una recarga del PBX no deja ningún ERROR en el log.
+C17 (tipos de número): la cadena de discado sale de la plantilla del tipo, no de INVOKE_TRUNK.
+La prueba copia INVOKE_TRUNK a las plantillas de fijos y celulares (y la misma sin el +598 a
+los demás tipos), con autor, como hace la guía de despliegue. Prueba de discado de
+administración: un celular que atiende y un corto que la red simulada no conoce.
 Para leer el log, la prueba agrega un canal de log temporal (invoke-lab.log) por la CLI
 y lo lee con `cat` por el mismo camino que la CLI (en el contenedor, con docker exec).
 
@@ -52,7 +56,7 @@ import httpx  # noqa: E402
 from invoke import db  # noqa: E402
 from invoke.config import config  # noqa: E402
 from invoke.enrutador import Usuario  # noqa: E402
-from invoke.servicios import estacion, muestra, supervision  # noqa: E402
+from invoke.servicios import estacion, muestra, supervision, telefonia  # noqa: E402
 
 CUESTIONARIO = {"formato": 1, "id": "lab", "nombre": "Laboratorio", "bloques": [{"id": "B", "pantallas": [
     {"id": "S1", "preguntas": [{"id": "P1", "tipo": "simple", "texto": "¿Sí o no?",
@@ -230,12 +234,47 @@ def discado_normalizado(ll: str, numero: str, esperado: str, desde: int) -> None
     """C9: el número de la muestra sale al trunk normalizado y con el +598 de la plantilla."""
     with db.transaccion() as cur:
         datos = db.uno(cur, "SELECT datos FROM invoke.evento WHERE llamada_id = %s AND tipo = 'llamada_originada'", (ll,))["datos"]
-    destino = config().trunk.format(numero=datos.get("numero_normalizado"))
+    # C17: la cadena la arma la base con la plantilla del tipo y queda en el evento.
+    destino = datos.get("cadena") or ""
     log = leer_log(desde) or []
     llego = any(f"Executing [{esperado}@invoke-lab-pstn:1]" in l for l in log)
     comprobar(f"discado: «{numero}» de la muestra sale como {esperado}",
               datos["numero"] == numero and " " not in destino and f"/{esperado}@" in destino and llego,
               f"destino {destino}{'' if llego else ', no llegó a la red simulada'}")
+
+
+def plantillas_de_laboratorio() -> None:
+    """C17: lo que hace la guía de despliegue con el INVOKE_TRUNK que tenía ari, acá con el del
+    laboratorio: fijos y celulares con esa plantilla; los demás tipos, la misma sin el +598."""
+    trunk = config().trunk
+    with db.transaccion() as cur:
+        cur.execute("SELECT set_config('invoke.autor', 'probar_pbx', true)")
+        cur.execute("UPDATE invoke.tipo_numero SET plantilla = %s WHERE clave IN ('fijo', 'celular')", (trunk,))
+        cur.execute("UPDATE invoke.tipo_numero SET plantilla = %s WHERE clave NOT IN ('fijo', 'celular')",
+                    (trunk.replace("+598{numero}", "{numero}"),))
+        filas = db.todos(cur, "SELECT clave, plantilla FROM invoke.tipo_numero ORDER BY orden")
+    comprobar("plantillas de discado por tipo, con autor (C17)", all("{numero}" in f["plantilla"] for f in filas),
+              ", ".join(f"{f['clave']}={f['plantilla']}" for f in filas))
+
+
+def prueba_de_discado(admin: Usuario) -> None:
+    """C17, R17.6: la prueba de administración origina desde el PBX y dice cómo terminó."""
+    for numero, atiende in ((HUMANO, True), ("1930", False)):
+        with db.transaccion() as cur:
+            p = telefonia.probar(cur, admin, {"numero": numero})
+        fin = esperar("""SELECT datos FROM invoke.evento WHERE tipo = 'prueba_discado_resultado'
+                         AND datos ->> 'prueba' = %s""", (p["prueba"],), 30)
+        d = (fin or {}).get("datos") or {}
+        comprobar(f"prueba de discado a {numero} ({p['cadena']}): {'atiende' if atiende else 'no atiende'}",
+                  fin is not None and d.get("atendio") is atiende,
+                  f"causa {d.get('causa')} ({d.get('causa_texto')})" if fin else "sin resultado")
+    with db.transaccion() as cur:
+        try:
+            telefonia.probar(cur, admin, {"numero": "911"})
+            salio = True
+        except Exception:  # noqa: BLE001
+            salio = False
+    comprobar("prueba de discado al 911: la base no la deja salir", not salio)
 
 
 def base_como_produccion() -> None:
@@ -463,6 +502,7 @@ def reinicio_con_llamada_en_curso(enc: Usuario) -> None:
 def main() -> None:
     print(f"Asterisk: {config().ari_url} · trunk: {config().trunk}\n", flush=True)
     base_como_produccion()
+    plantillas_de_laboratorio()
     # La primera en crearse: en una base nueva es el participante 1 (C8).
     enc, sup = usuario("Encuestadora lab", ["encuestador"]), usuario("Supervisor lab", ["supervisor"])
     if abrir_log() is not None:
@@ -483,6 +523,7 @@ def main() -> None:
     power(enc, HUMANO, True, "power con humano", "conectada")
     power(enc, HUMANO, False, "power sin encuestadores", "30")
     power(enc, CONTESTADOR, True, "contestador", "31")
+    prueba_de_discado(usuario("Administración lab", ["administrador"]))
     reinicio_con_llamada_en_curso(enc)
     cli_asterisk(f"logger remove channel {LOG_LAB.rsplit('/', 1)[1]}")
     malos = [r for r in resultados if not r[1]]

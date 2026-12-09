@@ -12,7 +12,7 @@ from .auth import autenticar
 from .config import config
 from .enrutador import Enrutador, ErrorHttp, Peticion, Respuesta
 from .servicios import (cuestionarios, cuotas, estacion, estudios, exportacion, grabaciones, muestra, propiedades,
-                        reportes, sesiones, supervision, tablero, tablero_excel, usuarios)
+                        reportes, sesiones, supervision, tablero, tablero_excel, telefonia, usuarios)
 
 log = logging.getLogger("invoke.api")
 
@@ -167,6 +167,56 @@ def categorias_actualizar(p):
 def categorias_borrar(p):
     with db.transaccion() as cur:
         return propiedades.borrar_categoria(cur, p.usuario, p.entero("id"))
+
+
+# ── tipos de número y números que nunca se discan (C17): solo el administrador ──
+
+@app.ruta("GET", "/api/telefonia", *ADMIN)
+def telefonia_listar(p):
+    with db.transaccion() as cur:
+        return telefonia.listar(cur)
+
+
+@app.ruta("POST", "/api/telefonia/tipos", *ADMIN)
+def telefonia_tipo_crear(p):
+    with db.transaccion() as cur:
+        return telefonia.crear_tipo(cur, p.usuario, p.json())
+
+
+@app.ruta("PATCH", "/api/telefonia/tipos/{clave}", *ADMIN)
+def telefonia_tipo_actualizar(p):
+    with db.transaccion() as cur:
+        return telefonia.actualizar_tipo(cur, p.usuario, p.params["clave"], p.json())
+
+
+@app.ruta("DELETE", "/api/telefonia/tipos/{clave}", *ADMIN)
+def telefonia_tipo_borrar(p):
+    with db.transaccion() as cur:
+        telefonia.borrar_tipo(cur, p.usuario, p.params["clave"])
+
+
+@app.ruta("POST", "/api/telefonia/prohibidos", *ADMIN)
+def telefonia_prohibido_agregar(p):
+    with db.transaccion() as cur:
+        return telefonia.agregar_prohibido(cur, p.usuario, p.json())
+
+
+@app.ruta("DELETE", "/api/telefonia/prohibidos/{numero}", *ADMIN)
+def telefonia_prohibido_quitar(p):
+    with db.transaccion() as cur:
+        telefonia.quitar_prohibido(cur, p.usuario, p.params["numero"])
+
+
+@app.ruta("POST", "/api/telefonia/probar", *ADMIN)
+def telefonia_probar(p):
+    with db.transaccion() as cur:
+        return telefonia.probar(cur, p.usuario, p.json())
+
+
+@app.ruta("GET", "/api/telefonia/probar/{prueba}", *ADMIN)
+def telefonia_prueba(p):
+    with db.transaccion() as cur:
+        return telefonia.resultado_prueba(cur, p.params["prueba"])
 
 
 @app.ruta("PATCH", "/api/guias/{id}", *ADMIN)
@@ -501,16 +551,26 @@ def est_clasificar(p):
         return estacion.clasificar_numero(cur, p.usuario, d["numero"], d.get("caso_actual"))
 
 
+def _sin_prohibidos(p, hacer):
+    """Lo que puede terminar en un discado: si el número está en la lista de los que nunca se
+    discan, no queda nada de lo que se iba a hacer, pero sí el intento y quién (C17, R17.4)."""
+    try:
+        with db.transaccion() as cur:
+            return hacer(cur)
+    except estacion.DiscadoProhibido as e:
+        with db.transaccion() as cur:
+            estacion.registrar_prohibido(cur, p.usuario, e.numero, e.normalizado)
+        raise
+
+
 @app.ruta("POST", "/api/estacion/numero/resolver", *ENC)
 def est_resolver(p):
-    with db.transaccion() as cur:
-        return estacion.resolver_numero(cur, p.usuario, p.json())
+    return _sin_prohibidos(p, lambda cur: estacion.resolver_numero(cur, p.usuario, p.json()))
 
 
 @app.ruta("POST", "/api/estacion/llamar", *ENC)
 def est_llamar(p):
-    with db.transaccion() as cur:
-        return estacion.llamar(cur, p.usuario, p.json())
+    return _sin_prohibidos(p, lambda cur: estacion.llamar(cur, p.usuario, p.json()))
 
 
 @app.ruta("POST", "/api/estacion/llamada/{accion}", *ENC)

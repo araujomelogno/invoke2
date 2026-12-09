@@ -103,8 +103,9 @@ def main() -> None:
             pid = random.choice(pids)
             ll = str(uuid.uuid4())
             db.evento(cur, "caso_asignado", caso_id=cid, participante_id=pid)
+            tel = db.uno(cur, "SELECT id, numero FROM invoke.telefono WHERE caso_id = %s", (cid,))
             db.evento(cur, "llamada_originada", caso_id=cid, llamada_id=ll, participante_id=pid,
-                      datos={"numero": "099", "modo": "preview", "tipo": "encuesta"})
+                      datos={"numero": tel["numero"], "telefono_id": tel["id"], "modo": "preview", "tipo": "encuesta"})
             r = random.random()
             if r < 0.45:
                 db.evento(cur, "disposicion_telefono", caso_id=cid, llamada_id=ll, participante_id=pid, datos={"codigo": 6})

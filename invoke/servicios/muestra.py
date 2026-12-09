@@ -62,15 +62,37 @@ def numero(valor: str) -> float | None:
 # ───────────────────────────── la regla del teléfono ─────────────────────────────
 
 def regla_telefono(cur) -> dict:
-    """La regla de invoke.telefono_discable dicha en palabras, con ejemplos que pasan por la
-    misma función. No se escribe aparte: si la regla cambia, el texto cambia."""
+    """La regla de los teléfonos de la guía dicha en palabras: los tipos de número que se cargan
+    en la guía (invoke.tipo_numero, C17), con sus largos y prefijos sacados del patrón, y ejemplos
+    que pasan por las mismas funciones. No se escribe aparte: si un tipo cambia, el texto cambia."""
     r = db.uno(cur, "SELECT invoke.regla_telefono() AS r")["r"]
-    largos, primeros = r["largos"], r["primeros"]
     ejemplos = db.todos(cur, "SELECT * FROM invoke.ejemplos_telefono()")
-    return {"largos": largos, "primeros": primeros,
-            "texto": (f"Después de quitar espacios, puntos, guiones, paréntesis, el prefijo del país (+598 o 00598) "
-                      f"y el 0 inicial, el número tiene que tener {_o(largos)} dígitos y empezar con {_o(primeros)}."),
+    tipos = [{**t, "texto": tipo_en_palabras(t)} for t in r["tipos"]]
+    texto = ("Después de quitar espacios, puntos, guiones, paréntesis, el prefijo del país (+598 o 00598) "
+             "y el 0 inicial, el número tiene que ser de uno de estos tipos: "
+             + "; ".join(t["texto"] for t in tipos) + ".")
+    if r["no_se_cargan"]:
+        texto += (f" {_y(r['no_se_cargan'])} no se {'carga' if len(r['no_se_cargan']) == 1 else 'cargan'} "
+                  "en la guía: se discan a mano desde el puesto.")
+    return {"largos": r["largos"], "tipos": tipos, "no_se_cargan": r["no_se_cargan"], "texto": texto,
             "acepta": [e for e in ejemplos if e["discable"]], "rechaza": [e for e in ejemplos if not e["discable"]]}
+
+
+def tipo_en_palabras(t: dict, con_ejemplo: bool = True) -> str:
+    """«Fijo: 8 dígitos que empiezan con 2 o 4 (ej. 2400 1234)»; sin ejemplo ni nombre,
+    «8 dígitos que empiezan con 2 o 4»."""
+    pre = _prefijos(t["prefijos"])
+    forma = f"{_o(t['largos'])} dígitos{f' que empiezan con {pre}' if pre else ''}"
+    return f"{t['nombre']}: {forma} (ej. {t['ejemplo']})" if con_ejemplo else forma
+
+
+def _prefijos(xs: list[str]) -> str:
+    """Los prefijos en pocas palabras: 900 a 908 en vez de nueve números seguidos."""
+    if len(xs) > 2 and all(len(x) == len(xs[0]) for x in xs):
+        ns = sorted(int(x) for x in xs)
+        if ns == list(range(ns[0], ns[-1] + 1)):
+            return f"{xs[0]} a {xs[-1]}"
+    return _o(xs)
 
 
 def _o(xs: list) -> str:
@@ -78,30 +100,48 @@ def _o(xs: list) -> str:
     return " o ".join(xs) if len(xs) < 3 else ", ".join(xs[:-1]) + " o " + xs[-1]
 
 
+def _y(xs: list) -> str:
+    xs = [str(x) for x in xs]
+    return " y ".join(xs) if len(xs) < 3 else ", ".join(xs[:-1]) + " y " + xs[-1]
+
+
 def _discables(cur, tels: list[str], regla: dict | None = None) -> tuple[list[str], list[dict]]:
-    """Separa los teléfonos de una fila en discables (sin repetir el mismo número escrito de
-    dos formas) y no discables, con el motivo. Normaliza la base, no Python (regla 3)."""
+    """Separa los teléfonos de una fila en los que se cargan (sin repetir el mismo número escrito
+    de dos formas) y los que no, con el motivo. Decide la base, no Python (regla 3)."""
     regla = regla or regla_telefono(cur)
-    filas = db.todos(cur, """
-        SELECT t.numero, invoke.normalizar_telefono(t.numero) AS normalizado,
-               invoke.telefono_discable(invoke.normalizar_telefono(t.numero)) AS discable
-        FROM unnest(%s::text[]) WITH ORDINALITY AS t(numero, i) ORDER BY t.i""", (tels,))
+    filas = db.todos(cur, _CLASIFICAR_TELEFONOS, (tels,))
     buenos: dict[str, str] = {}
     malos: list[dict] = []
     for f in filas:
-        if f["discable"]:
+        if f["cargable"]:
             buenos.setdefault(f["normalizado"], f["numero"])
             continue
-        malos.append({"numero": f["numero"], "motivo": _motivo(f["normalizado"], regla)})
+        malos.append({"numero": f["numero"], "motivo": _motivo(f, regla)})
     return list(buenos.values()), malos
 
 
-def _motivo(norm: str | None, regla: dict) -> str:
+# Cada teléfono con lo que hace falta para decidir y explicar: lo decide la base.
+_CLASIFICAR_TELEFONOS = """
+    SELECT t.numero, n.normalizado, invoke.telefono_cargable(n.normalizado) AS cargable,
+           tn.nombre AS tipo, invoke.numero_es_prohibido(n.normalizado) AS prohibido
+    FROM unnest(%s::text[]) WITH ORDINALITY AS t(numero, i)
+    CROSS JOIN LATERAL (SELECT invoke.normalizar_telefono(t.numero) AS normalizado) n
+    LEFT JOIN invoke.tipo_numero tn ON tn.clave = invoke.tipo_de_numero(n.normalizado)
+    ORDER BY t.i"""
+
+
+def _motivo(f: dict, regla: dict) -> str:
+    """Por qué un teléfono no entra en la guía, en palabras de quien la carga."""
+    norm = f["normalizado"]
     if not norm:
         return "no tiene dígitos"
+    if f["prohibido"]:
+        return f"{norm} está en la lista de números que nunca se discan"
+    if f["tipo"]:
+        return f"{norm} es de tipo «{f['tipo']}»: se puede discar a mano desde el puesto, no cargar en la guía"
     if len(norm) not in regla["largos"]:
-        return f"queda en {len(norm)} dígitos ({norm}); un número uruguayo tiene {_o(regla['largos'])}"
-    return f"{norm} no empieza con {_o(regla['primeros'])}"
+        return f"queda en {len(norm)} dígitos ({norm}); un número de la guía tiene {_o(regla['largos'])}"
+    return f"{norm} no es de ningún tipo de la guía ({'; '.join(t['texto'] for t in regla['tipos'])})"
 
 
 # ───────────────────────────── el mapeo ─────────────────────────────
@@ -205,10 +245,7 @@ def _revision(cur, filas: list[tuple[int, dict[str, str]]], mapa: dict, usadas: 
     entran, valores categóricos sin mapear, numéricos ilegibles y columnas ignoradas."""
     cols_tel = _columnas_telefono(mapa)
     todos = sorted({f[c] for _, f in filas for c in cols_tel if f.get(c)})
-    estado = {x["numero"]: x for x in db.todos(cur, """
-        SELECT t.numero, invoke.normalizar_telefono(t.numero) AS normalizado,
-               invoke.telefono_discable(invoke.normalizar_telefono(t.numero)) AS discable
-        FROM unnest(%s::text[]) AS t(numero)""", (todos,))}
+    estado = {x["numero"]: x for x in db.todos(cur, _CLASIFICAR_TELEFONOS, (todos,))}
     malos: list[dict] = []
     sin_tel: list[dict] = []
     for n, f in filas:
@@ -216,8 +253,8 @@ def _revision(cur, filas: list[tuple[int, dict[str, str]]], mapa: dict, usadas: 
         if not tels:
             sin_tel.append({"linea": n, "motivo": "sin teléfono"})
             continue
-        m = [{"linea": n, "numero": t, "motivo": _motivo(estado[t]["normalizado"], regla)}
-             for t in tels if not estado[t]["discable"]]
+        m = [{"linea": n, "numero": t, "motivo": _motivo(estado[t], regla)}
+             for t in tels if not estado[t]["cargable"]]
         malos.extend(m)
         if len(m) == len(tels):
             sin_tel.append({"linea": n, "motivo": "ningún teléfono discable"})
@@ -343,7 +380,7 @@ def cargar_guia(cur, estudio_id: int, nombre: str, contenido_csv: str, autor: st
             rechazadas.append({"linea": n, "motivo": "sustituto sin grupo (o al revés)"})
             continue
         # C9: un teléfono que no normaliza a algo discable se informa acá, al cargar, y no
-        # gasta un intento después. La regla es de la base (invoke.telefono_discable).
+        # gasta un intento después. La regla es de la base (invoke.telefono_cargable, C17).
         tels, malos = _discables(cur, tels, regla)
         if not tels:
             rechazadas.append({"linea": n, "motivo": "ningún teléfono discable: "

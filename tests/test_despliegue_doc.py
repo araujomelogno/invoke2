@@ -18,7 +18,8 @@ import pytest
 DOCS = pathlib.Path(__file__).resolve().parent.parent / "docs"
 GUIAS = [DOCS / "despliegue.md", DOCS / "aplicar-correcciones-primer-despliegue.md",
          DOCS / "aplicar-correcciones-segunda-tanda.md", DOCS / "apagar-y-prender.md", DOCS / "DESPLIEGUE - tablero de operativos.md",
-         DOCS / "DESPLIEGUE - C11 clasificar sin llamada pierde el intento.md"]
+         DOCS / "DESPLIEGUE - C11 clasificar sin llamada pierde el intento.md",
+         DOCS / "DESPLIEGUE - C17 tipos de número discables.md"]
 
 # Un marcador <algo>: `<` pegado a una letra y cerrado en la misma línea. No toca
 # los heredocs (<<EOF), las redirecciones (< archivo, </dev/null) ni <(…).
@@ -38,7 +39,7 @@ def bloques(guia: pathlib.Path) -> list[tuple[str, str]]:
 BLOQUES = [b for guia in GUIAS for b in bloques(guia)]
 
 
-@pytest.mark.parametrize("guia,minimo", [(GUIAS[0], 30), (GUIAS[1], 15), (GUIAS[2], 15), (GUIAS[3], 6), (GUIAS[4], 8), (GUIAS[5], 9)], ids=lambda g: getattr(g, "name", g))
+@pytest.mark.parametrize("guia,minimo", [(GUIAS[0], 30), (GUIAS[1], 15), (GUIAS[2], 15), (GUIAS[3], 6), (GUIAS[4], 8), (GUIAS[5], 9), (GUIAS[6], 12)], ids=lambda g: getattr(g, "name", g))
 def test_hay_bloques(guia, minimo):
     assert len(bloques(guia)) >= minimo
 

@@ -3,12 +3,14 @@
 funcion invoke_app EXECUTE invoke.agregar_telefono(bigint,text,text)
 funcion invoke_app EXECUTE invoke.asignar_caso(bigint,bigint)
 funcion invoke_app EXECUTE invoke.autor_catalogo()
+funcion invoke_app EXECUTE invoke.cadena_de_discado(text)
 funcion invoke_app EXECUTE invoke.calcular_proximo_intento(bigint,timestamp with time zone,text,text,jsonb)
 funcion invoke_app EXECUTE invoke.caso_cumple(jsonb,bigint,jsonb)
 funcion invoke_app EXECUTE invoke.caso_en_cuota(invoke.cuota,invoke.caso)
 funcion invoke_app EXECUTE invoke.caso_excluido_por_cuota(bigint,jsonb)
 funcion invoke_app EXECUTE invoke.caso_guia(bigint)
 funcion invoke_app EXECUTE invoke.caso_respuestas(bigint)
+funcion invoke_app EXECUTE invoke.caso_tiene_telefono(bigint,boolean)
 funcion invoke_app EXECUTE invoke.clasificar_casos(bigint,text,timestamp with time zone)
 funcion invoke_app EXECUTE invoke.clasificar_numero(bigint,text,bigint)
 funcion invoke_app EXECUTE invoke.condicion_error(jsonb)
@@ -27,10 +29,20 @@ funcion invoke_app EXECUTE invoke.evaluar_cuotas(bigint,jsonb)
 funcion invoke_app EXECUTE invoke.expr_igual(jsonb,jsonb)
 funcion invoke_app EXECUTE invoke.expr_numero(jsonb)
 funcion invoke_app EXECUTE invoke.expr_verdadero(jsonb)
+funcion invoke_app EXECUTE invoke.forma_nacional(text)
 funcion invoke_app EXECUTE invoke.franja_de(bigint,timestamp with time zone)
 funcion invoke_app EXECUTE invoke.normalizar_telefono(text)
+funcion invoke_app EXECUTE invoke.numero_es_prohibido(text)
 funcion invoke_app EXECUTE invoke.orden_determinista(bigint,bigint)
 funcion invoke_app EXECUTE invoke.participante_vivo(bigint,interval)
+funcion invoke_app EXECUTE invoke.patron_clase(text)
+funcion invoke_app EXECUTE invoke.patron_descripcion(text)
+funcion invoke_app EXECUTE invoke.patron_expandir(text)
+funcion invoke_app EXECUTE invoke.patron_prefijos(text)
+funcion invoke_app EXECUTE invoke.patron_tokens(text)
+funcion invoke_app EXECUTE invoke.patron_valido(text)
+funcion invoke_app EXECUTE invoke.patrones_se_solapan(text,text)
+funcion invoke_app EXECUTE invoke.plantilla_valida(text)
 funcion invoke_app EXECUTE invoke.pool_elegible(bigint,timestamp with time zone)
 funcion invoke_app EXECUTE invoke.productividad(bigint,timestamp with time zone,timestamp with time zone)
 funcion invoke_app EXECUTE invoke.regla_telefono()
@@ -41,8 +53,10 @@ funcion invoke_app EXECUTE invoke.tablero_actualizar(bigint)
 funcion invoke_app EXECUTE invoke.tablero_calcular(bigint,date,date)
 funcion invoke_app EXECUTE invoke.tasa_abandono(bigint,timestamp with time zone,timestamp with time zone)
 funcion invoke_app EXECUTE invoke.tasa_contacto_observada(bigint,text,timestamp with time zone)
-funcion invoke_app EXECUTE invoke.telefono_a_discar(bigint)
+funcion invoke_app EXECUTE invoke.telefono_a_discar(bigint,boolean)
+funcion invoke_app EXECUTE invoke.telefono_cargable(text)
 funcion invoke_app EXECUTE invoke.telefono_discable(text)
+funcion invoke_app EXECUTE invoke.tipo_de_numero(text)
 funcion invoke_app EXECUTE invoke.tomar_participante_para(uuid,interval)
 funcion invoke_lectura EXECUTE invoke.caso_cumple(jsonb,bigint,jsonb)
 funcion invoke_lectura EXECUTE invoke.caso_en_cuota(invoke.cuota,invoke.caso)
@@ -84,8 +98,10 @@ tabla asterisk_rt SELECT asterisk.ps_endpoints
 tabla invoke_app DELETE invoke.cuota
 tabla invoke_app DELETE invoke.estudio_usuario
 tabla invoke_app DELETE invoke.franja
+tabla invoke_app DELETE invoke.numero_prohibido
 tabla invoke_app DELETE invoke.propiedad_categoria
 tabla invoke_app DELETE invoke.propiedad_guia
+tabla invoke_app DELETE invoke.tipo_numero
 tabla invoke_app INSERT asterisk.ps_aors
 tabla invoke_app INSERT asterisk.ps_auths
 tabla invoke_app INSERT asterisk.ps_endpoints
@@ -101,12 +117,14 @@ tabla invoke_app INSERT invoke.evento
 tabla invoke_app INSERT invoke.franja
 tabla invoke_app INSERT invoke.guia
 tabla invoke_app INSERT invoke.latido
+tabla invoke_app INSERT invoke.numero_prohibido
 tabla invoke_app INSERT invoke.participante
 tabla invoke_app INSERT invoke.propiedad_categoria
 tabla invoke_app INSERT invoke.propiedad_guia
 tabla invoke_app INSERT invoke.regla_reintento
 tabla invoke_app INSERT invoke.respuesta
 tabla invoke_app INSERT invoke.telefono
+tabla invoke_app INSERT invoke.tipo_numero
 tabla invoke_app INSERT invoke.usuario
 tabla invoke_app SELECT asterisk.ps_aors
 tabla invoke_app SELECT asterisk.ps_auths
@@ -140,6 +158,7 @@ tabla invoke_app SELECT invoke.guia
 tabla invoke_app SELECT invoke.latido
 tabla invoke_app SELECT invoke.lista_negra
 tabla invoke_app SELECT invoke.llamada
+tabla invoke_app SELECT invoke.numero_prohibido
 tabla invoke_app SELECT invoke.participante
 tabla invoke_app SELECT invoke.participante_estado
 tabla invoke_app SELECT invoke.propiedad_categoria
@@ -152,7 +171,9 @@ tabla invoke_app SELECT invoke.respuesta_vigente
 tabla invoke_app SELECT invoke.sesion
 tabla invoke_app SELECT invoke.tablero_dia
 tabla invoke_app SELECT invoke.tablero_marca
+tabla invoke_app SELECT invoke.telefonia_cambio
 tabla invoke_app SELECT invoke.telefono
+tabla invoke_app SELECT invoke.tipo_numero
 tabla invoke_app SELECT invoke.usuario
 tabla invoke_app SELECT invoke.version_diccionario
 tabla invoke_app SELECT invoke.version_documento
@@ -171,6 +192,7 @@ tabla invoke_app UPDATE invoke.participante
 tabla invoke_app UPDATE invoke.propiedad_categoria
 tabla invoke_app UPDATE invoke.propiedad_guia
 tabla invoke_app UPDATE invoke.regla_reintento
+tabla invoke_app UPDATE invoke.tipo_numero
 tabla invoke_app UPDATE invoke.usuario
 tabla invoke_lectura SELECT invoke.alerta_derivados
 tabla invoke_lectura SELECT invoke.calibracion_amd

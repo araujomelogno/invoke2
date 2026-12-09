@@ -1,7 +1,8 @@
 """C9 (Correcciones del despliegue, segunda tanda): de la muestra al string de discado.
 
 El número se carga como lo escribe un cliente —espacios, signos, prefijos— y tiene que
-llegar al trunk normalizado por la base, con el prefijo que pone la plantilla INVOKE_TRUNK.
+llegar al trunk normalizado por la base, con el prefijo que pone la plantilla (INVOKE_TRUNK hasta
+C17; desde la 0021, la plantilla del tipo de número, que para fijos y celulares es la misma).
 El recorrido es el real: muestra.cargar_guia → estacion.llamar (o el pacer) →
 invoke.comando_telefonia → services/ari ejecutar_comando, con un ARI doble que solo
 anota lo que se le pide.
@@ -115,7 +116,7 @@ def test_muestra_informa_los_no_discables(cur, esc):
     csv = ("telefono;telefono2;identificador\n"
            "099 123 456;12345;A\n"        # el segundo no sirve, el caso entra con el primero
            "598 99 980 5351;;B\n"         # nueve dígitos después del 598: no entra
-           "0800 1234;abc;C\n"            # ninguno discable: la línea se rechaza
+           "1930;abc;C\n"                 # ninguno se carga (un corto se disca a mano, C17): la línea se rechaza
            "099123456;099 123 456;D\n")   # el mismo número escrito dos veces: uno solo
     r = muestra.cargar_guia(cur, e["id"], "clientes", csv, "admin", semilla=1)
     assert r["casos"] == 2 and r["telefonos"] == 2
@@ -123,7 +124,7 @@ def test_muestra_informa_los_no_discables(cur, esc):
     assert "ningún teléfono discable" in r["rechazadas"][0]["motivo"]
     assert "9 dígitos" in r["rechazadas"][0]["motivo"]
     assert r["total_telefonos_invalidos"] == 1
-    assert r["telefonos_invalidos"][0] == {"linea": 2, "numero": "12345", "motivo": "queda en 5 dígitos (12345); un número uruguayo tiene 8"}
+    assert r["telefonos_invalidos"][0] == {"linea": 2, "numero": "12345", "motivo": "queda en 5 dígitos (12345); un número de la guía tiene 7 o 8"}
     ev = db.uno(cur, "SELECT datos FROM invoke.evento WHERE tipo = 'muestra_cargada' AND estudio_id = %s", (e["id"],))["datos"]
     assert ev["total_telefonos_invalidos"] == 1 and "telefonos_invalidos" not in ev
 
@@ -140,7 +141,9 @@ def test_numero_no_discable_desde_el_puesto(cur, esc):
     e = esc.estudio()
     a = esc.usuario()
     esc.sesion(a, e)
-    assert estacion.clasificar_numero(cur, a, "0800 1234", None)["situacion"] == "no_discable"
+    # C17: 0800 y los cortos ya son tipos que se discan a mano; 5123 4567 no es de ningún tipo.
+    assert estacion.clasificar_numero(cur, a, "5123 4567", None)["situacion"] == "no_discable"
     with pytest.raises(ErrorHttp) as err:
-        estacion.resolver_numero(cur, a, {"opcion": "administrativa", "numero": "12 34"})
-    assert err.value.estado == 400 and "ocho dígitos" in err.value.mensaje
+        estacion.resolver_numero(cur, a, {"opcion": "administrativa", "numero": "12 345"})
+    assert err.value.estado == 400 and "no es un número que se pueda discar" in err.value.mensaje
+    assert "Corto (3 o 4 dígitos) (ej. 1930)" in err.value.mensaje
