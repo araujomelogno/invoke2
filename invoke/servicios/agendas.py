@@ -2,6 +2,10 @@
 suyas (R18.4, R18.5, R18.7 y R18.8 de
 specs/INVOKE 2 — C17 a C20 números cortos, reservas de casos, desactivación y descarga.md).
 
+C21 a C23 (specs/INVOKE 2 — C21 y C22 cuota llena y guía desactivada en casos reservados y agenda.md):
+la búsqueda y el listado dicen qué casos no se van a entregar (fuera de cuota, guía desactivada), la
+clase de cada agenda (hard o soft) y las hard que hay que rescatar.
+
 Las reglas viven en la base (0023 y 0024): quién puede reservar, para quién, la exclusividad, el
 fin de la exclusividad y la liberación. Acá se busca, se lista y se llama a esas funciones.
 """
@@ -13,6 +17,7 @@ from .. import db
 from ..enrutador import ErrorHttp, Usuario
 
 HUERFANA_MIN = 30  # R18.8: una reserva de alguien no conectado cuya ventana empieza antes de esto
+POR_EMPEZAR_MIN = 30  # R23.4: una hard cuya ventana empieza antes de esto está «por empezar»
 LIMITE_BUSQUEDA = 20
 
 
@@ -30,6 +35,8 @@ _CASO = """
            dt.etiqueta AS ultima_disp_tel, de.etiqueta AS ultima_disp_enc,
            pa.nombre AS abierto_por, pr.nombre AS reservado_para, ce.reservado_para AS reservado_para_id,
            invoke.caso_tiene_telefono(c.id, false) AS tiene_telefono,
+           invoke.cuota_que_excluye(c.id, (SELECT invoke.cuotas_pool_llenas_detalle(c.estudio_id))) AS fuera_de_cuota,
+           g.activa AS guia_activa, g.nombre AS guia,
            coalesce((SELECT jsonb_agg(jsonb_build_object(
                         'numero', t.numero,
                         'lista_negra', EXISTS (SELECT 1 FROM invoke.lista_negra n WHERE n.numero_normalizado = t.numero_normalizado))
@@ -38,6 +45,7 @@ _CASO = """
     FROM invoke.caso c
     JOIN invoke.caso_estado ce ON ce.caso_id = c.id
     JOIN invoke.estudio e ON e.id = c.estudio_id
+    JOIN invoke.guia g ON g.id = c.guia_id
     LEFT JOIN invoke.disposicion_telefono dt ON dt.version_diccionario = e.version_diccionario AND dt.codigo = ce.ultima_disp_tel
     LEFT JOIN invoke.disposicion_encuesta de ON de.version_diccionario = e.version_diccionario AND de.codigo = ce.ultima_disp_enc
     LEFT JOIN invoke.participante pa ON pa.id = ce.asignado_a
@@ -53,11 +61,18 @@ def _asignable(c: dict) -> tuple[bool, str]:
         if any(t["lista_negra"] for t in c["telefonos"]):
             return False, "El número está en la lista de no volver a llamar: no se puede asignar."
         return False, "El caso no tiene un teléfono que se pueda discar: no se puede asignar."
+    if c["fuera_de_cuota"]:
+        # R21.3: la base también lo rechaza (invoke.reservar_caso), así una pantalla vieja no lo saltea.
+        return False, f"Este caso está fuera de cuota («{c['fuera_de_cuota']}»): no se le va a entregar a nadie."
     if c["abierto_por"]:
         return False, f"Lo tiene abierto {c['abierto_por']}: se puede asignar cuando lo suelte."
+    aviso = ""
     if c["reservado_para"]:
-        return True, f"Está reservado para {c['reservado_para']}: asignarlo a otro lo reasigna."
-    return True, ""
+        aviso = f"Está reservado para {c['reservado_para']}: asignarlo a otro lo reasigna."
+    if not c["guia_activa"]:
+        # R22.4: se puede (la reserva sobrevive a la desactivación), pero no se entrega hasta reactivarla.
+        aviso = (aviso + " " if aviso else "") + f"Su guía («{c['guia']}») está desactivada: no se entrega hasta que se reactive."
+    return True, aviso
 
 
 def buscar(cur, estudio_id: int, q: str) -> list[dict]:
@@ -150,8 +165,13 @@ def liberar(cur, u: Usuario, estudio_id: int, caso_ids: list[int]) -> dict:
 
 
 def listado(cur, estudio_id: int) -> list[dict]:
-    """R18.5: los casos agendados o reservados del estudio, por hora de la ventana. R18.8: marca las
-    huérfanas (de alguien que no está conectado, con la ventana por empezar en menos de 30 min)."""
+    """R18.5: los casos agendados o reservados del estudio. R18.8: marca las huérfanas (de alguien que
+    no está conectado, con la ventana por empezar en menos de 30 min). C21 y C22: los que no se van a
+    entregar, y por qué (fuera de cuota, con el nombre de la cuota; guía desactivada). C23: la clase
+    de cada una (una reserva del supervisor es hard) y la alerta de las hard: «por empezar» o «se
+    pasó» (la ventana terminó sin ninguna llamada). Todo se calcula en el momento: si la cuota se
+    desocupa o la guía se reactiva, la marca desaparece sola. Va en el orden del asignador: hard antes
+    que soft, y por hora de la ventana."""
     _estudio(cur, estudio_id)
     return db.todos(cur, """
         SELECT c.id AS caso_id, c.identificador, ce.estado,
@@ -162,18 +182,33 @@ def listado(cur, estudio_id: int) -> list[dict]:
                COALESCE(ce.reserva_hasta <= clock_timestamp(), ce.agenda_hasta < clock_timestamp(), false) AS vencida,
                ce.reservado_para IS NOT NULL AND ce.reserva_hasta > clock_timestamp()
                  AND NOT COALESCE(pe.estado <> 'desconectado' AND pe.estudio_id = ce.estudio_id, false)
-                 AND COALESCE(ce.agenda_desde, clock_timestamp()) <= clock_timestamp() + make_interval(mins => %s) AS huerfana,
-               COALESCE(pe.estado <> 'desconectado' AND pe.estudio_id = ce.estudio_id, false) AS conectado
+                 AND COALESCE(ce.agenda_desde, clock_timestamp()) <= clock_timestamp() + make_interval(mins => %(huerfana)s) AS huerfana,
+               COALESCE(pe.estado <> 'desconectado' AND pe.estudio_id = ce.estudio_id, false) AS conectado,
+               k.clase,
+               invoke.cuota_que_excluye(c.id, q.cuotas) AS fuera_de_cuota,
+               NOT g.activa AS guia_desactivada, g.nombre AS guia,
+               CASE WHEN k.clase <> 'hard' OR ce.agenda_desde IS NULL THEN NULL
+                    WHEN ce.agenda_desde > clock_timestamp()
+                     AND ce.agenda_desde <= clock_timestamp() + make_interval(mins => %(por_empezar)s) THEN 'por_empezar'
+                    WHEN ce.agenda_hasta < clock_timestamp()
+                     AND NOT EXISTS (SELECT 1 FROM invoke.evento l WHERE l.caso_id = ce.caso_id AND l.tipo = 'llamada_originada'
+                                     AND l.ocurrido_en BETWEEN ce.agenda_desde AND ce.agenda_hasta) THEN 'se_paso'
+               END AS alerta
         FROM invoke.caso_estado ce
         JOIN invoke.caso c ON c.id = ce.caso_id
+        JOIN invoke.guia g ON g.id = ce.guia_id
+        CROSS JOIN (SELECT invoke.cuotas_pool_llenas_detalle(%(estudio)s) AS cuotas) q
+        CROSS JOIN LATERAL (SELECT CASE WHEN ce.reservado_para IS NOT NULL THEN COALESCE(ce.reserva_clase, 'soft')
+                                        ELSE COALESCE(ce.agenda_clase, 'soft') END AS clase) k
         LEFT JOIN invoke.participante pr ON pr.id = ce.reservado_para
         LEFT JOIN invoke.participante pa ON pa.id = ce.asignado_a
         LEFT JOIN invoke.participante_estado pe ON pe.participante_id = ce.reservado_para
         LEFT JOIN LATERAL (SELECT x.datos FROM invoke.evento x WHERE x.caso_id = ce.caso_id AND x.tipo = 'caso_reservado'
                            ORDER BY x.id DESC LIMIT 1) r ON ce.reservado_para IS NOT NULL
-        WHERE ce.estudio_id = %s AND ce.estado <> 'cerrado'
+        WHERE ce.estudio_id = %(estudio)s AND ce.estado <> 'cerrado'
           AND (ce.estado = 'agendado' OR ce.reservado_para IS NOT NULL)
-        ORDER BY COALESCE(ce.agenda_desde, ce.reserva_hasta), ce.caso_id""", (HUERFANA_MIN, estudio_id))
+        ORDER BY k.clase, COALESCE(ce.agenda_desde, ce.reserva_hasta), ce.caso_id""",
+        {"huerfana": HUERFANA_MIN, "por_empezar": POR_EMPEZAR_MIN, "estudio": estudio_id})
 
 
 def mis_agendas_hoy(cur, u: Usuario) -> dict:

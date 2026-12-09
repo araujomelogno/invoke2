@@ -14,7 +14,7 @@ import { $, $$, api, conectarSala, crearFiltro, duracion, esc, exigir, fechaHora
 import { Motor, COMPLETA, FUERA_DE_CUOTA } from './motor.js';
 import { vigilar } from './calidad.js';
 import { DESACTIVADO, ESPERA_AUTO_MS, NO_ATENDIO, NO_DISCABLE, SIN_LLAMADA, avisoCierre, cuerpoSalteo, esAuto, puedeClasificar, puedeLlamar,
-  textoCierre, tipoDeCierre } from './estacion-reglas.js';
+  textoCierre, tipoDeCierre, CLASES_AGENDA, agendaCompleta, hastaSugerido } from './estacion-reglas.js';
 import { textoAgendasHoy } from './agendas-reglas.js';
 
 /** @type {any} */
@@ -775,6 +775,10 @@ async function clasificar() {
       <div class="hidden" id="g-agenda"><div class="form-row">
           <div class="form-group"><label>Día</label><input type="date" id="ag-dia" value="${fechaLocal}" /></div>
           <div class="form-group"><label>Desde / hasta</label><div class="row" style="flex-wrap:nowrap"><input type="time" id="ag-desde" value="18:00" /><input type="time" id="ag-hasta" value="19:00" /></div></div></div>
+        <div class="form-group"><label>¿La hora es un compromiso o una preferencia?</label>
+          ${CLASES_AGENDA.map((c) => `<label class="check-inline" style="display:flex;align-items:flex-start;gap:8px;margin-bottom:6px">
+            <input type="radio" name="ag-clase" value="${c.clave}" /><span><b>${esc(c.titulo)}</b><br><span class="small muted">${esc(c.ayuda)}</span></span></label>`).join('')}
+          <div class="field-hint" id="ag-clase-falta">Elegí una para poder clasificar.</div></div>
         <label class="check-inline"><input type="checkbox" id="ag-mismo" checked /> Que la retome yo</label></div>`,
     pie: '<button class="btn btn-outline" data-pausa>Clasificar y pausa</button><button class="btn btn-orange" data-ok>Clasificar</button>',
   }, (caja, cerrar) => {
@@ -783,10 +787,21 @@ async function clasificar() {
       $('#g-enc', caja).classList.toggle('hidden', !contesto);
       const op = $('#d-enc', caja).selectedOptions[0];
       $('#g-motivo', caja).classList.toggle('hidden', !contesto || op?.dataset.c !== '21');
-      $('#g-agenda', caja).classList.toggle('hidden', !contesto || op?.dataset.c !== '22');
+      const agenda = contesto && op?.dataset.c === '22';
+      $('#g-agenda', caja).classList.toggle('hidden', !agenda);
+      // R23.2: con agenda, no se confirma hasta elegir la clase (no hay ninguna por defecto).
+      const clase = $('input[name="ag-clase"]:checked', caja)?.value;
+      const falta = agenda && !agendaCompleta(clase);
+      $('#ag-clase-falta', caja).classList.toggle('hidden', !falta);
+      $('[data-ok]', caja).disabled = falta;
+      $('[data-pausa]', caja).disabled = falta;
     };
     $('#d-tel', caja).onchange = actualizar;
     $('#d-enc', caja).onchange = actualizar;
+    // R23.6: al elegir la clase se sugiere el largo de la ventana (se puede cambiar).
+    $$('input[name="ag-clase"]', caja).forEach((/** @type {any} */ r) => {
+      r.onchange = () => { $('#ag-hasta', caja).value = hastaSugerido(r.value, $('#ag-desde', caja).value); actualizar(); };
+    });
     actualizar();
     const enviar = (/** @type {boolean} */ pausa) => {
       const dt = Number($('#d-tel', caja).value);
@@ -798,7 +813,8 @@ async function clasificar() {
         if (c === '22') {
           const dia = $('#ag-dia', caja).value;
           d.agenda = { desde: new Date(`${dia}T${$('#ag-desde', caja).value}`).toISOString(),
-                       hasta: new Date(`${dia}T${$('#ag-hasta', caja).value}`).toISOString(), preservar_encuestador: $('#ag-mismo', caja).checked };
+                       hasta: new Date(`${dia}T${$('#ag-hasta', caja).value}`).toISOString(), preservar_encuestador: $('#ag-mismo', caja).checked,
+                       clase: $('input[name="ag-clase"]:checked', caja)?.value };
         }
       }
       cerrar(d);
@@ -816,6 +832,8 @@ async function finalizar(datos) {
     const res = await api('POST', '/api/estacion/finalizar', { caso_id: S.caso.id, llamada_id: S.llamada, ...datos });
     if (S.llamada && !datos.mantenerLlamada) await api('POST', '/api/estacion/llamada/colgar', {}).catch(() => { /* ya colgada */ });
     toast('Intento clasificado.', 'ok');
+    // C21, R21.5: agendó un caso que ya cae en una cuota completa. No se impide: se dice.
+    if (res?.aviso) toast(res.aviso, 'err');
     // C19: el estudio se pausó o se cerró mientras estaba en llamada: recién ahora sale.
     if (res?.sesion_cerrada) { await sesionCerrada(res.sesion_cerrada); return; }
     S.estado = datos.siguiente_estado || 'disponible';

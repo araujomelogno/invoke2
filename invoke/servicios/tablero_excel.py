@@ -208,6 +208,11 @@ def muestra(d: dict) -> tuple[bytes, str]:
                 ["Completas esperadas del pool", a["completas_esperadas"]], ["Faltan para el objetivo", a["faltan"]],
                 ["¿Alcanza?", None if a["alcanza"] is None else ("sí" if a["alcanza"] else "no")],
                 ["Supuesto", "Los casos en proceso rinden como los ya resueltos."]])
+    g = d["agendas"]
+    libro.hoja("Agendas hard", ["Indicador", "Valor", "Numerador", "Denominador"],
+               [["Agendas con la ventana terminada", g["agendas"], None, None],
+                ["Agendas marcadas hard", g["parte_hard"], *_base(g["parte_hard"])],
+                ["Hard llamadas dentro de su ventana", g["cumplimiento_hard"], *_base(g["cumplimiento_hard"])]])
     f = d["fuera_de_marco"]
     libro.hoja("Fuera de marco por origen", ["Origen", "Casos", "Completas"],
                [[o["origen"], o["casos"], o["completas"]] for o in f["por_origen"]])

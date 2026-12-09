@@ -228,7 +228,13 @@ def telefonia_prueba(p):
 @app.ruta("PATCH", "/api/guias/{id}", *ADMIN)
 def guias_actualizar(p):
     with db.transaccion() as cur:
-        return muestra.actualizar_guia(cur, p.entero("id"), p.json())
+        return muestra.actualizar_guia(cur, p.entero("id"), p.json(), p.usuario.uid)
+
+
+@app.ruta("GET", "/api/guias/{id}/consecuencias", *ADMIN)
+def guias_consecuencias(p):
+    with db.transaccion() as cur:
+        return muestra.consecuencias_desactivar_guia(cur, p.entero("id"))
 
 
 @app.ruta("GET", "/api/casos/{id}", *GESTION)

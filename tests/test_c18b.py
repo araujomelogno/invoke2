@@ -239,7 +239,7 @@ def test_r18_5_liberar_la_deja_como_agenda_general(cur, esc):
     assert lib["datos"]["motivo"] == "supervisor" and lib["autor"] == sup.uid
     ce = esc.caso_estado(caso["id"])
     assert ce["reservado_para"] is None and ce["estado"] == "agendado"
-    assert _pedir(esc, b, e)["id"] == caso["id"] and _paso(cur, caso["id"]) == 3
+    assert _pedir(esc, b, e)["id"] == caso["id"] and _paso(cur, caso["id"]) == 6
 
 
 def test_r18_5_en_bloque_es_todo_o_nada(cur, esc):
@@ -278,7 +278,9 @@ def test_r18_5_el_listado(cur, esc):
     _asignar(esc, sup, e, [asignado], b, "llamar al celular")
     filas = {f["caso_id"]: f for f in agendas.listado(cur, e["id"])}
     assert set(filas) == {general["id"], propia["id"], asignado["id"]}
-    assert [f["caso_id"] for f in agendas.listado(cur, e["id"])][0] == propia["id"], "por hora de la ventana"
+    # C23: en el orden del asignador, hard (la del supervisor) antes que soft, y por hora de la ventana.
+    assert [f["caso_id"] for f in agendas.listado(cur, e["id"])] == [asignado["id"], propia["id"], general["id"]]
+    assert [filas[c]["clase"] for c in (asignado["id"], propia["id"], general["id"])] == ["hard", "soft", "soft"]
     assert (filas[general["id"]]["personal"], filas[general["id"]]["para"]) == (False, None)
     assert (filas[propia["id"]]["para_uid"], filas[propia["id"]]["origen"]) == (a.uid, "agenda_propia")
     assert (filas[asignado["id"]]["origen"], filas[asignado["id"]]["nota"]) == ("supervisor", "llamar al celular")

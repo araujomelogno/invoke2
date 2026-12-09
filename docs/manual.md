@@ -139,7 +139,18 @@ Si la llamada **no llegó a conectarse** (no contesta, ocupado, fuera de servici
 
 **Agendar.** Elegí el día y la franja horaria en que la persona dijo que puede. Con **Que la retome yo** marcado, el caso queda **reservado para vos**: nadie más lo recibe, ni a mano, y te llega antes que cualquier otra agenda, desde que empieza la ventana. Si en la ventana no lo llamaste, o no contestaron, sigue siendo tuyo hasta el cierre de ese día (el final de la última franja del estudio); después lo puede atender cualquiera. Sin la casilla, la agenda es para cualquier encuestador. Si un caso que tenías reservado lo volvés a agendar sin la casilla, deja de ser tuyo.
 
-**Qué caso te llega.** En este orden: (1) los que tenés reservados cuya ventana es ahora; (2) los que tenés reservados cuya ventana ya pasó, hasta el cierre del día; (3) las agendas para cualquiera cuya ventana empezó hace menos de media hora y termina en menos de media hora; (4) el resto de las agendas para cualquiera que están en su ventana; (5) los demás casos. Una reserva tuya para más tarde no te llega antes de su ventana. Un caso que te asignó la supervisión cuenta como reservado para vos: si tiene agenda, llega en su ventana; si no, es lo próximo que te llega (sin esperar el reintento). Si estás con otro caso, te llega al terminarlo.
+**Compromiso o preferencia.** Toda agenda pide elegir una de dos, y hasta que no elegís, **Clasificar** está apagado (no viene ninguna marcada):
+
+| Elegí | Cuando la persona dijo | Qué pasa |
+| --- | --- | --- |
+| **Se comprometió a esa hora** (hard) | «Llamame el jueves a las 15, que ahí puedo hablar» | Es un acuerdo: se llama antes que cualquier preferencia, aunque sea de otro encuestador. Se sugiere una ventana de media hora |
+| **Es una preferencia** (soft) | «Probá a la tarde», «en general estoy después de las 18» | A esa hora rinde más, pero llamar a otra hora no rompe nada. Se sugiere una ventana de tres horas |
+
+La ventana sugerida es ayuda: la podés cambiar. La elección es aparte de **Que la retome yo**: un compromiso puede ser para cualquiera, y una preferencia puede quedar reservada para vos. No marques todo como compromiso para que salga antes: la supervisión ve qué parte de los compromisos se cumplió, y si se usa de atajo deja de servir.
+
+**Agendar un caso de una cuota llena.** Si el caso ya está en una cuota completa, al clasificar aparece «La cuota «…» ya está completa: si no se desocupa, esta agenda no se va a entregar». La agenda queda igual; si la cuota se desocupa, el caso vuelve a salir.
+
+**Qué caso te llega.** Primero los compromisos, después las preferencias, y dentro de cada uno, lo tuyo antes que lo de cualquiera: (1) tus compromisos cuya ventana es ahora; (2) tus compromisos cuya ventana ya pasó, hasta el cierre del día, y los casos que te asignó la supervisión sin agenda; (3) los compromisos para cualquiera que están en su ventana; (4) tus preferencias cuya ventana es ahora; (5) tus preferencias cuya ventana ya pasó; (6) las preferencias para cualquiera que están en su ventana; (7) los demás casos. Dentro de cada paso, la ventana que empezó antes primero. Un caso de una cuota llena o de una guía desactivada no te llega, aunque sea tuyo. Una reserva tuya para más tarde no te llega antes de su ventana. Un caso que te asignó la supervisión cuenta como reservado para vos: si tiene agenda, llega en su ventana; si no, es lo próximo que te llega (sin esperar el reintento). Si estás con otro caso, te llega al terminarlo.
 
 **Tus agendas de hoy.** Arriba, junto al estado del audio, el puesto muestra «Tus agendas de hoy: N · próxima HH:MM»: cuántos casos tenés reservados hasta el cierre de hoy y a qué hora empieza la ventana de la próxima. Se actualiza al terminar cada caso y cada minuto. Sirve para no irte con algo prometido: si te vas antes, avisale a la supervisión para que lo reasigne.
 
@@ -234,8 +245,16 @@ En **Supervisión → Agendas y asignación**, con el estudio elegido arriba.
 | tiene el número en la lista de no volver a llamar, o un número que ya no se disca | No se puede asignar; se dice por qué |
 | lo tiene abierto otro encuestador ahora | No se puede asignar hasta que lo suelte; se dice quién lo tiene |
 | ya está reservado para otro | Se puede: asignarlo lo **reasigna**. Queda la liberación del anterior y la reserva nueva, con tu nombre |
+| está en una cuota que ya se llenó | No se puede asignar: «Este caso está fuera de cuota («…»): no se le va a entregar a nadie» |
+| es de una guía desactivada | Se puede, con el aviso de que no se entrega hasta que se reactive la guía |
 
-**El listado de agendas.** Debajo están todos los casos agendados o reservados del estudio, por hora de la ventana: caso y teléfono, ventana y hasta cuándo es exclusiva, para quién (o «cualquiera») y si la agendó él o se la asignó la supervisión, la situación y la nota. Se filtra por encuestador, tipo (personal o general), situación (vigentes, huérfanas, vencidas) y fecha (hoy, mañana, próximos 7 días, más adelante, días anteriores, sin horario), y se busca por caso, teléfono, encuestador o nota.
+Lo que asignás vos cuenta como un **compromiso** (hard): va antes que las preferencias de todos.
+
+**El listado de agendas.** Debajo están todos los casos agendados o reservados del estudio, en el orden en que salen: primero los compromisos (hard), después las preferencias (soft), y dentro de cada clase por hora de la ventana. Por fila: caso y teléfono, la clase, ventana y hasta cuándo es exclusiva, para quién (o «cualquiera») y si la agendó él o se la asignó la supervisión, la situación y la nota. Se filtra por encuestador, tipo (personal o general), clase, situación (vigentes, huérfanas, vencidas), entrega (las que no se van a entregar) y fecha (hoy, mañana, próximos 7 días, más adelante, días anteriores, sin horario), y se busca por caso, teléfono, encuestador o nota.
+
+**Lo que no se va a entregar.** Una fila de una cuota que ya se llenó lleva «no se entrega: fuera de cuota («nombre de la cuota»)», y una de una guía desactivada, «no se entrega: guía desactivada («nombre»)». Arriba del listado, el aviso las cuenta («3 agendas o reservas no se van a entregar: 2 fuera de cuota, 1 por guía desactivada») y **Ver solo esas** las filtra. La marca se calcula en el momento: si la cuota se desocupa (se sube el objetivo, se anula una completa) o se reactiva la guía, desaparece sola y el caso vuelve a salir con su reserva. Si no va a volver, liberala o decidí qué hacer con la persona a la que se le prometió el llamado.
+
+**Compromisos por rescatar.** Un compromiso cuya ventana empieza en menos de 30 minutos se resalta con «compromiso por empezar», y uno cuya ventana terminó sin que nadie llamara, con «compromiso: se pasó sin llamada». Son los que hay que mirar primero: alguien quedó esperando el llamado a esa hora.
 
 **Reasignar y liberar.** Cada fila tiene **Reasignar** (elegís a otro encuestador) y **Liberar** (el caso deja de ser de alguien: queda como agenda para cualquiera, o vuelve al pool si no tenía horario). Las dos piden confirmación y quedan registradas con tu nombre. Para el encuestador que faltó: marcá las filas (o todas con la casilla del encabezado, después de filtrar por él) y usá **Reasignar…** o **Liberar** arriba del listado.
 
@@ -429,11 +448,13 @@ En todos los casos:
 
 Las guías cargadas antes de que existiera el catálogo quedaron con todas sus columnas «solo para la ficha». Eran de prueba: se vuelven a cargar con el mapeo.
 
+**Desactivar una guía.** **Desactivar**, en la fila de la guía, deja de entregar todos sus casos: los del pool, las agendas y también los reservados para un encuestador. Si la guía tiene casos agendados, antes de desactivar el sistema dice cuántos, por ejemplo «Esta guía tiene 12 casos agendados, 5 de ellos reservados para un encuestador. Mientras esté desactivada no se van a entregar.»; si no tiene, se desactiva sin preguntar. Las reservas se conservan: si la reactivás en el día, siguen siendo de quien las tenía. Si no la vas a reactivar, tildá **Liberar también las reservas de esta guía** y quedan como agendas para cualquiera (cuando la guía vuelva). Activar y desactivar quedan registrados con quién y cuándo, y en la sala esas agendas aparecen como «guía desactivada».
+
 **Cuotas.** Una cuota es un nombre, un objetivo (absoluto, o un % del objetivo del estudio) y **qué casos caen en ella**: una condición armada con el mismo armador del editor (ver «Editor de cuestionario»). Puede mirar propiedades de guía, `estrato`, `area` y respuestas, combinadas: «Segmento es Privado», «EDAD entre 18 y 29», «Departamento es Montevideo y CANALES contiene Web». Las completas, incluidos los casos derivados, cuentan para la cuota.
 
 Dónde se controla sale de la condición, y el formulario lo dice:
 
-- **Antes de discar**, si solo mira propiedades de guía, `estrato` o `area`. Cuando se llena, el sistema deja de entregar los casos que la cumplen: nadie llama a quien ya no sirve.
+- **Antes de discar**, si solo mira propiedades de guía, `estrato` o `area`. Cuando se llena, el sistema deja de entregar los casos que la cumplen, también los agendados y los reservados para un encuestador: nadie llama a quien ya no sirve. Las reservas no se pierden: si la cuota se desocupa, vuelven. Un caso que alguien ya tiene abierto lo termina.
 - **Durante la entrevista**, si mira al menos una respuesta. Cuando está llena, el caso que cae en ella con sus respuestas recibe el aviso **Fuera de cuota**. Se mira recién cuando todas las preguntas que usa tienen respuesta, así una condición con «no es» o «no contiene» no corta a nadie por una pregunta que todavía no se hizo. Una cuota mixta (guía y respuestas) se controla acá: no saca a nadie del pool.
 
 ![Nueva cuota: la condición, dónde se controla y la vista previa](img/cuota-vista-previa.jpg)
@@ -584,10 +605,11 @@ En el **Tablero**, el investigador ve **Muestra y cuotas**, que responde «¿la 
 - **Tasas parciales** AAPOR (variante conservadora, e = 1), con la regla de los 30 casos, y la **distribución de disposiciones finales** con la etiqueta del diccionario del estudio.
 - **Agotamiento de la muestra**: cuántos casos siguen en proceso (y cuántos nunca se discaron), cuántas completas rinde cada caso resuelto, cuántas completas se esperan del pool si los casos en proceso rinden igual, y si eso **alcanza** para llegar al objetivo. Si no alcanza, es momento de pedir más muestra, no de insistir más sobre la misma.
 - **Fuera de marco** por origen y la **composición derivada por estrato**, con la alerta cuando un estrato supera el umbral.
+- **Agendas hard (compromiso de hora)**: de las agendas cuya ventana ya terminó, qué parte se marcó como compromiso y qué parte de los compromisos se llamó dentro de su ventana. Si la parte de compromisos sube y el cumplimiento baja, la sala está usando la marca como atajo para que un caso salga antes: hay que hablarlo con los encuestadores.
 
 Si el estudio está marcado como prueba o capacitación, la vista lo avisa arriba: sus tasas no van a ningún informe.
 
-**Exportar a Excel** baja la vista con una hoja por tabla (resumen, cuotas, tasas con numerador y denominador, disposiciones, agotamiento y fuera de marco). Las tasas con menos de 30 casos de base van como «x de y».
+**Exportar a Excel** baja la vista con una hoja por tabla (resumen, cuotas, tasas con numerador y denominador, disposiciones, agotamiento, fuera de marco y agendas hard). Las tasas con menos de 30 casos de base van como «x de y».
 
 ## Glosario de disposiciones
 

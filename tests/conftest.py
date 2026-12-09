@@ -113,9 +113,10 @@ class Escenario:
 
         self.n += 1
         props = campos.pop("propiedades", {})
+        guia_id = campos.pop("guia_id", None) or estudio["guia_id"]
         c = db.uno(self.cur, f"""INSERT INTO invoke.caso (estudio_id, guia_id, propiedades{''.join(', ' + k for k in campos)})
                                  VALUES (%s, %s, %s{', %s' * len(campos)}) RETURNING *""",
-                   (estudio["id"], campos.pop("guia_id", None) or estudio["guia_id"], db.Jsonb(props), *campos.values()))
+                   (estudio["id"], guia_id, db.Jsonb(props), *campos.values()))
         tel = telefono or f"09{self.n:07d}"
         c["telefono_id"] = db.uno(self.cur, "INSERT INTO invoke.telefono (caso_id, estudio_id, numero) VALUES (%s, %s, %s) RETURNING id",
                                   (c["id"], estudio["id"], tel))["id"]
@@ -163,7 +164,8 @@ class Escenario:
         if motivo:
             datos["motivo"] = motivo
         if agenda:
-            datos["agenda"] = agenda
+            # C23: la clase es obligatoria; los tests que no la eligen agendan como hasta C22 (soft).
+            datos["agenda"] = {"clase": "soft", **agenda}
         estacion.finalizar(self.cur, usuario, datos)
         return r["llamada_id"]
 

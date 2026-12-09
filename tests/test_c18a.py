@@ -101,7 +101,7 @@ def test_r18_1_un_caso_reservado_para_ana_no_le_llega_a_bruno(cur, esc):
     caso = _agendar(esc, a, e, -5, 25)
     assert _pedir(esc, b, e) is None, "es el único caso y es de Ana"
     assert _pedir(esc, a, e)["id"] == caso["id"]
-    assert _paso(cur, caso["id"]) == 1
+    assert _paso(cur, caso["id"]) == 4, "soft (C23): reservada para mí, en su ventana"
 
 
 def test_r18_1_tampoco_en_power(cur, esc):
@@ -245,6 +245,8 @@ def test_r18_1_las_agendas_personales_que_ya_existian_se_migran():
         with psycopg.connect(dsn, row_factory=dict_row) as c:
             c.execute("SET ROLE invoke_app")
             db.usar_conexion(c)
+            # El Python de hoy sobre una base en 0022: el aviso de cuota llena es de la 0026.
+            aviso, estacion._aviso_cuota_llena = estacion._aviso_cuota_llena, lambda cur, caso_id: None
             try:
                 with c.cursor() as cur:
                     esc = Escenario(cur)
@@ -271,6 +273,7 @@ def test_r18_1_las_agendas_personales_que_ya_existian_se_migran():
                 c.commit()
             finally:
                 db.usar_conexion(None)
+                estacion._aviso_cuota_llena = aviso
         assert sum(1 for f in antes.values() if f["agenda_participante"]) == 3
         with psycopg.connect(dsn, autocommit=True) as c:
             c.execute(m23.read_text(encoding="utf-8"))
@@ -327,7 +330,7 @@ def test_r18_2_pasada_la_ventana_sigue_siendo_exclusiva_hasta_el_cierre(cur, esc
     ce = esc.caso_estado(caso["id"])
     assert ce["reserva_hasta"] == _cierre(cur, e, ce["agenda_hasta"]) > _t(cur, 0)
     assert _pedir(esc, b, e) is None
-    assert _pedir(esc, a, e)["id"] == caso["id"] and _paso(cur, caso["id"]) == 2
+    assert _pedir(esc, a, e)["id"] == caso["id"] and _paso(cur, caso["id"]) == 5
 
 
 def test_r18_2_al_dia_siguiente_la_atiende_cualquiera(cur, esc):
@@ -336,7 +339,7 @@ def test_r18_2_al_dia_siguiente_la_atiende_cualquiera(cur, esc):
     venc = esc.caso_estado(caso["id"])["reserva_hasta"]
     assert venc < _t(cur, 0)
     assert _pedir(esc, b, e)["id"] == caso["id"]
-    assert _paso(cur, caso["id"]) == 5, "como agenda general vencida, en el pool"
+    assert _paso(cur, caso["id"]) == 7, "como agenda general vencida, en el pool"
     (r,) = _eventos(cur, "reserva_liberada", caso["id"])
     assert (r["participante_id"], r["autor"], r["datos"]["motivo"]) == (a.participante_id, "sistema", "vencida")
     assert dt.datetime.fromisoformat(r["datos"]["vencio_en"]) == venc
@@ -375,8 +378,8 @@ def test_r18_3_mi_reserva_le_gana_a_una_agenda_general_para_ahora(cur, esc):
     mia = _agendar(esc, a, e, -120, -90)
     general = _agendar(esc, b, e, -5, 10, preservar=False)
     assert _pedir(esc, a, e)["id"] == mia["id"]
-    assert _paso(cur, mia["id"]) == 2
-    assert _pedir(esc, b, e)["id"] == general["id"] and _paso(cur, general["id"]) == 3
+    assert _paso(cur, mia["id"]) == 5
+    assert _pedir(esc, b, e)["id"] == general["id"] and _paso(cur, general["id"]) == 6
 
 
 def test_r18_3_una_reserva_que_todavia_no_empezo_no_llega_antes_de_tiempo(cur, esc):
@@ -391,17 +394,19 @@ def test_r18_3_una_reserva_que_todavia_no_empezo_no_llega_antes_de_tiempo(cur, e
 def test_r18_3_el_orden_completo(cur, esc):
     e, a, b = _estudio_al_mediodia(esc), esc.usuario("Ana"), esc.usuario("Bruno")
     pool = esc.caso(e)
-    ancha = _agendar(esc, b, e, -120, 120, preservar=False)      # 4: general, en su ventana
-    cercana = _agendar(esc, b, e, -10, 10, preservar=False)      # 3: general, dentro de ±30 minutos
-    pasada = _agendar(esc, a, e, -120, -90)                      # 2: mía, fuera de la ventana
-    ahora = _agendar(esc, a, e, -5, 120)                         # 1: mía, en la ventana
+    # Todas soft: el orden de C18, con los números de paso de C23 y sin el margen de ±30 minutos
+    # (P-C23): entre dos generales en su ventana, la que empezó antes.
+    ancha = _agendar(esc, b, e, -120, 120, preservar=False)      # 6: general, en su ventana, la más temprana
+    cercana = _agendar(esc, b, e, -10, 10, preservar=False)      # 6: general, en su ventana
+    pasada = _agendar(esc, a, e, -120, -90)                      # 5: mía, fuera de la ventana
+    ahora = _agendar(esc, a, e, -5, 120)                         # 4: mía, en la ventana
     _agendar(esc, b, e, -5, 120)                                 # de Bruno: a Ana no le llega
     vistos = []
     for _ in range(5):
         caso = _pedir(esc, a, e)
         vistos.append((caso["id"], _paso(cur, caso["id"])))
         _cerrar(esc, a, {"id": caso["id"], "telefono_id": caso["telefonos"][0]["id"]})
-    assert vistos == [(ahora["id"], 1), (pasada["id"], 2), (cercana["id"], 3), (ancha["id"], 4), (pool["id"], 5)]
+    assert vistos == [(ahora["id"], 4), (pasada["id"], 5), (ancha["id"], 6), (cercana["id"], 6), (pool["id"], 7)]
     assert _pedir(esc, a, e) is None
 
 

@@ -17,6 +17,7 @@ from ..enrutador import ErrorHttp, Usuario
 from . import credenciales, cuestionarios, estudios, muestra, sesiones
 
 ESTADOS_ELEGIBLES = ("disponible", "pausa")
+CLASES_AGENDA = ("hard", "soft")  # C23: compromiso de hora o preferencia
 
 
 def _participante(cur, u: Usuario) -> int:
@@ -370,6 +371,7 @@ def finalizar(cur, u: Usuario, datos: dict) -> dict:
     _exigir_caso_propio(cur, pid, caso_id, llamada_id)
     disp_tel = datos.get("disposicion_telefono")
     disp_enc = datos.get("disposicion_encuesta")
+    aviso_cuota = None
 
     ya = db.uno(cur, "SELECT (datos ->> 'codigo')::int AS c FROM invoke.evento WHERE llamada_id = %s AND tipo = 'disposicion_telefono'",
                 (llamada_id,))
@@ -392,9 +394,16 @@ def finalizar(cur, u: Usuario, datos: dict) -> dict:
             d["motivo"] = str(datos["motivo"]).strip()
         if datos.get("agenda"):
             ag = datos["agenda"]
-            d.update({"agenda_desde": ag["desde"], "agenda_hasta": ag.get("hasta"),
+            # C23, R23.1: la clase es parte de la agenda y no tiene valor por defecto. La base la
+            # vuelve a exigir; acá se dice con un 400 antes de escribir nada.
+            if ag.get("clase") not in CLASES_AGENDA:
+                raise ErrorHttp(400, "elegí si la hora es un compromiso (hard: la persona dijo «llamame a esa hora») "
+                                     "o una preferencia (soft: «probá a la tarde»)")
+            d.update({"agenda_desde": ag["desde"], "agenda_hasta": ag.get("hasta"), "clase": ag["clase"],
                       "preservar_encuestador": bool(ag.get("preservar_encuestador", True))})
         db.evento(cur, "disposicion_encuesta", caso_id=caso_id, llamada_id=llamada_id, participante_id=pid, datos=d)
+        if datos.get("agenda"):
+            aviso_cuota = _aviso_cuota_llena(cur, caso_id)
     elif disp_tel == 4:
         raise ErrorHttp(400, "si contestó, la encuesta necesita su disposición")
 
@@ -407,7 +416,20 @@ def finalizar(cur, u: Usuario, datos: dict) -> dict:
     siguiente = datos.get("siguiente_estado", "disponible")
     if siguiente in ESTADOS_ELEGIBLES and pe["estado"] != siguiente:
         db.evento(cur, "estado_participante", estudio_id=pe["estudio_id"], participante_id=pid, datos={"estado": siguiente})
-    return {"caso": muestra.ficha_caso(cur, caso_id)}
+    r = {"caso": muestra.ficha_caso(cur, caso_id)}
+    if aviso_cuota:
+        r["aviso"] = aviso_cuota
+    return r
+
+
+def _aviso_cuota_llena(cur, caso_id: int) -> str | None:
+    """C21, R21.5: agendar un caso que ya cae en una cuota de pool llena no se impide (la cuota
+    puede desocuparse), pero se dice en el momento: si no se desocupa, la agenda no se entrega."""
+    f = db.uno(cur, """SELECT invoke.cuota_que_excluye(c.id, invoke.cuotas_pool_llenas_detalle(c.estudio_id)) AS cuota
+                       FROM invoke.caso c WHERE c.id = %s""", (caso_id,))
+    if not f or not f["cuota"]:
+        return None
+    return f"La cuota «{f['cuota']}» ya está completa: si no se desocupa, esta agenda no se va a entregar."
 
 
 def _validar_completa(cur, caso_id: int) -> None:

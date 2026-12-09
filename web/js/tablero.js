@@ -273,6 +273,13 @@ function vMuestra(d) {
     `${stat(tasa(a.rendimiento), 'Completas por caso resuelto')}${stat(a.completas_esperadas ?? '—', 'Completas esperadas del pool')}` +
     `${stat(a.faltan ?? '—', 'Faltan para el objetivo', a.alcanza === false ? 's-bad' : 's-ok')}</div><p>${veredicto} <span class="small muted">Supone que los casos en proceso rinden como los ya resueltos.</span></p>`);
 
+  // C23, R23.7: si la parte de hard sube y el cumplimiento baja, la etiqueta se usa como atajo.
+  const g = d.agendas;
+  h += tarjeta('Agendas hard (compromiso de hora)', `<div class="stat-grid">${stat(g.agendas, 'Agendas con la ventana terminada', 's-free')}` +
+    `${stat(tasa(g.parte_hard), 'Marcadas hard', 's-free', 'Compromisos sobre el total de agendas')}` +
+    `${stat(tasa(g.cumplimiento_hard), 'Hard llamadas en su ventana', 's-free', `${g.hard_en_ventana} de ${g.hard}`)}</div>` +
+    '<p class="small muted">Si las hard suben y el cumplimiento baja, la etiqueta se está usando para que el caso vuelva antes: hay que hablarlo con la sala.</p>');
+
   const f = d.fuera_de_marco;
   h += '<div class="grid-2">' +
     tarjeta('Casos fuera de marco por origen', tabla(['Origen', 'Casos', 'Completas'], f.por_origen.map((/** @type {any} */ o) => [esc(o.origen), o.casos, o.completas])), '', true) +
