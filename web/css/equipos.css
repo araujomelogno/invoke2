@@ -348,6 +348,19 @@ tbody tr:hover td { background: #FAFAFA; }
 .q-error { color: var(--red); font-size: 0.78rem; font-weight: 700; margin-top: 0.45rem; }
 .grilla table th, .grilla table td { padding: 0.55rem 0.75rem; text-align: center; }
 .grilla table td:first-child { text-align: left; font-weight: 600; }
+/* C38, C43, C44, C48, C49: vueltas, buscador, ranking, suma y tabla en el puesto */
+.vuelta { display: inline-block; font-size: 0.78rem; font-weight: 700; color: var(--orange); background: var(--orange-light); border-radius: 3px; padding: 0.2rem 0.55rem; margin-bottom: 0.6rem; }
+.buscador .resultados { display: flex; flex-direction: column; gap: 0.25rem; margin-top: 0.5rem; max-height: 18rem; overflow-y: auto; }
+.buscador .resultado { text-align: left; padding: 0.45rem 0.7rem; border: 1.5px solid var(--border); border-radius: 4px; background: var(--white); cursor: pointer; font: inherit; font-weight: 600; }
+.buscador .resultado:hover, .buscador .resultado:first-child { border-color: var(--orange); }
+.buscador .resultado .cod, .buscador .cod { font-size: 0.7rem; color: var(--gray); font-weight: 700; margin-left: 0.4rem; }
+.ranking .posicion { display: inline-block; width: 2.2rem; font-weight: 700; }
+.ranking select, .tabla select { min-width: 14rem; padding: 0.3rem; }
+.suma table td, .tabla table td, .tabla table th { padding: 0.35rem 0.5rem; }
+.tabla table td:first-child, .suma table td:first-child { font-weight: 600; }
+.opcion-chica { display: inline-flex; align-items: center; gap: 0.25rem; margin-right: 0.6rem; font-size: 0.82rem; text-transform: none; letter-spacing: 0; }
+.badge-precarga { float: right; font-size: 0.68rem; font-weight: 700; color: #7A5310; background: var(--amber-light); border-radius: 3px; padding: 0.1rem 0.45rem; }
+.q-texto u, .speech u { text-decoration-thickness: 2px; }
 .progreso { height: 4px; background: var(--gray-light); border-radius: 2px; overflow: hidden; }
 .progreso > div { height: 100%; background: var(--orange); transition: width .25s; }
 .cuota-alerta { border: 2px solid var(--red); }

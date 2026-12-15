@@ -12,6 +12,7 @@
  */
 import { $, $$, ErrorApi, api, conectarSala, crearFiltro, duracion, esc, exigir, fechaHora, hora, modal, salir, toast } from './comun.js';
 import { Motor, FUERA_DE_CUOTA } from './motor.js';
+import { htmlPregunta, htmlResultados, leerPregunta, limpiarCascadas, paraGuardar, precargar, rico, rotuloVuelta, totalSuma } from './preguntas.js';
 import { vigilar } from './calidad.js';
 import { DESACTIVADO, ESPERA_AUTO_MS, NO_ATENDIO, NO_DISCABLE, avisoCierre, cuerpoSalteo, esAuto, puedeLlamar,
   textoCierre, tipoDeCierre, CLASES_AGENDA, agendaCompleta, hastaSugerido } from './estacion-reglas.js';
@@ -634,8 +635,8 @@ function pintarPrevia() {
   const devolver = S.sesion?.estudio?.permite_devolver !== false;
   $('#entrevista').innerHTML = `<div class="card-header"><span class="card-header-title">Caso ${esc(S.caso.identificador || S.caso.id)}</span>
       ${devolver ? '<button class="btn btn-outline btn-sm" id="saltar">Devolver a la cola</button>' : ''}</div>
-    <div class="card-body"><div class="speech">${esc(S.motor.texto(S.cuestionario.definicion.presentacion?.texto, S.respuestas)) || 'Revisá la ficha y llamá.'}</div>
-    ${S.cuestionario.definicion.presentacion?.ayuda ? `<div class="ayuda">${esc(S.motor.texto(S.cuestionario.definicion.presentacion.ayuda, S.respuestas))}</div>` : ''}
+    <div class="card-body"><div class="speech">${rico(S.motor, S.cuestionario.definicion.presentacion?.texto, S.respuestas) || 'Revisá la ficha y llamá.'}</div>
+    ${S.cuestionario.definicion.presentacion?.ayuda ? `<div class="ayuda">${rico(S.motor, S.cuestionario.definicion.presentacion.ayuda, S.respuestas)}</div>` : ''}
     <p class="muted small mt" id="previa-ayuda">Cuando atiendan, calificá la llamada y después la encuesta: con «Acepta» se abre el cuestionario.</p></div>`;
   // C26, R26.2: con el parámetro apagado el botón no se dibuja. Encendido, es la única salida sin llamada (C11).
   $('#saltar') && ($('#saltar').onclick = devolverALaCola);
@@ -1053,22 +1054,29 @@ function iniciarEntrevista() {
   mostrarPantalla(primera.pantalla);
 }
 
-/** @param {string} pid */
+/** @param {string} pid la pantalla, con la vuelta entre corchetes si es de un bloque que se repite (C38) */
 function mostrarPantalla(pid) {
   if (sinCaso()) return;
   S.pantalla = pid;
   S.pantallaDesde = Date.now();
+  S.avisosVistos = new Set();
   const m = S.motor;
-  const p = m.pantallas[pid];
+  const p = m.pantalla(pid);
+  const it = m.iteracion(pid, S.respuestas);
+  // C44: lo precargado aparece cargado; el encuestador lo confirma o lo cambia.
+  S.respuestas = precargar(m, m.preguntas(pid, S.respuestas), S.respuestas);
   const preguntas = m.preguntas(pid, S.respuestas);
-  const idx = m.secuencia.indexOf(pid);
+  const seq = m.secuenciaDe(S.respuestas);
+  const idx = seq.indexOf(pid);
+  const vuelta = rotuloVuelta(it);
   $('#entrevista').innerHTML = `<div class="card-header"><span class="card-header-title">${esc(S.cuestionario.definicion.nombre)}</span>
-      <span class="small muted">${idx + 1} / ${m.secuencia.length}</span></div>
-    <div class="progreso"><div style="width:${Math.round(((idx + 1) / m.secuencia.length) * 100)}%"></div></div>
+      <span class="small muted">${idx + 1} / ${seq.length}</span></div>
+    <div class="progreso"><div style="width:${Math.round(((idx + 1) / Math.max(seq.length, 1)) * 100)}%"></div></div>
     <div class="card-body">
-      ${p.texto ? `<div class="speech">${esc(m.texto(p.texto, S.respuestas))}</div>` : ''}
-      ${p.ayuda ? `<div class="ayuda">${esc(m.texto(p.ayuda, S.respuestas))}</div>` : ''}
-      <div id="preguntas">${preguntas.map((/** @type {any} */ q) => pregunta(q)).join('')}</div>
+      ${vuelta ? `<div class="vuelta" id="vuelta">${esc(vuelta)}</div>` : ''}
+      ${p.texto ? `<div class="speech">${rico(m, p.texto, S.respuestas, it)}</div>` : ''}
+      ${p.ayuda ? `<div class="ayuda">${rico(m, p.ayuda, S.respuestas, it)}</div>` : ''}
+      <div id="preguntas">${preguntas.map((/** @type {any} */ q) => htmlPregunta(m, q, S.respuestas)).join('')}</div>
       <div id="err-pantalla"></div>
       <div class="row between mt">
         <button class="btn btn-outline" id="atras" ${S.historial.length ? '' : 'disabled'}>Atrás</button>
@@ -1078,75 +1086,86 @@ function mostrarPantalla(pid) {
   $('#atras').onclick = () => { if (sinCaso()) return; const prev = S.historial.pop(); if (prev) mostrarPantalla(prev); };
   $('#siguiente').onclick = () => avanzar().catch(alFallar);
   enlazarPreguntas();
-  const primero = $('#preguntas input, #preguntas select, #preguntas textarea');
+  const primero = $('#preguntas input:not([type=hidden]), #preguntas select, #preguntas textarea');
   primero?.focus();
 }
 
-/** Visibilidad en vivo: una respuesta puede mostrar u ocultar preguntas de la misma pantalla. */
+/** El lector del DOM para `leerPregunta`. @type {import('./preguntas.js').Lector} */
+const LECTOR = {
+  marcado: (n) => $(`#preguntas input[name="${CSS.escape(n)}"]:checked`)?.value ?? null,
+  marcados: (n) => $$(`#preguntas input[name="${CSS.escape(n)}"]:checked`).map((x) => x.value),
+  valor: (n) => $(`#preguntas [name="${CSS.escape(n)}"]`)?.value ?? null,
+};
+
+/** Repinta las preguntas de la pantalla conservando el foco. @param {string} [foco] */
+function repintarPreguntas(foco) {
+  $('#preguntas').innerHTML = S.motor.preguntas(S.pantalla, S.respuestas).map((/** @type {any} */ q) => htmlPregunta(S.motor, q, S.respuestas)).join('');
+  enlazarPreguntas();
+  if (foco) $(`#preguntas [name="${CSS.escape(foco)}"]:not([type=hidden]), #preguntas [data-buscar="${CSS.escape(foco)}"]`)?.focus();
+}
+
+/**
+ * Visibilidad en vivo: una respuesta puede mostrar u ocultar preguntas de la misma pantalla, cambiar
+ * las opciones de una cascada (C48) o el total de una suma (C43).
+ */
 function enlazarPreguntas() {
-  $$('input[data-otro]').forEach((i) => { i.oninput = () => { S.respuestas[i.dataset.otro] = i.value; }; });
-  $('#preguntas').onchange = (/** @type {Event} */ e) => {
-    const ids = () => S.motor.preguntas(S.pantalla, S.respuestas).map((/** @type {any} */ q) => q.id).join();
-    const antes = ids();
+  const m = S.motor;
+  $$('#preguntas input[data-otro]').forEach((i) => { i.oninput = () => { S.respuestas[i.dataset.otro] = i.value; }; });
+  // C48, R48.1: el buscador filtra mientras se escribe y elige con clic o Enter.
+  $$('#preguntas input[data-buscar]').forEach((caja) => {
+    const qid = caja.dataset.buscar;
+    const q = m.preguntas(S.pantalla, S.respuestas).find((/** @type {any} */ x) => x.id === qid);
+    const pintar = () => { $(`[data-resultados="${CSS.escape(qid)}"]`).innerHTML = htmlResultados(m.opciones(q, S.respuestas), caja.value, qid); };
+    caja.oninput = pintar;
+    caja.onkeydown = (/** @type {KeyboardEvent} */ e) => {
+      if (e.key !== 'Enter') return;
+      e.preventDefault();
+      $(`[data-elegir="${CSS.escape(qid)}"]`)?.click();
+    };
+  });
+  $('#preguntas').onclick = (/** @type {MouseEvent} */ e) => {
+    const b = /** @type {HTMLElement|null} */ (/** @type {HTMLElement} */ (e.target).closest('[data-elegir]'));
+    if (!b) return;
+    const qid = b.dataset.elegir ?? '';
+    const oculto = $(`#preguntas input[type=hidden][name="${CSS.escape(qid)}"]`);
+    oculto.value = b.dataset.codigo;
+    oculto.dispatchEvent(new Event('change', { bubbles: true }));
+  };
+  $('#preguntas').oninput = (/** @type {Event} */ e) => {
+    const t = /** @type {HTMLInputElement} */ (e.target);
+    const q = m.preguntas(S.pantalla, S.respuestas).find((/** @type {any} */ x) => x.tipo === 'suma' && t.name?.startsWith(x.id + '.'));
+    if (!q) return;
     leerPantalla();
-    if (antes === ids()) return;
-    const foco = /** @type {any} */ (e.target)?.name;
-    $('#preguntas').innerHTML = S.motor.preguntas(S.pantalla, S.respuestas).map((/** @type {any} */ q) => pregunta(q)).join('');
-    enlazarPreguntas();
-    if (foco) $(`[name="${CSS.escape(foco)}"]`)?.focus();
+    const total = $(`[data-total="${CSS.escape(q.id)}"]`);
+    if (total) total.textContent = String(totalSuma(m, q, S.respuestas));
+  };
+  $('#preguntas').onchange = (/** @type {Event} */ e) => {
+    const t = /** @type {HTMLInputElement} */ (e.target);
+    if (t.dataset?.buscar) return;
+    const firma = () => S.motor.preguntas(S.pantalla, S.respuestas).map((/** @type {any} */ q) => `${q.id}:${m.opciones(q, S.respuestas).length}`).join();
+    const antes = firma();
+    const nombre = t.name;
+    leerPantalla();
+    // Tocar una pregunta precargada es confirmarla o cambiarla: deja de decir «precargada».
+    if (nombre) S.respuestas[`__precargada:${preguntaDe(nombre)}`] = undefined;
+    const it = m.iteracion(S.pantalla, S.respuestas);
+    const cascadas = m.pantalla(S.pantalla).preguntas.filter((/** @type {any} */ q) => q.cascada_de).map((/** @type {any} */ q) => m.instancia(q, it));
+    const limpias = limpiarCascadas(m, cascadas, S.respuestas);
+    const elegida = t.type === 'hidden';
+    if (antes === firma() && !limpias.length && !elegida) return;
+    repintarPreguntas(nombre);
   };
 }
 
-/** @param {any} q */
-function pregunta(q) {
-  const m = S.motor;
-  const r = S.respuestas;
-  const v = r[q.id];
-  const cab = `<div class="q-id">${esc(q.id)}</div><div class="q-texto">${esc(m.texto(q.texto, r))}</div>${q.ayuda ? `<div class="ayuda">${esc(m.texto(q.ayuda, r))}</div>` : ''}`;
-  let cuerpo = '';
-  if (q.tipo === 'simple' || q.tipo === 'multiple') {
-    const tipo = q.tipo === 'simple' ? 'radio' : 'checkbox';
-    const sel = Array.isArray(v) ? v.map(String) : v != null ? [String(v)] : [];
-    cuerpo = `<div class="opciones">${m.opciones(q, r).map((/** @type {any} */ o) => `<label class="opcion">
-        <input type="${tipo}" name="${esc(q.id)}" value="${esc(o.codigo)}" ${sel.includes(o.codigo) ? 'checked' : ''} />
-        ${esc(o.texto)}<span class="cod">${esc(o.codigo)}</span></label>
-        ${o.otro ? `<input type="text" class="mt" data-otro="${esc(q.id)}.otro" placeholder="Especificar" value="${esc(r[q.id + '.otro'] ?? '')}" />` : ''}`).join('')}</div>`;
-  } else if (q.tipo === 'grilla') {
-    const ops = m.opciones(q, r);
-    cuerpo = `<div class="grilla table-wrap"><table><thead><tr><th></th>${ops.map((/** @type {any} */ o) => `<th>${esc(o.texto)}</th>`).join('')}</tr></thead><tbody>
-      ${m.filas(q, r).map((/** @type {any} */ f) => `<tr><td>${esc(f.texto)}</td>${ops.map((/** @type {any} */ o) => `<td><input type="radio" name="${esc(q.id)}.${esc(f.codigo)}" value="${esc(o.codigo)}"
-        ${String(r[`${q.id}.${f.codigo}`] ?? '') === o.codigo ? 'checked' : ''} style="accent-color:var(--orange)" /></td>`).join('')}</tr>`).join('')}</tbody></table></div>`;
-  } else if (q.tipo === 'formula') {
-    return '';
-  } else {
-    const tipo = q.tipo === 'fecha' ? 'date' : q.tipo === 'hora' ? 'time' : q.tipo === 'numero' || q.tipo === 'codigo' ? 'text' : 'text';
-    const modo = q.tipo === 'numero' || q.tipo === 'codigo' ? 'inputmode="decimal"' : '';
-    cuerpo = q.tipo === 'texto' && (q.largo_maximo ?? 0) > 120
-      ? `<textarea class="finput" name="${esc(q.id)}" maxlength="${q.largo_maximo}">${esc(v ?? '')}</textarea>`
-      : `<input type="${tipo}" ${modo} name="${esc(q.id)}" value="${esc(v ?? '')}" />`;
-  }
-  return `<div class="pregunta" data-q="${esc(q.id)}">${cab}${cuerpo}<div class="q-error" data-err="${esc(q.id)}"></div></div>`;
+/** La pregunta de una variable de la pantalla («G.a» → «G», «RK#2» → «RK»). @param {string} v */
+function preguntaDe(v) {
+  const qs = S.motor.preguntas(S.pantalla, S.respuestas).map((/** @type {any} */ q) => q.id);
+  return qs.find((/** @type {string} */ id) => v === id || v.startsWith(id + '.') || v.startsWith(id + '#')) ?? v;
 }
 
 function leerPantalla() {
   const m = S.motor;
-  for (const q of m.preguntas(S.pantalla, S.respuestas)) {
-    if (q.tipo === 'simple') {
-      const x = $(`input[name="${CSS.escape(q.id)}"]:checked`);
-      S.respuestas[q.id] = x ? x.value : null;
-    } else if (q.tipo === 'multiple') {
-      S.respuestas[q.id] = $$(`input[name="${CSS.escape(q.id)}"]:checked`).map((x) => x.value);
-    } else if (q.tipo === 'grilla') {
-      for (const f of m.filas(q, S.respuestas)) {
-        const x = $(`input[name="${CSS.escape(q.id + '.' + f.codigo)}"]:checked`);
-        S.respuestas[`${q.id}.${f.codigo}`] = x ? x.value : null;
-      }
-    } else if (q.tipo !== 'formula') {
-      const x = $(`[name="${CSS.escape(q.id)}"]`);
-      const val = x ? x.value.trim() : '';
-      S.respuestas[q.id] = val === '' ? null : val;
-    }
-  }
+  for (const q of m.preguntas(S.pantalla, S.respuestas)) Object.assign(S.respuestas, leerPregunta(m, q, S.respuestas, LECTOR));
   S.respuestas = m.calcularFormulas(S.pantalla, S.respuestas);
 }
 
@@ -1163,7 +1182,13 @@ async function avanzar() {
     }
     return;
   }
-  const visibles = Object.fromEntries(Object.entries(S.respuestas).filter(([, v]) => v !== undefined));
+  // C36, R36.2: un aviso no bloquea, pero el encuestador lo ve y elige: corregir o confirmar y seguir.
+  for (const a of S.motor.avisos(S.pantalla, S.respuestas)) {
+    if (S.avisosVistos?.has(a.indice)) continue;
+    const seguir = await confirmarAviso(a);
+    if (!seguir) return;
+  }
+  const visibles = paraGuardar(S.respuestas);
   const caso = S.caso.id;
   try {
     await api('POST', `/api/estacion/casos/${caso}/respuestas`, {
@@ -1178,6 +1203,26 @@ async function avanzar() {
   if (sig.fin != null) return terminarEntrevista(sig.fin);
   S.historial.push(S.pantalla);
   mostrarPantalla(sig.pantalla);
+}
+
+/**
+ * C36: el aviso con sus dos botones. «Confirmar y seguir» deja el hecho `aviso_confirmado` en el
+ * servidor antes de pasar; «Corregir» vuelve a la pantalla. Volver atrás y cambiar lo vuelve a evaluar.
+ * @param {{indice: number, error: string}} a
+ */
+async function confirmarAviso(a) {
+  const ok = await modal({ titulo: 'Revisá antes de seguir', ancho: 520,
+    cuerpo: `<div class="alert alert-warn">${esc(a.error)}</div><p class="small muted">Si el dato es correcto, confirmalo: queda registrado para control de calidad.</p>`,
+    pie: '<button class="btn btn-outline" data-corregir>Corregir</button><button class="btn btn-orange" data-ok>Confirmar y seguir</button>' },
+  (caja, cerrar) => {
+    $('[data-corregir]', caja).onclick = () => cerrar(false);
+    $('[data-ok]', caja).onclick = () => cerrar(true);
+  });
+  if (!ok) { $('#preguntas input:not([type=hidden]), #preguntas select')?.focus(); return false; }
+  await api('POST', `/api/estacion/casos/${S.caso.id}/avisos`, {
+    pantalla: S.pantalla, indice: a.indice, respuestas: paraGuardar(S.respuestas), llamada_id: S.llamada });
+  S.avisosVistos.add(a.indice);
+  return true;
 }
 
 /** Una cuota del caso se llenó en el medio: se cierra como Fuera de cuota (lo vuelve a mirar el servidor). @param {any[]} llenas */
