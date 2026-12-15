@@ -360,6 +360,8 @@ function otrasPantallas(yo) {
   const l = [];
   if (yo.roles.includes('administrador') || yo.roles.includes('investigador')) l.push(['/admin.html', 'Admin']);
   if (yo.roles.some((/** @type {string} */ r) => r === 'supervisor' || r === 'administrador')) l.push(['/supervision.html', 'Sala']);
+  // C32, R32.4: el investigador entra a la consola solo para el detalle de llamadas.
+  else if (yo.roles.includes('investigador')) l.push(['/supervision.html', 'Detalle de llamadas']);
   if (yo.roles.includes('administrador') || yo.roles.includes('investigador')) l.push(['/editor.html', 'Editor']);
   if (yo.roles.some((/** @type {string} */ r) => r === 'administrador' || r === 'supervisor' || r === 'investigador')) l.push(['/tablero.html', 'Tablero']);
   if (yo.roles.includes('encuestador') || yo.roles.includes('supervisor')) l.push(['/estacion.html', 'Puesto']);

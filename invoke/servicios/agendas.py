@@ -173,7 +173,7 @@ def listado(cur, estudio_id: int) -> list[dict]:
     desocupa o la guía se reactiva, la marca desaparece sola. Va en el orden del asignador: hard antes
     que soft, y por hora de la ventana."""
     _estudio(cur, estudio_id)
-    return db.todos(cur, """
+    filas = db.todos(cur, """
         SELECT c.id AS caso_id, c.identificador, ce.estado,
                (SELECT t.numero FROM invoke.telefono t WHERE t.caso_id = c.id ORDER BY t.orden, t.id LIMIT 1) AS telefono,
                ce.agenda_desde, ce.agenda_hasta, ce.reservado_para IS NOT NULL AS personal,
@@ -209,6 +209,13 @@ def listado(cur, estudio_id: int) -> list[dict]:
           AND (ce.estado = 'agendado' OR ce.reservado_para IS NOT NULL)
         ORDER BY k.clase, COALESCE(ce.agenda_desde, ce.reserva_hasta), ce.caso_id""",
         {"huerfana": HUERFANA_MIN, "por_empezar": POR_EMPEZAR_MIN, "estudio": estudio_id})
+    # C31, R31.8: la última nota del caso (la del encuestador que agendó, casi siempre).
+    from .notas import ultima_por_caso
+
+    ultimas = ultima_por_caso(cur, [f["caso_id"] for f in filas])
+    for f in filas:
+        f["ultima_nota"] = ultimas.get(f["caso_id"])
+    return filas
 
 
 def mis_agendas_hoy(cur, u: Usuario) -> dict:

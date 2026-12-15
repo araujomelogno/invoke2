@@ -27,7 +27,15 @@ def sala(cur, estudio_id: int | None = None) -> list[dict]:
                -- C16: el discador le entregó una llamada y no respondió: quedó en pausa.
                pe.estado = 'pausa' AND (SELECT x.datos ->> 'motivo' FROM invoke.evento x
                                          WHERE x.participante_id = p.id AND x.tipo = 'estado_participante'
-                                         ORDER BY x.id DESC LIMIT 1) = 'no_atendio' AS no_atendio
+                                         ORDER BY x.id DESC LIMIT 1) = 'no_atendio' AS no_atendio,
+               -- C26, R26.4: cuántos casos devolvió a la cola en el turno (desde que abrió la sesión).
+               -- Solo el salteo común: la salida por teléfono no discable y lo que libera el sistema, no.
+               e.permite_devolver,
+               (SELECT count(*) FROM invoke.evento x
+                WHERE x.participante_id = p.id AND x.tipo = 'caso_liberado' AND x.datos ->> 'salteo' = 'true'
+                  AND x.datos ->> 'motivo' <> 'telefono_no_discable'
+                  AND x.id > COALESCE((SELECT max(y.id) FROM invoke.evento y WHERE y.participante_id = p.id
+                                         AND y.tipo = 'sesion_iniciada'), 0))::int AS salteos_turno
         FROM invoke.participante p
         JOIN invoke.participante_estado pe ON pe.participante_id = p.id
         LEFT JOIN invoke.latido l ON l.participante_id = p.id
@@ -140,13 +148,24 @@ def aplicar_estado_extendido(cur, u: Usuario, caso_id: int, codigo: int, motivo:
 
 
 def parciales(cur, estudio_id: int) -> list[dict]:
-    return db.todos(cur, """
-        SELECT c.id AS caso_id, c.identificador, u.ocurrido_en, p.nombre AS encuestador,
-               (SELECT x.datos ->> 'motivo' FROM invoke.evento x WHERE x.id = u.evento_id) AS motivo,
+    from .notas import ultima_por_caso
+
+    filas = db.todos(cur, """
+        SELECT c.id AS caso_id, c.identificador, g.nombre AS muestra, u.ocurrido_en, p.nombre AS encuestador,
+               x.datos ->> 'motivo' AS motivo, mi.etiqueta AS motivo_frecuente, x.datos ->> 'observaciones' AS observaciones,
                (SELECT count(*) FROM invoke.respuesta_vigente r WHERE r.caso_id = c.id) AS respuestas
         FROM invoke.caso_ultima_disp_enc u JOIN invoke.caso c ON c.id = u.caso_id
+        JOIN invoke.guia g ON g.id = c.guia_id
+        LEFT JOIN invoke.evento x ON x.id = u.evento_id
+        -- C27, R27.4: el motivo frecuente y las observaciones, a la vista sin abrir el caso.
+        LEFT JOIN invoke.motivo_interrupcion mi ON mi.clave = x.datos ->> 'motivo_frecuente'
         LEFT JOIN invoke.participante p ON p.id = u.participante_id
         WHERE c.estudio_id = %s AND u.codigo = 7 ORDER BY u.ocurrido_en DESC""", (estudio_id,))
+    # C31, R31.8: la última nota de cada caso.
+    ultimas = ultima_por_caso(cur, [f["caso_id"] for f in filas])
+    for f in filas:
+        f["nota"] = ultimas.get(f["caso_id"])
+    return filas
 
 
 def revision_amd(cur, estudio_id: int, limite: int = 50) -> list[dict]:

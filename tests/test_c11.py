@@ -92,7 +92,8 @@ def test_telefono_no_discable_empuja_el_caso_y_lo_lista(cur, esc):
     estacion.saltar_caso(cur, a, caso["id"], estacion.NO_DISCABLE, "  le falta un dígito ")
     lib = db.uno(cur, "SELECT * FROM invoke.evento WHERE caso_id = %s AND tipo = 'caso_liberado' ORDER BY id DESC LIMIT 1",
                  (caso["id"],))
-    assert lib["datos"] == {"motivo": "telefono_no_discable", "detalle": "le falta un dígito"}
+    # C26: desde la 0027 la devolución del encuestador lleva `salteo` (la sala los cuenta).
+    assert lib["datos"] == {"motivo": "telefono_no_discable", "detalle": "le falta un dígito", "salteo": True}
     ce = esc.caso_estado(caso["id"])
     assert ce["asignado_a"] is None and ce["estado"] == "pendiente"
     assert ce["intentos"] == 0 and ce["ultima_disp_tel"] is None, "no es un intento"

@@ -132,7 +132,7 @@ def _fila(f: dict) -> dict:
     return {**f, "partes": partes, "vencida": vencida}
 
 
-_SELECT = """SELECT d.id, d.estudio_id, e.codigo AS estudio, d.pedido_por, d.pedido_en, d.filtro, d.formato, d.grabaciones,
+_SELECT = """SELECT d.id, d.estudio_id, e.codigo AS estudio, d.tipo, d.pedido_por, d.pedido_en, d.filtro, d.formato, d.grabaciones,
                     d.bytes_estimados, d.estado, d.progreso, d.lista_en, d.vence_en, d.partes, d.error, d.intentos,
                     d.tomado_en, d.avanzado_en
              FROM invoke.descarga d JOIN invoke.estudio e ON e.id = d.estudio_id"""

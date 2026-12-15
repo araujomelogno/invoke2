@@ -147,3 +147,21 @@ def test_numero_no_discable_desde_el_puesto(cur, esc):
         estacion.resolver_numero(cur, a, {"opcion": "administrativa", "numero": "12 345"})
     assert err.value.estado == 400 and "no es un número que se pueda discar" in err.value.mensaje
     assert "Corto (3 o 4 dígitos) (ej. 1930)" in err.value.mensaje
+
+
+def test_el_pacer_guarda_la_subida_del_predictivo(cur, esc, monkeypatch):
+    """DI-135: con `n_vigente` en 1,10 (numeric), la subida a 1,15 se escribe y deja su hecho."""
+    from invoke.dominio import pacer as pc
+    from services.pacer import main as pacer
+
+    e = esc.estudio(modo_discado="predictivo", ajuste_automatico=True)
+    cur.execute("UPDATE invoke.estudio SET n_vigente = 1.10, n_maximo = 3 WHERE id = %s", (e["id"],))
+    monkeypatch.setattr(pacer, "_ultimo_ajuste", {})
+    monkeypatch.setattr(pacer.pc, "decidir", lambda p, o, n: pc.Decision("predictivo", round(n + pc.SUBIDA, 2), 0, "sube R"))
+    est = db.uno(cur, "SELECT * FROM invoke.estudio WHERE id = %s", (e["id"],))
+    assert pacer.ciclo_estudio(est).n == 1.15
+    est = db.uno(cur, "SELECT * FROM invoke.estudio WHERE id = %s", (e["id"],))
+    assert float(est["n_vigente"]) == 1.15
+    ev = db.uno(cur, "SELECT datos FROM invoke.evento WHERE estudio_id = %s AND tipo = 'pacer_ajuste' ORDER BY id DESC LIMIT 1",
+                (e["id"],))["datos"]
+    assert ev["n_anterior"] == 1.1 and ev["n_nuevo"] == 1.15

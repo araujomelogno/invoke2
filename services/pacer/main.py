@@ -76,8 +76,9 @@ def ciclo_estudio(est: dict) -> pc.Decision:
         sesiones.marcar_no_atendidas(cur, est["id"], config().no_atendio_s)
         o = observar(cur, est)
         n_actual = float(est["n_vigente"]) if est["n_vigente"] is not None else None
-        d = pc.decidir(parametros(est), o, n_actual)
-        if est["ajuste_automatico"] and (n_actual is None or abs(d.n - n_actual) >= 0.05):
+        p = parametros(est)
+        d = pc.decidir(p, o, n_actual)
+        if est["ajuste_automatico"] and pc.cambio_significativo(d.n, n_actual, p):
             if time.monotonic() - _ultimo_ajuste.get(est["id"], 0) > 60:
                 cur.execute("UPDATE invoke.estudio SET n_vigente = %s WHERE id = %s", (d.n, est["id"]))
                 db.evento(cur, "pacer_ajuste", estudio_id=est["id"], autor="pacer",

@@ -240,6 +240,21 @@ function vSala(d) {
     tarjeta('Casos fuera de marco por encuestador', tabla(['Encuestador', 'Creados', 'Completas', 'Conversión'],
       d.fuera_de_marco.map((/** @type {any} */ f) => [`${esc(f.nombre)}${f.desviado ? ' <span class="badge badge-warn">se desvía</span>' : ''}`, f.creados, f.completas, tasa(f.conversion)])), '', true) +
     '</div>';
+
+  // C25 a C27 (R25.7, R26.5, R27.5): del caso a la llamada, los devueltos a la cola y las interrumpidas por motivo.
+  const pu = d.puesto;
+  const seg = (/** @type {number|null} */ v) => (v == null ? '—' : `${num(v, 0)} s`);
+  h += '<div class="grid-3">' +
+    tarjeta('Del caso a la llamada (preview)', tabla(['Quién la originó', 'Llamadas', 'Mediana', 'Percentil 90'],
+      pu.hueco.map((/** @type {any} */ x) => [x.disparo === 'automatico' ? 'Salió sola' : 'El encuestador', x.llamadas, seg(x.mediana_s), seg(x.p90_s)])),
+    'segundos entre que llega el caso y sale la llamada', true) +
+    tarjeta('Devueltos a la cola', tabla(['Encuestador', 'Casos'],
+      [...pu.salteos.map((/** @type {any} */ x) => [esc(x.nombre), x.salteos]), ...(pu.salteos.length ? [['<b>Total</b>', pu.salteos_total]] : [])]),
+    `no cuenta los ${pu.liberados_por_sistema} que el sistema liberó solo por no tener número discable`, true) +
+    tarjeta('Interrumpidas por motivo', tabla(['Motivo', 'Casos', 'Proporción'],
+      pu.interrumpidas.map((/** @type {any} */ x) => [esc(x.motivo), x.casos, tasa(x.proporcion)])),
+    'si la mitad son de audio, el problema no es de campo', true) +
+    '</div>';
   return h;
 }
 

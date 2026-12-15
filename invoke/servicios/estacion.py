@@ -11,13 +11,26 @@ from typing import Any
 
 from .. import db
 from ..config import config
-from ..dominio.cuestionario import COMPLETA, Motor
+from ..dominio.cuestionario import COMPLETA, FUERA_DE_CUOTA, Motor
 from ..dominio.expresiones import ErrorExpresion
 from ..enrutador import ErrorHttp, Usuario
-from . import credenciales, cuestionarios, estudios, muestra, sesiones
+from . import credenciales, cuestionarios, estudios, muestra, notas, sesiones
 
 ESTADOS_ELEGIBLES = ("disponible", "pausa")
 CLASES_AGENDA = ("hard", "soft")  # C23: compromiso de hora o preferencia
+
+# C29: lo que el encuestador decide de la línea con la llamada conectada (R29.1). Las demás las
+# registra el sistema (ocupado, no contesta, fuera de servicio, contestador detectado).
+CONTESTA = 4
+CALIFICAR_LLAMADA = (CONTESTA, 5, 8, 9)
+# C29, R29.2: las salidas de «Calificar encuesta» que cierran el caso (No es un hogar, Rechazada y
+# No cumple condición). La otra salida, «Acepta», no es una disposición: abre el cuestionario.
+CALIFICAR_ENCUESTA = (22, 4, 8)
+AGENDADA, INTERRUMPIDA = 5, 7
+# C26, R26.3: a lo sumo estos casos no discables se liberan solos en un mismo pedido; si siguen
+# llegando, el puesto queda esperando y lo vuelve a pedir (nunca un bucle sin fin).
+MAX_NO_DISCABLES = 10
+EN_CURSO = "Solo se puede {} con una llamada en curso"
 
 
 def _participante(cur, u: Usuario) -> int:
@@ -70,7 +83,10 @@ def iniciar_sesion(cur, u: Usuario, estudio_id: int, escucha: bool = False) -> d
         "sesion_id": sesion,
         "participante_id": pid,
         "estudio": {k: est[k] for k in ("id", "codigo", "nombre", "modo_discado", "fuera_marco_habilitado",
-                                         "preservar_encuestador", "tipo_marco")},
+                                         "preservar_encuestador", "tipo_marco", "disparo_automatico",
+                                         "permite_devolver")},
+        # C27: la lista corta de motivos frecuentes de una interrupción.
+        "motivos_interrupcion": db.todos(cur, "SELECT * FROM invoke.motivo_interrupcion ORDER BY orden"),
         "catalogo": estudios.catalogo(cur, estudio_id),
         "cuestionario": cq and {"id": cq["id"], "version": cq["version"], "definicion": cq["definicion"]},
         "sip": credenciales.rotar_sip(cur, pid, u.nombre),
@@ -109,14 +125,85 @@ def cerrar_si_no_activo(cur, u: Usuario) -> dict | None:
 
 
 def siguiente_caso(cur, u: Usuario) -> dict | None:
+    return siguiente(cur, u)["caso"]
+
+
+def siguiente(cur, u: Usuario) -> dict:
+    """El próximo caso del encuestador: {caso, liberados}.
+
+    * C26, R26.3: un caso asignado del que no se puede discar nada lo libera el sistema
+      (`invoke.liberar_no_discable`, autor `sistema`) y se pide el siguiente. `liberados` dice
+      cuáles y por qué, para que el puesto lo cuente. En manual no: ahí el encuestador puede
+      marcar otro número del caso con el teclado.
+    * C25, R25.3: con el disparo automático, la llamada sale en cuanto el caso queda asignado, por
+      cualquiera de los caminos (pool, reservas, agendas). Si no puede salir (R25.4) el caso queda
+      en pantalla y `caso.disparo` dice por qué.
+    """
     pid = _participante(cur, u)
     pe = _estado(cur, pid)
     if pe["estado"] == "desconectado":
         raise ErrorHttp(409, "no hay sesión abierta")
-    caso_id = db.uno(cur, "SELECT invoke.asignar_caso(%s, %s) AS caso", (pid, pe["estudio_id"]))["caso"]
-    if caso_id is None:
-        return None
-    return muestra.ficha_caso(cur, caso_id)
+    est = db.uno(cur, "SELECT modo_discado, disparo_automatico FROM invoke.estudio WHERE id = %s", (pe["estudio_id"],))
+    liberados: list[dict] = []
+    for _ in range(MAX_NO_DISCABLES):
+        previo = db.uno(cur, "SELECT caso_id FROM invoke.caso_estado WHERE asignado_a = %s", (pid,))
+        caso_id = db.uno(cur, "SELECT invoke.asignar_caso(%s, %s) AS caso", (pid, pe["estudio_id"]))["caso"]
+        if caso_id is None:
+            return {"caso": None, "liberados": liberados}
+        estado = db.uno(cur, "SELECT estado FROM invoke.caso_estado WHERE caso_id = %s", (caso_id,))["estado"]
+        if estado == "asignado" and est["modo_discado"] != "manual":
+            por = db.uno(cur, "SELECT invoke.liberar_no_discable(%s, %s) AS por", (caso_id, pid))["por"]
+            if por:
+                c = db.uno(cur, "SELECT id, identificador FROM invoke.caso WHERE id = %s", (caso_id,))
+                liberados.append({"caso_id": c["id"], "identificador": c["identificador"], "por": por,
+                                  "texto": texto_no_discable(por)})
+                continue
+        ficha = muestra.ficha_caso(cur, caso_id)
+        if est["disparo_automatico"] and estado == "asignado" and previo is None:
+            ficha["disparo"] = _disparar(cur, u, caso_id)
+        return {"caso": ficha, "liberados": liberados}
+    return {"caso": None, "liberados": liberados}
+
+
+def texto_no_discable(por: str) -> str:
+    """R25.4: por qué no se llamó, en las palabras del puesto."""
+    return {
+        "sin_telefono": "no tiene teléfonos",
+        "lista_negra": "su número pidió no ser llamado nunca más",
+        "prohibido": "su número está en la lista de números que nunca se discan",
+    }.get(por, "ninguno de sus números se puede discar")
+
+
+def _disparar(cur, u: Usuario, caso_id: int) -> dict:
+    """C25: origina la llamada al teléfono que elige `invoke.telefono_a_discar`. Lo que el botón
+    Llamar frena, frena acá (R25.4): sin audio no sale, y la pantalla ofrece reintentar."""
+    tel = db.uno(cur, "SELECT (invoke.telefono_a_discar(%s)).id AS id", (caso_id,))["id"]
+    if tel is None:
+        return {"ok": False, "motivo": "El caso no tiene un teléfono que se pueda discar.", "reintentar": False}
+    try:
+        r = llamar(cur, u, {"caso_id": caso_id, "telefono_id": tel, "disparo": "automatico"})
+    except DiscadoProhibido:
+        raise
+    except ErrorHttp as e:
+        return {"ok": False, "motivo": e.mensaje, "reintentar": True}
+    return {"ok": True, **r}
+
+
+def disparar(cur, u: Usuario, caso_id: int) -> dict:
+    """R25.4: «Reintentar» después de un disparo que no salió (el audio volvió)."""
+    pid = _participante(cur, u)
+    ce = db.uno(cur, """SELECT ce.estado, ce.asignado_a, e.disparo_automatico FROM invoke.caso_estado ce
+                        JOIN invoke.estudio e ON e.id = ce.estudio_id WHERE ce.caso_id = %s""", (caso_id,))
+    if not ce or ce["asignado_a"] != pid:
+        raise ErrorHttp(409, "ese caso no está asignado a vos")
+    if not ce["disparo_automatico"]:
+        raise ErrorHttp(409, "en este estudio la llamada no sale sola: usá Llamar")
+    if ce["estado"] != "asignado":
+        raise ErrorHttp(409, "el caso ya tiene una llamada")
+    d = _disparar(cur, u, caso_id)
+    if not d["ok"]:
+        raise ErrorHttp(409, d["motivo"])
+    return d
 
 
 def caso_actual(cur, u: Usuario) -> dict | None:
@@ -136,12 +223,17 @@ def saltar_caso(cur, u: Usuario, caso_id: int, motivo: str, detalle: str = "") -
     (migración 0017). No es un intento y no cuenta como tal.
     """
     pid = _participante(cur, u)
-    ce = db.uno(cur, "SELECT * FROM invoke.caso_estado WHERE caso_id = %s", (caso_id,))
+    ce = db.uno(cur, """SELECT ce.*, e.permite_devolver FROM invoke.caso_estado ce
+                        JOIN invoke.estudio e ON e.id = ce.estudio_id WHERE ce.caso_id = %s""", (caso_id,))
     if not ce or ce["asignado_a"] != pid:
         raise ErrorHttp(409, "ese caso no está asignado a vos")
     if ce["estado"] == "en_llamada":
         raise ErrorHttp(409, "el caso ya tiene una llamada: clasificalo")
-    datos = {"motivo": (motivo or "").strip() or "saltado"}
+    datos = {"motivo": (motivo or "").strip() or "saltado", "salteo": True}
+    # C26, R26.2: con el parámetro apagado no hay salteo común, aunque lo pida una pantalla vieja.
+    # La base lo vuelve a mirar (evento_validar_salteo).
+    if not ce["permite_devolver"] and datos["motivo"] != NO_DISCABLE:
+        raise ErrorHttp(409, "en este estudio no se devuelven casos a la cola")
     if (detalle or "").strip():
         datos["detalle"] = detalle.strip()
     db.evento(cur, "caso_liberado", caso_id=caso_id, participante_id=pid, datos=datos)
@@ -274,12 +366,18 @@ def llamar(cur, u: Usuario, datos: dict) -> dict:
             # Solo un teléfono cargado antes de la 0013, o de un tipo que se borró después.
             raise ErrorHttp(409, f"«{tel['numero']}» no es de ningún tipo de número que se pueda discar")
         numero, normalizado = tel["numero"], tel["numero_normalizado"]
+        extra = {}
+        if datos.get("disparo") == "automatico":
+            # C25, R25.3: el mismo hecho que una llamada a mano, con un dato que dice que salió sola.
+            if not est["disparo_automatico"]:
+                raise ErrorHttp(409, "en este estudio la llamada no sale sola")
+            extra["disparo"] = "automatico"
         db.evento(cur, "llamada_originada", estudio_id=est["id"], caso_id=caso_id, llamada_id=llamada,
                   participante_id=pid,
                   datos={"telefono_id": tel["id"], "numero": numero, "numero_normalizado": normalizado,
                          "modo": est["modo_discado"], "tipo": "encuesta",
                          # Encargo de cierre H2: se graban todas las llamadas de encuesta.
-                         "grabar": True})
+                         "grabar": True, **extra})
     cur.execute("""INSERT INTO invoke.comando_telefonia (tipo, participante_id, llamada_id, datos)
                    VALUES ('originar', %s, %s, %s)""",
                 (pid, llamada, db.Jsonb({"numero": numero, "numero_normalizado": normalizado,
@@ -372,6 +470,7 @@ def finalizar(cur, u: Usuario, datos: dict) -> dict:
     disp_tel = datos.get("disposicion_telefono")
     disp_enc = datos.get("disposicion_encuesta")
     aviso_cuota = None
+    nota = (datos.get("nota") or "").strip()
 
     ya = db.uno(cur, "SELECT (datos ->> 'codigo')::int AS c FROM invoke.evento WHERE llamada_id = %s AND tipo = 'disposicion_telefono'",
                 (llamada_id,))
@@ -392,6 +491,10 @@ def finalizar(cur, u: Usuario, datos: dict) -> dict:
             raise ErrorHttp(400, "origen inválido")
         if datos.get("motivo"):
             d["motivo"] = str(datos["motivo"]).strip()
+        # C27: el motivo frecuente y las observaciones de una interrupción, aparte del texto.
+        for k in ("motivo_frecuente", "observaciones"):
+            if str(datos.get(k) or "").strip():
+                d[k] = str(datos[k]).strip()
         if datos.get("agenda"):
             ag = datos["agenda"]
             # C23, R23.1: la clase es parte de la agenda y no tiene valor por defecto. La base la
@@ -401,6 +504,10 @@ def finalizar(cur, u: Usuario, datos: dict) -> dict:
                                      "o una preferencia (soft: «probá a la tarde»)")
             d.update({"agenda_desde": ag["desde"], "agenda_hasta": ag.get("hasta"), "clase": ag["clase"],
                       "preservar_encuestador": bool(ag.get("preservar_encuestador", True))})
+        if nota:
+            # C31, R31.3: la nota del diálogo de agenda se escribe antes de la disposición: si la nota
+            # no pasa (vacía, larga), no queda agendado a medias.
+            escribir_nota(cur, u, caso_id, nota, llamada_id=llamada_id, origen="agenda")
         db.evento(cur, "disposicion_encuesta", caso_id=caso_id, llamada_id=llamada_id, participante_id=pid, datos=d)
         if datos.get("agenda"):
             aviso_cuota = _aviso_cuota_llena(cur, caso_id)
@@ -422,6 +529,197 @@ def finalizar(cur, u: Usuario, datos: dict) -> dict:
     return r
 
 
+# ───────────────── C27 a C29: la fila de acciones del intento ─────────────────
+#
+# Cada acción declara qué escribe y en qué momento se habilita; la pantalla calcula lo mismo
+# (web/js/acciones.js) y la API lo vuelve a mirar acá, aunque la pantalla lo haya dejado pasar.
+# «Llamada en curso» (DI-125): una llamada de este caso que conectó con este encuestador y que
+# todavía no tiene disposición de encuesta. La línea puede haberse cortado ya: si la persona cortó
+# a mitad de la entrevista, lo que queda es justamente interrumpirla o agendarla.
+
+def estado_intento(cur, pid: int, caso_id: int, llamada_id: str | None) -> dict:
+    if not llamada_id:
+        return {"llamada_id": None, "en_curso": False, "conectada": False}
+    f = db.uno(cur, """
+        SELECT EXISTS (SELECT 1 FROM invoke.evento WHERE llamada_id = %(l)s AND tipo = 'llamada_originada'
+                         AND caso_id = %(c)s) AS del_caso,
+               EXISTS (SELECT 1 FROM invoke.evento WHERE llamada_id = %(l)s AND tipo = 'llamada_conectada'
+                         AND participante_id = %(p)s) AS conectada,
+               EXISTS (SELECT 1 FROM invoke.evento WHERE llamada_id = %(l)s AND tipo = 'llamada_finalizada') AS terminada,
+               (SELECT (datos ->> 'codigo')::int FROM invoke.evento WHERE llamada_id = %(l)s
+                  AND tipo = 'disposicion_telefono' ORDER BY id LIMIT 1) AS disp_tel,
+               (SELECT upper(datos ->> 'resultado') FROM invoke.evento WHERE llamada_id = %(l)s
+                  AND tipo = 'amd_resultado' ORDER BY id DESC LIMIT 1) AS amd,
+               EXISTS (SELECT 1 FROM invoke.evento WHERE llamada_id = %(l)s AND tipo = 'encuesta_iniciada') AS encuesta_iniciada,
+               EXISTS (SELECT 1 FROM invoke.evento WHERE llamada_id = %(l)s AND tipo = 'disposicion_encuesta') AS con_disp_enc,
+               (SELECT asignado_a FROM invoke.caso_estado WHERE caso_id = %(c)s) = %(p)s AS propio""",
+                 {"l": llamada_id, "c": caso_id, "p": pid})
+    # P-C29: en power y predictivo, con el detector diciendo que atendió una persona, la línea ya
+    # está calificada (Contesta) y el encuestador no decide nada.
+    amd_humano = f["amd"] == "HUMAN"
+    en_curso = bool(f["del_caso"] and f["conectada"] and not f["con_disp_enc"] and f["propio"]
+                    and f["disp_tel"] in (None, CONTESTA))
+    return {"llamada_id": llamada_id, "en_curso": en_curso, "conectada": f["conectada"], "terminada": f["terminada"],
+            "disp_tel": f["disp_tel"] if f["disp_tel"] is not None else (CONTESTA if amd_humano else None),
+            "disp_tel_sistema": amd_humano, "encuesta_iniciada": f["encuesta_iniciada"]}
+
+
+def _en_curso(cur, pid: int, datos: dict, accion: str) -> tuple[int, str, dict]:
+    caso_id = int(datos["caso_id"])
+    llamada_id = datos.get("llamada_id")
+    it = estado_intento(cur, pid, caso_id, llamada_id)
+    if not it["en_curso"]:
+        raise ErrorHttp(409, EN_CURSO.format(accion))
+    return caso_id, llamada_id, it
+
+
+def _asegurar_contesta(cur, pid: int, caso_id: int, llamada_id: str, it: dict) -> None:
+    """La disposición de encuesta exige 4 en la línea (la base lo hace cumplir). Interrumpir y agendar
+    la dejan puesta si falta: son contactos (R27.2, R28.2). Con el detector diciendo persona, la
+    escribe el sistema."""
+    ya = db.uno(cur, "SELECT 1 FROM invoke.evento WHERE llamada_id = %s AND tipo = 'disposicion_telefono'", (llamada_id,))
+    if ya:
+        return
+    datos = {"codigo": CONTESTA, "automatica": bool(it.get("disp_tel_sistema"))}
+    if it.get("disp_tel_sistema"):
+        datos["por"] = "amd"
+    db.evento(cur, "disposicion_telefono", caso_id=caso_id, llamada_id=llamada_id, participante_id=pid, datos=datos)
+
+
+def _cierre(cur, u: Usuario, datos: dict, **disp) -> dict:
+    """Las salidas que cierran el intento pasan por `finalizar` (C11, liberar, pausa al terminar)."""
+    d = {"caso_id": datos["caso_id"], "llamada_id": datos["llamada_id"], **disp}
+    if datos.get("siguiente_estado"):
+        d["siguiente_estado"] = datos["siguiente_estado"]
+    return finalizar(cur, u, d)
+
+
+def calificar_llamada(cur, u: Usuario, datos: dict) -> dict:
+    """R29.1: lo que el encuestador decide de la línea con la llamada conectada. 4 deja el intento
+    abierto (lo que sigue es «Calificar encuesta»); las demás lo cierran ahí mismo."""
+    pid = _participante(cur, u)
+    try:
+        codigo = int(datos.get("codigo"))
+    except (TypeError, ValueError):
+        raise ErrorHttp(400, "falta la disposición de la llamada") from None
+    if codigo not in CALIFICAR_LLAMADA:
+        raise ErrorHttp(400, "desde el puesto se califica la llamada como Contesta, No volver a llamar, "
+                             "Desconectado o Contestador verificado; las demás las registra el sistema")
+    caso_id, llamada_id, it = _en_curso(cur, pid, datos, "calificar la llamada")
+    if it["disp_tel_sistema"]:
+        raise ErrorHttp(409, "el detector ya determinó que atendió una persona: la llamada queda como Contesta")
+    if it["disp_tel"] is not None:
+        raise ErrorHttp(409, "la llamada ya está calificada")
+    if codigo != CONTESTA:
+        return _cierre(cur, u, datos, disposicion_telefono=codigo)
+    db.evento(cur, "disposicion_telefono", caso_id=caso_id, llamada_id=llamada_id, participante_id=pid,
+              datos={"codigo": CONTESTA, "automatica": False})
+    return {"intento": estado_intento(cur, pid, caso_id, llamada_id)}
+
+
+def calificar_encuesta(cur, u: Usuario, datos: dict) -> dict:
+    """R29.2: con 4 en la línea. «Acepta» abre el cuestionario sin escribir disposición; No es un
+    hogar, Rechazada y No cumple condición cierran el caso, con motivo si la disposición lo pide."""
+    pid = _participante(cur, u)
+    caso_id, llamada_id, it = _en_curso(cur, pid, datos, "calificar la encuesta")
+    if it["disp_tel"] != CONTESTA:
+        raise ErrorHttp(409, "primero calificá la llamada: la encuesta se califica cuando contestó (4)")
+    if it["encuesta_iniciada"]:
+        raise ErrorHttp(409, "la entrevista ya empezó: las salidas son Agendar, Interrumpir y Terminar encuesta")
+    _asegurar_contesta(cur, pid, caso_id, llamada_id, it)
+    salida = datos.get("salida")
+    if salida == "acepta":
+        db.evento(cur, "encuesta_iniciada", caso_id=caso_id, participante_id=pid, llamada_id=llamada_id)
+        return {"intento": estado_intento(cur, pid, caso_id, llamada_id)}
+    try:
+        codigo = int(salida)
+    except (TypeError, ValueError):
+        raise ErrorHttp(400, "salida inválida: acepta, 22, 4 u 8") from None
+    if codigo not in CALIFICAR_ENCUESTA:
+        raise ErrorHttp(400, "salida inválida: acepta, 22 (No es un hogar), 4 (Rechazada) u 8 (No cumple condición)")
+    _exigir_motivo(cur, caso_id, codigo, datos.get("motivo"))
+    return _cierre(cur, u, datos, disposicion_telefono=CONTESTA, disposicion_encuesta=codigo,
+                   motivo=(datos.get("motivo") or "").strip() or None)
+
+
+def _exigir_motivo(cur, caso_id: int, codigo: int, motivo: str | None) -> None:
+    """La base lo vuelve a exigir; acá se dice con un 400 antes de escribir nada."""
+    d = db.uno(cur, """SELECT d.comportamiento, d.etiqueta FROM invoke.caso c JOIN invoke.estudio e ON e.id = c.estudio_id
+                       JOIN invoke.disposicion_encuesta d ON d.version_diccionario = e.version_diccionario AND d.codigo = %s
+                       WHERE c.id = %s""", (codigo, caso_id))
+    if not d:
+        raise ErrorHttp(400, f"la disposición {codigo} no existe en el diccionario del estudio")
+    if d["comportamiento"] == 21 and not (motivo or "").strip():
+        raise ErrorHttp(400, f"«{d['etiqueta']}» pide un motivo")
+
+
+def interrumpir(cur, u: Usuario, datos: dict) -> dict:
+    """C27: atajo a la disposición 7, con un motivo de la lista corta y observaciones libres."""
+    pid = _participante(cur, u)
+    caso_id, llamada_id, it = _en_curso(cur, pid, datos, "interrumpir una entrevista")
+    clave = (datos.get("motivo_frecuente") or "").strip()
+    m = db.uno(cur, "SELECT * FROM invoke.motivo_interrupcion WHERE clave = %s", (clave,))
+    if not m:
+        raise ErrorHttp(400, "elegí el motivo de la interrupción")
+    obs = (datos.get("observaciones") or "").strip()
+    if m["exige_observaciones"] and not obs:
+        raise ErrorHttp(400, f"con «{m['etiqueta']}» hay que escribir las observaciones")
+    _asegurar_contesta(cur, pid, caso_id, llamada_id, it)
+    return _cierre(cur, u, datos, disposicion_telefono=CONTESTA, disposicion_encuesta=INTERRUMPIDA,
+                   motivo=f"{m['etiqueta']}: {obs}" if obs else m["etiqueta"], motivo_frecuente=clave,
+                   observaciones=obs or None)
+
+
+def agendar(cur, u: Usuario, datos: dict) -> dict:
+    """C28: atajo a la disposición 5, con el mismo diálogo de agenda (día, desde, hasta, «que la
+    retome yo», hard o soft) y, de C31, una nota opcional."""
+    pid = _participante(cur, u)
+    caso_id, llamada_id, it = _en_curso(cur, pid, datos, "agendar")
+    if not datos.get("agenda"):
+        raise ErrorHttp(400, "falta la agenda: día, desde y hasta")
+    _asegurar_contesta(cur, pid, caso_id, llamada_id, it)
+    return _cierre(cur, u, datos, disposicion_telefono=CONTESTA, disposicion_encuesta=AGENDADA, agenda=datos["agenda"],
+                   nota=datos.get("nota"))
+
+
+def terminar_encuesta(cur, u: Usuario, datos: dict) -> dict:
+    """R29.3: cierra con la disposición que decidió el cuestionario, no con Completa fija. El
+    servidor rehace el recorrido con el motor Python y exige que termine ahí. «Fuera de cuota» lo
+    decide la cuota: se vuelve a mirar que haya una llena."""
+    from . import cuotas
+
+    pid = _participante(cur, u)
+    caso_id, llamada_id, it = _en_curso(cur, pid, datos, "terminar la encuesta")
+    if not it["encuesta_iniciada"]:
+        raise ErrorHttp(409, "la entrevista no empezó: calificá la encuesta primero")
+    if datos.get("fuera_de_cuota"):
+        if not cuotas.evaluar(cur, caso_id, {}):
+            raise ErrorHttp(409, "ninguna cuota del caso está completa")
+        codigo, origen = FUERA_DE_CUOTA, "sistema"
+    else:
+        try:
+            codigo = int(datos.get("codigo"))
+        except (TypeError, ValueError):
+            raise ErrorHttp(400, "falta la disposición con que termina el cuestionario") from None
+        origen = "encuestador"
+        if codigo != COMPLETA:     # Completa la valida `finalizar`
+            _validar_fin(cur, caso_id, codigo)
+        _exigir_motivo(cur, caso_id, codigo, datos.get("motivo"))
+    _asegurar_contesta(cur, pid, caso_id, llamada_id, it)
+    return _cierre(cur, u, datos, disposicion_telefono=CONTESTA, disposicion_encuesta=codigo, origen=origen,
+                   motivo=(datos.get("motivo") or "").strip() or None)
+
+
+# ─────────────────────────────── C31: notas ───────────────────────────────
+
+def escribir_nota(cur, u: Usuario, caso_id: int, texto: str, llamada_id: str | None = None,
+                  origen: str = "panel") -> dict:
+    """R31.2: mientras el caso está abierto en el puesto, en cualquier momento."""
+    pid = _participante(cur, u)
+    _exigir_caso_propio(cur, pid, caso_id, llamada_id)
+    return notas.escribir(cur, u, caso_id, texto, participante_id=pid, llamada_id=llamada_id, origen=origen)
+
+
 def _aviso_cuota_llena(cur, caso_id: int) -> str | None:
     """C21, R21.5: agendar un caso que ya cae en una cuota de pool llena no se impide (la cuota
     puede desocuparse), pero se dice en el momento: si no se desocupa, la agenda no se entrega."""
@@ -433,7 +731,12 @@ def _aviso_cuota_llena(cur, caso_id: int) -> str | None:
 
 
 def _validar_completa(cur, caso_id: int) -> None:
-    """El servidor no confía en el navegador: rehace el recorrido con el motor Python."""
+    _validar_fin(cur, caso_id, COMPLETA)
+
+
+def _validar_fin(cur, caso_id: int, codigo: int) -> None:
+    """El servidor no confía en el navegador: rehace el recorrido con el motor Python. C29, R29.3:
+    vale para cualquier final del cuestionario, no solo para Completa."""
     c = db.uno(cur, """SELECT c.id, c.estrato, c.area, q.definicion FROM invoke.caso c
                        JOIN invoke.cuestionario_vigente q ON q.estudio_id = c.estudio_id WHERE c.id = %s""", (caso_id,))
     if not c:
@@ -446,8 +749,8 @@ def _validar_completa(cur, caso_id: int) -> None:
     if res["errores"]:
         pantalla, errs = next(iter(res["errores"].items()))
         raise ErrorHttp(422, f"la entrevista no está completa: {pantalla}: {'; '.join(f'{k}: {v}' for k, v in errs.items())}")
-    if res["fin"] != COMPLETA:
-        raise ErrorHttp(422, f"el flujo del cuestionario termina con la disposición {res['fin']}, no con Completa")
+    if res["fin"] != codigo:
+        raise ErrorHttp(422, f"el flujo del cuestionario termina con la disposición {res['fin']}, no con {codigo}")
 
 
 # ─────────────────────────── red, audio y cierre ───────────────────────────

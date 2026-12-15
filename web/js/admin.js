@@ -8,6 +8,8 @@
 import { $, $$, api, barraLateral, crearFiltro, descargar, encabezado, esc, exigir, fechaHora, modal, salir, toast } from './comun.js';
 import { CLAVE_VALIDA, claveSugerida, destinoDe, hayProblemas, mapeoInicial, opcionDe, valoresPropuestos } from './guia-mapeo.js';
 import { montarArmador } from './armador.js';
+import { ESCALONES, escalonDe, guardarEscalon, textoModo } from './escalera.js';
+import { AVISO_NOTAS } from './acciones.js';
 import { desdeArbol, leer, operandos } from './condiciones.js';
 
 /** @type {any} */
@@ -61,7 +63,7 @@ async function estudios() {
     const vis = f.aplicar(lista);
     $('#t-estudios').innerHTML = !lista.length ? '<tr><td colspan="8" class="empty-state">Todavía no hay estudios.</td></tr>' : !vis.length ? f.vacio(8)
       : vis.map((/** @type {any} */ e) => `<tr><td class="td-strong">${esc(e.codigo)}</td><td>${esc(e.nombre)}${e.es_estudio ? '' : ' <span class="badge badge-user">prueba</span>'}${e.cliente ? `<div class="small muted">${esc(e.cliente)}</div>` : ''}</td>
-      <td>${badgeEstado(e.estado)}</td><td><span class="badge badge-modo">${esc(e.modo_discado)}</span></td><td>${e.casos}</td>
+      <td>${badgeEstado(e.estado)}</td><td><span class="badge badge-modo">${esc(textoModo(e))}</span></td><td>${e.casos}</td>
       <td>${e.completas}${e.objetivo_completas ? ` / ${e.objetivo_completas}` : ''}</td><td class="td-muted">${esc(e.tipo_marco)}</td>
       <td><button class="btn btn-outline btn-sm" data-abrir="${e.id}">Abrir</button></td></tr>`).join('');
     $$('[data-abrir]').forEach((b) => { b.onclick = async () => { S.estudio = await api('GET', `/api/estudios/${b.dataset.abrir}`); S.vista = 'parametros'; pintar(); }; });
@@ -119,13 +121,21 @@ async function parametros() {
   $('#main').innerHTML = encabezado(e.nombre, '', `${e.codigo} · creado ${fechaHora(e.creado_en)} · diccionario v${e.version_diccionario} · fórmulas v${e.version_formulas}`) +
     `<div class="grid-2">
       <div class="card"><div class="card-header"><span class="card-header-title">Discado</span></div><div class="card-body">
-        <div class="form-group"><label>Modo</label><select class="fselect" id="p-modo_discado" ${ADMIN ? '' : 'disabled'}>${['manual', 'preview', 'power', 'predictivo'].map((m) => `<option ${m === e.modo_discado ? 'selected' : ''}>${m}</option>`).join('')}</select>
-          <div class="field-hint">En manual los parámetros de sobre-discado no aplican: el encuestador marca y el sistema registra.</div></div>
+        <div class="form-group"><label>Modo de discado</label>
+          <div class="escalera" id="escalera">${ESCALONES.map((x, i) => `<label class="escalon">
+            <input type="radio" name="escalon" value="${x.id}" ${x.id === escalonDe(e).id ? 'checked' : ''} ${ADMIN ? '' : 'disabled'} />
+            <span class="escalon-n">${i + 1}</span><span><b>${esc(x.titulo)}</b><br><span class="small muted">${esc(x.ayuda)}</span></span></label>`).join('')}</div>
+          <div class="field-hint">De menos a más agresivo. En manual y preview los parámetros del discador no aplican.</div></div>
+        <div id="params-pacer">
         <div class="form-row">${campo('p-n_inicial', 'N inicial', e.n_inicial, 'Llamadas por encuestador disponible al arrancar')}${campo('p-n_maximo', 'N máximo', e.n_maximo, 'Techo duro, no superable por el ajuste')}</div>
         <div class="form-row">${campo('p-abandono_objetivo', 'Abandono objetivo', e.abandono_objetivo, 'Proporción: 0,03 = 3 %')}${campo('p-ventana_abandono_min', 'Ventana (min)', e.ventana_abandono_min, 'Ventana deslizante, entre 30 y 60')}</div>
-        <div class="form-row">${campo('p-min_agentes_predictivo', 'Mínimo de agentes para predictivo', e.min_agentes_predictivo, 'Por debajo cae a power')}${campo('p-proporcion_frescos', 'Proporción de casos frescos', e.proporcion_frescos, 'Probabilidad de sortear un caso nunca llamado en cada pedido: 0,5 = mitad y mitad')}</div>
-        <p class="field-hint">Se graban todas las llamadas de encuesta conectadas.</p>
+        <div class="form-row">${campo('p-min_agentes_predictivo', 'Mínimo de agentes para predictivo', e.min_agentes_predictivo, 'Por debajo cae a power')}</div>
         ${check('p-ajuste_automatico', 'Ajuste automático de N', e.ajuste_automatico)}
+        </div>
+        ${campo('p-proporcion_frescos', 'Proporción de casos frescos', e.proporcion_frescos, 'Probabilidad de sortear un caso nunca llamado en cada pedido: 0,5 = mitad y mitad')}
+        <p class="field-hint">Se graban todas las llamadas de encuesta conectadas.</p>
+        ${check('p-permite_devolver', 'El encuestador puede devolver casos a la cola', e.permite_devolver)}
+        <div class="field-hint">Apagado, el botón «Devolver a la cola» no aparece. Los casos sin un número que se pueda discar vuelven solos a la cola igual.</div>
       </div></div>
       <div class="card"><div class="card-header"><span class="card-header-title">Estudio y muestra</span><span>${badgeEstado(e.estado)}</span></div><div class="card-body">
         ${campo('p-nombre', 'Nombre', e.nombre, '', 'text')}
@@ -164,6 +174,13 @@ async function parametros() {
       guardarParametros({ estado: b.dataset.estado });
     }; });
     $('#guardar').onclick = () => guardarParametros(leerParametros());
+    // R25.2: los parámetros del discador, solo en los escalones 4 y 5.
+    const verPacer = () => {
+      const x = ESCALONES.find((y) => y.id === $('input[name="escalon"]:checked')?.value);
+      $('#params-pacer').classList.toggle('hidden', !x?.pacer);
+    };
+    $$('input[name="escalon"]').forEach((/** @type {any} */ r) => { r.onchange = verPacer; });
+    verPacer();
     $('#franja-mas').onclick = () => $('#franjas').insertAdjacentHTML('beforeend', filaFranja({ nombre: '', desde: '', hasta: '' }));
     // El filtro que quedó de antes se aplica al abrir; al tildar no se vuelve a filtrar, para que
     // la casilla no desaparezca bajo el cursor.
@@ -190,6 +207,8 @@ function leerParametros() {
     else if (el.type === 'number') d[k] = el.value === '' ? null : Number(el.value);
     else d[k] = el.value || null;
   });
+  const escalon = $('input[name="escalon"]:checked');
+  if (escalon) Object.assign(d, guardarEscalon(escalon.value));
   d.reintentos = $$('[data-regla]').map((tr) => ({ codigo_telefono: Number(tr.dataset.regla), espera_min: Number($('[data-k=espera_min]', tr).value),
     tope: $('[data-k=tope]', tr).value === '' ? null : Number($('[data-k=tope]', tr).value), ventana: $('[data-k=ventana]', tr).value }));
   d.franjas = $$('[data-franja]').map((r) => ({ nombre: $('[data-k=nombre]', r).value.trim(), desde: $('[data-k=desde]', r).value, hasta: $('[data-k=hasta]', r).value }))
@@ -887,7 +906,8 @@ async function exportar() {
   $('#main').innerHTML = encabezado('Exportar', nombreEstudio(), 'Respuestas con el origen del caso en cada registro y la marca «ponderable» (los fuera de marco quedan fuera del análisis ponderado).') +
     `<div class="card"><div class="card-body"><label class="check-inline mb"><input type="checkbox" id="x-todas" /> Incluir casos no completos</label><div class="big-actions">
       ${[['sav', 'SPSS (.sav)', '📊'], ['xlsx', 'Excel', '📗'], ['csv', 'CSV', '📄']].map(([f, t, i]) => `<button class="big-btn big-btn-out" data-fmt="${f}"><span class="bi">${i}</span>${t}</button>`).join('')}</div>
-      <p class="ficha-note">Las variables de respuesta múltiple salen como una variable 0/1 por opción; las grillas, una variable por fila.</p></div></div>`;
+      <p class="ficha-note">Las variables de respuesta múltiple salen como una variable 0/1 por opción; las grillas, una variable por fila.</p>
+      <div class="alert alert-warn mt" id="aviso-notas">${esc(AVISO_NOTAS)}</div></div></div>`;
   $$('[data-fmt]').forEach((b) => {
     b.onclick = async () => {
       try { await descargar(`/api/estudios/${S.estudio.id}/exportar?formato=${b.dataset.fmt}${$('#x-todas').checked ? '&todas=1' : ''}`, `${S.estudio.codigo}.${b.dataset.fmt}`); }

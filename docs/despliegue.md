@@ -963,6 +963,26 @@ C17 suma la migración `0021`: qué se disca lo dice una tabla de tipos de núme
 
 C21, C22 y C23 suman la migración `0026`. C21: una cuota de pool llena deja de entregar sus casos también cuando están reservados o agendados (hasta ahora solo salían del pool); la reserva se conserva y vuelve si la cuota se desocupa, la base no deja asignarlos y la sala los marca. C22: activar y desactivar una guía son hechos con quién, la administración avisa antes cuántos casos agendados y reservados deja sin entregar y puede liberar sus reservas. C23: toda agenda dice si es un compromiso de hora (hard) o una preferencia (soft), la base exige la clase, el asignador da primero las hard y las agendas y reservas que ya existían se convierten (agendas soft, reservas del supervisor hard). Cambian Functions y Hosting; no tocan el PBX ni Cloud Run. Va fuera del horario de sala: entre la migración y que cada puesto recargue, agendar falla. El paso desde un entorno ya desplegado, con la cuenta de lo que el filtro nuevo va a frenar y el control de que las logradas de las cuotas no cambian, está en `docs/DESPLIEGUE - C21 a C23 cuota llena, guía desactivada y agendas hard y soft.md`.
 
+### Una sola vez: C24 a C33, la pantalla del encuestador, la descarga del detalle de llamadas y el documento del asignador
+
+C24 a C32 suman la migración `0027`. Cambian Functions, Hosting y la imagen del trabajo `descargas`. No tocan el PBX ni los servicios `ari`, `pacer` y `sala`. Qué trae cada uno:
+
+- **C24.** El puesto se repinta cuando no quedan casos, y un error que nadie atrapó muestra un aviso con **Recargar**.
+- **C25.** El escalón «preview con disparo automático»: la llamada sale sola al llegar el caso.
+- **C26.** Cada estudio decide si el encuestador puede devolver casos a la cola, y el caso sin ningún número discable sale solo.
+- **C27 a C29.** La fila de acciones reemplaza a **Clasificar**: Calificar llamada, Calificar encuesta, Agendar, Interrumpir con motivo frecuente y Terminar. El cuestionario solo abre con **Acepta**.
+- **C30.** La muestra en la ficha.
+- **C31.** Las notas del caso.
+- **C32.** **Detalle de llamadas** en la consola, también para el investigador, en el formato del sistema o en el del CDR anterior. Los pedidos grandes los arma el trabajo `descargas`.
+
+La migración no cambia nada hasta que alguien toque los parámetros nuevos, y cada parte anda con las demás en la versión anterior. Igual va fuera del horario de sala, porque la pantalla del puesto cambia mucho. El paso desde un entorno ya desplegado está en `docs/DESPLIEGUE - C24 a C33 pantalla del encuestador, descarga del CDR y documentación del asignador.md`.
+
+C33 no se despliega. Es el documento que explica cómo el sistema elige el próximo caso y qué hace cada modo de discado: `docs/Selección de casos y modos de discado — INVOKE 2.md`. `tests/test_doc_seleccion.py` falla si nombra una función que ya no está en las migraciones.
+
+### Una sola vez: el predictivo trabado al subir N
+
+Hasta DI-135, el `pacer` comparaba el cambio de N en coma flotante y descartaba la mayoría de las subidas de 0,05. Por ejemplo, después de un episodio de abandono alto, el predictivo no pasaba de 1,10. La corrección cambia solo la imagen del `pacer`: no hay migración ni cambian Functions ni Hosting, y se puede hacer en horario de sala. El paso desde un entorno ya desplegado, con la consulta para ver los estudios afectados y cómo comprobar que N vuelve a subir, está en `docs/DESPLIEGUE - pacer predictivo trabado al subir N.md`.
+
 ## Operar
 
 ### Qué mirar todos los días

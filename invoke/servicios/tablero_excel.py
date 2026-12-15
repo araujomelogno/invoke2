@@ -182,7 +182,19 @@ def sala(d: dict, ahora: dt.datetime) -> tuple[bytes, str]:
     libro.hoja("Fuera de marco", ["Encuestador", "Creados", "Completas", "Conversión", "Se desvía de la sala"],
                [[f["nombre"], f["creados"], f["completas"], f["conversion"],
                  "sí" if f.get("desviado") else "no"] for f in d["fuera_de_marco"]])
+    pu = d["puesto"]
+    libro.hoja("Del caso a la llamada", ["Quién originó la llamada", "Llamadas", "Mediana (s)", "Percentil 90 (s)"],
+               [[_QUIEN[h["disparo"]], h["llamadas"], h["mediana_s"], h["p90_s"]] for h in pu["hueco"]])
+    libro.hoja("Devueltos a la cola", ["Encuestador", "Casos devueltos"],
+               [[f["nombre"], f["salteos"]] for f in pu["salteos"]] +
+               ([["Total", pu["salteos_total"]]] if pu["salteos"] else []) +
+               [["Liberados solos por no tener número discable (no cuentan)", pu["liberados_por_sistema"]]])
+    libro.hoja("Interrumpidas por motivo", ["Motivo", "Casos", "Proporción"],
+               [[f["motivo"], f["casos"], f["proporcion"]] for f in pu["interrumpidas"]])
     return libro.bytes(), _nombre(est, "sala", d["periodo"])
+
+
+_QUIEN = {"automatico": "Salió sola (disparo automático)", "encuestador": "La originó el encuestador"}
 
 
 def muestra(d: dict) -> tuple[bytes, str]:

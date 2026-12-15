@@ -531,7 +531,10 @@ def guia_del_caso(filas: list[dict], caso: dict | None = None) -> tuple[dict, di
 def ficha_caso(cur, caso_id: int) -> dict:
     caso = db.uno(cur, """
         SELECT c.*, ce.estado, ce.intentos, ce.ultima_disp_tel, ce.ultima_disp_enc, ce.agenda_desde, ce.agenda_hasta,
-               ce.abandonada_previa, ce.disponible_desde, g.nombre AS guia
+               ce.abandonada_previa, ce.disponible_desde,
+               -- C30: el nombre de la muestra (la guía), en todos los modos. Un caso fuera de marco
+               -- hereda la guía de su caso origen (crear_caso_fuera_de_marco), así que muestra la del origen.
+               g.nombre AS muestra
         FROM invoke.caso c JOIN invoke.caso_estado ce ON ce.caso_id = c.id JOIN invoke.guia g ON g.id = c.guia_id
         WHERE c.id = %s""", (caso_id,))
     if not caso:
@@ -564,4 +567,8 @@ def ficha_caso(cur, caso_id: int) -> dict:
     from .agendas import nota_del_caso
 
     caso["nota_supervisor"] = nota_del_caso(cur, caso_id)
+    # C31: las notas del caso, los motivos de clasificación y las notas del supervisor, lo último primero.
+    from .notas import del_caso
+
+    caso["notas"] = del_caso(cur, caso_id)
     return caso
