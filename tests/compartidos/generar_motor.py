@@ -45,6 +45,75 @@ ENTRADAS = [
 ]
 
 
+# C34 a C53: definiciones chicas que usan lo nuevo (validación blanda, listas desde otra pregunta,
+# vueltas, aleatorización, ranking, suma, tabla, precarga y cascada). Cada caso compara, además del
+# recorrido, lo que el puesto muestra de cada pantalla visitada (describir_pantalla).
+DEFS = json.loads((RAIZ / "tests/compartidos/definiciones_c34_c53.json").read_text())
+GUIA2 = {"ciudad": "mvd", "nombre": "Pepe"}
+_BASE = {"DEPTO": "1", "LOC": "11", "CIUDAD": "mvd", "EDAD": 40, "NPERS": 0, "RK": ["2", "1"], "SUMA.a": 60, "SUMA.b": 40}
+ENTRADAS2 = [
+    {"nombre": "vueltas por las marcas elegidas", "def": "avanzado", "semilla": 1,
+     "respuestas": {**_BASE, "P4": ["1", "3"], "P5": "3", "P6[1]": "4", "P6[3]": "1", "P7[3]": "caro",
+                    "G.1": ["1"], "G.3": ["1", "2"]}},
+    {"nombre": "vuelta con ir_a que queda dentro de la vuelta", "def": "avanzado", "semilla": 1,
+     "respuestas": {**_BASE, "P4": ["1", "2"], "P5": "98", "P6[1]": "1", "P7[1]": "no", "P8[1]": "ok", "P6[2]": "3",
+                    "G.1": ["2"], "G.2": ["1"]}},
+    {"nombre": "origen vacío: sin lista heredada ni vueltas", "def": "avanzado", "semilla": 1,
+     "respuestas": {**_BASE, "P4": []}},
+    {"nombre": "otro heredado con lo especificado", "def": "avanzado", "semilla": 1,
+     "respuestas": {**_BASE, "P4": ["4"], "P4.otro": "Marca Z", "P5": "4", "P6[4]": "3", "G.4": ["1"]}},
+    {"nombre": "el origen cambió a mitad: la vuelta vieja queda fuera", "def": "avanzado", "semilla": 1,
+     "respuestas": {**_BASE, "P4": ["1"], "P5": "1", "P6[1]": "4", "P6[3]": "2", "P7[3]": "viejo", "G.1": ["1"], "G.3": ["2"]}},
+    {"nombre": "atrás entre vueltas: cambiar la primera no pierde la segunda", "def": "avanzado", "semilla": 1,
+     "respuestas": {**_BASE, "P4": ["1", "3"], "P5": "1", "P6[1]": "2", "P7[1]": "volví y cambié", "P6[3]": "4",
+                    "G.1": ["1"], "G.3": ["2"]}},
+    {"nombre": "aviso que no bloquea", "def": "avanzado", "semilla": 1,
+     "respuestas": {**_BASE, "P4": [], "EDAD": 97}},
+    {"nombre": "validación que bloquea", "def": "avanzado", "semilla": 1,
+     "respuestas": {**_BASE, "P4": [], "EDAD": 15}},
+    {"nombre": "cascada: localidad que no es del departamento", "def": "avanzado", "semilla": 1,
+     "respuestas": {**_BASE, "DEPTO": "2", "LOC": "11", "P4": []}},
+    {"nombre": "cascada sin opciones: la pregunta se saltea", "def": "avanzado", "semilla": 1,
+     "respuestas": {**_BASE, "DEPTO": "3", "LOC": None, "P4": []}},
+    {"nombre": "ranking con una opción repetida", "def": "avanzado", "semilla": 1,
+     "respuestas": {**_BASE, "P4": [], "RK": ["1", "1"]}},
+    {"nombre": "ranking corto", "def": "avanzado", "semilla": 1,
+     "respuestas": {**_BASE, "P4": [], "RK": ["3"]}},
+    {"nombre": "grilla múltiple con un código que no es columna", "def": "avanzado", "semilla": 1,
+     "respuestas": {**_BASE, "P4": ["2"], "P5": "2", "P6[2]": "4", "G.2": ["1", "7"]}},
+    {"nombre": "suma que no da el total", "def": "avanzado", "semilla": 1,
+     "respuestas": {**_BASE, "P4": [], "SUMA.a": 70, "SUMA.b": 40}},
+    {"nombre": "tabla con filas de una expresión y celdas válidas", "def": "avanzado", "semilla": 1,
+     "respuestas": {**_BASE, "P4": [], "NPERS": 2, "T.1.edad": 40, "T.1.sexo": "2", "T.1.trab": ["1"], "T.2.edad": 8, "T.2.sexo": "1"}},
+    {"nombre": "tabla con una celda fuera de rango", "def": "avanzado", "semilla": 1,
+     "respuestas": {**_BASE, "P4": [], "NPERS": 1, "T.1.edad": 140, "T.1.sexo": "1"}},
+    {"nombre": "rama B", "def": "avanzado", "semilla": 2,
+     "respuestas": {**_BASE, "P4": [], "PB": "hola"}},
+    {"nombre": "rama de otra semilla", "def": "avanzado", "semilla": 3,
+     "respuestas": {**_BASE, "P4": []}},
+    {"nombre": "precarga desde la guía, sin respuesta todavía", "def": "avanzado", "semilla": 5,
+     "respuestas": {"DEPTO": "1"}},
+    {"nombre": "bloques barajados, k de n y vueltas barajadas", "def": "azar", "semilla": 7,
+     "respuestas": {"N": 3, "Q": "99", "V[1]": 1, "V[2]": 2}},
+    {"nombre": "otra semilla", "def": "azar", "semilla": 12,
+     "respuestas": {"N": 2, "Q": "99"}},
+    {"nombre": "cero vueltas", "def": "azar", "semilla": 12,
+     "respuestas": {"N": 0, "Q": "99"}},
+]
+
+
+def _caso2(e):
+    d = DEFS[e["def"]]
+    m = Motor(d, GUIA2, e["semilla"], {"ciudad": "Montevideo"})
+    res = m.recorrer(e["respuestas"])
+    r = res.get("respuestas", e["respuestas"])
+    pantallas = [m.describir_pantalla(pid, r) for pid in res["visitadas"]]
+    avisos = {pid: m.avisos(pid, r) for pid in res["visitadas"] if m.avisos(pid, r)}
+    return {**e, "esperado": {**res, "secuencia": m.secuencia, "secuencia_de": m.secuencia_de(r), "pantallas": pantallas,
+                              "avisos": avisos, "rama": m.rama,
+                              "fuera_de_recorrido": m.fuera_de_recorrido(r, res["visitadas"])}}
+
+
 def _pregunta(qid):
     return next(q for b in DEF["bloques"] for p in b["pantallas"] for q in p["preguntas"] if q["id"] == qid)
 
@@ -75,8 +144,12 @@ def main():
                  for s in (0, 1, 42, 2**31 + 5) for k in ("B1", "P1:opciones", "ñandú")]
     salida = {"guia": GUIA, "guia_textos": GUIA_TEXTOS, "texto": TEXTO, "texto_raro": TEXTO_RARO, "definicion": "schemas/ejemplos/satisfaccion_clientes.json",
               "casos": casos, "barajar": barajados}
+    ramas = [Motor(DEFS["avanzado"], {}, s).rama for s in range(60)]
+    salida2 = {"definiciones": "tests/compartidos/definiciones_c34_c53.json", "guia": GUIA2, "guia_textos": {"ciudad": "Montevideo"},
+               "casos": [_caso2(e) for e in ENTRADAS2], "ramas": ramas}
+    (RAIZ / "tests/compartidos/motor_c34_c53.json").write_text(json.dumps(salida2, ensure_ascii=False, indent=1) + "\n")
     (RAIZ / "tests/compartidos/cuestionario.json").write_text(json.dumps(salida, ensure_ascii=False, indent=1) + "\n")
-    print(f"{len(casos)} casos")
+    print(f"{len(casos)} casos y {len(salida2['casos'])} de C34 a C53")
 
 
 if __name__ == "__main__":

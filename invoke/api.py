@@ -11,7 +11,8 @@ from . import db
 from .auth import autenticar
 from .config import config
 from .enrutador import Enrutador, ErrorHttp, Peticion, Respuesta
-from .servicios import (agendas, cuestionarios, cuotas, descargas, detalle_llamadas, estacion, estudios, exportacion, grabaciones, muestra, propiedades,
+from .servicios import (agendas, cuestionarios, cuotas, descargas, desde_word, detalle_llamadas, documento, estacion, estudios, exportacion, grabaciones, libreria,
+                        muestra, propiedades, simulacion,
                         reportes, sesiones, supervision, tablero, tablero_excel, telefonia, usuarios)
 
 log = logging.getLogger("invoke.api")
@@ -288,13 +289,78 @@ def cq_obtener(p):
 @app.ruta("PUT", "/api/estudios/{id}/cuestionario", "administrador", "investigador")
 def cq_guardar(p):
     with db.transaccion() as cur:
-        return cuestionarios.guardar(cur, p.entero("id"), p.json(), p.usuario.uid)
+        rev = p.query.get("revision")
+        return cuestionarios.guardar(cur, p.entero("id"), p.json(), p.usuario.uid, int(rev) if rev not in (None, "") else None)
+
+
+# C47: armar un borrador desde un Word con la API de Claude. Entra siempre como borrador (R47.2).
+@app.ruta("POST", "/api/estudios/{id}/cuestionario/desde-word", "administrador", "investigador")
+def cq_desde_word(p):
+    # La API de Claude tarda minutos: no se tiene una conexión de la base tomada mientras tanto. En el
+    # despliegue esta ruta se llama por la función armar_desde_word (functions/main.py), no por Hosting,
+    # que corta a los 60 segundos.
+    return desde_word.importar_en_tres_pasos(db.transaccion, p.entero("id"), p.json(), p.usuario.uid)
 
 
 @app.ruta("POST", "/api/cuestionarios/{id}/publicar", "administrador", "investigador")
 def cq_publicar(p):
     with db.transaccion() as cur:
         return cuestionarios.publicar(cur, p.entero("id"))
+
+
+# C39: el documento de una versión, borrador o publicada. Con html, una página lista para imprimir (PDF).
+@app.ruta("GET", "/api/cuestionarios/{id}/documento", *INVEST)
+def cq_documento(p):
+    with db.transaccion() as cur:
+        contenido, tipo, nombre = documento.documento(cur, p.entero("id"), p.query.get("formato", "docx"))
+    disposicion = "inline" if tipo.startswith("text/html") else "attachment"
+    return Respuesta(200, contenido, tipo, {"Content-Disposition": f'{disposicion}; filename="{nombre}"'})
+
+
+# C40, R40.3: la exportación de una simulación. No escribe nada.
+@app.ruta("POST", "/api/cuestionarios/{id}/simulacion", *INVEST)
+def cq_simulacion(p):
+    with db.transaccion() as cur:
+        contenido, tipo, nombre = simulacion.exportar(cur, p.entero("id"), p.json())
+    return Respuesta(200, contenido, tipo, {"Content-Disposition": f'attachment; filename="{nombre}"'})
+
+
+# C41: la librería; insertar es copiar, lo hace el editor.
+@app.ruta("GET", "/api/libreria", *INVEST)
+def libreria_listar(p):
+    with db.transaccion() as cur:
+        return libreria.listar(cur, p.query.get("buscar"), p.query.get("tipo"), p.query.get("etiqueta"))
+
+
+@app.ruta("POST", "/api/libreria", *INVEST)
+def libreria_guardar(p):
+    with db.transaccion() as cur:
+        return libreria.guardar(cur, p.json(), p.usuario.uid)
+
+
+@app.ruta("PATCH", "/api/libreria/{id}", *INVEST)
+def libreria_editar(p):
+    with db.transaccion() as cur:
+        return libreria.editar(cur, p.entero("id"), p.json())
+
+
+# C45, R45.2: comentarios del borrador.
+@app.ruta("GET", "/api/cuestionarios/{id}/comentarios", *INVEST)
+def cq_comentarios(p):
+    with db.transaccion() as cur:
+        return libreria.comentarios(cur, p.entero("id"))
+
+
+@app.ruta("POST", "/api/cuestionarios/{id}/comentarios", *INVEST)
+def cq_comentar(p):
+    with db.transaccion() as cur:
+        return libreria.comentar(cur, p.entero("id"), p.json(), p.usuario.uid)
+
+
+@app.ruta("POST", "/api/comentarios/{id}/resolver", *INVEST)
+def cq_resolver_comentario(p):
+    with db.transaccion() as cur:
+        return libreria.resolver(cur, p.entero("id"), p.usuario.uid, (p.json() or {}).get("resuelto", True) is not False)
 
 
 # ───────────────────────────── reportes y exportación ─────────────────────────────
@@ -334,7 +400,7 @@ def rep_cdr(p):
 def exportar(p):
     with db.transaccion() as cur:
         contenido, tipo, nombre = exportacion.exportar(
-            cur, p.entero("id"), p.query.get("formato", "csv"), p.query.get("todas") != "1")
+            cur, p.entero("id"), p.query.get("formato", "csv"), p.query.get("todas") != "1", p.query.get("avisos") == "1")
     return Respuesta(200, contenido, tipo, {"Content-Disposition": f'attachment; filename="{nombre}"'})
 
 
@@ -727,6 +793,13 @@ def est_guardar(p):
     with db.transaccion() as cur:
         return estacion.guardar_respuestas(cur, p.usuario, p.entero("id"), d.get("respuestas", {}),
                                            d.get("llamada_id"), d.get("pantalla"))
+
+
+@app.ruta("POST", "/api/estacion/casos/{id}/avisos", *ENC)
+def est_aviso(p):
+    """C36, R36.2: «Confirmar y seguir» en un aviso."""
+    with db.transaccion() as cur:
+        estacion.confirmar_aviso(cur, p.usuario, p.entero("id"), p.json())
 
 
 @app.ruta("POST", "/api/estacion/casos/{id}/cuotas", *ENC)

@@ -280,6 +280,12 @@ nuevo_secreto ARI_CLAVE            # usuario invoke de ARI (servicio ari ↔ PBX
 nuevo_secreto TURN_SECRETO         # secreto compartido entre la API y coturn
 ```
 
+La clave de la API de Claude, que usa **Armar desde Word** en el editor de cuestionario (C47), se crea con un valor de relleno. La función queda apagada mientras `INVOKE_CLAUDE_MODELO` no esté en el `.env` de Functions (12.2). Para prenderla, seguí la parte F de `docs/DESPLIEGUE - C34 a C53 editor de cuestionarios y descarga de grabaciones.md`. El secreto tiene que existir igual, porque la función lo declara: sin él, el despliegue de 12.3 se frena.
+
+```bash
+printf 'sin-configurar' | gcloud secrets create ANTHROPIC_API_KEY --data-file=-
+```
+
 La clave del trunk la da el proveedor. Se escribe sin que se vea ni quede en el historial (así funciona igual en bash y en zsh: `read -p` en zsh significa otra cosa):
 
 ```bash
@@ -293,7 +299,7 @@ El secreto `DATABASE_URL` se crea en el paso 4, cuando se conoce la IP de la bas
 
 **Comprobá:**
 
-- `gcloud secrets list --format='value(name)'` muestra los 7 secretos.
+- `gcloud secrets list --format='value(name)'` muestra los 8 secretos.
 - `gcloud secrets versions access latest --secret=TRUNK_CLAVE | wc -c` muestra el largo de la clave del trunk, no `0`. Un secreto vacío no da error acá: recién lo detecta el PBX, al arrancar (paso 8). Si salió `0`, cargá la clave de nuevo con `gcloud secrets versions add TRUNK_CLAVE --data-file=-` en lugar de `create`.
 
 ## Paso 4 — Base de datos (Cloud SQL)
@@ -370,7 +376,7 @@ gcloud storage buckets update gs://$PROYECTO-grabaciones --lifecycle-file=/tmp/r
 | `invoke-pbx` | VM del PBX | Leer `TRUNK_CLAVE`, `ARI_CLAVE` y `DB_CLAVE_ASTERISK`; conectarse a Cloud SQL por el proxy (`roles/cloudsql.client`) |
 | `invoke-turn` | VM del TURN | Leer `TURN_SECRETO` |
 | `invoke-run` | `ari`, `sala` y `pacer` en Cloud Run, y el trabajo `descargas` | Leer `DATABASE_URL` y `ARI_CLAVE`; subir y leer grabaciones; escribir y borrar en el bucket de descargas |
-| Cuenta por defecto de Compute | Functions y Cloud Build | Leer `DATABASE_URL` y `TURN_SECRETO`; firmar URL de grabaciones; crear usuarios en Firebase Auth; construir imágenes |
+| Cuenta por defecto de Compute | Functions y Cloud Build | Leer `DATABASE_URL`, `TURN_SECRETO` y `ANTHROPIC_API_KEY`; firmar URL de grabaciones; crear usuarios en Firebase Auth; construir imágenes |
 
 ```bash
 source ~/invoke-despliegue.env
@@ -393,7 +399,7 @@ gcloud projects add-iam-policy-binding $PROYECTO --member=serviceAccount:$SA_PBX
   --role=roles/cloudsql.client --condition=None >/dev/null && echo "$SA_PBX se conecta a Cloud SQL"
 leer_secreto TURN_SECRETO $SA_TURN
 for s in DATABASE_URL ARI_CLAVE; do leer_secreto $s $SA_RUN; done
-for s in DATABASE_URL TURN_SECRETO; do leer_secreto $s $SA_COMPUTE; done
+for s in DATABASE_URL TURN_SECRETO ANTHROPIC_API_KEY; do leer_secreto $s $SA_COMPUTE; done
 
 # Grabaciones: ari sube; Functions lee para firmar la URL de escucha de la consola
 gcloud storage buckets add-iam-policy-binding gs://$PROYECTO-grabaciones \
@@ -815,7 +821,7 @@ La sala es pública porque el navegador se conecta directo, pero el primer mensa
 - `gcloud run services logs read ari --region=$REGION --limit=30` muestra `conectado a ARI`.
 - En la VM `pbx`: `sudo docker exec invoke-pbx asterisk -rx "ari show apps"` muestra `invoke`.
 - Los logs de `pacer` no muestran errores de conexión a la base.
-- `gcloud run jobs execute descargas --region=$REGION --wait` termina bien, y sus logs dicen `cola vacía: 0 pedidos armados`.
+- `gcloud run jobs execute descargas --region=$REGION --wait` termina bien, y sus logs dicen `cola vacía: 0 pedidos armados`. Eso prueba que el trabajo arranca y llega a la base, no que arma un ZIP: la prueba de verdad es pedir una descarga de grabaciones y abrir el archivo, en cuanto haya llamadas grabadas (el manual, «Descargar grabaciones»; DI-147).
 
 ## Paso 12 — Functions y Hosting
 
@@ -861,7 +867,7 @@ DESCARGAS_JOB=projects/$PROYECTO/locations/$REGION/jobs/descargas
 EOF
 ```
 
-`INVOKE_DB_POOL` coincide con la concurrencia de `functions/main.py`. `DESCARGAS_JOB` es el trabajo que la API lanza cuando la supervisión pide una descarga de grabaciones (C20). **`INVOKE_AUTH_DEV` no se define nunca en un despliegue**: deja entrar sin contraseña. Los secretos (`DATABASE_URL`, `TURN_SECRETO`) no van en este archivo: la función los toma de Secret Manager.
+`INVOKE_DB_POOL` coincide con la concurrencia de `functions/main.py`. `DESCARGAS_JOB` es el trabajo que la API lanza cuando la supervisión pide una descarga de grabaciones (C20). **`INVOKE_AUTH_DEV` no se define nunca en un despliegue**: deja entrar sin contraseña. Los secretos (`DATABASE_URL`, `TURN_SECRETO`, `ANTHROPIC_API_KEY`) no van en este archivo: la función los toma de Secret Manager. Armar desde Word (C47) queda apagado: se prende sumando `INVOKE_CLAUDE_MODELO` a este archivo, como dice la parte F de `docs/DESPLIEGUE - C34 a C53 editor de cuestionarios y descarga de grabaciones.md`.
 
 ### 12.3 Desplegar
 
@@ -982,6 +988,12 @@ C33 no se despliega. Es el documento que explica cómo el sistema elige el próx
 ### Una sola vez: el predictivo trabado al subir N
 
 Hasta DI-135, el `pacer` comparaba el cambio de N en coma flotante y descartaba la mayoría de las subidas de 0,05. Por ejemplo, después de un episodio de abandono alto, el predictivo no pasaba de 1,10. La corrección cambia solo la imagen del `pacer`: no hay migración ni cambian Functions ni Hosting, y se puede hacer en horario de sala. El paso desde un entorno ya desplegado, con la consulta para ver los estudios afectados y cómo comprobar que N vuelve a subir, está en `docs/DESPLIEGUE - pacer predictivo trabado al subir N.md`.
+
+### Una sola vez: C34 a C53, el editor de cuestionarios y la descarga de grabaciones
+
+El editor deja de perder lo que no muestra y suma mover, duplicar, deshacer, renombrar, la librería, comparar, comentar, simular y el documento en Word y PDF. Los motores suman vueltas, opciones heredadas, aleatorización, ranking, suma, tablas, precarga, buscador, cascada, avisos y formato, y al completar descartan lo que quedó fuera del recorrido. La descarga de grabaciones deja de fallar al cerrar el ZIP (C53). Trae la migración `0028`, un secreto nuevo (`ANTHROPIC_API_KEY`, con relleno) y una función nueva, `armar_desde_word`. Armar un borrador desde un Word (C47) queda apagado hasta que Equipos lo decida.
+
+El paso desde un entorno ya desplegado está en `docs/DESPLIEGUE - C34 a C53 editor de cuestionarios y descarga de grabaciones.md`. Incluye la revisión de los cuestionarios antes de migrar, una descarga de grabaciones de prueba y cómo prender C47.
 
 ## Operar
 

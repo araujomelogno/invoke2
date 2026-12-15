@@ -1,0 +1,294 @@
+"""C39: el cuestionario en Word y en una página lista para imprimir (PDF), con su lógica en castellano.
+
+El documento se arma una vez, como una lista de piezas neutras, y se pinta en HTML o en .docx. La
+lógica se lee con invoke/dominio/lectura.py, el port de la lectura del armador (R39.2): lo que aprueba
+el cliente es lo que ejecuta el puesto. Las referencias {guia.x} se muestran como la etiqueta de la
+propiedad entre corchetes, igual que en la vista previa del editor.
+"""
+from __future__ import annotations
+
+import io
+import re
+from typing import Any
+
+from .. import db
+from ..dominio import formato, lectura
+from ..dominio.cuestionario import filas_estaticas, opciones_estaticas
+from ..enrutador import ErrorHttp
+from . import propiedades
+
+TIPOS = {"simple": "una respuesta", "multiple": "varias respuestas", "ranking": "ranking", "grilla": "grilla", "suma": "suma constante",
+         "tabla": "tabla", "texto": "abierta", "numero": "número", "fecha": "fecha", "hora": "hora", "codigo": "código", "formula": "fórmula"}
+TOMAR = {"elegidas": "las elegidas", "no_elegidas": "las no elegidas", "todas": "todas"}
+
+
+def _origen(desde: Any) -> str:
+    xs = desde if isinstance(desde, list) else [desde]
+    return "; ".join(f"{TOMAR.get(x.get('tomar', 'elegidas'), x.get('tomar'))} en {x['pregunta']}" for x in xs)
+
+
+class _Doc:
+    """Las piezas del documento: (tipo, nivel o None, texto con marcas de C51, estilo)."""
+
+    def __init__(self, etiquetas: dict[str, str]):
+        self.piezas: list[tuple] = []
+        self.etiquetas = etiquetas
+
+    def guia(self, t: str | None) -> str:
+        """{guia.x} → [Etiqueta]; lo demás queda como está escrito."""
+        return re.sub(r"\{guia\.([A-Za-z0-9_]+)\s*\}", lambda m: f"[{self.etiquetas.get(m.group(1), m.group(1))}]", t or "")
+
+    def titulo(self, nivel: int, t: str) -> None:
+        self.piezas.append(("titulo", nivel, t))
+
+    def texto(self, t: str | None, clase: str = "") -> None:
+        if t:
+            self.piezas.append(("texto", clase, self.guia(t)))
+
+    def logica(self, t: str) -> None:
+        self.piezas.append(("logica", "", t))
+
+    def tabla(self, cabecera: list[str], filas: list[list[str]]) -> None:
+        if filas:
+            self.piezas.append(("tabla", cabecera, [[self.guia(c) for c in f] for f in filas]))
+
+
+def armar(cur, cuestionario_id: int) -> tuple[_Doc, dict]:
+    c = db.uno(cur, """SELECT c.*, e.codigo, e.nombre AS estudio FROM invoke.cuestionario c JOIN invoke.estudio e ON e.id = c.estudio_id
+                       WHERE c.id = %s""", (cuestionario_id,))
+    if not c:
+        raise ErrorHttp(404, "cuestionario inexistente")
+    catalogo = propiedades.listar(cur, solo_activas=False)
+    return armar_definicion(c["definicion"], catalogo), c
+
+
+def armar_definicion(d: dict, catalogo: list[dict]) -> _Doc:
+    ops = lectura.operandos(d, [p for p in catalogo if p.get("activa", True)])
+    leer = lambda e: lectura.leer(e, ops)  # noqa: E731
+    doc = _Doc({p["clave"]: p["etiqueta"] for p in catalogo})
+    if d.get("presentacion"):
+        doc.titulo(2, "Presentación")
+        doc.texto(d["presentacion"].get("texto"), "speech")
+        doc.texto(d["presentacion"].get("ayuda"), "ayuda")
+    if d.get("ramas"):
+        total = sum(r["peso"] for r in d["ramas"])
+        doc.logica("Versiones A/B: cada caso cae en una rama según su semilla — "
+                   + ", ".join(f"{r['id']} ({round(100 * r['peso'] / total)} %)" for r in d["ramas"]) + ". Se exporta como _RAMA.")
+    for g in d.get("aleatorizar_bloques", []):
+        doc.logica(f"Los bloques {', '.join(g)} se muestran en orden al azar entre sí.")
+    if d.get("fuera_de_recorrido") == "conservar":
+        doc.logica("Las respuestas que quedan fuera del recorrido se conservan y se marcan en la exportación.")
+    for b in d["bloques"]:
+        doc.titulo(2, f"Bloque {b['id']}")
+        if b.get("mostrar_si") is not None:
+            doc.logica(f"Mostrar solo si {leer(b['mostrar_si'])}.")
+        rep = b.get("repetir")
+        if rep:
+            if "por" in rep:
+                doc.logica(f"Se repite por cada una de {_origen({'pregunta': rep['por'], 'tomar': rep.get('tomar', 'elegidas')})}; "
+                           "en cada vuelta, {iter.texto} es la opción en curso y cada variable lleva el código de la vuelta entre corchetes (P6[3]).")
+            else:
+                v = rep["veces"]
+                doc.logica(f"Se repite {v if isinstance(v, int) else leer(v)} veces.")
+        if b.get("aleatorizar"):
+            doc.logica("Sus pantallas se muestran en orden al azar.")
+        if b.get("mostrar_al_azar"):
+            doc.logica(f"Se muestran {b['mostrar_al_azar']} de sus pantallas, elegidas al azar.")
+        for p in b["pantallas"]:
+            doc.titulo(3, f"Pantalla {p['id']}")
+            if p.get("mostrar_si") is not None:
+                doc.logica(f"Mostrar solo si {leer(p['mostrar_si'])}.")
+            if p.get("aleatorizar"):
+                doc.logica("Sus preguntas se muestran en orden al azar.")
+            doc.texto(p.get("texto"), "speech")
+            doc.texto(p.get("ayuda"), "ayuda")
+            for q in p["preguntas"]:
+                _pregunta(doc, d, q, leer)
+            for i, r in enumerate(p.get("siguiente", []), 1):
+                cond = f"si {leer(r['si'])}" if "si" in r else "siempre"
+                destino = f"termina con la disposición {r['fin']}" if "fin" in r else f"pasa a {r['ir_a']}"
+                doc.logica(f"Flujo {i}: {cond}, {destino}.")
+            for i, v in enumerate(p.get("validaciones", []), 1):
+                que = "Aviso (se confirma y sigue)" if v.get("tipo") == "aviso" else "Validación (bloquea)"
+                doc.logica(f"{que} {i}: si {leer(v['si'])} — «{v['error']}».")
+    return doc
+
+
+def _pregunta(doc: _Doc, d: dict, q: dict, leer) -> None:
+    t = q["tipo"]
+    detalles = [TIPOS.get(t, t)]
+    if q.get("obligatoria") is False:
+        detalles.append("no obligatoria")
+    for k, etq in (("minimo", "mínimo"), ("maximo", "máximo"), ("decimales", "decimales"), ("largo_maximo", "largo máximo"),
+                   ("min_respuestas", "mínimo de respuestas"), ("max_respuestas", "máximo de respuestas"), ("posiciones", "posiciones"), ("total", "suman")):
+        if k in q:
+            detalles.append(f"{etq} {q[k]}")
+    if q.get("patron"):
+        detalles.append(f"patrón {q['patron']}")
+    if t == "grilla":
+        detalles.append(f"celdas {q.get('tipo_celda', 'simple')}")
+    doc.titulo(4, f"{q['id']} · {', '.join(detalles)}")
+    doc.texto(q.get("texto"))
+    doc.texto(q.get("ayuda"), "ayuda")
+    if q.get("mostrar_si") is not None:
+        doc.logica(f"Mostrar solo si {leer(q['mostrar_si'])}.")
+    if q.get("opciones_desde"):
+        doc.logica(f"Opciones: {_origen(q['opciones_desde'])}; las propias van al final.")
+    if q.get("cascada_de"):
+        doc.logica(f"En cascada de {q['cascada_de']}: se muestran las opciones cuyo padre es la respuesta.")
+    if q.get("aleatorizar_opciones"):
+        doc.logica("Las opciones se muestran en orden al azar (las fijas quedan en su lugar).")
+    if q.get("opciones_al_azar"):
+        doc.logica(f"Se muestran {q['opciones_al_azar']} opciones al azar, más las fijas.")
+    if q.get("buscar") is True or (q.get("buscar") is None and t == "simple" and len(opciones_estaticas(d, q["id"])) > 30):
+        doc.logica("En el puesto se elige con un buscador.")
+    if "precargar" in q:
+        pre = q["precargar"]
+        doc.logica(f"Precargada con {'la propiedad ' + doc.etiquetas.get(pre['guia'], pre['guia']) if 'guia' in pre else 'la respuesta a ' + pre['pregunta']}; "
+                   "el encuestador la confirma o la cambia.")
+    if t == "formula":
+        doc.logica(f"Se calcula: {leer(q.get('expresion'))}.")
+    if t in ("simple", "multiple", "ranking", "grilla"):
+        doc.tabla(["Código", "Opción", "Marcas y lógica"], [[str(o["codigo"]), o.get("texto", ""), _marcas(o, leer)] for o in q.get("opciones", [])])
+    if t in ("grilla", "suma", "tabla"):
+        if q.get("filas_desde"):
+            doc.logica(f"Filas: {_origen(q['filas_desde'])}.")
+        if "filas_veces" in q:
+            v = q["filas_veces"]
+            doc.logica(f"Filas: {v if isinstance(v, int) else leer(v)}, numeradas desde 1.")
+        if q.get("aleatorizar_filas"):
+            doc.logica("Las filas se muestran en orden al azar.")
+        filas = q.get("filas", []) if q.get("filas_desde") or "filas_veces" in q else (filas_estaticas(d, q) or [])
+        doc.tabla(["Código", "Fila", "Marcas y lógica"], [[str(f["codigo"]), f.get("texto", ""), _marcas(f, leer)] for f in filas])
+    if t == "tabla":
+        cols = []
+        for c in q.get("columnas", []):
+            det = [c["tipo"]] + [f"{k} {c[k]}" for k in ("minimo", "maximo", "decimales", "largo_maximo") if k in c]
+            if c.get("opciones"):
+                det.append("; ".join(f"{o['codigo']} {o.get('texto', '')}" for o in c["opciones"]))
+            if c.get("mostrar_si") is not None:
+                det.append(f"solo si {leer(c['mostrar_si'])}")
+            cols.append([c["id"], c.get("texto", ""), ", ".join(det)])
+        doc.tabla(["Columna", "Encabezado", "Tipo y lógica"], cols)
+    if q.get("error"):
+        doc.logica(f"Mensaje de error: «{q['error']}».")
+
+
+def _marcas(o: dict, leer) -> str:
+    m = [x for x, k in (("otro (especificar)", "otro"), ("exclusiva", "exclusiva"), ("fija", "fija")) if o.get(k)]
+    if o.get("padre") is not None:
+        m.append(f"padre {o['padre']}")
+    if o.get("ir_a"):
+        m.append(f"salta a {o['ir_a']}")
+    if o.get("mostrar_si") is not None:
+        m.append(f"solo si {leer(o['mostrar_si'])}")
+    return "; ".join(m)
+
+
+# ───────────────────────────── salidas ─────────────────────────────
+
+def _portada(c: dict) -> tuple[str, str]:
+    estado = f"Versión {c['version']} · publicada el {c['publicado_en']:%d/%m/%Y}" if c.get("publicado_en") else f"Versión {c['version']} · BORRADOR"
+    return f"{c['codigo']} · {c['estudio']}", estado
+
+
+CSS = """body{font-family:Montserrat,Arial,sans-serif;color:#2b2b2b;max-width:820px;margin:2rem auto;padding:0 1rem;font-size:11pt}
+h1{color:#e96436;margin-bottom:.2rem}h2{border-bottom:2px solid #e96436;padding-bottom:.2rem;margin-top:2rem}h3{color:#555;margin-top:1.3rem}
+h4{margin:1rem 0 .3rem;font-size:10.5pt}.speech{background:#f6f6f6;border-left:3px solid #e96436;padding:.5rem .8rem}
+.ayuda{color:#666;font-style:italic}.logica{color:#1d5c8f;font-size:9.5pt;margin:.2rem 0}
+table{border-collapse:collapse;width:100%;margin:.4rem 0;font-size:9.5pt}td,th{border:1px solid #ddd;padding:.25rem .4rem;text-align:left;vertical-align:top}
+th{background:#f0f0f0}.borrador{color:#c0392b;font-weight:800;letter-spacing:.2em}
+.pie{position:fixed;bottom:0;left:0;right:0;text-align:center;font-size:8pt;color:#c0392b}
+@media print{.no-imprimir{display:none}body{margin:0}}"""
+
+
+def a_html(doc: _Doc, c: dict) -> bytes:
+    titulo, estado = _portada(c)
+    borrador = not c.get("publicado_en")
+    e = formato.escapar
+    partes = [f"<!doctype html><html lang='es'><head><meta charset='utf-8'><title>{e(titulo)}</title><style>{CSS}</style></head><body>",
+              "<p class='no-imprimir'><button onclick='print()'>Imprimir o guardar como PDF</button></p>",
+              f"<h1>{e(c['definicion'].get('nombre', ''))}</h1><p>{e(titulo)}</p>",
+              f"<p class='{'borrador' if borrador else ''}'>{e(estado)}</p>"]
+    if borrador:
+        partes.append("<div class='pie'>BORRADOR — no es la versión que se aplica</div>")
+    for p in doc.piezas:
+        if p[0] == "titulo":
+            partes.append(f"<h{p[1]}>{e(p[2])}</h{p[1]}>")
+        elif p[0] == "texto":
+            partes.append(f"<p class='{p[1]}'>{formato.marcar(p[2])}</p>")
+        elif p[0] == "logica":
+            partes.append(f"<p class='logica'>↳ {e(p[2])}</p>")
+        else:
+            partes.append("<table><tr>" + "".join(f"<th>{e(h)}</th>" for h in p[1]) + "</tr>"
+                          + "".join("<tr>" + "".join(f"<td>{formato.marcar(x)}</td>" for x in f) + "</tr>" for f in p[2]) + "</table>")
+    partes.append("</body></html>")
+    return "".join(partes).encode("utf-8")
+
+
+def a_docx(doc: _Doc, c: dict) -> bytes:
+    from docx import Document
+    from docx.shared import Pt, RGBColor
+
+    titulo, estado = _portada(c)
+    borrador = not c.get("publicado_en")
+    w = Document()
+    w.styles["Normal"].font.name = "Arial"
+    w.styles["Normal"].font.size = Pt(10.5)
+
+    def rico(par, t: str, estilo: frozenset = frozenset()) -> None:
+        for trozo, est in formato.trozos(formato.marcar(t)):
+            if trozo == "\n":
+                par.add_run().add_break()
+                continue
+            r = par.add_run(trozo)
+            r.bold = "b" in est or "b" in estilo or None
+            r.italic = "i" in est or "i" in estilo or None
+            r.underline = "u" in est or None
+
+    w.add_heading(c["definicion"].get("nombre", ""), 0)
+    w.add_paragraph(titulo)
+    p = w.add_paragraph()
+    r = p.add_run(estado)
+    if borrador:
+        r.bold = True
+        r.font.color.rgb = RGBColor(0xC0, 0x39, 0x2B)
+        for s in w.sections:
+            pie = s.footer.paragraphs[0]
+            pie.text = "BORRADOR — no es la versión que se aplica"
+    else:
+        for s in w.sections:
+            s.footer.paragraphs[0].text = f"{titulo} · {estado}"
+    for x in doc.piezas:
+        if x[0] == "titulo":
+            w.add_heading(x[2], min(x[1] - 1, 4))
+        elif x[0] == "texto":
+            par = w.add_paragraph()
+            rico(par, x[2], frozenset({"i"}) if x[1] == "ayuda" else frozenset())
+        elif x[0] == "logica":
+            par = w.add_paragraph()
+            run = par.add_run(f"↳ {x[2]}")
+            run.font.size = Pt(9)
+            run.font.color.rgb = RGBColor(0x1D, 0x5C, 0x8F)
+        else:
+            t = w.add_table(rows=1, cols=len(x[1]))
+            t.style = "Table Grid"
+            for i, h in enumerate(x[1]):
+                t.rows[0].cells[i].text = h
+            for f in x[2]:
+                cells = t.add_row().cells
+                for i, v in enumerate(f):
+                    rico(cells[i].paragraphs[0], v)
+    out = io.BytesIO()
+    w.save(out)
+    return out.getvalue()
+
+
+def documento(cur, cuestionario_id: int, formato_: str) -> tuple[bytes, str, str]:
+    if formato_ not in ("docx", "html"):
+        raise ErrorHttp(400, "formato: docx o html")
+    doc, c = armar(cur, cuestionario_id)
+    nombre = f"{c['codigo']}-cuestionario-v{c['version']}{'' if c.get('publicado_en') else '-BORRADOR'}"
+    if formato_ == "html":
+        return a_html(doc, c), "text/html; charset=utf-8", f"{nombre}.html"
+    return a_docx(doc, c), "application/vnd.openxmlformats-officedocument.wordprocessingml.document", f"{nombre}.docx"

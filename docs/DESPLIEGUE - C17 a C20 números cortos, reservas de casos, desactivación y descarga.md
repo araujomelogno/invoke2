@@ -366,7 +366,7 @@ gcloud logging read "resource.type=cloud_run_job AND resource.labels.job_name=de
 
 - Imprime `Functions puede lanzar el trabajo`.
 - La ejecución termina bien (`Execution [descargas-…] has successfully completed`).
-- Los logs muestran `cola vacía: 0 pedidos armados`: el trabajo llega a la base y no había nada para armar.
+- Los logs muestran `cola vacía: 0 pedidos armados`: el trabajo llega a la base y no había nada para armar. Eso solo prueba que el trabajo arranca y llega a la base: con la cola vacía no se abre ningún ZIP. La prueba de verdad es pedir una descarga y abrir el archivo (C53, DI-147): el punto 20 de la parte F lo hace. Con la imagen de este pedido, ese punto fallaba siempre al cerrar el ZIP; el arreglo y cómo comprobarlo están en `docs/DESPLIEGUE - C34 a C53 editor de cuestionarios y descarga de grabaciones.md`.
 
 ### D4. La variable de Functions
 

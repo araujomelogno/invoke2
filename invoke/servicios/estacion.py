@@ -11,8 +11,9 @@ from typing import Any
 
 from .. import db
 from ..config import config
-from ..dominio.cuestionario import COMPLETA, FUERA_DE_CUOTA, Motor
+from ..dominio.cuestionario import COMPLETA, FUERA_DE_CUOTA, Motor, partir
 from ..dominio.expresiones import ErrorExpresion
+from ..dominio.expresiones import variables as ex_variables
 from ..enrutador import ErrorHttp, Usuario
 from . import credenciales, cuestionarios, estudios, muestra, notas, sesiones
 
@@ -485,7 +486,7 @@ def finalizar(cur, u: Usuario, datos: dict) -> dict:
     if disp_enc is not None:
         disp_enc = int(disp_enc)
         if disp_enc == COMPLETA:
-            _validar_completa(cur, caso_id)
+            _validar_completa(cur, caso_id, pid, llamada_id)
         d = {"codigo": disp_enc, "origen": datos.get("origen", "encuestador")}
         if d["origen"] not in ("encuestador", "sistema"):
             raise ErrorHttp(400, "origen inválido")
@@ -730,20 +731,27 @@ def _aviso_cuota_llena(cur, caso_id: int) -> str | None:
     return f"La cuota «{f['cuota']}» ya está completa: si no se desocupa, esta agenda no se va a entregar."
 
 
-def _validar_completa(cur, caso_id: int) -> None:
-    _validar_fin(cur, caso_id, COMPLETA)
+def _validar_completa(cur, caso_id: int, pid: int | None = None, llamada_id: str | None = None) -> None:
+    _validar_fin(cur, caso_id, COMPLETA, descartar=True, pid=pid, llamada_id=llamada_id)
 
 
-def _validar_fin(cur, caso_id: int, codigo: int) -> None:
+def _validar_fin(cur, caso_id: int, codigo: int, *, descartar: bool = False, pid: int | None = None,
+                 llamada_id: str | None = None) -> None:
     """El servidor no confía en el navegador: rehace el recorrido con el motor Python. C29, R29.3:
-    vale para cualquier final del cuestionario, no solo para Completa."""
-    c = db.uno(cur, """SELECT c.id, c.estrato, c.area, q.definicion FROM invoke.caso c
+    vale para cualquier final del cuestionario, no solo para Completa.
+
+    C52, R52.2: al aceptar una completa, cada respuesta vigente de una pantalla que quedó fuera del
+    recorrido se reemplaza por un nulo y deja un hecho `respuesta_descartada` con el valor anterior,
+    salvo que el cuestionario diga `fuera_de_recorrido: conservar` (R52.3)."""
+    c = db.uno(cur, """SELECT c.id, c.estrato, c.area, q.id AS cuestionario_id, q.definicion FROM invoke.caso c
                        JOIN invoke.cuestionario_vigente q ON q.estudio_id = c.estudio_id WHERE c.id = %s""", (caso_id,))
     if not c:
         raise ErrorHttp(409, "el estudio no tiene cuestionario publicado")
     guia, guia_textos = muestra.guia_del_caso(muestra.propiedades_del_caso(cur, caso_id), c)
+    vigentes = respuestas_vigentes(cur, caso_id)
     try:
-        res = Motor(c["definicion"], guia, caso_id, guia_textos).recorrer(respuestas_vigentes(cur, caso_id))
+        m = Motor(c["definicion"], guia, caso_id, guia_textos)
+        res = m.recorrer(vigentes)
     except ErrorExpresion as e:
         raise ErrorHttp(422, f"el cuestionario tiene una expresión inválida: {e}") from e
     if res["errores"]:
@@ -751,6 +759,39 @@ def _validar_fin(cur, caso_id: int, codigo: int) -> None:
         raise ErrorHttp(422, f"la entrevista no está completa: {pantalla}: {'; '.join(f'{k}: {v}' for k, v in errs.items())}")
     if res["fin"] != codigo:
         raise ErrorHttp(422, f"el flujo del cuestionario termina con la disposición {res['fin']}, no con {codigo}")
+    if not descartar or c["definicion"].get("fuera_de_recorrido", "descartar") == "conservar":
+        return
+    for var in m.fuera_de_recorrido(vigentes, res["visitadas"]):
+        cur.execute("""INSERT INTO invoke.respuesta (caso_id, cuestionario_id, participante_id, llamada_id, variable, valor)
+                       VALUES (%s, %s, %s, %s, %s, NULL)""", (caso_id, c["cuestionario_id"], pid, llamada_id, var))
+        db.evento(cur, "respuesta_descartada", caso_id=caso_id, participante_id=pid, llamada_id=llamada_id,
+                  datos={"variable": var, "valor_anterior": vigentes[var]})
+
+
+def confirmar_aviso(cur, u: Usuario, caso_id: int, datos: dict) -> None:
+    """C36, R36.2: el encuestador vio un aviso y siguió. Queda el hecho con la pantalla, la validación,
+    su mensaje y las respuestas que la dispararon (las variables que lee su condición)."""
+    pid = _participante(cur, u)
+    _exigir_caso_propio(cur, pid, caso_id)
+    pantalla, indice = str(datos.get("pantalla") or ""), datos.get("indice")
+    c = db.uno(cur, """SELECT q.definicion FROM invoke.caso c JOIN invoke.cuestionario_vigente q ON q.estudio_id = c.estudio_id
+                       WHERE c.id = %s""", (caso_id,))
+    if not c:
+        raise ErrorHttp(409, "el estudio no tiene cuestionario publicado")
+    m = Motor(c["definicion"])
+    if partir(pantalla)[0] not in m.secuencia:
+        raise ErrorHttp(400, "pantalla inexistente")
+    vals = m.pantalla(pantalla).get("validaciones", [])
+    if not isinstance(indice, int) or not 0 <= indice < len(vals) or vals[indice].get("tipo") != "aviso":
+        raise ErrorHttp(400, "esa validación no es un aviso")
+    _, cod = partir(pantalla)
+    respuestas = datos.get("respuestas") or {}
+    leidas = {}
+    for v in sorted(ex_variables(vals[indice]["si"])):
+        clave = f"{v}[{cod}]" if cod is not None and f"{v}[{cod}]" in respuestas else v
+        leidas[clave] = respuestas.get(clave)
+    db.evento(cur, "aviso_confirmado", caso_id=caso_id, participante_id=pid, llamada_id=datos.get("llamada_id"),
+              datos={"pantalla": pantalla, "validacion": indice, "error": vals[indice]["error"], "respuestas": leidas})
 
 
 # ─────────────────────────── red, audio y cierre ───────────────────────────

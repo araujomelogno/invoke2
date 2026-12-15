@@ -1,0 +1,2500 @@
+{
+ "casos": [
+  {
+   "nombre": "satisfacción, semilla 1",
+   "definicion": "schemas/ejemplos/satisfaccion_clientes.json",
+   "n": 12,
+   "semilla": 1,
+   "esperado": {
+    "n": 12,
+    "semilla": 1,
+    "fines": {
+     "20": 9,
+     "3": 3
+    },
+    "sin_fin": 0,
+    "alcanzadas": {
+     "S_FILTRO": 12,
+     "S_SUC": 2,
+     "S_WEB": 3,
+     "S_APP": 3,
+     "S_CANALES": 3,
+     "S_GRILLA": 2,
+     "S_CIERRE": 3
+    },
+    "nunca": [],
+    "bloqueos": [],
+    "avisos": [],
+    "largo": {
+     "media": 3.08,
+     "minimo": 1,
+     "maximo": 10
+    },
+    "ramas": {},
+    "errores": [],
+    "entrevistas": [
+     {
+      "numero": 1,
+      "semilla": 1663353798,
+      "rama": null,
+      "fin": 20,
+      "visitadas": [
+       "S_FILTRO"
+      ],
+      "respuestas": {
+       "F1": "2"
+      }
+     },
+     {
+      "numero": 2,
+      "semilla": 1680131417,
+      "rama": null,
+      "fin": 20,
+      "visitadas": [
+       "S_FILTRO"
+      ],
+      "respuestas": {
+       "F1": "2"
+      }
+     },
+     {
+      "numero": 3,
+      "semilla": 1629798560,
+      "rama": null,
+      "fin": 20,
+      "visitadas": [
+       "S_FILTRO"
+      ],
+      "respuestas": {
+       "F1": "2"
+      }
+     },
+     {
+      "numero": 4,
+      "semilla": 1646576179,
+      "rama": null,
+      "fin": 20,
+      "visitadas": [
+       "S_FILTRO"
+      ],
+      "respuestas": {
+       "F1": "2"
+      }
+     },
+     {
+      "numero": 5,
+      "semilla": 1730464274,
+      "rama": null,
+      "fin": 20,
+      "visitadas": [
+       "S_FILTRO"
+      ],
+      "respuestas": {
+       "F1": "2"
+      }
+     },
+     {
+      "numero": 6,
+      "semilla": 1747241893,
+      "rama": null,
+      "fin": 3,
+      "visitadas": [
+       "S_FILTRO",
+       "S_APP",
+       "S_SUC",
+       "S_WEB",
+       "S_CANALES",
+       "S_CIERRE"
+      ],
+      "respuestas": {
+       "F1": "1",
+       "EDAD": "64",
+       "P_APP": "1",
+       "P_SUC": "3",
+       "P_WEB": "1",
+       "CANALES": [
+        "2"
+       ],
+       "N_CANALES": 1,
+       "COMENT": "respuesta simulada",
+       "FNAC": "2021-08-02",
+       "CI": "12345678"
+      }
+     },
+     {
+      "numero": 7,
+      "semilla": 1696909036,
+      "rama": null,
+      "fin": 3,
+      "visitadas": [
+       "S_FILTRO",
+       "S_APP",
+       "S_WEB",
+       "S_CANALES",
+       "S_GRILLA",
+       "S_CIERRE"
+      ],
+      "respuestas": {
+       "F1": "1",
+       "EDAD": "38",
+       "P_APP": "1",
+       "P_WEB": "3",
+       "CANALES": [
+        "1",
+        "3"
+       ],
+       "N_CANALES": 2,
+       "G.b": "1",
+       "G.a": "2",
+       "COMENT": "respuesta simulada",
+       "FNAC": "2023-09-03",
+       "CI": "12345678"
+      }
+     },
+     {
+      "numero": 8,
+      "semilla": 1713686655,
+      "rama": null,
+      "fin": 20,
+      "visitadas": [
+       "S_FILTRO"
+      ],
+      "respuestas": {
+       "F1": "2",
+       "EDAD": "18"
+      }
+     },
+     {
+      "numero": 9,
+      "semilla": 1797574750,
+      "rama": null,
+      "fin": 3,
+      "visitadas": [
+       "S_FILTRO",
+       "S_APP",
+       "S_SUC",
+       "S_WEB",
+       "S_CANALES",
+       "S_GRILLA",
+       "S_CIERRE"
+      ],
+      "respuestas": {
+       "F1": "1",
+       "EDAD": "57",
+       "P_APP": "2",
+       "P_SUC": "3",
+       "P_WEB": "1",
+       "CANALES": [
+        "2",
+        "4"
+       ],
+       "CANALES.otro": "otro simulado",
+       "N_CANALES": 2,
+       "G.a": "1",
+       "G.b": "2",
+       "COMENT": "respuesta simulada",
+       "FNAC": "2019-03-27",
+       "CI": "12345678"
+      }
+     },
+     {
+      "numero": 10,
+      "semilla": 1814352369,
+      "rama": null,
+      "fin": 20,
+      "visitadas": [
+       "S_FILTRO"
+      ],
+      "respuestas": {
+       "F1": "2",
+       "EDAD": "44"
+      }
+     },
+     {
+      "numero": 11,
+      "semilla": 249742411,
+      "rama": null,
+      "fin": 20,
+      "visitadas": [
+       "S_FILTRO"
+      ],
+      "respuestas": {
+       "F1": "2",
+       "EDAD": "94"
+      }
+     },
+     {
+      "numero": 12,
+      "semilla": 232964792,
+      "rama": null,
+      "fin": 20,
+      "visitadas": [
+       "S_FILTRO"
+      ],
+      "respuestas": {
+       "F1": "2",
+       "EDAD": "50"
+      }
+     }
+    ]
+   }
+  },
+  {
+   "nombre": "satisfacción, otra semilla",
+   "definicion": "schemas/ejemplos/satisfaccion_clientes.json",
+   "n": 12,
+   "semilla": 99,
+   "esperado": {
+    "n": 12,
+    "semilla": 99,
+    "fines": {
+     "20": 10,
+     "3": 2
+    },
+    "sin_fin": 0,
+    "alcanzadas": {
+     "S_FILTRO": 12,
+     "S_SUC": 2,
+     "S_WEB": 2,
+     "S_APP": 2,
+     "S_CANALES": 2,
+     "S_GRILLA": 1,
+     "S_CIERRE": 2
+    },
+    "nunca": [],
+    "bloqueos": [],
+    "avisos": [],
+    "largo": {
+     "media": 2.42,
+     "minimo": 1,
+     "maximo": 10
+    },
+    "ramas": {},
+    "errores": [],
+    "entrevistas": [
+     {
+      "numero": 1,
+      "semilla": 2206847109,
+      "rama": null,
+      "fin": 20,
+      "visitadas": [
+       "S_FILTRO"
+      ],
+      "respuestas": {
+       "F1": "2",
+       "EDAD": "85"
+      }
+     },
+     {
+      "numero": 2,
+      "semilla": 2190069490,
+      "rama": null,
+      "fin": 20,
+      "visitadas": [
+       "S_FILTRO"
+      ],
+      "respuestas": {
+       "F1": "2"
+      }
+     },
+     {
+      "numero": 3,
+      "semilla": 2173291871,
+      "rama": null,
+      "fin": 20,
+      "visitadas": [
+       "S_FILTRO"
+      ],
+      "respuestas": {
+       "F1": "2",
+       "EDAD": "54"
+      }
+     },
+     {
+      "numero": 4,
+      "semilla": 2156514252,
+      "rama": null,
+      "fin": 20,
+      "visitadas": [
+       "S_FILTRO"
+      ],
+      "respuestas": {
+       "F1": "2",
+       "EDAD": "97"
+      }
+     },
+     {
+      "numero": 5,
+      "semilla": 2139736633,
+      "rama": null,
+      "fin": 20,
+      "visitadas": [
+       "S_FILTRO"
+      ],
+      "respuestas": {
+       "F1": "2"
+      }
+     },
+     {
+      "numero": 6,
+      "semilla": 2122959014,
+      "rama": null,
+      "fin": 20,
+      "visitadas": [
+       "S_FILTRO"
+      ],
+      "respuestas": {
+       "F1": "2"
+      }
+     },
+     {
+      "numero": 7,
+      "semilla": 2106181395,
+      "rama": null,
+      "fin": 20,
+      "visitadas": [
+       "S_FILTRO"
+      ],
+      "respuestas": {
+       "F1": "2"
+      }
+     },
+     {
+      "numero": 8,
+      "semilla": 2089403776,
+      "rama": null,
+      "fin": 3,
+      "visitadas": [
+       "S_FILTRO",
+       "S_SUC",
+       "S_APP",
+       "S_WEB",
+       "S_CANALES",
+       "S_CIERRE"
+      ],
+      "respuestas": {
+       "F1": "1",
+       "EDAD": "40",
+       "P_SUC": "3",
+       "P_APP": "1",
+       "P_WEB": "2",
+       "CANALES": [
+        "1"
+       ],
+       "N_CANALES": 1,
+       "COMENT": "respuesta simulada",
+       "FNAC": "2015-10-13",
+       "CI": "12345678"
+      }
+     },
+     {
+      "numero": 9,
+      "semilla": 2341068061,
+      "rama": null,
+      "fin": 3,
+      "visitadas": [
+       "S_FILTRO",
+       "S_APP",
+       "S_SUC",
+       "S_WEB",
+       "S_CANALES",
+       "S_GRILLA",
+       "S_CIERRE"
+      ],
+      "respuestas": {
+       "F1": "1",
+       "EDAD": "95",
+       "P_APP": "2",
+       "P_SUC": "4",
+       "P_WEB": "3",
+       "CANALES": [
+        "1",
+        "3"
+       ],
+       "N_CANALES": 2,
+       "G.a": "2",
+       "G.b": "2",
+       "COMENT": "respuesta simulada",
+       "FNAC": "2008-04-20",
+       "CI": "12345678"
+      }
+     },
+     {
+      "numero": 10,
+      "semilla": 2324290442,
+      "rama": null,
+      "fin": 20,
+      "visitadas": [
+       "S_FILTRO"
+      ],
+      "respuestas": {
+       "F1": "2"
+      }
+     },
+     {
+      "numero": 11,
+      "semilla": 1089502054,
+      "rama": null,
+      "fin": 20,
+      "visitadas": [
+       "S_FILTRO"
+      ],
+      "respuestas": {
+       "F1": "2"
+      }
+     },
+     {
+      "numero": 12,
+      "semilla": 1106279673,
+      "rama": null,
+      "fin": 20,
+      "visitadas": [
+       "S_FILTRO"
+      ],
+      "respuestas": {
+       "F1": "2",
+       "EDAD": "22"
+      }
+     }
+    ]
+   }
+  },
+  {
+   "nombre": "avanzado: vueltas, ranking, suma, tabla, cascada, avisos",
+   "definicion": "avanzado",
+   "n": 15,
+   "semilla": 3,
+   "esperado": {
+    "n": 15,
+    "semilla": 3,
+    "fines": {
+     "3": 15
+    },
+    "sin_fin": 0,
+    "alcanzadas": {
+     "S1": 15,
+     "S2": 15,
+     "S3": 15,
+     "S4": 15,
+     "S5": 8,
+     "S6": 34,
+     "S7": 15,
+     "S8": 6,
+     "S9": 15,
+     "S10": 15
+    },
+    "nunca": [],
+    "bloqueos": [],
+    "avisos": [
+     {
+      "pantalla": "S4",
+      "mensaje": "Edad muy alta: confirmala",
+      "veces": 5
+     }
+    ],
+    "largo": {
+     "media": 15.8,
+     "minimo": 13,
+     "maximo": 20
+    },
+    "ramas": {
+     "A": 7,
+     "B": 8
+    },
+    "errores": [],
+    "entrevistas": [
+     {
+      "numero": 1,
+      "semilla": 1230963208,
+      "rama": "A",
+      "fin": 3,
+      "visitadas": [
+       "S1",
+       "S2",
+       "S3",
+       "S4",
+       "S6[1]",
+       "S8[1]",
+       "S6[2]",
+       "S6[3]",
+       "S6[4]",
+       "S9",
+       "S10"
+      ],
+      "respuestas": {
+       "CIUDAD": "otr",
+       "DEPTO": "3",
+       "P4": [
+        "1",
+        "2",
+        "3",
+        "4"
+       ],
+       "P4.otro": "otro simulado",
+       "P5": "1",
+       "EDAD": "101",
+       "APODO": "respuesta simulada",
+       "NPERS": "4",
+       "P6[1]": "4",
+       "F6[1]": 40,
+       "P8[1]": "respuesta simulada",
+       "P6[2]": "3",
+       "F6[2]": 30,
+       "P6[3]": "3",
+       "F6[3]": 30,
+       "P6[4]": "4",
+       "F6[4]": 40,
+       "RK": [
+        "1",
+        "3"
+       ],
+       "G.1": [
+        "2"
+       ],
+       "G.2": [
+        "1"
+       ],
+       "G.3": [
+        "2"
+       ],
+       "G.4": [
+        "2"
+       ],
+       "SUMA.a": "19",
+       "SUMA.b": "81",
+       "T.1.edad": "27",
+       "T.1.sexo": "1",
+       "T.1.trab": [
+        "1",
+        "2"
+       ],
+       "T.2.edad": "21",
+       "T.2.sexo": "1",
+       "T.2.trab": [
+        "1",
+        "2"
+       ],
+       "T.3.edad": "59",
+       "T.3.sexo": "2",
+       "T.3.trab": [
+        "1"
+       ],
+       "T.4.edad": "101",
+       "T.4.sexo": "1",
+       "T.4.trab": [
+        "1"
+       ]
+      }
+     },
+     {
+      "numero": 2,
+      "semilla": 1247740827,
+      "rama": "A",
+      "fin": 3,
+      "visitadas": [
+       "S1",
+       "S2",
+       "S3",
+       "S4",
+       "S6[2]",
+       "S7[2]",
+       "S6[3]",
+       "S7[3]",
+       "S6[4]",
+       "S9",
+       "S10"
+      ],
+      "respuestas": {
+       "CIUDAD": "mvd",
+       "DEPTO": "1",
+       "LOC": "99",
+       "P4": [
+        "2",
+        "3",
+        "4"
+       ],
+       "P4.otro": "otro simulado",
+       "P5": "4",
+       "APODO": "respuesta simulada",
+       "EDAD": "83",
+       "NPERS": "2",
+       "P6[2]": "1",
+       "F6[2]": 10,
+       "P7[2]": "respuesta simulada",
+       "P6[3]": "1",
+       "F6[3]": 10,
+       "P7[3]": "respuesta simulada",
+       "P6[4]": "3",
+       "F6[4]": 30,
+       "RK": [
+        "3",
+        "2"
+       ],
+       "G.2": [
+        "1",
+        "2"
+       ],
+       "G.3": [
+        "2"
+       ],
+       "G.4": [
+        "1",
+        "2"
+       ],
+       "SUMA.a": "20",
+       "SUMA.b": "80",
+       "T.1.edad": "100",
+       "T.1.sexo": "2",
+       "T.1.trab": [
+        "2"
+       ],
+       "T.2.edad": "19",
+       "T.2.sexo": "2",
+       "T.2.trab": [
+        "2"
+       ]
+      }
+     },
+     {
+      "numero": 3,
+      "semilla": 1264518446,
+      "rama": "B",
+      "fin": 3,
+      "visitadas": [
+       "S1",
+       "S2",
+       "S3",
+       "S4",
+       "S5",
+       "S6[1]",
+       "S7[1]",
+       "S8[1]",
+       "S6[2]",
+       "S9",
+       "S10"
+      ],
+      "respuestas": {
+       "CIUDAD": "mvd",
+       "DEPTO": "2",
+       "LOC": "20",
+       "P4": [
+        "1",
+        "2"
+       ],
+       "P5": "98",
+       "NPERS": "0",
+       "APODO": "respuesta simulada",
+       "EDAD": "19",
+       "PB": "respuesta simulada",
+       "P6[1]": "1",
+       "F6[1]": 10,
+       "P7[1]": "respuesta simulada",
+       "P8[1]": "respuesta simulada",
+       "P6[2]": "4",
+       "F6[2]": 40,
+       "RK": [
+        "1",
+        "2"
+       ],
+       "G.1": [
+        "1"
+       ],
+       "G.2": [
+        "1"
+       ],
+       "SUMA.a": "79",
+       "SUMA.b": "21"
+      }
+     },
+     {
+      "numero": 4,
+      "semilla": 1281296065,
+      "rama": "A",
+      "fin": 3,
+      "visitadas": [
+       "S1",
+       "S2",
+       "S3",
+       "S4",
+       "S6[4]",
+       "S9",
+       "S10"
+      ],
+      "respuestas": {
+       "CIUDAD": "mvd",
+       "DEPTO": "2",
+       "LOC": "99",
+       "P4": [
+        "4"
+       ],
+       "P4.otro": "otro simulado",
+       "P5": "4",
+       "APODO": "respuesta simulada",
+       "EDAD": "47",
+       "NPERS": "3",
+       "P6[4]": "4",
+       "F6[4]": 40,
+       "RK": [
+        "2",
+        "3"
+       ],
+       "G.4": [
+        "1",
+        "2"
+       ],
+       "SUMA.a": "29",
+       "SUMA.b": "71",
+       "T.1.edad": "91",
+       "T.1.sexo": "2",
+       "T.1.trab": [
+        "1",
+        "2"
+       ],
+       "T.2.edad": "90",
+       "T.2.sexo": "2",
+       "T.2.trab": [
+        "1",
+        "2"
+       ],
+       "T.3.edad": "58",
+       "T.3.sexo": "1",
+       "T.3.trab": [
+        "1",
+        "2"
+       ]
+      }
+     },
+     {
+      "numero": 5,
+      "semilla": 1298073684,
+      "rama": "B",
+      "fin": 3,
+      "visitadas": [
+       "S1",
+       "S2",
+       "S3",
+       "S4",
+       "S5",
+       "S6[1]",
+       "S8[1]",
+       "S6[2]",
+       "S6[3]",
+       "S7[3]",
+       "S6[4]",
+       "S7[4]",
+       "S9",
+       "S10"
+      ],
+      "respuestas": {
+       "CIUDAD": "otr",
+       "DEPTO": "2",
+       "LOC": "99",
+       "P4": [
+        "1",
+        "2",
+        "3",
+        "4"
+       ],
+       "P4.otro": "otro simulado",
+       "P5": "4",
+       "EDAD": "78",
+       "APODO": "respuesta simulada",
+       "NPERS": "1",
+       "PB": "respuesta simulada",
+       "P6[1]": "3",
+       "F6[1]": 30,
+       "P8[1]": "respuesta simulada",
+       "P6[2]": "4",
+       "F6[2]": 40,
+       "P6[3]": "1",
+       "F6[3]": 10,
+       "P7[3]": "respuesta simulada",
+       "P6[4]": "2",
+       "F6[4]": 20,
+       "P7[4]": "respuesta simulada",
+       "RK": [
+        "3",
+        "1"
+       ],
+       "G.1": [
+        "2"
+       ],
+       "G.2": [
+        "1",
+        "2"
+       ],
+       "G.3": [
+        "1"
+       ],
+       "G.4": [
+        "1"
+       ],
+       "SUMA.a": "16",
+       "SUMA.b": "84",
+       "T.1.edad": "61",
+       "T.1.sexo": "2",
+       "T.1.trab": [
+        "1",
+        "2"
+       ]
+      }
+     },
+     {
+      "numero": 6,
+      "semilla": 1314851303,
+      "rama": "A",
+      "fin": 3,
+      "visitadas": [
+       "S1",
+       "S2",
+       "S3",
+       "S4",
+       "S6[2]",
+       "S6[3]",
+       "S6[4]",
+       "S9",
+       "S10"
+      ],
+      "respuestas": {
+       "CIUDAD": "mvd",
+       "DEPTO": "3",
+       "P4": [
+        "2",
+        "3",
+        "4"
+       ],
+       "P4.otro": "otro simulado",
+       "P5": "98",
+       "NPERS": "4",
+       "EDAD": "33",
+       "APODO": "respuesta simulada",
+       "P6[2]": "3",
+       "F6[2]": 30,
+       "P6[3]": "3",
+       "F6[3]": 30,
+       "P6[4]": "3",
+       "F6[4]": 30,
+       "RK": [
+        "1",
+        "2"
+       ],
+       "G.2": [
+        "1",
+        "2"
+       ],
+       "G.3": [
+        "1"
+       ],
+       "G.4": [
+        "1",
+        "2"
+       ],
+       "SUMA.a": "24",
+       "SUMA.b": "76",
+       "T.1.edad": "89",
+       "T.1.sexo": "1",
+       "T.1.trab": [
+        "1"
+       ],
+       "T.2.edad": "39",
+       "T.2.sexo": "1",
+       "T.2.trab": [
+        "1",
+        "2"
+       ],
+       "T.3.edad": "70",
+       "T.3.sexo": "2",
+       "T.3.trab": [
+        "1"
+       ],
+       "T.4.edad": "41",
+       "T.4.sexo": "1",
+       "T.4.trab": [
+        "1"
+       ]
+      }
+     },
+     {
+      "numero": 7,
+      "semilla": 1331628922,
+      "rama": "B",
+      "fin": 3,
+      "visitadas": [
+       "S1",
+       "S2",
+       "S3",
+       "S4",
+       "S5",
+       "S6[1]",
+       "S7[1]",
+       "S8[1]",
+       "S6[2]",
+       "S6[4]",
+       "S9",
+       "S10"
+      ],
+      "respuestas": {
+       "CIUDAD": "mvd",
+       "DEPTO": "1",
+       "LOC": "99",
+       "P4": [
+        "1",
+        "2",
+        "4"
+       ],
+       "P4.otro": "otro simulado",
+       "P5": "4",
+       "EDAD": "72",
+       "NPERS": "5",
+       "APODO": "respuesta simulada",
+       "PB": "respuesta simulada",
+       "P6[1]": "2",
+       "F6[1]": 20,
+       "P7[1]": "respuesta simulada",
+       "P8[1]": "respuesta simulada",
+       "P6[2]": "3",
+       "F6[2]": 30,
+       "P6[4]": "3",
+       "F6[4]": 30,
+       "RK": [
+        "1",
+        "2"
+       ],
+       "G.1": [
+        "2"
+       ],
+       "G.2": [
+        "1"
+       ],
+       "G.4": [
+        "1"
+       ],
+       "SUMA.a": "87",
+       "SUMA.b": "13",
+       "T.1.edad": "66",
+       "T.1.sexo": "1",
+       "T.1.trab": [
+        "1",
+        "2"
+       ],
+       "T.2.edad": "78",
+       "T.2.sexo": "1",
+       "T.2.trab": [
+        "1",
+        "2"
+       ],
+       "T.3.edad": "82",
+       "T.3.sexo": "1",
+       "T.3.trab": [
+        "1"
+       ],
+       "T.4.edad": "0",
+       "T.4.sexo": "1",
+       "T.4.trab": [
+        "2"
+       ],
+       "T.5.edad": "32",
+       "T.5.sexo": "1",
+       "T.5.trab": [
+        "2"
+       ]
+      }
+     },
+     {
+      "numero": 8,
+      "semilla": 1348406541,
+      "rama": "B",
+      "fin": 3,
+      "visitadas": [
+       "S1",
+       "S2",
+       "S3",
+       "S4",
+       "S5",
+       "S6[2]",
+       "S7[2]",
+       "S6[4]",
+       "S9",
+       "S10"
+      ],
+      "respuestas": {
+       "CIUDAD": "mvd",
+       "DEPTO": "1",
+       "LOC": "11",
+       "P4": [
+        "2",
+        "4"
+       ],
+       "P4.otro": "otro simulado",
+       "P5": "98",
+       "APODO": "respuesta simulada",
+       "EDAD": "88",
+       "NPERS": "4",
+       "PB": "respuesta simulada",
+       "P6[2]": "2",
+       "F6[2]": 20,
+       "P7[2]": "respuesta simulada",
+       "P6[4]": "4",
+       "F6[4]": 40,
+       "RK": [
+        "1",
+        "2"
+       ],
+       "G.2": [
+        "1",
+        "2"
+       ],
+       "G.4": [
+        "1",
+        "2"
+       ],
+       "SUMA.a": "86",
+       "SUMA.b": "14",
+       "T.1.edad": "58",
+       "T.1.sexo": "2",
+       "T.1.trab": [
+        "1"
+       ],
+       "T.2.edad": "26",
+       "T.2.sexo": "1",
+       "T.2.trab": [
+        "1"
+       ],
+       "T.3.edad": "105",
+       "T.3.sexo": "1",
+       "T.3.trab": [
+        "2"
+       ],
+       "T.4.edad": "83",
+       "T.4.sexo": "1",
+       "T.4.trab": [
+        "1",
+        "2"
+       ]
+      }
+     },
+     {
+      "numero": 9,
+      "semilla": 1096742256,
+      "rama": "B",
+      "fin": 3,
+      "visitadas": [
+       "S1",
+       "S2",
+       "S3",
+       "S4",
+       "S5",
+       "S6[2]",
+       "S7[2]",
+       "S9",
+       "S10"
+      ],
+      "respuestas": {
+       "CIUDAD": "mvd",
+       "DEPTO": "1",
+       "LOC": "10",
+       "P4": [
+        "2"
+       ],
+       "P5": "98",
+       "APODO": "respuesta simulada",
+       "NPERS": "5",
+       "EDAD": "25",
+       "PB": "respuesta simulada",
+       "P6[2]": "2",
+       "F6[2]": 20,
+       "P7[2]": "respuesta simulada",
+       "RK": [
+        "3",
+        "1"
+       ],
+       "G.2": [
+        "1"
+       ],
+       "SUMA.a": "24",
+       "SUMA.b": "76",
+       "T.1.edad": "59",
+       "T.1.sexo": "1",
+       "T.1.trab": [
+        "1"
+       ],
+       "T.2.edad": "108",
+       "T.2.sexo": "1",
+       "T.2.trab": [
+        "1"
+       ],
+       "T.3.edad": "66",
+       "T.3.sexo": "2",
+       "T.3.trab": [
+        "2"
+       ],
+       "T.4.edad": "88",
+       "T.4.sexo": "2",
+       "T.4.trab": [
+        "2"
+       ],
+       "T.5.edad": "118",
+       "T.5.sexo": "2",
+       "T.5.trab": [
+        "1",
+        "2"
+       ]
+      }
+     },
+     {
+      "numero": 10,
+      "semilla": 1113519875,
+      "rama": "A",
+      "fin": 3,
+      "visitadas": [
+       "S1",
+       "S2",
+       "S3",
+       "S4",
+       "S6[1]",
+       "S8[1]",
+       "S6[2]",
+       "S7[2]",
+       "S6[3]",
+       "S6[4]",
+       "S9",
+       "S10"
+      ],
+      "respuestas": {
+       "CIUDAD": "mvd",
+       "DEPTO": "3",
+       "P4": [
+        "1",
+        "2",
+        "3",
+        "4"
+       ],
+       "P4.otro": "otro simulado",
+       "P5": "3",
+       "APODO": "respuesta simulada",
+       "NPERS": "1",
+       "EDAD": "111",
+       "P6[1]": "3",
+       "F6[1]": 30,
+       "P8[1]": "respuesta simulada",
+       "P6[2]": "2",
+       "F6[2]": 20,
+       "P7[2]": "respuesta simulada",
+       "P6[3]": "4",
+       "F6[3]": 40,
+       "P6[4]": "4",
+       "F6[4]": 40,
+       "RK": [
+        "1",
+        "2"
+       ],
+       "G.1": [
+        "1",
+        "2"
+       ],
+       "G.2": [
+        "1",
+        "2"
+       ],
+       "G.3": [
+        "1",
+        "2"
+       ],
+       "G.4": [
+        "1",
+        "2"
+       ],
+       "SUMA.a": "23",
+       "SUMA.b": "77",
+       "T.1.edad": "70",
+       "T.1.sexo": "2",
+       "T.1.trab": [
+        "1",
+        "2"
+       ]
+      }
+     },
+     {
+      "numero": 11,
+      "semilla": 3197290033,
+      "rama": "A",
+      "fin": 3,
+      "visitadas": [
+       "S1",
+       "S2",
+       "S3",
+       "S4",
+       "S6[2]",
+       "S7[2]",
+       "S6[4]",
+       "S7[4]",
+       "S9",
+       "S10"
+      ],
+      "respuestas": {
+       "CIUDAD": "mvd",
+       "DEPTO": "2",
+       "LOC": "99",
+       "P4": [
+        "2",
+        "4"
+       ],
+       "P4.otro": "otro simulado",
+       "P5": "98",
+       "EDAD": "116",
+       "APODO": "respuesta simulada",
+       "NPERS": "1",
+       "P6[2]": "1",
+       "F6[2]": 10,
+       "P7[2]": "respuesta simulada",
+       "P6[4]": "1",
+       "F6[4]": 10,
+       "P7[4]": "respuesta simulada",
+       "RK": [
+        "3",
+        "2"
+       ],
+       "G.2": [
+        "1",
+        "2"
+       ],
+       "G.4": [
+        "2"
+       ],
+       "SUMA.a": "59",
+       "SUMA.b": "41",
+       "T.1.edad": "108",
+       "T.1.sexo": "1",
+       "T.1.trab": [
+        "2"
+       ]
+      }
+     },
+     {
+      "numero": 12,
+      "semilla": 3180512414,
+      "rama": "B",
+      "fin": 3,
+      "visitadas": [
+       "S1",
+       "S2",
+       "S3",
+       "S4",
+       "S5",
+       "S6[3]",
+       "S7[3]",
+       "S9",
+       "S10"
+      ],
+      "respuestas": {
+       "CIUDAD": "mvd",
+       "DEPTO": "3",
+       "LOC": "99",
+       "P4": [
+        "3"
+       ],
+       "P5": "3",
+       "NPERS": "4",
+       "EDAD": "59",
+       "APODO": "respuesta simulada",
+       "PB": "respuesta simulada",
+       "P6[3]": "1",
+       "F6[3]": 10,
+       "P7[3]": "respuesta simulada",
+       "RK": [
+        "3",
+        "1"
+       ],
+       "G.3": [
+        "1"
+       ],
+       "SUMA.a": "81",
+       "SUMA.b": "19",
+       "T.1.edad": "48",
+       "T.1.sexo": "1",
+       "T.1.trab": [
+        "1"
+       ],
+       "T.2.edad": "89",
+       "T.2.sexo": "2",
+       "T.2.trab": [
+        "1"
+       ],
+       "T.3.edad": "59",
+       "T.3.sexo": "1",
+       "T.3.trab": [
+        "1"
+       ],
+       "T.4.edad": "3",
+       "T.4.sexo": "1",
+       "T.4.trab": [
+        "1",
+        "2"
+       ]
+      }
+     },
+     {
+      "numero": 13,
+      "semilla": 3163734795,
+      "rama": "B",
+      "fin": 3,
+      "visitadas": [
+       "S1",
+       "S2",
+       "S3",
+       "S4",
+       "S5",
+       "S6[2]",
+       "S9",
+       "S10"
+      ],
+      "respuestas": {
+       "CIUDAD": "can",
+       "DEPTO": "1",
+       "LOC": "10",
+       "P4": [
+        "2"
+       ],
+       "P5": "2",
+       "EDAD": "120",
+       "NPERS": "3",
+       "APODO": "respuesta simulada",
+       "PB": "respuesta simulada",
+       "P6[2]": "4",
+       "F6[2]": 40,
+       "RK": [
+        "1",
+        "3"
+       ],
+       "G.2": [
+        "1"
+       ],
+       "SUMA.a": "85",
+       "SUMA.b": "15",
+       "T.1.edad": "11",
+       "T.1.sexo": "1",
+       "T.1.trab": [
+        "2"
+       ],
+       "T.2.edad": "54",
+       "T.2.sexo": "2",
+       "T.2.trab": [
+        "1"
+       ],
+       "T.3.edad": "50",
+       "T.3.sexo": "2",
+       "T.3.trab": [
+        "2"
+       ]
+      }
+     },
+     {
+      "numero": 14,
+      "semilla": 3146957176,
+      "rama": "A",
+      "fin": 3,
+      "visitadas": [
+       "S1",
+       "S2",
+       "S3",
+       "S4",
+       "S6[4]",
+       "S7[4]",
+       "S9",
+       "S10"
+      ],
+      "respuestas": {
+       "CIUDAD": "otr",
+       "DEPTO": "2",
+       "LOC": "20",
+       "P4": [
+        "4"
+       ],
+       "P4.otro": "otro simulado",
+       "P5": "4",
+       "APODO": "respuesta simulada",
+       "NPERS": "1",
+       "EDAD": "99",
+       "P6[4]": "1",
+       "F6[4]": 10,
+       "P7[4]": "respuesta simulada",
+       "RK": [
+        "2",
+        "3"
+       ],
+       "G.4": [
+        "1"
+       ],
+       "SUMA.a": "18",
+       "SUMA.b": "82",
+       "T.1.edad": "78",
+       "T.1.sexo": "2",
+       "T.1.trab": [
+        "1"
+       ]
+      }
+     },
+     {
+      "numero": 15,
+      "semilla": 3264400509,
+      "rama": "B",
+      "fin": 3,
+      "visitadas": [
+       "S1",
+       "S2",
+       "S3",
+       "S4",
+       "S5",
+       "S6[1]",
+       "S7[1]",
+       "S8[1]",
+       "S6[2]",
+       "S7[2]",
+       "S9",
+       "S10"
+      ],
+      "respuestas": {
+       "CIUDAD": "otr",
+       "DEPTO": "3",
+       "P4": [
+        "1",
+        "2"
+       ],
+       "P5": "98",
+       "APODO": "respuesta simulada",
+       "NPERS": "3",
+       "EDAD": "79",
+       "PB": "respuesta simulada",
+       "P6[1]": "2",
+       "F6[1]": 20,
+       "P7[1]": "respuesta simulada",
+       "P8[1]": "respuesta simulada",
+       "P6[2]": "1",
+       "F6[2]": 10,
+       "P7[2]": "respuesta simulada",
+       "RK": [
+        "1",
+        "2"
+       ],
+       "G.1": [
+        "1"
+       ],
+       "G.2": [
+        "1"
+       ],
+       "SUMA.a": "72",
+       "SUMA.b": "28",
+       "T.1.edad": "20",
+       "T.1.sexo": "1",
+       "T.1.trab": [
+        "1",
+        "2"
+       ],
+       "T.2.edad": "18",
+       "T.2.sexo": "1",
+       "T.2.trab": [
+        "1",
+        "2"
+       ],
+       "T.3.edad": "112",
+       "T.3.sexo": "1",
+       "T.3.trab": [
+        "1",
+        "2"
+       ]
+      }
+     }
+    ]
+   }
+  },
+  {
+   "nombre": "avanzado con una respuesta fijada (R40.4)",
+   "definicion": "avanzado",
+   "n": 10,
+   "semilla": 3,
+   "fijadas": {
+    "P4": [
+     "1",
+     "3"
+    ]
+   },
+   "esperado": {
+    "n": 10,
+    "semilla": 3,
+    "fines": {
+     "3": 10
+    },
+    "sin_fin": 0,
+    "alcanzadas": {
+     "S1": 10,
+     "S2": 10,
+     "S3": 10,
+     "S4": 10,
+     "S5": 5,
+     "S6": 20,
+     "S7": 8,
+     "S8": 10,
+     "S9": 10,
+     "S10": 10
+    },
+    "nunca": [],
+    "bloqueos": [],
+    "avisos": [
+     {
+      "pantalla": "S4",
+      "mensaje": "Edad muy alta: confirmala",
+      "veces": 3
+     }
+    ],
+    "largo": {
+     "media": 15.9,
+     "minimo": 14,
+     "maximo": 17
+    },
+    "ramas": {
+     "A": 5,
+     "B": 5
+    },
+    "errores": [],
+    "entrevistas": [
+     {
+      "numero": 1,
+      "semilla": 1230963208,
+      "rama": "A",
+      "fin": 3,
+      "visitadas": [
+       "S1",
+       "S2",
+       "S3",
+       "S4",
+       "S6[1]",
+       "S7[1]",
+       "S8[1]",
+       "S6[3]",
+       "S7[3]",
+       "S9",
+       "S10"
+      ],
+      "respuestas": {
+       "P4": [
+        "1",
+        "3"
+       ],
+       "CIUDAD": "otr",
+       "DEPTO": "3",
+       "P5": "98",
+       "EDAD": "47",
+       "APODO": "respuesta simulada",
+       "NPERS": "2",
+       "P6[1]": "1",
+       "F6[1]": 10,
+       "P7[1]": "respuesta simulada",
+       "P8[1]": "respuesta simulada",
+       "P6[3]": "2",
+       "F6[3]": 20,
+       "P7[3]": "respuesta simulada",
+       "RK": [
+        "3",
+        "2"
+       ],
+       "G.1": [
+        "1",
+        "2"
+       ],
+       "G.3": [
+        "1",
+        "2"
+       ],
+       "SUMA.a": "32",
+       "SUMA.b": "68",
+       "T.1.edad": "97",
+       "T.1.sexo": "1",
+       "T.1.trab": [
+        "1",
+        "2"
+       ],
+       "T.2.edad": "35",
+       "T.2.sexo": "2",
+       "T.2.trab": [
+        "2"
+       ]
+      }
+     },
+     {
+      "numero": 2,
+      "semilla": 1247740827,
+      "rama": "A",
+      "fin": 3,
+      "visitadas": [
+       "S1",
+       "S2",
+       "S3",
+       "S4",
+       "S6[1]",
+       "S8[1]",
+       "S6[3]",
+       "S7[3]",
+       "S9",
+       "S10"
+      ],
+      "respuestas": {
+       "P4": [
+        "1",
+        "3"
+       ],
+       "CIUDAD": "mvd",
+       "DEPTO": "1",
+       "LOC": "99",
+       "P5": "98",
+       "APODO": "respuesta simulada",
+       "EDAD": "43",
+       "NPERS": "2",
+       "P6[1]": "3",
+       "F6[1]": 30,
+       "P8[1]": "respuesta simulada",
+       "P6[3]": "2",
+       "F6[3]": 20,
+       "P7[3]": "respuesta simulada",
+       "RK": [
+        "3",
+        "2"
+       ],
+       "G.1": [
+        "2"
+       ],
+       "G.3": [
+        "1"
+       ],
+       "SUMA.a": "22",
+       "SUMA.b": "78",
+       "T.1.edad": "65",
+       "T.1.sexo": "2",
+       "T.1.trab": [
+        "2"
+       ],
+       "T.2.edad": "2",
+       "T.2.sexo": "1",
+       "T.2.trab": [
+        "2"
+       ]
+      }
+     },
+     {
+      "numero": 3,
+      "semilla": 1264518446,
+      "rama": "B",
+      "fin": 3,
+      "visitadas": [
+       "S1",
+       "S2",
+       "S3",
+       "S4",
+       "S5",
+       "S6[1]",
+       "S8[1]",
+       "S6[3]",
+       "S9",
+       "S10"
+      ],
+      "respuestas": {
+       "P4": [
+        "1",
+        "3"
+       ],
+       "CIUDAD": "mvd",
+       "DEPTO": "2",
+       "LOC": "20",
+       "P5": "3",
+       "NPERS": "2",
+       "APODO": "respuesta simulada",
+       "EDAD": "116",
+       "PB": "respuesta simulada",
+       "P6[1]": "4",
+       "F6[1]": 40,
+       "P8[1]": "respuesta simulada",
+       "P6[3]": "4",
+       "F6[3]": 40,
+       "RK": [
+        "1",
+        "2"
+       ],
+       "G.1": [
+        "2"
+       ],
+       "G.3": [
+        "1"
+       ],
+       "SUMA.a": "33",
+       "SUMA.b": "67",
+       "T.1.edad": "37",
+       "T.1.sexo": "1",
+       "T.1.trab": [
+        "2"
+       ],
+       "T.2.edad": "108",
+       "T.2.sexo": "2",
+       "T.2.trab": [
+        "2"
+       ]
+      }
+     },
+     {
+      "numero": 4,
+      "semilla": 1281296065,
+      "rama": "A",
+      "fin": 3,
+      "visitadas": [
+       "S1",
+       "S2",
+       "S3",
+       "S4",
+       "S6[1]",
+       "S7[1]",
+       "S8[1]",
+       "S6[3]",
+       "S9",
+       "S10"
+      ],
+      "respuestas": {
+       "P4": [
+        "1",
+        "3"
+       ],
+       "CIUDAD": "mvd",
+       "DEPTO": "2",
+       "LOC": "99",
+       "P5": "1",
+       "APODO": "respuesta simulada",
+       "EDAD": "84",
+       "NPERS": "0",
+       "P6[1]": "2",
+       "F6[1]": 20,
+       "P7[1]": "respuesta simulada",
+       "P8[1]": "respuesta simulada",
+       "P6[3]": "3",
+       "F6[3]": 30,
+       "RK": [
+        "3",
+        "1"
+       ],
+       "G.1": [
+        "1",
+        "2"
+       ],
+       "G.3": [
+        "1",
+        "2"
+       ],
+       "SUMA.a": "59",
+       "SUMA.b": "41"
+      }
+     },
+     {
+      "numero": 5,
+      "semilla": 1298073684,
+      "rama": "B",
+      "fin": 3,
+      "visitadas": [
+       "S1",
+       "S2",
+       "S3",
+       "S4",
+       "S5",
+       "S6[1]",
+       "S8[1]",
+       "S6[3]",
+       "S9",
+       "S10"
+      ],
+      "respuestas": {
+       "P4": [
+        "1",
+        "3"
+       ],
+       "CIUDAD": "otr",
+       "DEPTO": "2",
+       "LOC": "99",
+       "P5": "98",
+       "EDAD": "97",
+       "APODO": "respuesta simulada",
+       "NPERS": "5",
+       "PB": "respuesta simulada",
+       "P6[1]": "4",
+       "F6[1]": 40,
+       "P8[1]": "respuesta simulada",
+       "P6[3]": "4",
+       "F6[3]": 40,
+       "RK": [
+        "2",
+        "1"
+       ],
+       "G.1": [
+        "1",
+        "2"
+       ],
+       "G.3": [
+        "2"
+       ],
+       "SUMA.a": "94",
+       "SUMA.b": "6",
+       "T.1.edad": "19",
+       "T.1.sexo": "2",
+       "T.1.trab": [
+        "1",
+        "2"
+       ],
+       "T.2.edad": "6",
+       "T.2.sexo": "1",
+       "T.2.trab": [
+        "1"
+       ],
+       "T.3.edad": "19",
+       "T.3.sexo": "2",
+       "T.3.trab": [
+        "1",
+        "2"
+       ],
+       "T.4.edad": "117",
+       "T.4.sexo": "1",
+       "T.4.trab": [
+        "1"
+       ],
+       "T.5.edad": "25",
+       "T.5.sexo": "2",
+       "T.5.trab": [
+        "1",
+        "2"
+       ]
+      }
+     },
+     {
+      "numero": 6,
+      "semilla": 1314851303,
+      "rama": "A",
+      "fin": 3,
+      "visitadas": [
+       "S1",
+       "S2",
+       "S3",
+       "S4",
+       "S6[1]",
+       "S8[1]",
+       "S6[3]",
+       "S9",
+       "S10"
+      ],
+      "respuestas": {
+       "P4": [
+        "1",
+        "3"
+       ],
+       "CIUDAD": "mvd",
+       "DEPTO": "3",
+       "P5": "98",
+       "NPERS": "1",
+       "EDAD": "49",
+       "APODO": "respuesta simulada",
+       "P6[1]": "4",
+       "F6[1]": 40,
+       "P8[1]": "respuesta simulada",
+       "P6[3]": "4",
+       "F6[3]": 40,
+       "RK": [
+        "1",
+        "3"
+       ],
+       "G.1": [
+        "1",
+        "2"
+       ],
+       "G.3": [
+        "2"
+       ],
+       "SUMA.a": "49",
+       "SUMA.b": "51",
+       "T.1.edad": "68",
+       "T.1.sexo": "1",
+       "T.1.trab": [
+        "2"
+       ]
+      }
+     },
+     {
+      "numero": 7,
+      "semilla": 1331628922,
+      "rama": "B",
+      "fin": 3,
+      "visitadas": [
+       "S1",
+       "S2",
+       "S3",
+       "S4",
+       "S5",
+       "S6[1]",
+       "S8[1]",
+       "S6[3]",
+       "S7[3]",
+       "S9",
+       "S10"
+      ],
+      "respuestas": {
+       "P4": [
+        "1",
+        "3"
+       ],
+       "CIUDAD": "mvd",
+       "DEPTO": "1",
+       "LOC": "99",
+       "P5": "98",
+       "EDAD": "77",
+       "NPERS": "1",
+       "APODO": "respuesta simulada",
+       "PB": "respuesta simulada",
+       "P6[1]": "4",
+       "F6[1]": 40,
+       "P8[1]": "respuesta simulada",
+       "P6[3]": "1",
+       "F6[3]": 10,
+       "P7[3]": "respuesta simulada",
+       "RK": [
+        "2",
+        "3"
+       ],
+       "G.1": [
+        "1",
+        "2"
+       ],
+       "G.3": [
+        "1",
+        "2"
+       ],
+       "SUMA.a": "15",
+       "SUMA.b": "85",
+       "T.1.edad": "117",
+       "T.1.sexo": "1",
+       "T.1.trab": [
+        "1"
+       ]
+      }
+     },
+     {
+      "numero": 8,
+      "semilla": 1348406541,
+      "rama": "B",
+      "fin": 3,
+      "visitadas": [
+       "S1",
+       "S2",
+       "S3",
+       "S4",
+       "S5",
+       "S6[1]",
+       "S8[1]",
+       "S6[3]",
+       "S9",
+       "S10"
+      ],
+      "respuestas": {
+       "P4": [
+        "1",
+        "3"
+       ],
+       "CIUDAD": "mvd",
+       "DEPTO": "1",
+       "LOC": "11",
+       "P5": "3",
+       "APODO": "respuesta simulada",
+       "EDAD": "38",
+       "NPERS": "3",
+       "PB": "respuesta simulada",
+       "P6[1]": "4",
+       "F6[1]": 40,
+       "P8[1]": "respuesta simulada",
+       "P6[3]": "4",
+       "F6[3]": 40,
+       "RK": [
+        "3",
+        "1"
+       ],
+       "G.1": [
+        "2"
+       ],
+       "G.3": [
+        "1"
+       ],
+       "SUMA.a": "97",
+       "SUMA.b": "3",
+       "T.1.edad": "96",
+       "T.1.sexo": "1",
+       "T.1.trab": [
+        "1",
+        "2"
+       ],
+       "T.2.edad": "103",
+       "T.2.sexo": "1",
+       "T.2.trab": [
+        "1",
+        "2"
+       ],
+       "T.3.edad": "26",
+       "T.3.sexo": "1",
+       "T.3.trab": [
+        "1"
+       ]
+      }
+     },
+     {
+      "numero": 9,
+      "semilla": 1096742256,
+      "rama": "B",
+      "fin": 3,
+      "visitadas": [
+       "S1",
+       "S2",
+       "S3",
+       "S4",
+       "S5",
+       "S6[1]",
+       "S8[1]",
+       "S6[3]",
+       "S7[3]",
+       "S9",
+       "S10"
+      ],
+      "respuestas": {
+       "P4": [
+        "1",
+        "3"
+       ],
+       "CIUDAD": "mvd",
+       "DEPTO": "1",
+       "LOC": "10",
+       "P5": "1",
+       "APODO": "respuesta simulada",
+       "NPERS": "2",
+       "EDAD": "120",
+       "PB": "respuesta simulada",
+       "P6[1]": "4",
+       "F6[1]": 40,
+       "P8[1]": "respuesta simulada",
+       "P6[3]": "1",
+       "F6[3]": 10,
+       "P7[3]": "respuesta simulada",
+       "RK": [
+        "2",
+        "3"
+       ],
+       "G.1": [
+        "1",
+        "2"
+       ],
+       "G.3": [
+        "1"
+       ],
+       "SUMA.a": "36",
+       "SUMA.b": "64",
+       "T.1.edad": "34",
+       "T.1.sexo": "1",
+       "T.1.trab": [
+        "1",
+        "2"
+       ],
+       "T.2.edad": "25",
+       "T.2.sexo": "2",
+       "T.2.trab": [
+        "1",
+        "2"
+       ]
+      }
+     },
+     {
+      "numero": 10,
+      "semilla": 1113519875,
+      "rama": "A",
+      "fin": 3,
+      "visitadas": [
+       "S1",
+       "S2",
+       "S3",
+       "S4",
+       "S6[1]",
+       "S7[1]",
+       "S8[1]",
+       "S6[3]",
+       "S7[3]",
+       "S9",
+       "S10"
+      ],
+      "respuestas": {
+       "P4": [
+        "1",
+        "3"
+       ],
+       "CIUDAD": "mvd",
+       "DEPTO": "3",
+       "P5": "98",
+       "APODO": "respuesta simulada",
+       "NPERS": "3",
+       "EDAD": "63",
+       "P6[1]": "2",
+       "F6[1]": 20,
+       "P7[1]": "respuesta simulada",
+       "P8[1]": "respuesta simulada",
+       "P6[3]": "2",
+       "F6[3]": 20,
+       "P7[3]": "respuesta simulada",
+       "RK": [
+        "2",
+        "1"
+       ],
+       "G.1": [
+        "1",
+        "2"
+       ],
+       "G.3": [
+        "1",
+        "2"
+       ],
+       "SUMA.a": "18",
+       "SUMA.b": "82",
+       "T.1.edad": "80",
+       "T.1.sexo": "2",
+       "T.1.trab": [
+        "1",
+        "2"
+       ],
+       "T.2.edad": "67",
+       "T.2.sexo": "2",
+       "T.2.trab": [
+        "1"
+       ],
+       "T.3.edad": "82",
+       "T.3.sexo": "2",
+       "T.3.trab": [
+        "1",
+        "2"
+       ]
+      }
+     }
+    ]
+   }
+  },
+  {
+   "nombre": "azar: bloques rotados, k de n, opciones al azar",
+   "definicion": "azar",
+   "n": 12,
+   "semilla": 5,
+   "esperado": {
+    "n": 12,
+    "semilla": 5,
+    "fines": {
+     "3": 12
+    },
+    "sin_fin": 0,
+    "alcanzadas": {
+     "A1": 12,
+     "A2": 12,
+     "A3": 7,
+     "A4": 5,
+     "A5": 52
+    },
+    "nunca": [],
+    "bloqueos": [],
+    "avisos": [],
+    "largo": {
+     "media": 6.33,
+     "minimo": 2,
+     "maximo": 11
+    },
+    "ramas": {},
+    "errores": [],
+    "entrevistas": [
+     {
+      "numero": 1,
+      "semilla": 3350306090,
+      "rama": null,
+      "fin": 3,
+      "visitadas": [
+       "A1",
+       "A3",
+       "A5[9]",
+       "A5[1]",
+       "A5[6]",
+       "A5[8]",
+       "A5[7]",
+       "A5[4]",
+       "A5[3]",
+       "A5[5]",
+       "A5[2]",
+       "A2"
+      ],
+      "respuestas": {
+       "N": "9",
+       "Q": "2",
+       "V[9]": "13",
+       "V[1]": "54",
+       "V[6]": "23",
+       "V[8]": "77",
+       "V[7]": "11",
+       "V[4]": "45",
+       "V[3]": "93",
+       "V[5]": "53",
+       "V[2]": "71"
+      }
+     },
+     {
+      "numero": 2,
+      "semilla": 3367083709,
+      "rama": null,
+      "fin": 3,
+      "visitadas": [
+       "A1",
+       "A2",
+       "A3",
+       "A5[1]",
+       "A5[8]",
+       "A5[5]",
+       "A5[3]",
+       "A5[7]",
+       "A5[4]",
+       "A5[6]",
+       "A5[2]"
+      ],
+      "respuestas": {
+       "N": "8",
+       "Q": "99",
+       "V[1]": "93",
+       "V[8]": "17",
+       "V[5]": "1",
+       "V[3]": "92",
+       "V[7]": "3",
+       "V[4]": "39",
+       "V[6]": "11",
+       "V[2]": "26"
+      }
+     },
+     {
+      "numero": 3,
+      "semilla": 3316750852,
+      "rama": null,
+      "fin": 3,
+      "visitadas": [
+       "A1",
+       "A3",
+       "A5[3]",
+       "A5[4]",
+       "A5[2]",
+       "A5[5]",
+       "A5[1]",
+       "A2"
+      ],
+      "respuestas": {
+       "N": "5",
+       "Q": "4",
+       "V[3]": "17",
+       "V[4]": "3",
+       "V[2]": "19",
+       "V[5]": "33",
+       "V[1]": "50"
+      }
+     },
+     {
+      "numero": 4,
+      "semilla": 3333528471,
+      "rama": null,
+      "fin": 3,
+      "visitadas": [
+       "A1",
+       "A3",
+       "A5[1]",
+       "A5[3]",
+       "A5[7]",
+       "A5[6]",
+       "A5[5]",
+       "A5[2]",
+       "A5[4]",
+       "A2"
+      ],
+      "respuestas": {
+       "N": "7",
+       "Q": "4",
+       "V[1]": "28",
+       "V[3]": "10",
+       "V[7]": "3",
+       "V[6]": "5",
+       "V[5]": "25",
+       "V[2]": "84",
+       "V[4]": "43"
+      }
+     },
+     {
+      "numero": 5,
+      "semilla": 3283195614,
+      "rama": null,
+      "fin": 3,
+      "visitadas": [
+       "A1",
+       "A2",
+       "A5[1]",
+       "A4"
+      ],
+      "respuestas": {
+       "N": "1",
+       "Q": "99",
+       "V[1]": "52"
+      }
+     },
+     {
+      "numero": 6,
+      "semilla": 3299973233,
+      "rama": null,
+      "fin": 3,
+      "visitadas": [
+       "A1",
+       "A3",
+       "A2"
+      ],
+      "respuestas": {
+       "N": "0",
+       "Q": "3"
+      }
+     },
+     {
+      "numero": 7,
+      "semilla": 3249640376,
+      "rama": null,
+      "fin": 3,
+      "visitadas": [
+       "A1",
+       "A4",
+       "A2",
+       "A5[3]",
+       "A5[2]",
+       "A5[1]"
+      ],
+      "respuestas": {
+       "N": "3",
+       "Q": "4",
+       "V[3]": "72",
+       "V[2]": "28",
+       "V[1]": "2"
+      }
+     },
+     {
+      "numero": 8,
+      "semilla": 3266417995,
+      "rama": null,
+      "fin": 3,
+      "visitadas": [
+       "A1",
+       "A5[1]",
+       "A5[2]",
+       "A5[3]",
+       "A3",
+       "A2"
+      ],
+      "respuestas": {
+       "N": "3",
+       "Q": "99",
+       "V[1]": "98",
+       "V[2]": "66",
+       "V[3]": "36"
+      }
+     },
+     {
+      "numero": 9,
+      "semilla": 3216085138,
+      "rama": null,
+      "fin": 3,
+      "visitadas": [
+       "A1",
+       "A3",
+       "A5[2]",
+       "A5[1]",
+       "A5[3]",
+       "A2"
+      ],
+      "respuestas": {
+       "N": "3",
+       "Q": "99",
+       "V[2]": "27",
+       "V[1]": "25",
+       "V[3]": "78"
+      }
+     },
+     {
+      "numero": 10,
+      "semilla": 3232862757,
+      "rama": null,
+      "fin": 3,
+      "visitadas": [
+       "A1",
+       "A4",
+       "A2",
+       "A5[2]",
+       "A5[5]",
+       "A5[6]",
+       "A5[3]",
+       "A5[1]",
+       "A5[4]"
+      ],
+      "respuestas": {
+       "N": "6",
+       "Q": "2",
+       "V[2]": "23",
+       "V[5]": "89",
+       "V[6]": "39",
+       "V[3]": "37",
+       "V[1]": "77",
+       "V[4]": "10"
+      }
+     },
+     {
+      "numero": 11,
+      "semilla": 2090637303,
+      "rama": null,
+      "fin": 3,
+      "visitadas": [
+       "A1",
+       "A5[1]",
+       "A4",
+       "A2"
+      ],
+      "respuestas": {
+       "N": "1",
+       "Q": "4",
+       "V[1]": "11"
+      }
+     },
+     {
+      "numero": 12,
+      "semilla": 2073859684,
+      "rama": null,
+      "fin": 3,
+      "visitadas": [
+       "A1",
+       "A4",
+       "A2",
+       "A5[2]",
+       "A5[1]",
+       "A5[6]",
+       "A5[5]",
+       "A5[4]",
+       "A5[3]"
+      ],
+      "respuestas": {
+       "N": "6",
+       "Q": "2",
+       "V[2]": "3",
+       "V[1]": "57",
+       "V[6]": "40",
+       "V[5]": "92",
+       "V[4]": "36",
+       "V[3]": "54"
+      }
+     }
+    ]
+   }
+  }
+ ]
+}

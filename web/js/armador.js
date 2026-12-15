@@ -11,7 +11,7 @@
 import { $, $$, esc, modal } from './comun.js';
 import {
   COMPARADORES, OPERADORES_POR_TIPO, aArbol, buscarOperando, condicionNueva, desdeArbol, filtrarOperandos,
-  grupoVacio, incompletas, leer, momento, valoresIniciales,
+  grupoVacio, incompletas, leer, momento, nombreRef, valoresIniciales,
 } from './condiciones.js';
 
 /** @typedef {import('./condiciones.js').Grupo} Grupo @typedef {import('./condiciones.js').Cond} Cond
@@ -19,6 +19,8 @@ import {
 
 const ETIQUETA_OP = Object.fromEntries(Object.values(OPERADORES_POR_TIPO).flat().map((x) => [x.op, x.etiqueta]));
 const CON_CASILLAS = ['in', 'nin', 'contiene', 'ncontiene'];
+/** @type {Record<string, string>} */
+const TIPO_ETQ = { categorica: 'categórica', numerica: 'numérica', multiple: 'múltiple', texto: 'texto', ranking: 'ranking', rama: 'rama A/B' };
 const ORIGEN = { pregunta: 'Preguntas', guia: 'Propiedades de guía', reservada: 'Columnas reservadas de la guía' };
 
 /**
@@ -107,7 +109,7 @@ export function montarArmador(caja, o) {
   /** @param {Cond} c @param {string} ruta @returns {string} */
   function condHtml(c, ruta) {
     const opd = buscarOperando(o.operandos, c.operando);
-    const nombre = opd ? opd.etiqueta : ('var' in c.operando ? c.operando.var : c.operando.guia);
+    const nombre = opd ? opd.etiqueta : nombreRef(c.operando);
     const tipo = opd?.tipo ?? 'texto';
     const ops = OPERADORES_POR_TIPO[tipo].slice();
     if (!ops.some((x) => x.op === c.op)) ops.push({ op: c.op, etiqueta: ETIQUETA_OP[c.op] ?? c.op });
@@ -125,6 +127,15 @@ export function montarArmador(caja, o) {
     const v = c.valores ?? [];
     const num = (/** @type {any} */ x, i, ph = '') => `<input type="number" step="any" class="arm-num" data-arm="valor" data-i="${i}" ${d} value="${esc(x ?? '')}" placeholder="${ph}" />`;
     if (c.op === 'vacio') return '';
+    /** La opción de un ranking o la rama: un selector con las de la pregunta. @param {number} i */
+    const selector = (i) => {
+      const ops = opd?.opciones ?? [];
+      const conocido = ops.some((p) => String(p.valor) === String(v[i]));
+      return `<select class="fselect arm-valor" data-arm="valor" data-i="${i}" ${d}>${conocido ? '' : `<option value="${esc(v[i] ?? '')}" selected>${esc(v[i] ?? '')}${v[i] == null ? '' : ' ⚠'}</option>`}${
+        ops.map((p) => `<option value="${esc(p.valor)}" ${String(p.valor) === String(v[i]) ? 'selected' : ''}>${esc(p.etiqueta)}</option>`).join('')}</select>`;
+    };
+    if (c.op === 'rama') return selector(0);
+    if (c.op === 'en_posicion' || c.op === 'entre_primeras') return `${selector(0)}<span class="muted">${c.op === 'en_posicion' ? 'en la' : 'entre las'}</span>${num(v[1], 1, 'k')}`;
     if (c.op === 'entre') return `${num(v[0], 0, 'desde')}<span class="muted">y</span>${num(v[1], 1, 'hasta')}`;
     if (c.op === 'cantidad') {
       return `<select class="fselect arm-op" data-arm="cmp" ${d}>${COMPARADORES.map(([k, s]) => `<option value="${k}" ${k === (c.cmp ?? '>=') ? 'selected' : ''}>${s}</option>`).join('')}</select>${num(v[0], 0)}`;
@@ -148,10 +159,12 @@ export function montarArmador(caja, o) {
     return `<input type="text" class="arm-texto" data-arm="valor" data-i="0" ${d} value="${esc(v[0] ?? '')}" />`;
   }
 
-  /** @param {Cond} c @param {string} crudo */
-  const convertir = (c, crudo) => {
+  /** @param {Cond} c @param {string} crudo @param {number} [i] el lugar del valor */
+  const convertir = (c, crudo, i = 0) => {
     const opd = buscarOperando(o.operandos, c.operando);
-    const numerico = opd?.tipo === 'numerica' || ['entre', 'cantidad', '<', '<=', '>', '>='].includes(c.op);
+    const posicion = ['en_posicion', 'entre_primeras'].includes(c.op);
+    if (posicion && i === 0) return crudo;
+    const numerico = posicion || opd?.tipo === 'numerica' || ['entre', 'cantidad', '<', '<=', '>', '>='].includes(c.op);
     if (!numerico) return crudo;
     if (crudo.trim() === '') return null;
     const n = Number(crudo);
@@ -161,7 +174,7 @@ export function montarArmador(caja, o) {
   /** Elegí un operando: las preguntas, el catálogo y las reservadas, con buscador. @returns {Promise<Operando|null>} */
   function elegirOperando() {
     const fila = (/** @type {Operando} */ x, /** @type {number} */ i) => `<button type="button" class="item-ref" data-i="${i}"><b>${esc(x.etiqueta)}</b>
-      <span class="kbd">${esc('var' in x.ref ? x.ref.var : `guia.${x.ref.guia}`)}</span><span class="muted small">${esc(x.tipo === 'categorica' ? 'categórica' : x.tipo === 'numerica' ? 'numérica' : x.tipo === 'multiple' ? 'múltiple' : 'texto')}${
+      <span class="kbd">${esc('guia' in x.ref ? `guia.${x.ref.guia}` : nombreRef(x.ref))}</span><span class="muted small">${esc(TIPO_ETQ[x.tipo] ?? 'texto')}${
         x.opciones.length ? ` · ${esc(x.opciones.slice(0, 5).map((p) => p.etiqueta).join(', '))}` : ''}</span></button>`;
     return modal({ titulo: 'Elegí qué se compara', ancho: 600, cuerpo: `<input type="search" id="buscar-operando" placeholder="Buscar pregunta o propiedad" />
       <div class="lista-ref" id="lista-operandos"></div>` }, (m, cerrar) => {
@@ -235,7 +248,7 @@ export function montarArmador(caja, o) {
     if (acc === 'texto') { st.texto = t.value; return; }
     if (!st.modelo || !acc || t.tagName === 'SELECT') return;
     /** @type {Cond} */ const c = nodo(ruta);
-    if (acc === 'valor') c.valores[Number(t.dataset.i)] = convertir(c, t.value);
+    if (acc === 'valor') c.valores[Number(t.dataset.i)] = convertir(c, t.value, Number(t.dataset.i));
     else if (acc === 'lista') c.valores = t.value.split(',').map((x) => x.trim()).filter(Boolean).map((x) => convertir(c, x));
     else return;
     refrescar();

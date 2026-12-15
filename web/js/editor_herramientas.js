@@ -1,0 +1,525 @@
+// Las herramientas del editor que no son el formulario de un elemento: traer de otro estudio y la
+// librería (C41), armar desde Word (C47), comparar y comentar (C45), simular (C40) y el documento (C39).
+// Trabajan sobre el estado del editor a través de `Ctx`; todo cambio del documento pasa por
+// `ctx.cambiar`, así que queda en el historial y se deshace como cualquier otro.
+import { $, $$, ErrorApi, api, descargar, esc, fechaHora, modal, toast } from './comun.js';
+import { comparar, propiedadesUsadas, traer, ubicarPantalla, ubicarPregunta } from './editor_modelo.js';
+import { MAX_ENTREVISTAS, MIN_ENTREVISTAS, simular as correrSimulacion } from './simulador.js';
+
+/**
+ * @typedef {{
+ *   S: any,
+ *   cambiar: (def: any, sel?: any) => void,
+ *   operandos: () => any,
+ *   leerCond: (e: unknown) => string,
+ *   recargar: () => Promise<void>,
+ *   guardar: () => Promise<any>,
+ *   pintar: () => void,
+ *   elemento: () => ({tipo: 'bloque'|'pantalla'|'pregunta', id: string, definicion: any} | null),
+ * }} Ctx
+ */
+
+const NOMBRE_ELEMENTO = { bloque: 'Bloque', pantalla: 'Pantalla', pregunta: 'Pregunta', cuestionario: 'Cuestionario' };
+
+/** Baja el documento como JSON. @param {any} def @param {string} [sufijo] */
+export function bajarJson(def, sufijo = '') {
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(new Blob([JSON.stringify(def, null, 2)], { type: 'application/json' }));
+  a.download = `${def.id || 'cuestionario'}${sufijo}.json`;
+  a.click();
+  setTimeout(() => URL.revokeObjectURL(a.href), 2000);
+}
+
+/** La definición de una versión, con caché (las publicadas no cambian). @param {Ctx} ctx @param {number} id */
+async function definicionDe(ctx, id) {
+  const S = ctx.S;
+  if (S.publicadas.has(id)) return S.publicadas.get(id);
+  const c = await api('GET', `/api/cuestionarios/${id}`);
+  if (c.publicado_en) S.publicadas.set(id, c.definicion);
+  return c.definicion;
+}
+
+/** Dónde caen las preguntas y pantallas que se insertan: junto a lo seleccionado. @param {Ctx} ctx */
+function destinoActual(ctx) {
+  const { S } = ctx;
+  const s = S.sel;
+  if (s?.tipo === 'pregunta') { const u = ubicarPregunta(S.def, s.pregunta); return { pantalla: u?.p.id, bloque: u?.b.id }; }
+  if (s?.tipo === 'pantalla') { const u = ubicarPantalla(S.def, s.pantalla); return { pantalla: s.pantalla, bloque: u?.b.id }; }
+  if (s?.tipo === 'bloque') return { bloque: s.bloque };
+  return {};
+}
+
+/**
+ * Inserta y cuenta lo que pasó: renombres (R35.4), referencias que quedaron rotas (R41.1) y propiedades
+ * de guía que no están activas en el catálogo (R41.3).
+ * @param {Ctx} ctx @param {{tipo: 'pregunta'|'pantalla'|'bloque', definicion: any}[]} elementos @param {{pantalla?: string, bloque?: string}} destino
+ */
+function insertar(ctx, elementos, destino) {
+  const { S } = ctx;
+  const r = traer(S.def, elementos, destino);
+  const primero = elementos[0];
+  const id = r.renombrados[primero.definicion.id] ?? primero.definicion.id;
+  ctx.cambiar(r.def, primero.tipo === 'bloque' ? { tipo: 'bloque', bloque: id } : primero.tipo === 'pantalla' ? { tipo: 'pantalla', pantalla: id } : { tipo: 'pregunta', pregunta: id });
+  const activas = new Set((S.catalogo ?? []).map((/** @type {any} */ p) => p.clave));
+  const inactivas = propiedadesUsadas(elementos.map((e) => e.definicion)).filter((k) => !activas.has(k));
+  const ren = Object.entries(r.renombrados);
+  const partes = [];
+  if (ren.length) partes.push(`<p><b>Renombrados</b> porque el id ya existía: ${ren.map(([a, b]) => `<span class="mono">${esc(a)}</span> → <span class="mono">${esc(b)}</span>`).join(', ')}. Sus referencias internas siguen a la copia.</p>`);
+  if (r.rotas.length) partes.push(`<div class="alert alert-warn"><div><b>Referencias a lo que no se copió</b> (quedan rotas; se marcan al guardar): ${r.rotas.map((x) => `<span class="mono">${esc(x)}</span>`).join(', ')}</div></div>`);
+  if (inactivas.length) partes.push(`<div class="alert alert-warn"><div><b>Propiedades de guía que no están activas en el catálogo</b> (C13): ${inactivas.map((x) => `<span class="mono">{guia.${esc(x)}}</span>`).join(', ')}</div></div>`);
+  const n = elementos.length;
+  if (partes.length) modal({ titulo: `Se insertó ${n} elemento${n > 1 ? 's' : ''}`, cuerpo: partes.join(''), ancho: 620 });
+  else toast(`Se insertó ${n} elemento${n > 1 ? 's' : ''}.`, 'ok');
+}
+
+// ───────────────────────────── C41: traer de otro estudio ─────────────────────────────
+
+/** R41.1. @param {Ctx} ctx */
+export async function traerDeOtroEstudio(ctx) {
+  const { S } = ctx;
+  const estudios = S.estudios.filter((/** @type {any} */ e) => e.id !== S.estudio);
+  await modal({ titulo: 'Traer de otro estudio', ancho: 760,
+    cuerpo: `<div class="form-row"><div class="form-group"><label>Estudio</label><select class="fselect" id="t-estudio"><option value="">Elegí…</option>
+      ${estudios.map((/** @type {any} */ e) => `<option value="${e.id}">${esc(e.codigo)} · ${esc(e.nombre)}</option>`).join('')}</select></div>
+      <div class="form-group"><label>Versión publicada</label><select class="fselect" id="t-version" disabled></select></div></div>
+      <div id="t-arbol" class="arbol-traer"></div>
+      <div class="field-hint">Un bloque trae todas sus pantallas y una pantalla todas sus preguntas. Las preguntas van a la pantalla seleccionada
+        en el editor y las pantallas a su bloque; los bloques, al final.</div>`,
+    pie: '<button class="btn btn-orange" id="t-traer" disabled>Traer lo marcado</button>' },
+  (caja, cerrar) => {
+    /** @type {any} */ let def = null;
+    const selV = /** @type {HTMLSelectElement} */ ($('#t-version', caja));
+    $('#t-estudio', caja).onchange = async (/** @type {Event} */ ev) => {
+      const id = Number(/** @type {HTMLSelectElement} */ (ev.target).value);
+      selV.innerHTML = ''; selV.disabled = true; $('#t-arbol', caja).innerHTML = ''; def = null;
+      if (!id) return;
+      const vs = (await api('GET', `/api/estudios/${id}/cuestionarios`)).filter((/** @type {any} */ v) => v.publicado_en);
+      if (!vs.length) { $('#t-arbol', caja).innerHTML = '<div class="empty-state">Ese estudio no tiene versiones publicadas.</div>'; return; }
+      selV.innerHTML = vs.map((/** @type {any} */ v) => `<option value="${v.id}">v${v.version} · ${esc(v.nombre ?? '')} · ${esc(fechaHora(v.publicado_en))}</option>`).join('');
+      selV.disabled = false;
+      await cargarVersion();
+    };
+    const cargarVersion = async () => {
+      def = await definicionDe(ctx, Number(selV.value));
+      const chk = (/** @type {string} */ tipo, /** @type {string} */ id, /** @type {string} */ txt) =>
+        `<label class="check-inline"><input type="checkbox" data-tipo="${tipo}" data-id="${esc(id)}"> ${txt}</label>`;
+      $('#t-arbol', caja).innerHTML = def.bloques.map((/** @type {any} */ b) => `<div class="t-bloque">${chk('bloque', b.id, `<b>Bloque ${esc(b.id)}</b>`)}
+        ${b.pantallas.map((/** @type {any} */ p) => `<div class="t-pantalla">${chk('pantalla', p.id, `Pantalla ${esc(p.id)}`)}
+          ${p.preguntas.map((/** @type {any} */ q) => `<div class="t-pregunta">${chk('pregunta', q.id, `<span class="mono">${esc(q.id)}</span> ${esc(String(q.texto ?? '').slice(0, 70))}`)}</div>`).join('')}</div>`).join('')}</div>`).join('');
+      // Marcar un contenedor tapa a sus hijos: se trae entero.
+      $$('input[type=checkbox]', caja).forEach((i) => {
+        i.onchange = () => {
+          const cont = i.closest(i.dataset.tipo === 'bloque' ? '.t-bloque' : '.t-pantalla');
+          if (i.dataset.tipo !== 'pregunta') $$('input[type=checkbox]', cont).forEach((h) => { if (h !== i) { h.checked = false; h.disabled = i.checked; } });
+          /** @type {HTMLButtonElement} */ ($('#t-traer', caja)).disabled = !$$('input:checked', caja).length;
+        };
+      });
+    };
+    selV.onchange = cargarVersion;
+    $('#t-traer', caja).onclick = () => {
+      if (!def) return;
+      const elementos = $$('input:checked', caja).map((i) => {
+        const id = i.dataset.id;
+        const x = i.dataset.tipo === 'bloque' ? def.bloques.find((/** @type {any} */ b) => b.id === id)
+          : i.dataset.tipo === 'pantalla' ? ubicarPantalla(def, id)?.p : ubicarPregunta(def, id)?.q;
+        return { tipo: i.dataset.tipo, definicion: x };
+      });
+      cerrar(true);
+      insertar(ctx, elementos, destinoActual(ctx));
+    };
+  });
+}
+
+// ───────────────────────────── C41: la librería ─────────────────────────────
+
+/** R41.2 y R41.4: insertar desde la librería, con buscador y filtro por tipo y etiqueta. @param {Ctx} ctx */
+export async function insertarDeLibreria(ctx) {
+  await modal({ titulo: 'Insertar desde la librería', ancho: 760,
+    cuerpo: `<div class="row"><input type="search" id="l-buscar" placeholder="Buscar por nombre, descripción o etiqueta" style="flex:1">
+      <select class="fselect" id="l-tipo" style="width:auto"><option value="">Todo</option><option value="pregunta">Preguntas</option>
+      <option value="pantalla">Pantallas</option><option value="bloque">Bloques</option></select></div>
+      <div id="l-etiquetas" class="row mt"></div><div id="l-lista" class="lista-ref"></div>`, },
+  (caja, cerrar) => {
+    let etiqueta = '';
+    let reloj = 0;
+    const pintar = async () => {
+      const q = new URLSearchParams();
+      const b = /** @type {HTMLInputElement} */ ($('#l-buscar', caja)).value.trim();
+      const t = /** @type {HTMLSelectElement} */ ($('#l-tipo', caja)).value;
+      if (b) q.set('buscar', b);
+      if (t) q.set('tipo', t);
+      if (etiqueta) q.set('etiqueta', etiqueta);
+      const lista = await api('GET', `/api/libreria?${q}`);
+      const todas = [...new Set(lista.flatMap((/** @type {any} */ x) => x.etiquetas ?? []))].sort();
+      $('#l-etiquetas', caja).innerHTML = (etiqueta ? [etiqueta] : todas).map((e) =>
+        `<button class="chip ${e === etiqueta ? 'activa' : ''}" data-etiqueta="${esc(e)}">${esc(e)}${e === etiqueta ? ' ×' : ''}</button>`).join('');
+      $$('[data-etiqueta]', caja).forEach((x) => { x.onclick = () => { etiqueta = etiqueta === x.dataset.etiqueta ? '' : x.dataset.etiqueta; pintar(); }; });
+      $('#l-lista', caja).innerHTML = lista.length ? lista.map((/** @type {any} */ x, /** @type {number} */ i) => `<div class="item-ref lib-item">
+        <span class="badge badge-info">${esc(x.tipo)}</span><b>${esc(x.nombre)}</b>
+        ${x.autor === 'sistema' ? '<span class="badge badge-user">de fábrica</span>' : `<span class="small muted">${esc(x.autor_nombre)}</span>`}
+        ${(x.etiquetas ?? []).map((/** @type {string} */ e) => `<span class="chip">${esc(e)}</span>`).join('')}
+        <span style="flex:1"></span><button class="btn btn-dark btn-sm" data-i="${i}">Insertar</button>
+        ${x.descripcion ? `<div class="small muted" style="width:100%">${esc(x.descripcion)}</div>` : ''}</div>`).join('')
+        : '<div class="empty-state">No hay nada en la librería con ese filtro.</div>';
+      $$('[data-i]', caja).forEach((x) => {
+        x.onclick = () => { const e = lista[Number(x.dataset.i)]; cerrar(true); insertar(ctx, [{ tipo: e.tipo, definicion: e.definicion }], destinoActual(ctx)); };
+      });
+    };
+    $('#l-buscar', caja).oninput = () => { clearTimeout(reloj); reloj = window.setTimeout(pintar, 250); };
+    $('#l-tipo', caja).onchange = pintar;
+    pintar();
+  });
+}
+
+/** R41.2: guardar el elemento seleccionado en la librería. Lo que se guarda es una copia. @param {Ctx} ctx @param {'bloque'|'pantalla'|'pregunta'} tipo @param {any} definicion */
+export async function guardarEnLibreria(ctx, tipo, definicion) {
+  const sugerido = tipo === 'pregunta' ? `${definicion.id} — ${String(definicion.texto ?? '').slice(0, 60)}` : `${NOMBRE_ELEMENTO[tipo]} ${definicion.id}`;
+  const datos = await modal({ titulo: `Guardar ${tipo === 'pregunta' ? 'la pregunta' : tipo === 'pantalla' ? 'la pantalla' : 'el bloque'} en la librería`, ancho: 560,
+    cuerpo: `<div class="form-group"><label>Nombre</label><input type="text" id="g-nombre" value="${esc(sugerido)}"></div>
+      <div class="form-group"><label>Descripción</label><textarea class="finput" id="g-desc"></textarea></div>
+      <div class="form-group"><label>Etiquetas</label><input type="text" id="g-etiquetas" placeholder="sociodemográficas, NSE">
+        <div class="field-hint">Separadas por coma. Sirven para filtrar al insertar.</div></div>
+      <div class="field-hint">Lo que está en la librería es una copia: cambiarlo después no cambia este cuestionario ni ningún otro.</div>`,
+    pie: '<button class="btn btn-orange" id="g-ok">Guardar</button>' },
+  (caja, cerrar) => {
+    $('#g-ok', caja).onclick = () => cerrar({
+      nombre: /** @type {HTMLInputElement} */ ($('#g-nombre', caja)).value,
+      descripcion: /** @type {HTMLTextAreaElement} */ ($('#g-desc', caja)).value,
+      etiquetas: /** @type {HTMLInputElement} */ ($('#g-etiquetas', caja)).value.split(',').map((s) => s.trim()).filter(Boolean),
+    });
+  });
+  if (!datos) return;
+  try {
+    await api('POST', '/api/libreria', { ...datos, tipo, definicion });
+    toast('Guardado en la librería.', 'ok');
+  } catch (e) { toast(/** @type {Error} */ (e).message, 'err'); }
+}
+
+// ───────────────────────────── C47: armar desde un Word ─────────────────────────────
+
+/** @param {File} f @returns {Promise<string>} el contenido en base64, sin el prefijo data: */
+function base64De(f) {
+  return new Promise((ok, mal) => {
+    const r = new FileReader();
+    r.onload = () => ok(String(r.result).split(',', 2)[1] ?? '');
+    r.onerror = () => mal(r.error);
+    r.readAsDataURL(f);
+  });
+}
+
+/**
+ * C47: dónde se pide el borrador. Hosting corta a los 60 segundos y la API de Claude tarda minutos, así
+ * que en el despliegue se llama directo a la función armar_desde_word (functions/main.py, misma región),
+ * que tiene 30 minutos. En el servidor local, la ruta de siempre.
+ * @param {number} estudio
+ */
+export function urlArmarDesdeWord(estudio) {
+  const proyecto = /** @type {any} */ (window).INVOKE_CONFIG?.firebase?.projectId;
+  if (!proyecto || ['localhost', '127.0.0.1'].includes(location.hostname)) return `/api/estudios/${estudio}/cuestionario/desde-word`;
+  return `https://southamerica-east1-${proyecto}.cloudfunctions.net/armar_desde_word?estudio=${estudio}`;
+}
+
+/** R47.1 y R47.2. @param {Ctx} ctx */
+export async function armarDesdeWord(ctx) {
+  const { S } = ctx;
+  if (S.sucio && !confirm('Hay cambios sin guardar. El Word arma un borrador nuevo y los cambios en pantalla se pierden. ¿Seguís?')) return;
+  const i = document.createElement('input');
+  i.type = 'file';
+  i.accept = '.docx,application/vnd.openxmlformats-officedocument.wordprocessingml.document';
+  i.onchange = async () => {
+    const f = /** @type {FileList} */ (i.files)[0];
+    if (!f) return;
+    const cuerpo = { nombre: f.name, contenido: await base64De(f), reemplazar: false };
+    let r = null;
+    const espera = esperando('Armando el borrador desde el Word', 'La API de Claude lee el documento y arma el cuestionario. Puede tardar un par de minutos; no cierres la pestaña.');
+    try {
+      try {
+        r = await api('POST', urlArmarDesdeWord(S.estudio), cuerpo);
+      } catch (e) {
+        if (!(e instanceof ErrorApi) || e.estado !== 409 || !e.detalle?.borrador) throw e;
+        espera.cerrar();
+        if (!confirm(`${e.message}. ¿Lo reemplazás con lo que salga del Word? (El borrador actual se pierde; las versiones publicadas no se tocan.)`)) return;
+        espera.abrir();
+        r = await api('POST', urlArmarDesdeWord(S.estudio), { ...cuerpo, reemplazar: true });
+      }
+    } catch (e) {
+      espera.cerrar();
+      toast(/** @type {Error} */ (e).message, 'err');
+      return;
+    }
+    espera.cerrar();
+    const tokens = `${r.tokens.entrada.toLocaleString('es-UY')} tokens de entrada y ${r.tokens.salida.toLocaleString('es-UY')} de salida`;
+    if (!r.cuestionario) {
+      modal({ titulo: 'No se pudo armar un borrador válido', ancho: 640,
+        cuerpo: `<div class="alert alert-error"><div>${r.errores.map(esc).join('<br>')}</div></div>
+          <p class="small muted">No se guardó nada. Se usaron ${tokens} en ${r.intentos} intento${r.intentos > 1 ? 's' : ''}.</p>` });
+      return;
+    }
+    S.sucio = false;
+    await ctx.recargar();
+    notasDelWord(r, f.name, tokens);
+  };
+  i.click();
+}
+
+/** R47.2: lo que no se pudo interpretar queda al lado del editor hasta que se cierra. @param {any} r @param {string} archivo @param {string} tokens */
+function notasDelWord(r, archivo, tokens) {
+  let caja = document.getElementById('notas-word');
+  if (!caja) { caja = document.createElement('div'); caja.id = 'notas-word'; $('#errores').before(caja); }
+  const rotas = r.cuestionario.referencias ?? [];
+  const items = [...r.no_interpretado.map((/** @type {any} */ x) => `<li><span class="mono">${esc(x.donde)}</span> — «${esc(x.texto)}»: ${esc(x.motivo)}</li>`),
+    ...rotas.map((/** @type {any} */ x) => `<li>${esc(x.donde ?? '')} — ${esc(x.mensaje ?? JSON.stringify(x))}</li>`)];
+  caja.innerHTML = `<div class="alert ${items.length ? 'alert-warn' : 'alert-success'} notas-word"><div style="flex:1">
+    <b>Borrador v${r.cuestionario.version} armado desde «${esc(archivo)}».</b> No se publica solo: revisalo antes.
+    ${items.length ? `<div class="mt">Lo que no se pudo interpretar o hay que revisar:</div><ul>${items.join('')}</ul>` : ''}
+    <div class="small muted">${esc(tokens)}.</div></div><button class="btn btn-outline btn-sm" id="cerrar-notas">Cerrar</button></div>`;
+  $('#cerrar-notas', caja).onclick = () => caja?.remove();
+}
+
+/** Un aviso de espera que no se puede cerrar a mano. @param {string} titulo @param {string} texto */
+function esperando(titulo, texto) {
+  /** @type {{fn: ((v: any) => void) | null}} */ const abierto = { fn: null };
+  const abrir = () => { modal({ titulo, cuerpo: `<div class="row"><span class="girando"></span><span>${esc(texto)}</span></div>`, sinCerrar: true }, (_c, cerrar) => { abierto.fn = cerrar; }); };
+  abrir();
+  return { abrir, cerrar: () => { abierto.fn?.(null); abierto.fn = null; } };
+}
+
+// ───────────────────────────── C45: comparar ─────────────────────────────
+
+/** R45.1: elegir otra versión del estudio y compararla con lo que está en pantalla. @param {Ctx} ctx */
+export async function compararCon(ctx) {
+  const { S } = ctx;
+  const otras = S.versiones.filter((/** @type {any} */ v) => v.id !== S.cuestionarioId);
+  if (!otras.length) { toast('El estudio no tiene otra versión para comparar.'); return; }
+  const id = await modal({ titulo: 'Comparar con…', ancho: 520,
+    cuerpo: `<div class="form-group"><label>Versión</label><select class="fselect" id="c-version">${otras.map((/** @type {any} */ v) =>
+      `<option value="${v.id}">v${v.version} · ${v.publicado_en ? `publicada ${esc(fechaHora(v.publicado_en))}` : 'borrador'}</option>`).join('')}</select></div>
+      <div class="field-hint">Se compara contra lo que está en pantalla, aunque no esté guardado.</div>`,
+    pie: '<button class="btn btn-orange" id="c-ok">Comparar</button>' },
+  (caja, cerrar) => { $('#c-ok', caja).onclick = () => cerrar(Number(/** @type {HTMLSelectElement} */ ($('#c-version', caja)).value)); });
+  if (!id) return;
+  const v = otras.find((/** @type {any} */ x) => x.id === id);
+  await mostrarComparacion(ctx, await definicionDe(ctx, id), S.def, `v${v.version}`, 'lo que está en pantalla');
+}
+
+const ICONO = { agregado: '＋', quitado: '−', movido: '↕', cambiado: '✎' };
+
+/**
+ * El árbol de diferencias de R45.1: lo agregado, lo quitado, lo movido y lo cambiado con el antes y el después.
+ * @param {Ctx} ctx @param {any} a @param {any} b @param {string} tituloA @param {string} tituloB
+ */
+export async function mostrarComparacion(ctx, a, b, tituloA, tituloB) {
+  const cambios = comparar(a, b, ctx.leerCond);
+  const cuerpo = !cambios.length ? '<div class="empty-state">No hay diferencias.</div>'
+    : `<p class="small muted">De <b>${esc(tituloA)}</b> a <b>${esc(tituloB)}</b>: ${cambios.length} diferencia${cambios.length > 1 ? 's' : ''}.</p>
+      <div class="comparacion">${cambios.map((c) => `<div class="cmp cmp-${c.tipo}">
+        <div><span class="cmp-icono">${ICONO[c.tipo]}</span><b>${NOMBRE_ELEMENTO[/** @type {keyof NOMBRE_ELEMENTO} */ (c.elemento)] ?? c.elemento} <span class="mono">${esc(c.id)}</span></b>
+          <span class="small muted">${esc(c.tipo)}${c.donde ? ` · ${c.tipo === 'movido' ? esc(c.donde) : `en ${esc(c.donde)}`}` : ''}</span></div>
+        ${c.cambios?.length ? `<table class="tabla-cmp"><tr><th>Campo</th><th>Antes</th><th>Después</th></tr>${c.cambios.map((x) =>
+          `<tr><td class="mono">${esc(x.campo)}</td><td class="cmp-antes">${esc(x.antes)}</td><td class="cmp-despues">${esc(x.despues)}</td></tr>`).join('')}</table>` : ''}
+      </div>`).join('')}</div>`;
+  await modal({ titulo: 'Comparación', ancho: 900, cuerpo });
+}
+
+// ───────────────────────────── C45: comentarios ─────────────────────────────
+
+/** Los comentarios se dejan sobre el borrador guardado: si todavía no hay, se guarda. @param {Ctx} ctx */
+async function borradorGuardado(ctx) {
+  const { S } = ctx;
+  if (S.cuestionarioId && !S.sucio) return S.cuestionarioId;
+  if (!confirm(S.cuestionarioId ? 'Hay cambios sin guardar. Se guarda el borrador antes de comentar. ¿Seguís?'
+    : 'Lo que está en pantalla es una versión publicada: para comentar se guarda como borrador nuevo. ¿Seguís?')) return null;
+  const r = await ctx.guardar();
+  return r ? r.id : null;
+}
+
+async function recargarComentarios(/** @type {Ctx} */ ctx) {
+  const { S } = ctx;
+  const id = S.cuestionarioId ?? S.versionVista?.id;
+  S.comentarios = id ? await api('GET', `/api/cuestionarios/${id}/comentarios`) : [];
+  ctx.pintar();
+}
+
+/** R45.2: comentar un elemento. @param {Ctx} ctx @param {string} elemento */
+export async function comentar(ctx, elemento) {
+  const id = await borradorGuardado(ctx);
+  if (!id) return;
+  const texto = await modal({ titulo: `Comentar ${elemento}`, ancho: 520,
+    cuerpo: '<div class="form-group"><textarea class="finput" id="k-texto" placeholder="Qué hay que revisar"></textarea></div>',
+    pie: '<button class="btn btn-orange" id="k-ok">Comentar</button>' },
+  (caja, cerrar) => { const t = /** @type {HTMLTextAreaElement} */ ($('#k-texto', caja)); t.focus(); $('#k-ok', caja).onclick = () => cerrar(t.value.trim()); });
+  if (!texto) return;
+  try {
+    await api('POST', `/api/cuestionarios/${id}/comentarios`, { elemento, texto });
+    await recargarComentarios(ctx);
+    toast('Comentario guardado.', 'ok');
+  } catch (e) { toast(/** @type {Error} */ (e).message, 'err'); }
+}
+
+/** Selecciona en el árbol el elemento de un comentario, si todavía existe. @param {Ctx} ctx @param {string} id */
+function irA(ctx, id) {
+  const { S } = ctx;
+  if (S.def.bloques.some((/** @type {any} */ b) => b.id === id)) S.sel = { tipo: 'bloque', bloque: id };
+  else if (ubicarPantalla(S.def, id)) S.sel = { tipo: 'pantalla', pantalla: id };
+  else if (ubicarPregunta(S.def, id)) S.sel = { tipo: 'pregunta', pregunta: id };
+  else { toast(`${id} ya no está en el cuestionario.`); return; }
+  ctx.pintar();
+}
+
+/** R45.2: todos los comentarios; en una versión publicada, solo lectura. @param {Ctx} ctx */
+export async function verComentarios(ctx) {
+  const { S } = ctx;
+  const soloLectura = !S.cuestionarioId;
+  await modal({ titulo: 'Comentarios', ancho: 720,
+    cuerpo: `${soloLectura ? '<div class="alert alert-info">Es una versión publicada: los comentarios se leen. Para comentar, editá y guardá un borrador.</div>' : ''}<div id="k-lista"></div>` },
+  (caja, cerrar) => {
+    const pintar = () => {
+      const cs = S.comentarios;
+      $('#k-lista', caja).innerHTML = cs.length ? `<div class="coment-lista">${cs.map((/** @type {any} */ k) => `<div class="coment ${k.resuelto ? 'resuelto' : ''}">
+        <div class="row between"><div class="small"><button class="btn-link mono" data-ir="${esc(k.elemento)}">${esc(k.elemento)}</button> · <b>${esc(k.autor)}</b> · ${esc(fechaHora(k.creado_en))}
+          ${k.version ? ` · v${k.version}` : ''}${k.resuelto ? ` · resuelto por ${esc(k.resuelto_por)}` : ''}</div>
+          ${soloLectura ? '' : `<button class="btn btn-outline btn-sm" data-k="${k.id}" data-r="${k.resuelto ? '0' : '1'}">${k.resuelto ? 'Reabrir' : 'Resolver'}</button>`}</div>
+        <div>${esc(k.texto)}</div></div>`).join('')}</div>` : '<div class="empty-state">Sin comentarios. Se comenta desde la barra de cada elemento.</div>';
+      $$('[data-ir]', caja).forEach((x) => { x.onclick = () => { cerrar(true); irA(ctx, x.dataset.ir); }; });
+      $$('[data-k]', caja).forEach((x) => {
+        x.onclick = async () => {
+          try {
+            await api('POST', `/api/comentarios/${x.dataset.k}/resolver`, { resuelto: x.dataset.r === '1' });
+            await recargarComentarios(ctx);
+            pintar();
+          } catch (e) { toast(/** @type {Error} */ (e).message, 'err'); }
+        };
+      });
+    };
+    pintar();
+  });
+}
+
+// ───────────────────────────── C40: simular ─────────────────────────────
+
+/** «P1=1» por línea; para una múltiple, los códigos separados por coma. @param {string} texto @param {any} def */
+export function leerFijadas(texto, def) {
+  /** @type {Record<string, any>} */ const r = {};
+  const tipos = new Map();
+  for (const b of def.bloques) for (const p of b.pantallas) for (const q of p.preguntas) tipos.set(q.id, q.tipo);
+  for (const linea of texto.split(/\n|;/)) {
+    const s = linea.trim();
+    if (!s) continue;
+    const m = /^([A-Za-z_][A-Za-z0-9_.[\]]*)\s*=\s*(.*)$/.exec(s);
+    if (!m) throw new Error(`«${s}»: se escribe VARIABLE=valor`);
+    const [, v, valor] = m;
+    const tipo = tipos.get(v.split(/[.[]/, 1)[0]);
+    if (!tipo) throw new Error(`${v} no está en el cuestionario`);
+    r[v] = tipo === 'multiple' ? valor.split(',').map((x) => x.trim()).filter(Boolean) : tipo === 'numero' && valor.trim() !== '' && !Number.isNaN(Number(valor)) ? Number(valor) : valor.trim();
+  }
+  return r;
+}
+
+/** El informe de R40.2. @param {ReturnType<typeof correrSimulacion>} res */
+export function htmlInforme(res) {
+  const pct = (/** @type {number} */ n) => `${(100 * n / res.n).toLocaleString('es-UY', { maximumFractionDigits: 1 })} %`;
+  const fines = Object.entries(res.fines);
+  const tabla = (/** @type {string[]} */ cab, /** @type {string[][]} */ filas) =>
+    `<table class="tabla-sim"><tr>${cab.map((c) => `<th>${esc(c)}</th>`).join('')}</tr>${filas.map((f) => `<tr>${f.map((x) => `<td>${x}</td>`).join('')}</tr>`).join('')}</table>`;
+  return `<div class="stat-grid">
+      <div class="stat s-total"><div class="stat-num">${res.n}</div><div class="stat-label">entrevistas · semilla ${res.semilla}</div></div>
+      <div class="stat ${res.nunca.length ? 's-warn' : 's-ok'}"><div class="stat-num">${res.nunca.length}</div><div class="stat-label">pantallas nunca alcanzadas</div></div>
+      <div class="stat ${res.bloqueos.length ? 's-bad' : 's-ok'}"><div class="stat-num">${res.bloqueos.reduce((s, b) => s + b.veces, 0)}</div><div class="stat-label">bloqueos de validación</div></div>
+      <div class="stat ${res.errores.length ? 's-bad' : 's-ok'}"><div class="stat-num">${res.errores.length}</div><div class="stat-label">errores del motor</div></div>
+      <div class="stat s-free"><div class="stat-num">${res.largo.media.toLocaleString('es-UY', { maximumFractionDigits: 1 })}</div>
+        <div class="stat-label">preguntas por entrevista (mín. ${res.largo.minimo}, máx. ${res.largo.maximo})</div></div></div>
+    <h4>Pantallas nunca alcanzadas</h4>${res.nunca.length ? `<p>${res.nunca.map((p) => `<span class="mono">${esc(p)}</span>`).join(', ')}</p><p class="small muted">Saltos o filtros mal armados, o una rama que nadie toma.</p>` : '<p class="muted">Todas se alcanzaron al menos una vez.</p>'}
+    <h4>Fin por disposición</h4>${tabla(['Disposición', 'Entrevistas', '%'], [...fines.map(([d, n]) => [esc(d === '3' ? '3 · completa' : d), String(n), pct(n)]),
+      ...(res.sin_fin ? [['sin terminar (bloqueo o error)', String(res.sin_fin), pct(res.sin_fin)]] : [])])}
+    ${Object.keys(res.ramas).length ? `<h4>Ramas</h4>${tabla(['Rama', 'Entrevistas', '%'], Object.entries(res.ramas).map(([r, n]) => [esc(r), String(n), pct(n)]))}` : ''}
+    <h4>Validaciones que más bloquean</h4>${res.bloqueos.length ? tabla(['Pantalla', 'Variable', 'Mensaje', 'Veces'],
+      res.bloqueos.slice(0, 15).map((b) => [`<span class="mono">${esc(b.pantalla)}</span>`, `<span class="mono">${esc(b.variable)}</span>`, esc(b.mensaje), String(b.veces)]))
+      : '<p class="muted">Ninguna validación bloqueó después de tres intentos.</p>'}
+    ${res.avisos.length ? `<h4>Avisos que saltaron</h4>${tabla(['Pantalla', 'Mensaje', 'Veces'], res.avisos.slice(0, 15).map((a) => [`<span class="mono">${esc(a.pantalla)}</span>`, esc(a.mensaje), String(a.veces)]))}` : ''}
+    <h4>Errores del motor</h4>${res.errores.length ? tabla(['Entrevista', 'Error'], res.errores.map((e) => [String(e.entrevista), esc(e.mensaje)])) : '<p class="muted">Ninguno.</p>'}`;
+}
+
+/** R40.1, R40.2, R40.4 en el navegador y R40.3 en el servidor. @param {Ctx} ctx */
+export async function simular(ctx) {
+  const { S } = ctx;
+  await modal({ titulo: 'Simular entrevistas', ancho: 980,
+    cuerpo: `<div class="form-row form-row-auto"><div class="form-group"><label>Entrevistas</label><input type="number" id="s-n" min="${MIN_ENTREVISTAS}" max="${MAX_ENTREVISTAS}" value="500"></div>
+      <div class="form-group"><label>Semilla</label><input type="number" id="s-semilla" value="${1 + Math.floor(Math.random() * 9999)}"><div class="field-hint">La misma semilla repite la misma corrida.</div></div>
+      <div class="form-group"><label>Respuestas fijadas</label><textarea class="finput" id="s-fijadas" placeholder="P1=1&#10;P4=1,3"></textarea>
+        <div class="field-hint">Una por línea, para probar una rama. En una múltiple, los códigos separados por coma.</div></div></div>
+      <div class="row"><button class="btn btn-orange" id="s-correr">Simular</button><span id="s-estado" class="small muted"></span></div>
+      <div id="s-informe" class="mt"></div>
+      <div id="s-exportar" class="row mt" hidden><span class="small muted">Exportar la misma corrida con las columnas de la exportación real (SIMULADO):</span>
+        <button class="btn btn-outline btn-sm" data-f="xlsx">Excel</button><button class="btn btn-outline btn-sm" data-f="csv">CSV</button><button class="btn btn-outline btn-sm" data-f="sav">SPSS</button></div>
+      <div class="field-hint mt">No escribe nada en la base: corre en el navegador con el mismo motor que el puesto.</div>` },
+  (caja) => {
+    /** @type {{n: number, semilla: number, fijadas: Record<string, any>} | null} */ let ultima = null;
+    $('#s-correr', caja).onclick = () => {
+      const n = Number(/** @type {HTMLInputElement} */ ($('#s-n', caja)).value);
+      const semilla = Number(/** @type {HTMLInputElement} */ ($('#s-semilla', caja)).value);
+      if (!Number.isInteger(n) || n < MIN_ENTREVISTAS || n > MAX_ENTREVISTAS) { toast(`Entre ${MIN_ENTREVISTAS} y ${MAX_ENTREVISTAS} entrevistas.`, 'err'); return; }
+      if (!Number.isInteger(semilla)) { toast('La semilla es un número entero.', 'err'); return; }
+      let fijadas;
+      try { fijadas = leerFijadas(/** @type {HTMLTextAreaElement} */ ($('#s-fijadas', caja)).value, S.def); } catch (e) { toast(/** @type {Error} */ (e).message, 'err'); return; }
+      $('#s-estado', caja).textContent = 'Simulando…';
+      setTimeout(() => {
+        const t0 = performance.now();
+        try {
+          const res = correrSimulacion(S.def, { n, semilla, fijadas });
+          $('#s-informe', caja).innerHTML = htmlInforme(res);
+          $('#s-estado', caja).textContent = `${n} entrevistas en ${Math.round(performance.now() - t0)} ms.`;
+          ultima = { n, semilla, fijadas };
+          $('#s-exportar', caja).hidden = false;
+        } catch (e) { $('#s-estado', caja).textContent = ''; toast(/** @type {Error} */ (e).message, 'err'); }
+      }, 20);
+    };
+    $$('[data-f]', caja).forEach((x) => {
+      x.onclick = async () => {
+        if (!ultima) return;
+        // El servidor simula la versión guardada: lo que está en pantalla tiene que estar guardado.
+        if (S.sucio || !(S.cuestionarioId ?? S.versionVista?.id)) {
+          if (!confirm('La exportación usa la versión guardada. ¿Guardás el borrador ahora?')) return;
+          if (!(await ctx.guardar())) return;
+        }
+        const id = S.cuestionarioId ?? S.versionVista.id;
+        try {
+          const blob = await api('POST', `/api/cuestionarios/${id}/simulacion`, { ...ultima, formato: x.dataset.f });
+          const v = S.versionVista?.version ?? '';
+          bajar(blob, `${S.estudios.find((/** @type {any} */ e) => e.id === S.estudio)?.codigo ?? 'estudio'}-v${v}-SIMULADO-${ultima.n}x${ultima.semilla}.${x.dataset.f}`);
+        } catch (e) { toast(/** @type {Error} */ (e).message, 'err'); }
+      };
+    });
+  });
+}
+
+/** @param {Blob} blob @param {string} nombre */
+function bajar(blob, nombre) {
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(blob);
+  a.download = nombre;
+  a.click();
+  setTimeout(() => URL.revokeObjectURL(a.href), 2000);
+}
+
+// ───────────────────────────── C39: el documento ─────────────────────────────
+
+/** R39.1: el documento de la versión guardada, en Word o listo para imprimir como PDF. @param {Ctx} ctx @param {'docx'|'html'} formato */
+export async function documento(ctx, formato) {
+  const { S } = ctx;
+  if (S.sucio) {
+    if (!confirm('El documento sale de la versión guardada. ¿Guardás el borrador ahora?')) return;
+    if (!(await ctx.guardar())) return;
+  }
+  const id = S.cuestionarioId ?? S.versionVista?.id;
+  if (!id) { toast('Guardá el cuestionario primero.', 'err'); return; }
+  const codigo = S.estudios.find((/** @type {any} */ e) => e.id === S.estudio)?.codigo ?? 'cuestionario';
+  const v = S.versionVista?.version ?? '';
+  try {
+    if (formato === 'docx') { await descargar(`/api/cuestionarios/${id}/documento?formato=docx`, `${codigo}-v${v}.docx`); return; }
+    // El HTML se pide con la sesión y se abre aparte, con su botón para imprimir o guardar como PDF.
+    const blob = await api('GET', `/api/cuestionarios/${id}/documento?formato=html`);
+    const url = URL.createObjectURL(blob);
+    if (!window.open(url, '_blank')) bajar(blob, `${codigo}-v${v}.html`);
+    setTimeout(() => URL.revokeObjectURL(url), 60000);
+  } catch (e) { toast(/** @type {Error} */ (e).message, 'err'); }
+}

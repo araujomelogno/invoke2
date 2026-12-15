@@ -348,6 +348,19 @@ tbody tr:hover td { background: #FAFAFA; }
 .q-error { color: var(--red); font-size: 0.78rem; font-weight: 700; margin-top: 0.45rem; }
 .grilla table th, .grilla table td { padding: 0.55rem 0.75rem; text-align: center; }
 .grilla table td:first-child { text-align: left; font-weight: 600; }
+/* C38, C43, C44, C48, C49: vueltas, buscador, ranking, suma y tabla en el puesto */
+.vuelta { display: inline-block; font-size: 0.78rem; font-weight: 700; color: var(--orange); background: var(--orange-light); border-radius: 3px; padding: 0.2rem 0.55rem; margin-bottom: 0.6rem; }
+.buscador .resultados { display: flex; flex-direction: column; gap: 0.25rem; margin-top: 0.5rem; max-height: 18rem; overflow-y: auto; }
+.buscador .resultado { text-align: left; padding: 0.45rem 0.7rem; border: 1.5px solid var(--border); border-radius: 4px; background: var(--white); cursor: pointer; font: inherit; font-weight: 600; }
+.buscador .resultado:hover, .buscador .resultado:first-child { border-color: var(--orange); }
+.buscador .resultado .cod, .buscador .cod { font-size: 0.7rem; color: var(--gray); font-weight: 700; margin-left: 0.4rem; }
+.ranking .posicion { display: inline-block; width: 2.2rem; font-weight: 700; }
+.ranking select, .tabla select { min-width: 14rem; padding: 0.3rem; }
+.suma table td, .tabla table td, .tabla table th { padding: 0.35rem 0.5rem; }
+.tabla table td:first-child, .suma table td:first-child { font-weight: 600; }
+.opcion-chica { display: inline-flex; align-items: center; gap: 0.25rem; margin-right: 0.6rem; font-size: 0.82rem; text-transform: none; letter-spacing: 0; }
+.badge-precarga { float: right; font-size: 0.68rem; font-weight: 700; color: #7A5310; background: var(--amber-light); border-radius: 3px; padding: 0.1rem 0.45rem; }
+.q-texto u, .speech u { text-decoration-thickness: 2px; }
 .progreso { height: 4px; background: var(--gray-light); border-radius: 2px; overflow: hidden; }
 .progreso > div { height: 100%; background: var(--orange); transition: width .25s; }
 .cuota-alerta { border: 2px solid var(--red); }
@@ -519,3 +532,55 @@ details.multi[open] > summary { border-color: var(--orange); }
 .escalon-n { font-weight: 800; color: var(--orange); min-width: 1rem; }
 .p-salteos { margin-left: 0.2rem; }
 .p-salteos.con { color: var(--orange); font-weight: 700; }
+
+/* C34 a C53: editor de cuestionarios */
+.ed-barra { gap: 0.4rem; }
+.ed-sep { width: 1px; align-self: stretch; background: var(--border); margin: 0 0.2rem; }
+.ed-acciones { gap: 0.35rem; margin-bottom: 0.8rem; padding-bottom: 0.6rem; border-bottom: 1px solid var(--border); }
+.form-row-auto { grid-template-columns: repeat(auto-fit, minmax(160px, 1fr)); }
+.tabla-ed { width: 100%; border-collapse: collapse; margin-bottom: 0.4rem; }
+.tabla-ed th { padding: 0.35rem 0.4rem; font-size: 0.62rem; }
+.tabla-ed td { padding: 0.25rem 0.3rem; font-size: 0.8rem; border-bottom: 1px solid var(--border); }
+.tabla-ed input[type=text] { padding: 0.35rem 0.5rem; font-size: 0.8rem; width: 100%; }
+.tabla-ed input.cod { width: 4.5rem; }
+input.cod { width: 6rem; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; }
+.con-cond { color: var(--blue); font-weight: 700; }
+.fmt { display: inline-flex; gap: 0.05rem; }
+.fmt .btn { min-width: 1.8rem; }
+.vista-fmt { font-size: 0.78rem; color: var(--dark2); background: var(--gray-xlight); border-radius: 3px; padding: 0.3rem 0.5rem; margin-top: 0.25rem; }
+.vista-fmt:empty { display: none; }
+.heredadas { display: flex; flex-wrap: wrap; gap: 0.3rem; margin-top: 0.5rem; }
+.heredadas > div { width: 100%; }
+.chip { display: inline-block; padding: 0.15rem 0.55rem; border-radius: 999px; background: var(--gray-light); color: var(--dark2); font-size: 0.72rem; font-weight: 600;
+  border: 1px solid transparent; font-family: inherit; }
+button.chip { cursor: pointer; }
+button.chip:hover, .chip.activa { border-color: var(--orange); color: var(--orange-dark); }
+.origen { border: 1px dashed var(--border); border-radius: 4px; padding: 0.5rem 0.6rem; margin-bottom: 0.4rem; }
+.badge-coment { font-size: 0.68rem; font-weight: 700; color: var(--amber); }
+.arbol .item.activo .badge-coment { color: var(--white); }
+.coment-lista { display: flex; flex-direction: column; gap: 0.4rem; }
+.coment { border-left: 3px solid var(--amber); background: var(--amber-light); border-radius: 3px; padding: 0.45rem 0.7rem; font-size: 0.82rem; }
+.coment.resuelto { border-left-color: var(--green); background: var(--gray-xlight); color: var(--gray); }
+.lib-item { flex-wrap: wrap; }
+.txt-err { color: var(--red); }
+.btn-link { background: none; border: 0; padding: 0; color: var(--orange-dark); cursor: pointer; font: inherit; font-weight: 700; text-decoration: underline; }
+.arbol-traer { max-height: 420px; overflow-y: auto; margin: 0.6rem 0; border: 1px solid var(--border); border-radius: 4px; padding: 0.5rem 0.7rem; }
+.arbol-traer .t-pantalla { margin-left: 1.2rem; }
+.arbol-traer .t-pregunta { margin-left: 1.2rem; }
+.arbol-traer label { padding: 0.15rem 0; }
+.notas-word { align-items: flex-start; }
+.notas-word ul { margin: 0.3rem 0 0.3rem 1.2rem; font-weight: 500; }
+.comparacion { display: flex; flex-direction: column; gap: 0.5rem; max-height: 65vh; overflow-y: auto; }
+.cmp { border-left: 3px solid var(--gray-light); padding: 0.4rem 0.7rem; background: var(--gray-xlight); border-radius: 3px; font-size: 0.84rem; }
+.cmp-agregado { border-left-color: var(--green); }
+.cmp-quitado { border-left-color: var(--red); }
+.cmp-movido { border-left-color: var(--blue); }
+.cmp-cambiado { border-left-color: var(--amber); }
+.cmp-icono { display: inline-block; width: 1.2rem; font-weight: 800; }
+.tabla-cmp, .tabla-sim { margin-top: 0.35rem; }
+.tabla-cmp th, .tabla-cmp td, .tabla-sim th, .tabla-sim td { padding: 0.3rem 0.6rem; font-size: 0.8rem; vertical-align: top; }
+.cmp-antes { color: #8B1A0A; text-decoration: line-through; text-decoration-color: rgba(139,26,10,0.35); white-space: pre-wrap; }
+.cmp-despues { color: #14663A; white-space: pre-wrap; }
+.girando { width: 1.1rem; height: 1.1rem; border-radius: 50%; border: 2px solid var(--gray-light); border-top-color: var(--orange); animation: girar 0.9s linear infinite; flex: none; }
+@keyframes girar { to { transform: rotate(360deg); } }
+.modal-body h4 { margin: 1.1rem 0 0.35rem; font-size: 0.9rem; }

@@ -46,11 +46,19 @@ class DestinoGcs:
     @contextlib.contextmanager
     def escribir(self, objeto: str, tipo: str = "application/zip") -> Iterator[BinaryIO]:
         blob = self.cliente.bucket(self.bucket).blob(objeto)
-        with blob.open("wb", content_type=tipo, chunk_size=32 * 1024 * 1024) as fp:
+        # C53, R53.1: zipfile llama a flush() al cerrar el ZIP y el BlobWriter de Cloud Storage lo rechaza
+        # («Cannot flush without finalizing upload») salvo con ignore_flush=True. Sin esto, ninguna
+        # descarga de grabaciones terminaba: el error saltaba en el último paso, al cerrar la parte.
+        with blob.open("wb", content_type=tipo, chunk_size=32 * 1024 * 1024, ignore_flush=True) as fp:
             yield fp
 
     def borrar(self, objeto: str) -> None:
-        self.cliente.bucket(self.bucket).blob(objeto).delete()
+        from google.api_core.exceptions import NotFound
+
+        try:
+            self.cliente.bucket(self.bucket).blob(objeto).delete()
+        except NotFound:  # una parte que no llegó a subirse: no hay nada que limpiar
+            pass
 
 
 def filas_del_pedido(d: dict) -> list[dict]:
@@ -127,7 +135,16 @@ def procesar(d: dict, lector: armado.Lector, destino: armado.Destino, *, limite_
     except Exception as e:  # noqa: BLE001 - el pedido queda en fallo y se puede reintentar
         log.exception("descarga %s falló", d["id"])
         with db.transaccion() as cur:
-            cur.execute("SELECT invoke.descarga_fallida(%s, %s)", (d["id"], f"{type(e).__name__}: {e}"))
+            cur.execute("SELECT invoke.descarga_fallida(%s, %s)", (d["id"], mensaje_de_fallo(e)))
+
+
+def mensaje_de_fallo(e: Exception) -> str:
+    """C53, R53.4: lo que ve quien pidió la descarga, en castellano y con qué hacer. El detalle técnico
+    queda en los registros del trabajo (log.exception de procesar), que es donde sirve."""
+    if isinstance(e, RuntimeError) and "bucket" in str(e):
+        return f"No se armó la descarga: {e}."
+    return ("No se pudo armar el archivo. Tocá «Reintentar»; si vuelve a fallar, avisá a soporte: "
+            "el detalle quedó en los registros del trabajo «descargas».")
 
 
 def vaciar_cola(lector: armado.Lector, destino: armado.Destino, **kw) -> int:

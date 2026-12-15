@@ -17,6 +17,7 @@ import csv
 import io
 import re
 import subprocess
+import sys
 import time
 import unicodedata
 import zipfile
@@ -153,6 +154,17 @@ def armar(descarga: dict, filas: list[dict], lector: Lector, destino: Destino, *
             raise RuntimeError("ninguna grabación del pedido está en el bucket")
         cerrar(actual)
     except Exception:
+        # C53, R53.3: la parte que se estaba escribiendo también se limpia. Cerrar el escritor con la
+        # excepción puede dejar en el bucket un ZIP a medias; se borra para que no quede nada roto.
+        if actual is not None and all(x["objeto"] != actual.objeto for x in partes):
+            try:
+                actual.cierre.__exit__(*sys.exc_info())
+            except Exception:  # noqa: BLE001
+                pass
+            try:
+                destino.borrar(actual.objeto)
+            except Exception:  # noqa: BLE001 - el ciclo de vida del bucket lo borra igual
+                pass
         for p in partes:
             try:
                 destino.borrar(p["objeto"])

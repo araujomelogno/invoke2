@@ -177,3 +177,47 @@ def test_config_js_no_esta_en_el_repositorio():
 
     ignore = json.loads((RAIZ_REPO / "firebase.json").read_text())["hosting"]["ignore"]
     assert "js/config.ejemplo.js" in ignore and not any("config.js" in i and "ejemplo" not in i for i in ignore)
+
+
+MAIN_CON_SECRETOS = 'SECRETOS = ["DATABASE_URL", "TURN_SECRETO", "ANTHROPIC_API_KEY"]\n'
+
+
+def test_cada_secreto_declarado_existe_antes_de_desplegar(repo):
+    """C34 a C53 (C47): functions/main.py declara ANTHROPIC_API_KEY. Si el secreto no existe, firebase
+    pregunta su valor en medio del despliegue; el script lo frena antes de tocar nada."""
+    (repo / "functions" / "main.py").write_text(MAIN_CON_SECRETOS)
+    # gcloud simulado: «secrets describe X» falla si X no está en SECRETOS_EXISTENTES.
+    (repo.parent / "bin" / "gcloud").write_text(
+        '#!/usr/bin/env bash\n'
+        'if [ "$1" = secrets ]; then case " $SECRETOS_EXISTENTES " in *" $3 "*) exit 0 ;; *) exit 1 ;; esac; fi\n'
+        'printf "%s\\n" "${GCLOUD_PROYECTO:-}"\n')
+    r, llamadas = correr(repo, SECRETOS_EXISTENTES="DATABASE_URL TURN_SECRETO")
+    assert r.returncode != 0 and "falta el secreto ANTHROPIC_API_KEY" in r.stderr
+    _no_toco_nada(repo, llamadas)
+    r, llamadas = correr(repo, SECRETOS_EXISTENTES="DATABASE_URL TURN_SECRETO ANTHROPIC_API_KEY")
+    assert r.returncode == 0, r.stderr
+    # Solo Hosting no necesita los secretos.
+    r, llamadas = correr(repo, "hosting", SECRETOS_EXISTENTES="")
+    assert r.returncode == 0, r.stderr
+
+
+def test_la_funcion_declara_los_secretos_del_paso_3():
+    main = (RAIZ_REPO / "functions" / "main.py").read_text()
+    despliegue = (RAIZ_REPO / "docs" / "despliegue.md").read_text()
+    for s in ("DATABASE_URL", "TURN_SECRETO", "ANTHROPIC_API_KEY"):
+        assert f'"{s}"' in main and s in despliegue
+    assert main.count("secrets=SECRETOS") == main.count("@https_fn.on_request") == 2
+    import re
+
+    assert re.search(r"^SECRETOS = \[[^]]*\]$", main, re.M), "desplegar_web.sh lee la lista de una sola línea"
+
+
+def test_el_editor_llama_a_armar_desde_word_en_la_region_de_la_funcion():
+    """C47: Hosting corta a los 60 s, así que el editor llama directo a la función, que tiene 30 minutos."""
+    import re
+
+    main = (RAIZ_REPO / "functions" / "main.py").read_text()
+    region = re.search(r'region="([a-z0-9-]+)"', main).group(1)
+    js = (RAIZ_REPO / "web" / "js" / "editor_herramientas.js").read_text()
+    assert f"https://{region}-${{proyecto}}.cloudfunctions.net/armar_desde_word?estudio=" in js
+    assert "def armar_desde_word(" in main and "timeout_sec=1800" in main

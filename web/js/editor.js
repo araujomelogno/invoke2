@@ -1,84 +1,209 @@
 // @ts-check
 /**
- * Editor gráfico de cuestionarios (ADR-006). Produce y consume el mismo JSON
- * que ejecuta el puesto: no hay un formato intermedio. La vista previa corre
- * el motor real (motor.js), así que lo que se ve acá es lo que ve el encuestador.
+ * Editor gráfico de cuestionarios (ADR-006). Produce y consume el mismo JSON que ejecuta el puesto:
+ * no hay un formato intermedio. La vista previa corre el motor real (motor.js) con las mismas
+ * piezas que el puesto (preguntas.js), así que lo que se ve acá es lo que ve el encuestador.
+ *
+ * Lo que decide (cómo un formulario vuelve al objeto, renombrar, duplicar, mover, deshacer, pegar
+ * opciones, comparar) vive sin DOM en editor_modelo.js y se prueba en tests/js/editor_modelo.test.mjs.
+ * La regla de C34: Aplicar parte del objeto que ya existe y solo pisa lo que el formulario cambió.
  */
-import { $, $$, api, barraLateral, crearFiltro, descargar, encabezado, esc, exigir, fechaHora, modal, salir, toast } from './comun.js';
+import { $, $$, api, barraLateral, crearFiltro, encabezado, esc, exigir, fechaHora, modal, salir, toast } from './comun.js';
 import { resaltar } from './filtro.js';
 import { Motor } from './motor.js';
-import { variables } from './expresiones.js';
+import { marcar } from './formato.js';
 import { buscarPropiedades, buscarVariables, insertar, refGuia, refVariable, variablesDelCuestionario } from './referencias.js';
 import { montarArmador } from './armador.js';
-import { operandos } from './condiciones.js';
+import { aArbol, desdeArbol, leer, operandos } from './condiciones.js';
+import { opcionesEstaticas, preguntasEnOrden } from './estructura.js';
+import {
+  CON_FILAS, CON_OPCIONES, Historial, TIPOS_COLUMNA, aplicarCampos, camposDe, condicionAplicada, crudosDe, duplicar, idNuevo, idsUsados,
+  importarOpciones, mover, moverEn, origenes, quienCita, referenciasAdelante, renombrar, ubicarPantalla, ubicarPregunta,
+} from './editor_modelo.js';
+import { htmlPregunta, htmlResultados, leerPregunta, limpiarCascadas, paraGuardar, precargar, rico, rotuloVuelta, totalSuma } from './preguntas.js';
+import * as H from './editor_herramientas.js';
+
+/** @typedef {import('./editor_modelo.js').Campo} Campo */
+/** @typedef {{tipo: 'cuestionario'} | {tipo: 'bloque', bloque: string} | {tipo: 'pantalla', pantalla: string} | {tipo: 'pregunta', pregunta: string}} Seleccion */
 
 /** @type {any} */
-const S = { yo: null, estudios: [], estudio: null, def: null, sel: null, versiones: [], previa: { respuestas: {}, pantalla: null }, catalogo: [], ultimaOpcion: null,
-  /** @type {Record<string, any>} los armadores de condiciones del formulario abierto (C14) */ arm: {}, reglas: [], validaciones: [] };
+const S = {
+  yo: null, estudios: [], estudio: null, def: null, /** @type {Seleccion|null} */ sel: null, versiones: [], catalogo: [],
+  /** el borrador que se está editando, o null si todavía no hay (se partió de una publicada) */ cuestionarioId: null,
+  /** C46: la revisión cargada; 0 si se partió de una versión publicada o de nada */ revision: 0,
+  hist: new Historial(), sucio: false, comentarios: [], publicadas: new Map(),
+  previa: { r: {}, pantalla: null, pila: [], fin: null, semilla: 1, avisos: new Set() },
+  /** @type {Record<string, any>} los armadores del formulario abierto (C14) */ arm: {},
+  /** el último campo de texto enfocado, para B/I/U y las referencias de C13 */ foco: null,
+};
 S.yo = await exigir(['administrador', 'investigador']);
 S.estudios = await api('GET', '/api/estudios');
 // C13: las propiedades activas del catálogo, para «Insertar propiedad de guía» y la vista previa.
 S.catalogo = await api('GET', '/api/propiedades?activas=1');
 pintarMarco();
+addEventListener('beforeunload', (e) => { if (S.sucio) e.preventDefault(); });
 
 function nuevoCuestionario() {
   return { formato: 1, id: 'cuestionario', nombre: 'Nuevo cuestionario', presentacion: { texto: 'Buenas tardes, le llamo de Equipos Consultores…' },
     bloques: [{ id: 'B1', pantallas: [{ id: 'S1', preguntas: [{ id: 'P1', tipo: 'simple', texto: 'Pregunta', opciones: [{ codigo: '1', texto: 'Sí' }, { codigo: '2', texto: 'No' }] }] }] }] };
 }
 
+// ───────────────────────────── documento e historial (C35, R35.3) ─────────────────────────────
+
+/**
+ * Todo cambio del documento pasa por acá: queda en el historial para deshacerlo.
+ * @param {any} def @param {Seleccion|null} [sel]
+ */
+function cambiar(def, sel) {
+  if (JSON.stringify(def) === JSON.stringify(S.def)) { if (sel !== undefined) S.sel = sel; pintarEditor(); return; }
+  S.hist.registrar(S.def);
+  S.def = def;
+  S.sucio = true;
+  if (sel !== undefined) S.sel = sel;
+  if (!existe(S.sel)) S.sel = { tipo: 'cuestionario' };
+  pintarEditor();
+  validarLocal();
+}
+
+/** @param {Seleccion|null} s */
+function existe(s) {
+  if (!s || !S.def) return false;
+  if (s.tipo === 'cuestionario') return true;
+  if (s.tipo === 'bloque') return S.def.bloques.some((/** @type {any} */ b) => b.id === s.bloque);
+  if (s.tipo === 'pantalla') return !!ubicarPantalla(S.def, s.pantalla);
+  return !!ubicarPregunta(S.def, s.pregunta);
+}
+
+function deshacer() {
+  const d = S.hist.deshacer(S.def);
+  if (!d) return;
+  S.def = d; S.sucio = true;
+  if (!existe(S.sel)) S.sel = { tipo: 'cuestionario' };
+  pintarEditor(); validarLocal();
+}
+
+function rehacer() {
+  const d = S.hist.rehacer(S.def);
+  if (!d) return;
+  S.def = d; S.sucio = true;
+  if (!existe(S.sel)) S.sel = { tipo: 'cuestionario' };
+  pintarEditor(); validarLocal();
+}
+
+// Ctrl+Z y Ctrl+Shift+Z fuera de un campo: dentro de uno, deshace el navegador lo que se escribe.
+addEventListener('keydown', (e) => {
+  if (!S.def || !(e.ctrlKey || e.metaKey) || e.key.toLowerCase() !== 'z' && e.key.toLowerCase() !== 'y') return;
+  const t = /** @type {HTMLElement} */ (e.target);
+  if (t.closest?.('input, textarea, select, .modal-box')) return;
+  e.preventDefault();
+  if (e.shiftKey || e.key.toLowerCase() === 'y') rehacer(); else deshacer();
+});
+
+// ───────────────────────────── marco ─────────────────────────────
+
 function pintarMarco() {
   $('#app').innerHTML = barraLateral(S.yo, [{ id: 'editor', icono: '✏️', texto: 'Editor', seccion: 'Cuestionario' }], 'editor') + '<main class="main" id="main"></main>';
   $('#salir').onclick = salir;
+  const b = (/** @type {string} */ id, /** @type {string} */ t, /** @type {string} */ titulo = '', clase = 'btn-outline') =>
+    `<button class="btn ${clase} btn-sm" id="${id}" title="${esc(titulo)}" disabled>${t}</button>`;
   $('#main').innerHTML = encabezado('Editor', 'de cuestionario', 'El JSON que se guarda acá es la fuente de verdad y el formato de ejecución.') +
-    `<div class="card mb"><div class="card-body row between">
-      <div class="row"><select class="fselect" id="estudio" style="width:auto"><option value="">Elegí un estudio…</option>${S.estudios.map((/** @type {any} */ e) =>
+    `<div class="card mb"><div class="card-body">
+      <div class="row between"><div class="row"><select class="fselect" id="estudio" style="width:auto"><option value="">Elegí un estudio…</option>${S.estudios.map((/** @type {any} */ e) =>
         `<option value="${e.id}">${esc(e.codigo)} · ${esc(e.nombre)}</option>`).join('')}</select><span id="version" class="small muted"></span></div>
-      <div class="row"><button class="btn btn-outline btn-sm" id="importar">Importar JSON</button><button class="btn btn-outline btn-sm" id="exportar">Exportar JSON</button>
-        <button class="btn btn-outline btn-sm" id="json">Ver JSON</button><button class="btn btn-dark btn-sm" id="guardar" disabled>Guardar borrador</button>
-        <button class="btn btn-orange btn-sm" id="publicar" disabled>Publicar</button></div></div></div>
+        <div class="row">${b('deshacer', '↶ Deshacer', 'Ctrl+Z')}${b('rehacer', '↷ Rehacer', 'Ctrl+Shift+Z')}
+          ${b('guardar', 'Guardar borrador', '', 'btn-dark')}${b('publicar', 'Publicar', '', 'btn-orange')}</div></div>
+      <div class="row ed-barra mt">
+        ${b('importar', 'Importar JSON')}${b('exportar', 'Exportar JSON')}${b('json', 'Ver JSON')}
+        <span class="ed-sep"></span>${b('traer', 'Traer de otro estudio', 'C41: copiar bloques, pantallas o preguntas de una versión publicada')}
+        ${b('libreria', 'Librería', 'C41: insertar piezas guardadas')}${b('word', 'Armar desde Word', 'C47: un borrador nuevo a partir de un .docx')}
+        <span class="ed-sep"></span>${b('comparar', 'Comparar con…', 'C45: qué cambió entre dos versiones')}${b('comentarios', 'Comentarios', 'C45: observaciones de revisión')}
+        ${b('simular', 'Simular', 'C40: entrevistas al azar antes de publicar')}${b('docx', 'Documento Word', 'C39')}${b('pdf', 'Descargar PDF', 'C39: se abre para imprimir')}
+      </div></div></div>
     <div id="errores"></div><div class="editor" id="editor"></div>`;
   $('#estudio').onchange = () => cargar(Number($('#estudio').value));
-  $('#guardar').onclick = guardar;
+  $('#guardar').onclick = () => guardar();
   $('#publicar').onclick = publicar;
   $('#json').onclick = verJson;
-  $('#exportar').onclick = () => {
-    const a = document.createElement('a');
-    a.href = URL.createObjectURL(new Blob([JSON.stringify(S.def, null, 2)], { type: 'application/json' }));
-    a.download = `${S.def?.id || 'cuestionario'}.json`;
-    a.click();
-  };
+  $('#deshacer').onclick = deshacer;
+  $('#rehacer').onclick = rehacer;
+  $('#exportar').onclick = () => H.bajarJson(S.def);
   $('#importar').onclick = () => {
     const i = document.createElement('input');
     i.type = 'file'; i.accept = '.json,application/json';
-    i.onchange = async () => { try { S.def = JSON.parse(await /** @type {any} */ (i.files)[0].text()); S.sel = null; pintarEditor(); } catch { toast('JSON inválido.', 'err'); } };
+    i.onchange = async () => { try { cambiar(JSON.parse(await /** @type {any} */ (i.files)[0].text()), { tipo: 'cuestionario' }); } catch { toast('JSON inválido.', 'err'); } };
     i.click();
   };
+  const ctx = contexto();
+  $('#traer').onclick = () => H.traerDeOtroEstudio(ctx);
+  $('#libreria').onclick = () => H.insertarDeLibreria(ctx);
+  $('#word').onclick = () => H.armarDesdeWord(ctx);
+  $('#comparar').onclick = () => H.compararCon(ctx);
+  $('#comentarios').onclick = () => H.verComentarios(ctx);
+  $('#simular').onclick = () => H.simular(ctx);
+  $('#docx').onclick = () => H.documento(ctx, 'docx');
+  $('#pdf').onclick = () => H.documento(ctx, 'html');
+}
+
+/** Lo que las herramientas necesitan del editor. @returns {H.Ctx} */
+function contexto() {
+  return {
+    S, cambiar, operandos: () => operandosEditor(), leerCond,
+    recargar: () => cargar(S.estudio), guardar: () => guardar(),
+    pintar: () => pintarEditor(),
+    elemento: () => elementoSel(),
+  };
+}
+
+function botones() {
+  const hay = !!S.def;
+  for (const id of ['guardar', 'publicar', 'importar', 'exportar', 'json', 'traer', 'libreria', 'word', 'comparar', 'comentarios', 'simular', 'docx', 'pdf']) $(`#${id}`).disabled = !hay;
+  $('#deshacer').disabled = !S.hist.puedeDeshacer;
+  $('#rehacer').disabled = !S.hist.puedeRehacer;
+  const n = S.comentarios.filter((/** @type {any} */ c) => !c.resuelto).length;
+  $('#comentarios').textContent = n ? `Comentarios (${n})` : 'Comentarios';
 }
 
 /** @param {number} estudioId */
 async function cargar(estudioId) {
+  if (S.sucio && S.def && !confirm('Hay cambios sin guardar. ¿Los descartás?')) { $('#estudio').value = S.estudio ?? ''; return; }
   S.estudio = estudioId;
   if (!estudioId) return;
   S.versiones = await api('GET', `/api/estudios/${estudioId}/cuestionarios`);
+  S.publicadas = new Map();
   const ultima = S.versiones[0];
-  S.def = ultima ? (await api('GET', `/api/cuestionarios/${ultima.id}`)).definicion : nuevoCuestionario();
-  $('#version').textContent = ultima ? `v${ultima.version} · ${ultima.publicado_en ? 'publicada ' + fechaHora(ultima.publicado_en) : 'borrador'}` : 'sin versiones';
-  $('#guardar').disabled = false;
-  $('#publicar').disabled = false;
+  const c = ultima ? await api('GET', `/api/cuestionarios/${ultima.id}`) : null;
+  S.def = c ? c.definicion : nuevoCuestionario();
+  // C46: si lo último es un borrador, se edita ese con su revisión; si es una publicada, se abre uno nuevo.
+  S.cuestionarioId = c && !c.publicado_en ? c.id : null;
+  S.revision = c && !c.publicado_en ? c.revision : 0;
+  S.versionVista = c;
+  S.hist = new Historial();
+  S.sucio = false;
   S.sel = { tipo: 'cuestionario' };
+  S.previa = { r: {}, pantalla: null, pila: [], fin: null, semilla: 1, avisos: new Set() };
+  pintarVersion();
+  await cargarComentarios();
   pintarEditor();
+  validarLocal();
+}
+
+function pintarVersion() {
+  const c = S.versionVista;
+  $('#version').textContent = !c ? 'sin versiones' : c.publicado_en
+    ? `v${c.version} · publicada ${fechaHora(c.publicado_en)} · al guardar se abre la versión ${c.version + 1}`
+    : `v${c.version} · borrador · revisión ${S.revision}`;
+}
+
+async function cargarComentarios() {
+  const id = S.cuestionarioId ?? S.versionVista?.id;
+  S.comentarios = id ? await api('GET', `/api/cuestionarios/${id}/comentarios`).catch(() => []) : [];
 }
 
 // ───────────────────────────── estructura ─────────────────────────────
 
-/** Ubica pantalla y pregunta por id. @param {string} pid */
-function pantallaPorId(pid) {
-  for (const b of S.def.bloques) for (const p of b.pantallas) if (p.id === pid) return { b, p };
-  return null;
-}
-
 function pintarEditor() {
-  const d = S.def;
+  botones();
+  if (!S.def) return;
   $('#editor').innerHTML = `<div class="card"><div class="card-header"><span class="card-header-title">Estructura</span>
       <button class="btn btn-outline btn-sm" id="mas-bloque">+ Bloque</button></div>
       <div class="card-body filtro-arbol">${filtroArbol().barra()}</div><div class="card-body arbol" id="arbol"></div></div>
@@ -86,8 +211,14 @@ function pintarEditor() {
     <div class="card ed-preview"><div class="card-header"><span class="card-header-title">Vista previa</span><button class="btn btn-outline btn-sm" id="reiniciar">Reiniciar</button></div>
       <div class="card-body" id="previa"></div></div>`;
   pintarArbol();
-  $('#mas-bloque').onclick = () => { S.def.bloques.push({ id: idLibre('B'), pantallas: [{ id: idLibre('S'), preguntas: [] }] }); pintarEditor(); };
-  $('#reiniciar').onclick = () => { S.previa = { respuestas: {}, pantalla: null }; pintarPrevia(); };
+  $('#mas-bloque').onclick = () => {
+    const d = structuredClone(S.def);
+    const u = idsUsados(d);
+    const id = idNuevo('B', u); u.add(id);
+    d.bloques.push({ id, pantallas: [{ id: idNuevo('S', u), preguntas: [] }] });
+    cambiar(d, { tipo: 'bloque', bloque: id });
+  };
+  $('#reiniciar').onclick = () => { reiniciarPrevia(); pintarPrevia(); };
   pintarPropiedades();
   pintarPrevia();
 }
@@ -102,279 +233,1005 @@ function filtroArbol() {
     buscarEn: (/** @type {any} */ x) => [x.q.id, x.q.texto], alCambiar: () => pintarArbol() });
 }
 
+/** Los comentarios sin resolver de un elemento. @param {string} id */
+const pendientes = (id) => S.comentarios.filter((/** @type {any} */ c) => c.elemento === id && !c.resuelto).length;
+/** @param {string} id */
+const marcaComentario = (id) => { const n = pendientes(id); return n ? ` <span class="badge-coment" title="${n} comentario${n > 1 ? 's' : ''} sin resolver">💬${n}</span>` : ''; };
+
 function pintarArbol() {
   const d = S.def, f = filtroArbol(), buscado = f.estado.texto;
   const todas = d.bloques.flatMap((/** @type {any} */ b) => b.pantallas.flatMap((/** @type {any} */ p) => p.preguntas.map((/** @type {any} */ q) => ({ q }))));
   const halladas = new Set(f.aplicar(todas).map((x) => x.q));
   const activo = f.activo();
   const marca = (/** @type {unknown} */ t) => activo ? resaltar(String(t ?? ''), buscado, esc) : esc(t);
-  const bloques = d.bloques.map((/** @type {any} */ b, /** @type {number} */ bi) => ({ b, bi,
+  const s = S.sel;
+  const bloques = d.bloques.map((/** @type {any} */ b) => ({ b,
     ps: b.pantallas.filter((/** @type {any} */ p) => !activo || p.preguntas.some((/** @type {any} */ q) => halladas.has(q))) }))
     .filter((/** @type {any} */ x) => !activo || x.ps.length);
-  const pregunta = (/** @type {any} */ p, /** @type {any} */ q) => {
+  const pregunta = (/** @type {any} */ q) => {
     const fuera = activo && !halladas.has(q);
     const texto = activo && !fuera && q.texto ? `<span class="preg-texto">${marca(q.texto)}</span>` : '';
-    return `<button class="item preg ${S.sel?.pregunta === q.id ? 'activo' : ''} ${fuera ? 'fuera' : ''}" data-pantalla="${esc(p.id)}" data-pregunta="${esc(q.id)}">${fuera ? esc(q.id) : marca(q.id)} · ${esc(q.tipo)}${texto}</button>`;
+    return `<button class="item preg ${s?.tipo === 'pregunta' && s.pregunta === q.id ? 'activo' : ''} ${fuera ? 'fuera' : ''}" data-pregunta="${esc(q.id)}">${fuera ? esc(q.id) : marca(q.id)} · ${esc(q.tipo)}${q.mostrar_si ? ' ⓘ' : ''}${marcaComentario(q.id)}${texto}</button>`;
   };
-  $('#arbol').innerHTML = `<button class="item ${S.sel?.tipo === 'cuestionario' ? 'activo' : ''}" data-sel="cuestionario">📄 ${esc(d.nombre)}</button>` +
-    (activo && !bloques.length ? f.vacio() : bloques.map(({ b, bi, ps }) => `<div class="bloque"><div class="b-titulo"><span>Bloque ${esc(b.id)}${b.aleatorizar ? ' 🔀' : ''}</span>
-      <span><button class="btn btn-outline btn-sm" data-bloque="${bi}">⚙</button> <button class="btn btn-outline btn-sm" data-mas-pantalla="${bi}">+ Pantalla</button></span></div>
-      ${ps.map((/** @type {any} */ p) => `<button class="item ${S.sel?.pantalla === p.id && !S.sel?.pregunta ? 'activo' : ''}" data-pantalla="${esc(p.id)}">▸ ${esc(p.id)}${p.mostrar_si ? ' ⓘ' : ''}</button>
-        ${p.preguntas.map((/** @type {any} */ q) => pregunta(p, q)).join('')}`).join('')}</div>`).join(''));
+  const marcasBloque = (/** @type {any} */ b) => [b.aleatorizar ? '🔀' : '', b.repetir ? '🔁' : '', b.mostrar_al_azar ? `🎲${b.mostrar_al_azar}` : '', b.mostrar_si ? 'ⓘ' : ''].filter(Boolean).join(' ');
+  $('#arbol').innerHTML = `<button class="item ${s?.tipo === 'cuestionario' ? 'activo' : ''}" data-sel="cuestionario">📄 ${esc(d.nombre)}</button>` +
+    (activo && !bloques.length ? f.vacio() : bloques.map(({ b, ps }) => `<div class="bloque">
+      <button class="item b-item ${s?.tipo === 'bloque' && s.bloque === b.id ? 'activo' : ''}" data-bloque="${esc(b.id)}">Bloque ${esc(b.id)} ${marcasBloque(b)}${marcaComentario(b.id)}</button>
+      ${ps.map((/** @type {any} */ p) => `<button class="item ${s?.tipo === 'pantalla' && s.pantalla === p.id ? 'activo' : ''}" data-pantalla="${esc(p.id)}">▸ ${esc(p.id)}${p.mostrar_si ? ' ⓘ' : ''}${p.aleatorizar ? ' 🔀' : ''}${marcaComentario(p.id)}</button>
+        ${p.preguntas.map(pregunta).join('')}`).join('')}</div>`).join(''));
   const arbol = $('#arbol');
-  $('[data-sel=cuestionario]', arbol).onclick = () => { S.sel = { tipo: 'cuestionario' }; pintarEditor(); };
-  $$('[data-pantalla]', arbol).forEach((b) => { b.onclick = () => { S.sel = { tipo: b.dataset.pregunta ? 'pregunta' : 'pantalla', pantalla: b.dataset.pantalla, pregunta: b.dataset.pregunta }; pintarEditor(); }; });
-  $$('[data-bloque]', arbol).forEach((b) => { b.onclick = () => { S.sel = { tipo: 'bloque', bloque: Number(b.dataset.bloque) }; pintarEditor(); }; });
-  $$('[data-mas-pantalla]', arbol).forEach((b) => {
-    b.onclick = () => {
-      const id = idLibre('S');
-      S.def.bloques[Number(b.dataset.masPantalla)].pantallas.push({ id, preguntas: [] });
-      S.sel = { tipo: 'pantalla', pantalla: id };
-      pintarEditor();
-    };
-  });
+  $('[data-sel=cuestionario]', arbol).onclick = () => seleccionar({ tipo: 'cuestionario' });
+  $$('[data-bloque]', arbol).forEach((x) => { x.onclick = () => seleccionar({ tipo: 'bloque', bloque: x.dataset.bloque ?? '' }); });
+  $$('[data-pantalla]', arbol).forEach((x) => { x.onclick = () => seleccionar({ tipo: 'pantalla', pantalla: x.dataset.pantalla ?? '' }); });
+  $$('[data-pregunta]', arbol).forEach((x) => { x.onclick = () => seleccionar({ tipo: 'pregunta', pregunta: x.dataset.pregunta ?? '' }); });
 }
 
-/** @param {string} prefijo */
-function idLibre(prefijo) {
-  const usados = new Set(JSON.stringify(S.def).match(/"id":"[^"]+"/g)?.map((x) => x.slice(6, -1)) ?? []);
-  for (let i = 1; ; i++) if (!usados.has(`${prefijo}${i}`)) return `${prefijo}${i}`;
+/** @param {Seleccion} s */
+function seleccionar(s) {
+  S.sel = s;
+  pintarArbol();
+  pintarPropiedades();
+  // La vista previa salta a la pantalla elegida si ya pasó por ella o si es la primera.
+  const pid = s.tipo === 'pantalla' ? s.pantalla : s.tipo === 'pregunta' ? ubicarPregunta(S.def, s.pregunta)?.p.id : null;
+  if (pid && S.previa.pantalla !== pid && S.previa.pila.includes(pid)) {
+    S.previa.pila = S.previa.pila.slice(0, S.previa.pila.indexOf(pid));
+    S.previa.pantalla = pid;
+    pintarPrevia();
+  }
 }
 
-// ───────────────────────────── propiedades ─────────────────────────────
-
-/** @param {string} k @param {string} etq @param {any} v @param {string} [tipo] */
-const inp = (k, etq, v, tipo = 'text') => `<div class="form-group"><label>${etq}</label>${tipo === 'area'
-  ? `<textarea class="finput" data-k="${k}">${esc(v ?? '')}</textarea>` : `<input type="${tipo}" data-k="${k}" value="${esc(v ?? '')}" />`}</div>`;
 /**
- * Campo de texto que admite referencias (C13): al lado, las dos acciones que las pegan escritas bien.
- * @param {string} k @param {string} etq @param {any} v
+ * El elemento seleccionado: su tipo, su id y su definición.
+ * @returns {{tipo: 'bloque'|'pantalla'|'pregunta', id: string, definicion: any} | null}
  */
-const inpRef = (k, etq, v) => `<div class="form-group"><div class="row between"><label>${etq}</label>${accionesRef(`[data-k="${k}"]`)}</div>
-  <textarea class="finput" data-k="${k}">${esc(v ?? '')}</textarea></div>`;
-/** @param {string} destino selector del campo, u «opcion» para la última opción enfocada */
-const accionesRef = (destino) => `<span class="ins-ref"><button type="button" class="btn btn-ghost btn-sm" data-ins="guia" data-para="${esc(destino)}"
-  title="Elegí una propiedad del catálogo: se pega {guia.clave} donde está el cursor">+ Propiedad de guía</button><button type="button" class="btn btn-ghost btn-sm"
-  data-ins="var" data-para="${esc(destino)}" title="Elegí una variable del cuestionario: se pega {VARIABLE} o {VARIABLE.texto}">+ Respuesta</button></span>`;
-/** @param {string} k @param {string} etq @param {boolean} v */
-const chk = (k, etq, v) => `<label class="check-inline mb"><input type="checkbox" data-k="${k}" ${v ? 'checked' : ''} /> ${etq}</label> `;
+function elementoSel() {
+  const s = S.sel;
+  if (!s || s.tipo === 'cuestionario') return null;
+  if (s.tipo === 'bloque') return { tipo: 'bloque', id: s.bloque, definicion: S.def.bloques.find((/** @type {any} */ b) => b.id === s.bloque) };
+  if (s.tipo === 'pantalla') return { tipo: 'pantalla', id: s.pantalla, definicion: ubicarPantalla(S.def, s.pantalla)?.p };
+  return { tipo: 'pregunta', id: s.pregunta, definicion: ubicarPregunta(S.def, s.pregunta)?.q };
+}
+
+// ───────────────────────────── acciones sobre el elemento (C35) ─────────────────────────────
+
+/** La barra de acciones del elemento seleccionado. @param {'bloque'|'pantalla'|'pregunta'} tipo */
+function htmlAcciones(tipo) {
+  return `<div class="row ed-acciones">
+    <button type="button" class="btn btn-ghost btn-sm" data-acc="subir" title="Antes">↑</button>
+    <button type="button" class="btn btn-ghost btn-sm" data-acc="bajar" title="Después">↓</button>
+    <button type="button" class="btn btn-ghost btn-sm" data-acc="duplicar">Duplicar</button>
+    ${tipo !== 'bloque' ? '<button type="button" class="btn btn-ghost btn-sm" data-acc="mover">Mover a…</button>' : ''}
+    <button type="button" class="btn btn-ghost btn-sm" data-acc="comentar">Comentar</button>
+    <button type="button" class="btn btn-ghost btn-sm" data-acc="libreria" title="C41">A la librería</button>
+    <button type="button" class="btn btn-ghost btn-sm btn-del" data-acc="borrar">Borrar</button></div>`;
+}
+
+/** @param {HTMLElement} c @param {'bloque'|'pantalla'|'pregunta'} tipo @param {string} id */
+function enlazarAcciones(c, tipo, id) {
+  /** @type {Seleccion} */ const sel = tipo === 'bloque' ? { tipo, bloque: id } : tipo === 'pantalla' ? { tipo, pantalla: id } : { tipo, pregunta: id };
+  /** @param {string} a @param {() => void} f */
+  const en = (a, f) => { const b = $(`[data-acc=${a}]`, c); if (b) b.onclick = () => intentar(f); };
+  en('subir', () => cambiar(mover(S.def, tipo, id, { delta: -1 }), sel));
+  en('bajar', () => cambiar(mover(S.def, tipo, id, { delta: 1 }), sel));
+  en('duplicar', () => {
+    const r = duplicar(S.def, tipo, id);
+    cambiar(r.def, tipo === 'bloque' ? { tipo, bloque: r.id } : tipo === 'pantalla' ? { tipo, pantalla: r.id } : { tipo, pregunta: r.id });
+    toast(`Copia: ${r.id}.`, 'ok');
+  });
+  en('mover', () => { moverA(tipo, id); });
+  en('borrar', () => { borrar(tipo, id); });
+  en('comentar', () => { H.comentar(contexto(), id); });
+  en('libreria', () => { const e = elementoSel(); if (e) H.guardarEnLibreria(contexto(), e.tipo, e.definicion); });
+}
+
+/** R35.1: una pregunta a otra pantalla o una pantalla a otro bloque. @param {'bloque'|'pantalla'|'pregunta'} tipo @param {string} id */
+async function moverA(tipo, id) {
+  const destinos = tipo === 'pregunta'
+    ? S.def.bloques.flatMap((/** @type {any} */ b) => b.pantallas.map((/** @type {any} */ p) => [p.id, `Bloque ${b.id} · pantalla ${p.id}`]))
+    : S.def.bloques.map((/** @type {any} */ b) => [b.id, `Bloque ${b.id}`]);
+  const destino = await modal({ titulo: `Mover ${id}`, cuerpo: `<div class="form-group"><label>${tipo === 'pregunta' ? 'A la pantalla' : 'Al bloque'}</label>
+      <select class="fselect" id="destino">${destinos.map(([v, t]) => `<option value="${esc(v)}">${esc(t)}</option>`).join('')}</select></div>
+      <div class="field-hint">Queda al final. Después se acomoda con ↑ y ↓. Si una condición queda usando una respuesta que ahora se pregunta después, se avisa al guardar.</div>`,
+  pie: '<button class="btn btn-dark" data-ok>Mover</button>' }, (caja, cerrar) => { $('[data-ok]', caja).onclick = () => cerrar($('#destino', caja).value); });
+  if (!destino) return;
+  intentar(() => cambiar(mover(S.def, tipo, id, { destino }), tipo === 'pregunta' ? { tipo, pregunta: id } : { tipo: 'pantalla', pantalla: id }));
+}
+
+/**
+ * R35.5: borrar algo que otro cita muestra quién y pide confirmación. Para una pantalla o un bloque
+ * cuenta lo que se cita de adentro desde afuera.
+ * @param {'bloque'|'pantalla'|'pregunta'} tipo @param {string} id
+ */
+async function borrar(tipo, id) {
+  const d = structuredClone(S.def);
+  /** @type {Set<string>} */ const adentro = new Set([id]);
+  /** @type {{variable?: string, pantalla?: string, bloque?: string}[]} */ const que = [];
+  if (tipo === 'pregunta') que.push({ variable: id });
+  else if (tipo === 'pantalla') { const p = ubicarPantalla(d, id)?.p; que.push({ pantalla: id }); for (const q of p.preguntas) { adentro.add(q.id); que.push({ variable: q.id }); } }
+  else {
+    const b = d.bloques.find((/** @type {any} */ x) => x.id === id);
+    que.push({ bloque: id });
+    for (const p of b.pantallas) { adentro.add(p.id); que.push({ pantalla: p.id }); for (const q of p.preguntas) { adentro.add(q.id); que.push({ variable: q.id }); } }
+  }
+  const citas = que.flatMap((x) => quienCita(d, x).map((c) => ({ ...c, a: x.variable ?? x.pantalla ?? x.bloque })))
+    .filter((c) => { const m = /^(?:Bloque|Pantalla|Pregunta) ([^,]+)/.exec(c.lugar); return !m || !adentro.has(m[1]); });
+  if (tipo === 'bloque' && d.bloques.length === 1) { toast('El cuestionario necesita al menos un bloque.', 'err'); return; }
+  if (tipo === 'pantalla' && ubicarPantalla(d, id)?.b.pantallas.length === 1) { toast('Un bloque necesita al menos una pantalla: borrá el bloque.', 'err'); return; }
+  const ok = await modal({ titulo: `Borrar ${id}`, ancho: 620, cuerpo: citas.length
+    ? `<div class="alert alert-warn"><b>${citas.length} lugar${citas.length > 1 ? 'es' : ''} lo cita${citas.length > 1 ? 'n' : ''}.</b> Si lo borrás, quedan como referencias rotas y el borrador no se va a poder publicar hasta corregirlas.</div>
+       <table class="tabla-mini"><tbody>${citas.map((c) => `<tr><td>${esc(c.lugar)}</td><td>${esc(c.campo)}</td><td class="mono">${esc(c.a)}</td></tr>`).join('')}</tbody></table>`
+    : '<p>Nadie lo cita. Se puede deshacer con Ctrl+Z.</p>',
+  pie: '<button class="btn btn-orange" data-ok>Borrar</button>' }, (caja, cerrar) => { $('[data-ok]', caja).onclick = () => cerrar(true); });
+  if (!ok) return;
+  /** @type {Seleccion} */ let sel = { tipo: 'cuestionario' };
+  if (tipo === 'pregunta') { const l = /** @type {any} */ (ubicarPregunta(d, id)); l.p.preguntas.splice(l.qi, 1); sel = { tipo: 'pantalla', pantalla: l.p.id }; }
+  else if (tipo === 'pantalla') { const l = /** @type {any} */ (ubicarPantalla(d, id)); l.b.pantallas.splice(l.pi, 1); sel = { tipo: 'bloque', bloque: l.b.id }; }
+  else d.bloques.splice(d.bloques.findIndex((/** @type {any} */ b) => b.id === id), 1);
+  cambiar(d, sel);
+}
+
+// ───────────────────────────── campos (C34, C51) ─────────────────────────────
+
+/** Barra de formato (C51) y de referencias (C13) de un campo de texto. @param {string} destino selector, o «foco» para el último enfocado */
+const barraTexto = (destino) => `<span class="fmt"><button type="button" class="btn btn-ghost btn-sm" data-fmt="**" data-para="${esc(destino)}" title="Negrita: **texto**"><b>B</b></button><button
+  type="button" class="btn btn-ghost btn-sm" data-fmt="*" data-para="${esc(destino)}" title="Cursiva: *texto*"><i>I</i></button><button type="button" class="btn btn-ghost btn-sm"
+  data-fmt="__" data-para="${esc(destino)}" title="Subrayado: __texto__"><u>U</u></button></span><span class="ins-ref"><button type="button" class="btn btn-ghost btn-sm" data-ins="guia"
+  data-para="${esc(destino)}" title="Elegí una propiedad del catálogo: se pega {guia.clave} donde está el cursor">+ Propiedad de guía</button><button type="button"
+  class="btn btn-ghost btn-sm" data-ins="var" data-para="${esc(destino)}" title="Elegí una variable del cuestionario: se pega {VARIABLE} o {VARIABLE.texto}">+ Respuesta</button></span>`;
+
+/** @param {Campo} x */
+function htmlCampo(x) {
+  const d = `data-k="${esc(x.k)}"`;
+  if (x.tipo === 'check') return `<label class="check-inline mb"><input type="checkbox" ${d} /> ${esc(x.etiqueta)}</label> `;
+  let control;
+  if (x.tipo === 'select' || x.tipo === 'tri') control = `<select class="fselect" ${d}>${(x.opciones ?? []).map(([v, t]) => `<option value="${esc(v)}">${esc(t)}</option>`).join('')}</select>`;
+  else if (x.tipo === 'area' || x.tipo === 'json') control = `<textarea class="finput${x.tipo === 'json' ? ' json-area' : ''}" ${d}></textarea>`;
+  else if (x.tipo === 'numero') control = `<input type="number" step="any" ${d} />`;
+  else control = `<input type="text" ${d} />`;
+  if (x.rico) {
+    return `<div class="form-group"><div class="row between"><label>${esc(x.etiqueta)}</label>${barraTexto(`[data-k="${x.k}"]`)}</div>${control}
+      <div class="vista-fmt" data-vista="${esc(x.k)}"></div></div>`;
+  }
+  return `<div class="form-group"><label>${esc(x.etiqueta)}</label>${control}</div>`;
+}
+
+/** Los campos en una grilla de a dos los cortos y de a uno los largos. @param {Campo[]} campos */
+function htmlCampos(campos) {
+  const largos = campos.filter((x) => x.tipo === 'area' || x.tipo === 'json' || x.rico);
+  const checks = campos.filter((x) => x.tipo === 'check');
+  const cortos = campos.filter((x) => !largos.includes(x) && !checks.includes(x));
+  return `<div class="form-row form-row-auto">${cortos.map(htmlCampo).join('')}</div>${largos.map(htmlCampo).join('')}<div>${checks.map(htmlCampo).join('')}</div>`;
+}
+
+/** Carga los valores después de pintar (un textarea pierde el salto inicial si va en el HTML). @param {HTMLElement} c @param {Campo[]} campos @param {any} obj */
+function cargarCampos(c, campos, obj) {
+  const crudos = crudosDe(campos, obj);
+  for (const x of campos) {
+    const e = /** @type {any} */ ($(`[data-k="${x.k}"]`, c));
+    if (!e) continue;
+    if (x.tipo === 'check') e.checked = !!crudos[x.k]; else e.value = String(crudos[x.k]);
+  }
+  for (const v of $$('[data-vista]', c)) {
+    const campo = /** @type {HTMLTextAreaElement} */ ($(`[data-k="${v.dataset.vista}"]`, c));
+    const pintar = () => { v.innerHTML = campo.value ? marcar(campo.value) : ''; v.hidden = !/[*_\n]/.test(campo.value); };
+    campo.addEventListener('input', pintar);
+    pintar();
+  }
+}
+
+/** @param {HTMLElement} c @param {Campo[]} campos @returns {Record<string, string|boolean>} */
+function leerCrudos(c, campos) {
+  /** @type {Record<string, string|boolean>} */ const r = {};
+  for (const x of campos) {
+    const e = /** @type {any} */ ($(`[data-k="${x.k}"]`, c));
+    if (e) r[x.k] = x.tipo === 'check' ? e.checked : e.value;
+  }
+  return r;
+}
+
+/** Lo que muestra el formulario aplicado al objeto, salvo el id, que se renombra aparte (R35.4). @param {HTMLElement} c @param {Campo[]} campos @param {any} obj */
+function aplicarFormulario(c, campos, obj) {
+  const sinId = campos.filter((x) => x.k !== 'id');
+  return aplicarCampos(obj, sinId, leerCrudos(c, sinId));
+}
+
+/** @param {HTMLElement} c */
+function idNuevoDe(c) { return /** @type {HTMLInputElement} */ ($('[data-k="id"]', c)).value.trim(); }
 
 // ───────────────────────────── condiciones (C14) ─────────────────────────────
 
-/** Los operandos del armador: las preguntas del cuestionario, el catálogo activo y las reservadas. */
-const operandosEditor = () => operandos(S.def, S.catalogo);
+/** @param {string} [bloque] el bloque del elemento: dentro de uno que se repite se ofrece la vuelta */
+const operandosEditor = (bloque) => operandos(S.def, S.catalogo, bloque ? { bloque } : {});
+/** Lo que el armador haría con una condición: para saber si no se tocó. @param {unknown} e */
+const normalizar = (e) => { const t = desdeArbol(e); return t ? aArbol(t) : e; };
+/** La lectura en castellano (R39.2) de una condición. @param {unknown} e */
+function leerCond(e) {
+  if (e === undefined || e === null) return 'siempre';
+  const t = desdeArbol(e);
+  return t ? leer(t, operandosEditor()) : JSON.stringify(e);
+}
 
-/** Lugar para un armador; se monta con montarCondiciones después de pintar el formulario. @param {string} k @param {string} etq */
+/** Lugar para un armador. @param {string} k @param {string} etq */
 const condicion = (k, etq = 'Mostrar solo si') => `<div class="form-group"><label>${etq}</label><div data-armador="${k}"></div></div>`;
 
-/** Monta los armadores de los lugares pintados con condicion(). @param {HTMLElement} c @param {Record<string, unknown>} exprs */
-function montarCondiciones(c, exprs) {
-  S.arm = {};
-  const ops = operandosEditor();
+/** @param {HTMLElement} c @param {Record<string, unknown>} exprs @param {string} [bloque] */
+function montarCondiciones(c, exprs, bloque) {
+  const ops = operandosEditor(bloque);
   for (const [k, expr] of Object.entries(exprs)) {
     const caja = $(`[data-armador="${k}"]`, c);
     if (caja) S.arm[k] = montarArmador(caja, { expr, operandos: ops, vacio: 'Sin condición: se muestra siempre.' });
   }
 }
 
-/** Copia la condición del armador al objeto, o la borra si no hay. @param {any} obj @param {string} k @param {string} [armador] */
-function leerCondicion(obj, k, armador = k) {
-  const r = S.arm[armador]?.valor();
-  if (!r) return;
+/** La condición del armador `k`, o la original si equivale. @param {string} k @param {unknown} original */
+function condicionDe(k, original) {
+  const r = S.arm[k]?.valor();
+  if (!r) return original;
   if (!r.ok) throw new Error(r.error);
-  if (r.expr === undefined || r.expr === null) delete obj[k];
-  else obj[k] = r.expr;
+  return condicionAplicada(original, r.expr ?? undefined, normalizar);
 }
 
-/** Las reglas del flujo, cada una con su armador: «si … ir a / terminar con». @param {HTMLElement} c */
-function pintarReglas(c) {
-  const caja = $('#reglas', c);
-  const pantallas = S.def.bloques.flatMap((/** @type {any} */ b) => b.pantallas.map((/** @type {any} */ x) => x.id));
-  caja.innerHTML = S.reglas.map((/** @type {any} */ r, i) => `<div class="regla" data-regla="${i}"><div class="row between"><b class="small">Regla ${i + 1}</b>
-      <span>${i ? `<button type="button" class="btn btn-ghost btn-sm" data-subir="${i}" title="Antes">↑</button>` : ''}<button type="button" class="btn btn-ghost btn-sm" data-quitar-regla="${i}" title="Quitar la regla">×</button></span></div>
-    <div class="small muted">Si se cumple</div><div data-armador="regla-${i}"></div>
-    <div class="row mt"><span class="small muted">entonces</span><select class="fselect" data-destino="${i}" style="width:auto">
-      <option value="ir_a" ${r.fin === undefined ? 'selected' : ''}>ir a la pantalla</option><option value="fin" ${r.fin !== undefined ? 'selected' : ''}>terminar con la disposición</option></select>
-      ${r.fin === undefined ? `<select class="fselect" data-ir-a="${i}" style="width:auto">${pantallas.map((/** @type {string} */ x) => `<option ${x === r.ir_a ? 'selected' : ''}>${esc(x)}</option>`).join('')}</select>`
-        : `<input type="number" data-fin="${i}" value="${esc(r.fin)}" style="width:90px" title="Código de disposición de encuesta (por ejemplo, 20 filtrada)" />`}</div></div>`).join('')
-    || '<div class="muted small">Sin reglas: después de esta pantalla viene la siguiente.</div>';
-  const ops = operandosEditor();
-  S.reglas.forEach((/** @type {any} */ r, i) => { S.arm[`regla-${i}`] = montarArmador($(`[data-armador="regla-${i}"]`, caja), { expr: r.si, operandos: ops, vacio: 'Sin condición: la regla se aplica siempre.' }); });
-  const sincronizar = () => { S.reglas.forEach((/** @type {any} */ r, i) => { const e = S.arm[`regla-${i}`]?.borrador(); if (e === undefined) delete r.si; else r.si = e; }); };
-  $$('[data-quitar-regla]', caja).forEach((b) => { b.onclick = () => { sincronizar(); S.reglas.splice(Number(b.dataset.quitarRegla), 1); pintarReglas(c); }; });
-  $$('[data-subir]', caja).forEach((b) => { b.onclick = () => { sincronizar(); const i = Number(b.dataset.subir); [S.reglas[i - 1], S.reglas[i]] = [S.reglas[i], S.reglas[i - 1]]; pintarReglas(c); }; });
-  $$('[data-destino]', caja).forEach((x) => {
-    x.onchange = () => {
-      sincronizar();
-      const r = S.reglas[Number(x.dataset.destino)];
-      if (x.value === 'fin') { delete r.ir_a; r.fin = 20; } else { delete r.fin; r.ir_a = pantallas[0]; }
-      pintarReglas(c);
+/** Escribe o borra una clave. @param {any} obj @param {string} k @param {unknown} v */
+function fijar(obj, k, v) { if (v === undefined) delete obj[k]; else obj[k] = v; }
+
+// ───────────────────────────── editor de filas: opciones y filas (C34, C48) ─────────────────────────────
+
+/**
+ * R34.2, R34.3, R34.4, R48.3: el editor de una lista de opciones o filas. Trabaja sobre una copia de
+ * los objetos: cada cambio toca solo el atributo que se cambió, y lo que la fila no muestra queda.
+ * @param {HTMLElement} caja
+ * @param {{items: any[], nombre: string, exclusiva?: boolean, salto?: boolean, padres?: Set<string>|null, bloque?: string}} o
+ * @returns {{valor: () => any[]}}
+ */
+function montarLista(caja, o) {
+  /** @type {any[]} */ let items = structuredClone(o.items ?? []);
+  const pantallas = S.def.bloques.flatMap((/** @type {any} */ b) => b.pantallas.map((/** @type {any} */ p) => p.id));
+  const marcas = [['otro', 'O', 'Otro: pide especificar'], ...(o.exclusiva ? [['exclusiva', 'E', 'Exclusiva: no se combina con otras']] : []), ['fija', 'F', 'Fija: no se baraja y siempre se muestra']];
+  const pintar = () => {
+    caja.innerHTML = `<table class="tabla-ed"><thead><tr><th>Código</th><th>Texto</th><th title="Otro, exclusiva, fija">Marcas</th>${o.padres ? '<th>Padre</th>' : ''}
+        ${o.salto ? '<th>Saltar a</th>' : ''}<th></th></tr></thead><tbody>${items.map((x, i) => `<tr data-i="${i}">
+        <td><input type="text" class="cod" data-f="codigo" /></td><td><input type="text" data-f="texto" /></td>
+        <td class="nowrap">${marcas.map(([k, l, t]) => `<label class="check-inline" title="${esc(t)}"><input type="checkbox" data-m="${k}" ${x[k] ? 'checked' : ''} />${l}</label>`).join('')}</td>
+        ${o.padres ? '<td><input type="text" class="cod" data-f="padre" /></td>' : ''}
+        ${o.salto ? `<td><select class="fselect" data-f="ir_a"><option value="">—</option>${pantallas.map((p) => `<option ${p === x.ir_a ? 'selected' : ''}>${esc(p)}</option>`).join('')}
+          ${x.ir_a && !pantallas.includes(x.ir_a) ? `<option selected>${esc(x.ir_a)}</option>` : ''}</select></td>` : ''}
+        <td class="nowrap"><button type="button" class="btn btn-ghost btn-sm${x.mostrar_si ? ' con-cond' : ''}" data-cond="${i}" title="${esc(x.mostrar_si ? `Se muestra si ${leerCond(x.mostrar_si)}` : 'Agregar una condición para mostrarla')}">${x.mostrar_si ? 'ⓘ Condición' : 'Condición'}</button><button
+          type="button" class="btn btn-ghost btn-sm" data-sube="${i}" title="Antes">↑</button><button type="button" class="btn btn-ghost btn-sm" data-baja="${i}" title="Después">↓</button><button
+          type="button" class="btn btn-ghost btn-sm btn-del" data-quita="${i}" title="Quitar">×</button></td></tr>`).join('')}</tbody></table>
+      ${items.length ? '' : `<div class="muted small">Sin ${esc(o.nombre)}s propias.</div>`}
+      <div class="row mt"><button type="button" class="btn btn-outline btn-sm" data-mas>+ ${esc(o.nombre[0].toUpperCase() + o.nombre.slice(1))}</button>
+        <button type="button" class="btn btn-outline btn-sm" data-pegar title="Líneas código;texto o código;texto;padre, de Excel o de un CSV">Pegar ${esc(o.nombre)}es</button>
+        <button type="button" class="btn btn-outline btn-sm" data-csv>Importar CSV</button>${barraTexto('foco')}</div>`;
+    $$('tbody tr', caja).forEach((tr) => {
+      const x = items[Number(tr.dataset.i)];
+      for (const e of $$('input[data-f]', tr)) /** @type {HTMLInputElement} */ (e).value = x[e.dataset.f ?? ''] ?? '';
+    });
+  };
+  caja.oninput = (e) => {
+    const t = /** @type {HTMLInputElement} */ (e.target);
+    const tr = t.closest('tr');
+    if (!tr || !t.dataset.f || t.tagName === 'SELECT') return;
+    const x = items[Number(tr.dataset.i)];
+    if (t.dataset.f === 'padre') fijar(x, 'padre', t.value.trim() || undefined); else x[t.dataset.f] = t.dataset.f === 'codigo' ? t.value.trim() : t.value;
+  };
+  caja.onchange = (e) => {
+    const t = /** @type {HTMLInputElement} */ (e.target);
+    const tr = t.closest('tr');
+    if (!tr) return;
+    const x = items[Number(tr.dataset.i)];
+    if (t.dataset.m) fijar(x, t.dataset.m, t.checked ? true : undefined);
+    if (t.dataset.f === 'ir_a') fijar(x, 'ir_a', t.value || undefined);
+  };
+  caja.onclick = async (e) => {
+    const b = /** @type {HTMLElement|null} */ (/** @type {HTMLElement} */ (e.target).closest('button'));
+    if (!b) return;
+    if (b.dataset.sube !== undefined) { items = moverEn(items, Number(b.dataset.sube), -1); pintar(); }
+    else if (b.dataset.baja !== undefined) { items = moverEn(items, Number(b.dataset.baja), 1); pintar(); }
+    else if (b.dataset.quita !== undefined) { items.splice(Number(b.dataset.quita), 1); pintar(); }
+    else if (b.dataset.mas !== undefined) {
+      const usados = new Set(items.map((x) => String(x.codigo)));
+      let n = items.length + 1; while (usados.has(String(n))) n++;
+      items.push({ codigo: String(n), texto: '' }); pintar();
+      /** @type {HTMLInputElement|null} */ ($('tbody tr:last-child [data-f=texto]', caja))?.focus();
+    } else if (b.dataset.cond !== undefined) {
+      const i = Number(b.dataset.cond);
+      const nueva = await editarCondicion(`Mostrar ${o.nombre} ${items[i].codigo} solo si`, items[i].mostrar_si, o.bloque);
+      if (nueva !== null) { fijar(items[i], 'mostrar_si', nueva.expr); pintar(); }
+    } else if (b.dataset.pegar !== undefined) pegar('');
+    else if (b.dataset.csv !== undefined) {
+      const f = document.createElement('input');
+      f.type = 'file'; f.accept = '.csv,.txt,text/csv,text/plain';
+      f.onchange = async () => { const a = /** @type {any} */ (f.files)[0]; if (a) pegar(await a.text()); };
+      f.click();
+    }
+  };
+  /** R48.3: antes de aplicar, cuántas se agregan, cuántas se reemplazan y qué líneas tienen error. @param {string} inicial */
+  const pegar = async (inicial) => {
+    const r = await modal({ titulo: `Pegar ${o.nombre}es`, ancho: 680, cuerpo: `<div class="field-hint">Una por línea: <span class="mono">código;texto</span>${o.padres ? ' o <span class="mono">código;texto;padre</span>' : ''}.
+        Sirve copiar dos o tres columnas de Excel. Un código que ya existe reemplaza su texto y conserva lo demás.</div>
+        <textarea class="finput json-area" id="pegado" style="min-height:220px !important"></textarea><div id="resumen" class="mt"></div>`,
+    pie: '<button class="btn btn-dark" data-ok disabled>Aplicar</button>' }, (m, cerrar) => {
+      const area = /** @type {HTMLTextAreaElement} */ ($('#pegado', m));
+      area.value = inicial;
+      const ver = () => {
+        const x = importarOpciones(items, area.value, { padres: o.padres ?? null });
+        $('#resumen', m).innerHTML = `<div class="small"><b>${x.agregadas}</b> se agregan · <b>${x.reemplazadas}</b> se reemplazan${x.errores.length ? ` · <b class="txt-err">${x.errores.length} con error</b> (no se aplican)` : ''}</div>
+          ${x.errores.length ? `<table class="tabla-mini mt"><tbody>${x.errores.slice(0, 50).map((y) => `<tr><td>línea ${y.linea}</td><td class="mono">${esc(y.texto)}</td><td>${esc(y.error)}</td></tr>`).join('')}</tbody></table>` : ''}`;
+        /** @type {HTMLButtonElement} */ ($('[data-ok]', m)).disabled = !(x.agregadas + x.reemplazadas);
+        return x;
+      };
+      area.oninput = ver;
+      ver();
+      $('[data-ok]', m).onclick = () => cerrar(ver());
+      area.focus();
+    });
+    if (!r) return;
+    items = r.opciones;
+    pintar();
+    toast(`${r.agregadas} agregadas, ${r.reemplazadas} reemplazadas.`, 'ok');
+  };
+  pintar();
+  enlazarTexto(caja);
+  return {
+    valor: () => {
+      const vistos = new Set();
+      items.forEach((x, i) => {
+        if (!String(x.codigo ?? '').trim()) throw new Error(`${o.nombre} ${i + 1}: falta el código`);
+        if (vistos.has(String(x.codigo))) throw new Error(`el código ${x.codigo} está repetido en las ${o.nombre}es`);
+        vistos.add(String(x.codigo));
+      });
+      return items;
+    },
+  };
+}
+
+/**
+ * El armador en un diálogo, para la condición de una opción, una fila o una columna.
+ * @param {string} titulo @param {unknown} expr @param {string} [bloque]
+ * @returns {Promise<{expr: unknown}|null>} null si se cancela
+ */
+function editarCondicion(titulo, expr, bloque) {
+  return modal({ titulo, ancho: 760, cuerpo: '<div id="arm-modal"></div>',
+    pie: '<button class="btn btn-outline" data-quitar>Quitar la condición</button><button class="btn btn-dark" data-ok>Aplicar</button>' }, (caja, cerrar) => {
+    const a = montarArmador($('#arm-modal', caja), { expr, operandos: operandosEditor(bloque), vacio: 'Sin condición: se muestra siempre.' });
+    $('[data-quitar]', caja).onclick = () => cerrar({ expr: undefined });
+    $('[data-ok]', caja).onclick = () => {
+      const r = a.valor();
+      if (!r.ok) { toast(r.error, 'err'); return; }
+      cerrar({ expr: condicionAplicada(expr, r.expr ?? undefined, normalizar) });
     };
   });
-  $$('[data-ir-a]', caja).forEach((x) => { x.onchange = () => { S.reglas[Number(x.dataset.irA)].ir_a = x.value; }; });
-  $$('[data-fin]', caja).forEach((x) => { x.oninput = () => { S.reglas[Number(x.dataset.fin)].fin = x.value === '' ? undefined : Number(x.value); }; });
-  $('#mas-regla', c).onclick = () => { sincronizar(); S.reglas.push({ ir_a: pantallas[0] }); pintarReglas(c); };
 }
 
-/** Las validaciones de la pantalla: «es un error si … » y el mensaje. @param {HTMLElement} c */
-function pintarValidaciones(c) {
-  const caja = $('#validaciones', c);
-  caja.innerHTML = S.validaciones.map((/** @type {any} */ v, i) => `<div class="regla"><div class="row between"><b class="small">Validación ${i + 1}</b>
-      <button type="button" class="btn btn-ghost btn-sm" data-quitar-val="${i}" title="Quitar la validación">×</button></div>
-    <div class="small muted">Es un error si se cumple</div><div data-armador="val-${i}"></div>
-    <div class="form-group mt"><label>Mensaje para el encuestador</label><input type="text" data-error-val="${i}" value="${esc(v.error ?? '')}" /></div></div>`).join('')
-    || '<div class="muted small">Sin validaciones de pantalla.</div>';
-  const ops = operandosEditor();
-  S.validaciones.forEach((/** @type {any} */ v, i) => { S.arm[`val-${i}`] = montarArmador($(`[data-armador="val-${i}"]`, caja), { expr: v.si, operandos: ops, vacio: 'Armá la combinación de respuestas que no se acepta.' }); });
-  const sincronizar = () => { S.validaciones.forEach((/** @type {any} */ v, i) => { v.si = S.arm[`val-${i}`]?.borrador(); }); };
-  $$('[data-quitar-val]', caja).forEach((b) => { b.onclick = () => { sincronizar(); S.validaciones.splice(Number(b.dataset.quitarVal), 1); pintarValidaciones(c); }; });
-  $$('[data-error-val]', caja).forEach((x) => { x.oninput = () => { S.validaciones[Number(x.dataset.errorVal)].error = x.value; }; });
-  $('#mas-val', c).onclick = () => { sincronizar(); S.validaciones.push({ error: '' }); pintarValidaciones(c); };
+// ───────────────────────────── columnas de una tabla (C49) ─────────────────────────────
+
+/** R49.5: las columnas, cada una con su detalle y, si es categórica, sus opciones. @param {HTMLElement} caja @param {any[]} cols @param {string} [bloque] */
+function montarColumnas(caja, cols, bloque) {
+  let items = structuredClone(cols ?? []);
+  const pintar = () => {
+    caja.innerHTML = `<table class="tabla-ed"><thead><tr><th>Id</th><th>Encabezado</th><th>Tipo</th><th></th></tr></thead><tbody>${items.map((x, i) => `<tr data-i="${i}">
+        <td class="mono">${esc(x.id)}</td><td>${esc(x.texto ?? '')}</td><td>${esc(x.tipo)}${x.opciones ? ` · ${x.opciones.length} opciones` : ''}${x.mostrar_si ? ' ⓘ' : ''}</td>
+        <td class="nowrap"><button type="button" class="btn btn-ghost btn-sm" data-edita="${i}">Editar…</button><button type="button" class="btn btn-ghost btn-sm" data-sube="${i}">↑</button><button
+          type="button" class="btn btn-ghost btn-sm" data-baja="${i}">↓</button><button type="button" class="btn btn-ghost btn-sm btn-del" data-quita="${i}">×</button></td></tr>`).join('')}</tbody></table>
+      <button type="button" class="btn btn-outline btn-sm mt" data-mas>+ Columna</button>`;
+  };
+  caja.onclick = async (e) => {
+    const b = /** @type {HTMLElement|null} */ (/** @type {HTMLElement} */ (e.target).closest('button'));
+    if (!b) return;
+    if (b.dataset.sube !== undefined) { items = moverEn(items, Number(b.dataset.sube), -1); pintar(); }
+    else if (b.dataset.baja !== undefined) { items = moverEn(items, Number(b.dataset.baja), 1); pintar(); }
+    else if (b.dataset.quita !== undefined) { items.splice(Number(b.dataset.quita), 1); pintar(); }
+    else if (b.dataset.mas !== undefined) {
+      const usados = new Set(items.map((x) => x.id));
+      let n = items.length + 1; while (usados.has(`c${n}`)) n++;
+      items.push({ id: `c${n}`, texto: `Columna ${n}`, tipo: 'texto' }); pintar();
+    } else if (b.dataset.edita !== undefined) {
+      const i = Number(b.dataset.edita);
+      const x = await editarColumna(items[i], items.filter((_, j) => j !== i).map((y) => y.id), bloque);
+      if (x) { items[i] = x; pintar(); }
+    }
+  };
+  pintar();
+  return { valor: () => items };
 }
 
-/** Lee reglas y validaciones de sus armadores. @param {any} p */
-function leerFlujoYValidaciones(p) {
-  const reglas = S.reglas.map((/** @type {any} */ r, i) => {
-    const out = /** @type {any} */ ({});
-    leerCondicion(out, 'si', `regla-${i}`);
-    if (r.fin !== undefined) {
-      if (!Number.isInteger(r.fin)) throw new Error(`regla ${i + 1}: falta el código de disposición`);
-      out.fin = r.fin;
-    } else out.ir_a = r.ir_a;
-    return out;
+/** @param {any} col @param {string[]} otros los ids de las demás columnas @param {string} [bloque] @returns {Promise<any|null>} */
+function editarColumna(col, otros, bloque) {
+  return modal({ titulo: `Columna ${col.id}`, ancho: 820, cuerpo: '<div id="col"></div>', pie: '<button class="btn btn-dark" data-ok>Aplicar</button>' }, (caja, cerrar) => {
+    let actual = col;
+    /** @type {{valor: () => any[]}|null} */ let lista = null;
+    const pintar = () => {
+      const campos = camposDe('columna', actual);
+      $('#col', caja).innerHTML = htmlCampos(campos) + (['simple', 'multiple'].includes(actual.tipo) ? '<div class="form-group"><label>Opciones</label><div id="col-ops"></div></div>' : '')
+        + condicion('col-mostrar', 'Mostrar la columna solo si');
+      cargarCampos(caja, campos, actual);
+      lista = ['simple', 'multiple'].includes(actual.tipo) ? montarLista($('#col-ops', caja), { items: actual.opciones ?? [], nombre: 'opción', exclusiva: actual.tipo === 'multiple', bloque }) : null;
+      S.arm['col-mostrar'] = montarArmador($('[data-armador="col-mostrar"]', caja), { expr: actual.mostrar_si, operandos: operandosEditor(bloque), vacio: 'Sin condición: se muestra siempre.' });
+      $('[data-k="tipo"]', caja).onchange = () => { try { actual = leerColumna(); if (['simple', 'multiple'].includes(actual.tipo) && !actual.opciones) actual.opciones = [{ codigo: '1', texto: 'Opción 1' }]; pintar(); } catch (e) { toast(/** @type {any} */ (e).message, 'err'); } };
+    };
+    const leerColumna = () => {
+      const campos = camposDe('columna', actual);
+      const out = aplicarCampos(actual, campos, leerCrudos(caja, campos));
+      if (out.id !== actual.id && otros.includes(out.id)) throw new Error(`ya hay una columna ${out.id}`);
+      if (!/^[A-Za-z0-9_]+$/.test(out.id)) throw new Error('el id de la columna lleva letras, números o guión bajo');
+      if (lista) { const v = lista.valor(); if (JSON.stringify(v) !== JSON.stringify(actual.opciones ?? [])) out.opciones = v; }
+      fijar(out, 'mostrar_si', condicionDe('col-mostrar', actual.mostrar_si));
+      return out;
+    };
+    pintar();
+    $('[data-ok]', caja).onclick = () => { try { cerrar(leerColumna()); } catch (e) { toast(/** @type {any} */ (e).message, 'err'); } };
   });
-  const vals = S.validaciones.map((/** @type {any} */ v, i) => {
-    const out = /** @type {any} */ ({});
-    leerCondicion(out, 'si', `val-${i}`);
-    if (out.si === undefined) throw new Error(`validación ${i + 1}: falta la condición`);
-    if (!v.error?.trim()) throw new Error(`validación ${i + 1}: falta el mensaje`);
-    return { si: out.si, error: v.error.trim() };
-  });
-  if (reglas.length) p.siguiente = reglas; else delete p.siguiente;
-  if (vals.length) p.validaciones = vals; else delete p.validaciones;
 }
+
+// ───────────────────────────── origen de opciones y filas (C37), repetir (C38) ─────────────────────────────
+
+const TOMAR = [['elegidas', 'las elegidas'], ['no_elegidas', 'las no elegidas'], ['todas', 'todas']];
+
+/**
+ * R37.4: «Propias» o «De otra pregunta», con uno o varios orígenes (R37.7) y la lista heredada en
+ * solo lectura. Devuelve la declaración, o la original si no cambió.
+ * @param {HTMLElement} caja @param {any} q @param {'opciones_desde'|'filas_desde'} campo @param {any[]} posibles
+ */
+function montarOrigen(caja, q, campo, posibles) {
+  const original = q[campo];
+  let lista = origenes(original).map((x) => ({ ...x }));
+  const pintar = () => {
+    const filas = lista.map((x, i) => `<div class="row origen" data-i="${i}"><select class="fselect" data-o="pregunta">${posibles.map((p) =>
+        `<option value="${esc(p.id)}" ${p.id === x.pregunta ? 'selected' : ''}>${esc(p.id)} · ${esc((p.texto ?? '').slice(0, 50))}</option>`).join('')}
+        ${posibles.some((p) => p.id === x.pregunta) ? '' : `<option selected value="${esc(x.pregunta)}">${esc(x.pregunta)} (no es un origen válido)</option>`}</select>
+      <span class="small muted">tomar</span><select class="fselect" data-o="tomar" style="width:auto">${TOMAR.map(([v, t]) => `<option value="${v}" ${v === (x.tomar ?? 'elegidas') ? 'selected' : ''}>${t}</option>`).join('')}</select>
+      <button type="button" class="btn btn-ghost btn-sm btn-del" data-quita="${i}">×</button></div>`).join('');
+    const prueba = { ...q, [campo]: valor() };
+    const heredadas = campo === 'opciones_desde' ? opcionesEstaticas({ ...S.def, bloques: reemplazarPregunta(S.def, prueba).bloques }, q.id).filter((/** @type {any} */ o) => o.heredada) : [];
+    caja.innerHTML = `${filas || `<div class="muted small">Sin origen: ${campo === 'opciones_desde' ? 'las opciones son las propias' : 'las filas son las propias'}.</div>`}
+      <button type="button" class="btn btn-outline btn-sm" data-mas ${posibles.length ? '' : 'disabled title="No hay una pregunta simple o múltiple anterior"'}>+ Origen</button>
+      ${heredadas.length ? `<div class="heredadas"><div class="small muted">Lo heredado (solo lectura; en el puesto se arma con lo que se respondió):</div>
+        ${heredadas.map((/** @type {any} */ o) => `<span class="chip">${esc(o.codigo)} · ${esc(o.texto)}</span>`).join('')}</div>` : ''}`;
+  };
+  const valor = () => {
+    if (!lista.length) return undefined;
+    const norm = lista.map((x) => ({ ...x, tomar: x.tomar ?? 'elegidas' }));
+    const orig = origenes(original).map((x) => ({ ...x, tomar: x.tomar ?? 'elegidas' }));
+    if (JSON.stringify(norm) === JSON.stringify(orig)) return original;
+    const limpia = lista.map((x) => { const y = { ...x }; if (!y.tomar) y.tomar = 'elegidas'; return y; });
+    return limpia.length === 1 && !Array.isArray(original) ? limpia[0] : limpia;
+  };
+  caja.onchange = (e) => {
+    const t = /** @type {HTMLSelectElement} */ (e.target);
+    const fila = t.closest('[data-i]');
+    if (!fila || !t.dataset.o) return;
+    lista[Number(/** @type {HTMLElement} */ (fila).dataset.i)][t.dataset.o] = t.value;
+    pintar();
+  };
+  caja.onclick = (e) => {
+    const b = /** @type {HTMLElement|null} */ (/** @type {HTMLElement} */ (e.target).closest('button'));
+    if (!b) return;
+    if (b.dataset.quita !== undefined) lista.splice(Number(b.dataset.quita), 1);
+    else if (b.dataset.mas !== undefined && posibles.length) lista.push({ pregunta: posibles[posibles.length - 1].id, tomar: 'elegidas' });
+    pintar();
+  };
+  pintar();
+  return { valor };
+}
+
+/** Una copia de la definición con la pregunta reemplazada. @param {any} def @param {any} q */
+function reemplazarPregunta(def, q) {
+  const d = structuredClone(def);
+  const l = ubicarPregunta(d, q.id);
+  if (l) l.p.preguntas[l.qi] = q;
+  return d;
+}
+
+/** Las simples y múltiples anteriores a un bloque, fuera de bloques que se repiten (C38). @param {any} b */
+function origenesDeBloque(b) {
+  const orden = preguntasEnOrden(S.def);
+  const primero = orden.findIndex((x) => x.b === b || x.b.id === b.id);
+  return orden.filter((x, i) => (primero < 0 || i < primero) && x.b.id !== b.id && !x.b.repetir && ['simple', 'multiple'].includes(x.q.tipo)).map((x) => x.q);
+}
+
+/** Un número o una expresión escrita como JSON («3», o {"var": "P2"}). @param {string} t @param {string} etq */
+function numeroOExpr(t, etq) {
+  const s = t.trim();
+  if (!s) throw new Error(`${etq}: falta el valor`);
+  if (/^-?\d+$/.test(s)) return Number(s);
+  try { return JSON.parse(s); } catch { throw new Error(`${etq}: un número o una expresión JSON como {"var": "P2"}`); }
+}
+/** @param {unknown} v */
+const mostrarNumeroOExpr = (v) => (v === undefined ? '' : typeof v === 'number' ? String(v) : JSON.stringify(v));
+
+// ───────────────────────────── paneles ─────────────────────────────
 
 function pintarPropiedades() {
   const c = $('#props');
+  S.arm = {};
   const s = S.sel;
   if (!s) { c.innerHTML = '<div class="empty-state">Elegí un elemento de la estructura.</div>'; return; }
-  if (s.tipo === 'cuestionario') {
-    c.innerHTML = `<div class="card-header-title mb">Cuestionario</div>${inp('id', 'Identificador', S.def.id)}${inp('nombre', 'Nombre', S.def.nombre)}
-      ${inpRef('presentacion.texto', 'Presentación (speech inicial)', S.def.presentacion?.texto)}${inpRef('presentacion.ayuda', 'Ayuda de la presentación', S.def.presentacion?.ayuda)}
-      ${AYUDA_REF}<button class="btn btn-dark btn-sm mt" id="aplicar">Aplicar</button>`;
-    enlazarReferencias(c);
-    $('#aplicar').onclick = () => {
-      S.def.id = $('[data-k=id]', c).value.trim(); S.def.nombre = $('[data-k=nombre]', c).value.trim();
-      S.def.presentacion = { texto: $('[data-k="presentacion.texto"]', c).value, ayuda: $('[data-k="presentacion.ayuda"]', c).value || undefined };
-      pintarEditor();
-    };
-    return;
-  }
-  if (s.tipo === 'bloque') {
-    const b = S.def.bloques[s.bloque];
-    c.innerHTML = `<div class="card-header-title mb">Bloque</div>${inp('id', 'Identificador', b.id)}${chk('aleatorizar', 'Aleatorizar el orden de sus pantallas', b.aleatorizar)}
-      ${condicion('mostrar_si')}<div class="row"><button class="btn btn-dark btn-sm" id="aplicar">Aplicar</button><button class="btn btn-outline btn-sm btn-del" id="borrar">Borrar bloque</button></div>`;
-    montarCondiciones(c, { mostrar_si: b.mostrar_si });
-    $('#aplicar').onclick = () => intentar(() => { leerCondicion(b, 'mostrar_si'); b.id = $('[data-k=id]', c).value.trim(); b.aleatorizar = $('[data-k=aleatorizar]', c).checked || undefined; });
-    $('#borrar').onclick = () => { if (S.def.bloques.length > 1) { S.def.bloques.splice(s.bloque, 1); S.sel = null; pintarEditor(); } };
-    return;
-  }
-  const loc = pantallaPorId(s.pantalla);
-  if (!loc) return;
-  const p = loc.p;
-  if (s.tipo === 'pantalla') {
-    c.innerHTML = `<div class="card-header-title mb">Pantalla</div>${inp('id', 'Identificador', p.id)}${inpRef('texto', 'Speech', p.texto)}${inpRef('ayuda', 'Ayuda', p.ayuda)}
-      ${AYUDA_REF}${condicion('mostrar_si')}
-      <div class="form-group"><label>Flujo (reglas en orden; la primera que aplica gana)</label><div id="reglas"></div>
-        <button type="button" class="btn btn-outline btn-sm" id="mas-regla">+ Regla</button></div>
-      <div class="form-group"><label>Validaciones de pantalla</label><div id="validaciones"></div>
-        <button type="button" class="btn btn-outline btn-sm" id="mas-val">+ Validación</button></div>
-      <div class="row"><button class="btn btn-dark btn-sm" id="aplicar">Aplicar</button><button class="btn btn-outline btn-sm" id="mas-preg">+ Pregunta</button>
-        <button class="btn btn-outline btn-sm btn-del" id="borrar">Borrar pantalla</button></div>`;
-    enlazarReferencias(c);
-    montarCondiciones(c, { mostrar_si: p.mostrar_si });
-    S.reglas = structuredClone(p.siguiente ?? []);
-    S.validaciones = structuredClone(p.validaciones ?? []);
-    pintarReglas(c);
-    pintarValidaciones(c);
-    $('#aplicar').onclick = () => intentar(() => {
-      const viejo = p.id;
-      leerCondicion(p, 'mostrar_si');
-      leerFlujoYValidaciones(p);
-      p.id = $('[data-k=id]', c).value.trim(); p.texto = $('[data-k=texto]', c).value || undefined; p.ayuda = $('[data-k=ayuda]', c).value || undefined;
-      if (viejo !== p.id) S.sel.pantalla = p.id;
-    });
-    $('#mas-preg').onclick = () => { const id = idLibre('P'); p.preguntas.push({ id, tipo: 'simple', texto: '', opciones: [{ codigo: '1', texto: 'Opción 1' }] }); S.sel = { tipo: 'pregunta', pantalla: p.id, pregunta: id }; pintarEditor(); };
-    $('#borrar').onclick = () => { if (loc.b.pantallas.length > 1) { loc.b.pantallas.splice(loc.b.pantallas.indexOf(p), 1); S.sel = null; pintarEditor(); } };
-    return;
-  }
-  const q = p.preguntas.find((/** @type {any} */ x) => x.id === s.pregunta);
-  if (!q) return;
-  const conOpciones = ['simple', 'multiple', 'grilla'].includes(q.tipo);
-  c.innerHTML = `<div class="card-header-title mb">Pregunta</div><div class="form-row">${inp('id', 'Variable', q.id)}
-      <div class="form-group"><label>Tipo</label><select class="fselect" data-k="tipo">${['simple', 'multiple', 'grilla', 'texto', 'numero', 'fecha', 'hora', 'codigo', 'formula']
-        .map((t) => `<option ${t === q.tipo ? 'selected' : ''}>${t}</option>`).join('')}</select></div></div>
-    ${inpRef('texto', 'Texto', q.texto)}${inpRef('ayuda', 'Ayuda', q.ayuda)}${AYUDA_REF}${chk('obligatoria', 'Obligatoria', q.obligatoria !== false)}
-    ${conOpciones ? `${chk('aleatorizar_opciones', 'Aleatorizar opciones', q.aleatorizar_opciones)}<div class="form-group"><div class="row between"><label>${q.tipo === 'grilla' ? 'Columnas' : 'Opciones'} (código · texto · otro · exclusiva · fija)</label>${accionesRef('opcion')}</div><div id="ops">
-      ${(q.opciones ?? []).map((/** @type {any} */ o) => filaOpcion(o)).join('')}</div><button class="btn btn-outline btn-sm" id="mas-op">+ Opción</button></div>` : ''}
-    ${q.tipo === 'multiple' ? `<div class="form-row">${inp('min_respuestas', 'Mínimo', q.min_respuestas, 'number')}${inp('max_respuestas', 'Máximo', q.max_respuestas, 'number')}</div>` : ''}
-    ${q.tipo === 'grilla' ? `${chk('aleatorizar_filas', 'Aleatorizar filas', q.aleatorizar_filas)}<div class="form-group"><div class="row between"><label>Filas (código: texto, una por línea)</label>${accionesRef('[data-k="filas"]')}</div>
-      <textarea class="finput" data-k="filas">${esc((q.filas ?? []).map((/** @type {any} */ f) => `${f.codigo}: ${f.texto}`).join('\n'))}</textarea></div>` : ''}
-    ${['numero', 'codigo'].includes(q.tipo) ? `<div class="form-row">${inp('minimo', 'Mínimo', q.minimo, 'number')}${inp('maximo', 'Máximo', q.maximo, 'number')}</div>${inp('decimales', 'Decimales', q.decimales ?? 0, 'number')}` : ''}
-    ${q.tipo === 'texto' ? `<div class="form-row">${inp('largo_maximo', 'Largo máximo', q.largo_maximo, 'number')}${inp('patron', 'Patrón (regex)', q.patron)}</div>` : ''}
-    ${q.tipo === 'formula' ? `<div class="form-group"><label>Expresión</label><textarea class="finput json-area" data-k="expresion">${esc(JSON.stringify(q.expresion ?? null))}</textarea></div>` : ''}
-    ${inp('error', 'Mensaje de error propio', q.error)}${condicion('mostrar_si')}
-    <div class="row"><button class="btn btn-dark btn-sm" id="aplicar">Aplicar</button><button class="btn btn-outline btn-sm btn-del" id="borrar">Borrar pregunta</button></div>`;
-  $('#mas-op') && ($('#mas-op').onclick = () => $('#ops').insertAdjacentHTML('beforeend', filaOpcion({ codigo: String((q.opciones?.length ?? 0) + 1), texto: '' })));
-  enlazarReferencias(c);
-  montarCondiciones(c, { mostrar_si: q.mostrar_si });
-  $('[data-k=tipo]', c).onchange = () => { q.tipo = $('[data-k=tipo]', c).value; if (['simple', 'multiple', 'grilla'].includes(q.tipo) && !q.opciones) q.opciones = [{ codigo: '1', texto: 'Opción 1' }]; if (q.tipo === 'grilla' && !q.filas) q.filas = [{ codigo: 'a', texto: 'Fila a' }]; if (q.tipo === 'formula' && !q.expresion) q.expresion = 0; pintarEditor(); };
-  $('#borrar').onclick = () => { p.preguntas.splice(p.preguntas.indexOf(q), 1); S.sel = { tipo: 'pantalla', pantalla: p.id }; pintarEditor(); };
-  $('#aplicar').onclick = () => intentar(() => {
-    /** @param {string} k */ const val = (k) => $(`[data-k="${k}"]`, c)?.value;
-    /** @param {string} k */ const num = (k) => { const v = val(k); if (v === undefined) return; if (v === '' || v === null) delete q[k]; else q[k] = Number(v); };
-    /** @param {string} k */ const bool = (k) => { const e = $(`[data-k="${k}"]`, c); if (e) { if (e.checked) q[k] = true; else delete q[k]; } };
-    leerCondicion(q, 'mostrar_si');
-    q.id = val('id').trim(); q.texto = val('texto');
-    if (val('ayuda')) q.ayuda = val('ayuda'); else delete q.ayuda;
-    if (!$('[data-k=obligatoria]', c).checked) q.obligatoria = false; else delete q.obligatoria;
-    bool('aleatorizar_opciones'); bool('aleatorizar_filas');
-    ['min_respuestas', 'max_respuestas', 'minimo', 'maximo', 'decimales', 'largo_maximo'].forEach(num);
-    if (val('patron') !== undefined) { if (val('patron')) q.patron = val('patron'); else delete q.patron; }
-    if (val('error')) q.error = val('error'); else delete q.error;
-    if (val('expresion') !== undefined) q.expresion = JSON.parse(val('expresion'));
-    if ($('#ops')) q.opciones = $$('.op-fila', c).map((f) => {
-      /** @type {any} */ const o = { codigo: $('[data-o=codigo]', f).value.trim(), texto: $('[data-o=texto]', f).value };
-      for (const k of ['otro', 'exclusiva', 'fija']) if ($(`[data-o=${k}]`, f).checked) o[k] = true;
-      return o;
-    }).filter((/** @type {any} */ o) => o.codigo);
-    if (val('filas') !== undefined) q.filas = val('filas').split('\n').map((/** @type {string} */ l) => l.trim()).filter(Boolean)
-      .map((/** @type {string} */ l) => { const [cod, ...t] = l.split(':'); return { codigo: cod.trim(), texto: t.join(':').trim() || cod.trim() }; });
-    S.sel.pregunta = q.id;
+  if (s.tipo === 'cuestionario') return panelCuestionario(c);
+  if (s.tipo === 'bloque') return panelBloque(c, s.bloque);
+  if (s.tipo === 'pantalla') return panelPantalla(c, s.pantalla);
+  return panelPregunta(c, s.pregunta);
+}
+
+/** Los comentarios del elemento, al pie de su panel (R45.2). @param {string} id */
+function htmlComentarios(id) {
+  const cs = S.comentarios.filter((/** @type {any} */ k) => k.elemento === id);
+  if (!cs.length) return '';
+  return `<div class="coment-lista mt"><div class="small muted">Comentarios</div>${cs.map((/** @type {any} */ k) => `<div class="coment ${k.resuelto ? 'resuelto' : ''}">
+    <div class="small"><b>${esc(k.autor)}</b> · ${esc(fechaHora(k.creado_en))}${k.version ? ` · v${k.version}` : ''}${k.resuelto ? ` · resuelto por ${esc(k.resuelto_por)}` : ''}</div>
+    <div>${esc(k.texto)}</div></div>`).join('')}</div>`;
+}
+
+/** @param {HTMLElement} c */
+function panelCuestionario(c) {
+  const d = S.def;
+  const campos = camposDe('cuestionario', d);
+  c.innerHTML = `<div class="card-header-title mb">Cuestionario</div>${htmlCampos(campos)}
+    <div class="form-group"><label>Ramas A/B (C42)</label><div id="ramas"></div><div class="field-hint">Cada caso cae en una rama según su semilla, en proporción al peso.
+      La rama se usa en «Mostrar solo si» y se exporta como <span class="mono">_RAMA</span>.</div></div>
+    <div class="form-group"><label>Rotar bloques entre sí (C42)</label><textarea class="finput" id="rotar" placeholder="B2, B3&#10;B5, B6, B7"></textarea>
+      <div class="field-hint">Un grupo por línea; los bloques de un grupo se barajan entre las posiciones que ocupan. Los que no están en ningún grupo quedan en su lugar.</div></div>
+    ${AYUDA_REF}<div class="row"><button class="btn btn-dark btn-sm" id="aplicar">Aplicar</button><button class="btn btn-outline btn-sm" id="mas-bloque2">+ Bloque</button></div>`;
+  cargarCampos(c, campos, d);
+  enlazarTexto(c);
+  const ramas = montarRamas($('#ramas', c), d.ramas);
+  const rotarTexto = (/** @type {any} */ g) => (g ?? []).map((/** @type {string[]} */ x) => x.join(', ')).join('\n');
+  /** @type {HTMLTextAreaElement} */ ($('#rotar', c)).value = rotarTexto(d.aleatorizar_bloques);
+  $('#mas-bloque2', c).onclick = () => $('#mas-bloque').click();
+  $('#aplicar', c).onclick = () => intentar(() => {
+    let nuevo = aplicarFormulario(c, campos, d);
+    fijar(nuevo, 'ramas', ramas.valor());
+    const t = /** @type {HTMLTextAreaElement} */ ($('#rotar', c)).value;
+    if (t !== rotarTexto(d.aleatorizar_bloques)) {
+      const grupos = t.split('\n').map((l) => l.split(/[,;\s]+/).map((x) => x.trim()).filter(Boolean)).filter((g) => g.length);
+      for (const g of grupos) for (const b of g) if (!d.bloques.some((/** @type {any} */ x) => x.id === b)) throw new Error(`rotar bloques: no existe el bloque ${b}`);
+      fijar(nuevo, 'aleatorizar_bloques', grupos.length ? grupos : undefined);
+    }
+    const id = idNuevoDe(c);
+    if (!id) throw new Error('Identificador: no puede quedar vacío');
+    if (id !== d.id) nuevo.id = id;
+    cambiar(nuevo);
   });
 }
 
-/** @param {any} o */
-function filaOpcion(o) {
-  return `<div class="op-fila"><input type="text" data-o="codigo" value="${esc(o.codigo)}" /><input type="text" data-o="texto" value="${esc(o.texto)}" />
-    <span class="row" style="gap:.3rem;flex-wrap:nowrap">${['otro', 'exclusiva', 'fija'].map((k) => `<label class="check-inline" title="${k}"><input type="checkbox" data-o="${k}" ${o[k] ? 'checked' : ''}/>${k[0]}</label>`).join('')}</span>
-    <button class="btn btn-outline btn-sm btn-del" onclick="this.parentElement.remove()">×</button></div>`;
+/** @param {HTMLElement} caja @param {any[]|undefined} original */
+function montarRamas(caja, original) {
+  let items = structuredClone(original ?? []);
+  const pintar = () => {
+    caja.innerHTML = `${items.map((x, i) => `<div class="row" data-i="${i}"><input type="text" class="cod" data-r="id" value="${esc(x.id)}" /><span class="small muted">peso</span>
+      <input type="number" min="0" step="any" data-r="peso" value="${esc(x.peso)}" style="width:90px" /><button type="button" class="btn btn-ghost btn-sm btn-del" data-quita="${i}">×</button></div>`).join('')
+      || '<div class="muted small">Sin ramas.</div>'}<button type="button" class="btn btn-outline btn-sm" data-mas>+ Rama</button>`;
+  };
+  caja.oninput = (e) => {
+    const t = /** @type {HTMLInputElement} */ (e.target);
+    const f = t.closest('[data-i]');
+    if (!f || !t.dataset.r) return;
+    const x = items[Number(/** @type {HTMLElement} */ (f).dataset.i)];
+    x[t.dataset.r] = t.dataset.r === 'peso' ? Number(t.value) : t.value.trim();
+  };
+  caja.onclick = (e) => {
+    const b = /** @type {HTMLElement|null} */ (/** @type {HTMLElement} */ (e.target).closest('button'));
+    if (!b) return;
+    if (b.dataset.quita !== undefined) items.splice(Number(b.dataset.quita), 1);
+    else if (b.dataset.mas !== undefined) items.push({ id: String.fromCharCode(65 + items.length), peso: 50 });
+    pintar();
+  };
+  pintar();
+  return {
+    valor: () => {
+      if (JSON.stringify(items) === JSON.stringify(original ?? [])) return original;
+      const ids = new Set();
+      for (const x of items) {
+        if (!x.id) throw new Error('una rama no tiene id');
+        if (ids.has(x.id)) throw new Error(`la rama ${x.id} está repetida`);
+        if (!(x.peso > 0)) throw new Error(`la rama ${x.id} necesita un peso mayor que cero`);
+        ids.add(x.id);
+      }
+      return items.length ? items : undefined;
+    },
+  };
+}
+
+/** @param {HTMLElement} c @param {string} id */
+function panelBloque(c, id) {
+  const b = S.def.bloques.find((/** @type {any} */ x) => x.id === id);
+  const campos = camposDe('bloque', b);
+  const posibles = origenesDeBloque(b);
+  const rep = b.repetir;
+  const modo = !rep ? '' : 'por' in rep ? 'por' : 'veces';
+  c.innerHTML = `<div class="row between mb"><div class="card-header-title">Bloque ${esc(b.id)}</div>${htmlAcciones('bloque')}</div>${htmlCampos(campos)}
+    ${condicion('mostrar_si')}
+    <div class="form-group"><label>Repetir (C38)</label><div class="row"><select class="fselect" id="rep-modo" style="width:auto">
+        <option value="">No se repite</option><option value="por">Por cada respuesta de…</option><option value="veces">Un número de veces</option></select>
+      <span id="rep-por" class="row"><select class="fselect" id="rep-pregunta" style="width:auto">${posibles.map((q) => `<option value="${esc(q.id)}">${esc(q.id)} · ${esc((q.texto ?? '').slice(0, 40))}</option>`).join('')}
+        ${rep?.por && !posibles.some((q) => q.id === rep.por) ? `<option value="${esc(rep.por)}">${esc(rep.por)} (no es un origen válido)</option>` : ''}</select>
+        <span class="small muted">tomar</span><select class="fselect" id="rep-tomar" style="width:auto">${TOMAR.map(([v, t]) => `<option value="${v}">${t}</option>`).join('')}</select></span>
+      <input type="text" id="rep-veces" placeholder='3, o {"var": "P2"}' style="width:200px" /></div>
+      <div class="field-hint">Dentro del bloque, cada pregunta guarda una respuesta por vuelta (<span class="mono">P6[3]</span>) y los textos pueden usar
+        <span class="mono">{iter.texto}</span> y <span class="mono">{iter.codigo}</span>. Un salto dentro del bloque queda en la vuelta.</div></div>
+    <div class="row"><button class="btn btn-dark btn-sm" id="aplicar">Aplicar</button><button class="btn btn-outline btn-sm" id="mas-pantalla">+ Pantalla</button></div>
+    ${htmlComentarios(b.id)}`;
+  cargarCampos(c, campos, b);
+  enlazarAcciones(c, 'bloque', b.id);
+  montarCondiciones(c, { mostrar_si: b.mostrar_si }, b.id);
+  const sel = /** @type {HTMLSelectElement} */ ($('#rep-modo', c));
+  sel.value = modo;
+  /** @type {HTMLSelectElement} */ ($('#rep-pregunta', c)).value = rep?.por ?? posibles[posibles.length - 1]?.id ?? '';
+  /** @type {HTMLSelectElement} */ ($('#rep-tomar', c)).value = rep?.tomar ?? 'elegidas';
+  /** @type {HTMLInputElement} */ ($('#rep-veces', c)).value = mostrarNumeroOExpr(rep?.veces);
+  const ver = () => { $('#rep-por', c).hidden = sel.value !== 'por'; $('#rep-veces', c).hidden = sel.value !== 'veces'; };
+  sel.onchange = ver; ver();
+  $('#mas-pantalla', c).onclick = () => {
+    const d = structuredClone(S.def);
+    const pid = idNuevo('S', idsUsados(d));
+    d.bloques.find((/** @type {any} */ x) => x.id === b.id).pantallas.push({ id: pid, preguntas: [] });
+    cambiar(d, { tipo: 'pantalla', pantalla: pid });
+  };
+  $('#aplicar', c).onclick = () => intentar(() => {
+    const nb = aplicarFormulario(c, campos, b);
+    fijar(nb, 'mostrar_si', condicionDe('mostrar_si', b.mostrar_si));
+    const m = sel.value;
+    /** @type {any} */ let r;
+    if (m === 'por') r = { por: /** @type {HTMLSelectElement} */ ($('#rep-pregunta', c)).value, tomar: /** @type {HTMLSelectElement} */ ($('#rep-tomar', c)).value };
+    else if (m === 'veces') r = { veces: numeroOExpr(/** @type {HTMLInputElement} */ ($('#rep-veces', c)).value, 'Repetir') };
+    if (m === modo && rep) {
+      // Sin cambios en lo que se ve, queda el objeto original (con sus otros atributos).
+      const igual = m === 'por' ? r.por === rep.por && r.tomar === (rep.tomar ?? 'elegidas') : JSON.stringify(r.veces) === JSON.stringify(rep.veces);
+      r = igual ? rep : { ...rep, ...r };
+    }
+    if (m === 'por' && !r.por) throw new Error('Repetir: no hay una pregunta simple o múltiple antes del bloque');
+    fijar(nb, 'repetir', r);
+    const d = structuredClone(S.def);
+    d.bloques[d.bloques.findIndex((/** @type {any} */ x) => x.id === b.id)] = nb;
+    const nuevo = idNuevoDe(c);
+    cambiar(nuevo !== b.id ? renombrar(d, 'bloque', b.id, nuevo) : d, { tipo: 'bloque', bloque: nuevo });
+  });
+}
+
+/** @param {HTMLElement} c @param {string} pid */
+function panelPantalla(c, pid) {
+  const loc = ubicarPantalla(S.def, pid);
+  if (!loc) return;
+  const p = loc.p;
+  const campos = camposDe('pantalla', p);
+  c.innerHTML = `<div class="row between mb"><div class="card-header-title">Pantalla ${esc(p.id)}</div>${htmlAcciones('pantalla')}</div>${htmlCampos(campos)}
+    ${AYUDA_REF}${condicion('mostrar_si')}
+    <div class="form-group"><label>Flujo (reglas en orden; la primera que aplica gana)</label>
+      <div class="field-hint">Un «Saltar a» de una opción de pregunta simple se aplica <b>antes</b> que estas reglas: así lo hace el motor.</div>
+      <div id="reglas"></div><button type="button" class="btn btn-outline btn-sm" id="mas-regla">+ Regla</button></div>
+    <div class="form-group"><label>Validaciones de pantalla</label><div id="validaciones"></div>
+      <button type="button" class="btn btn-outline btn-sm" id="mas-val">+ Validación</button></div>
+    <div class="row"><button class="btn btn-dark btn-sm" id="aplicar">Aplicar</button><button class="btn btn-outline btn-sm" id="mas-preg">+ Pregunta</button></div>
+    ${htmlComentarios(p.id)}`;
+  cargarCampos(c, campos, p);
+  enlazarTexto(c);
+  enlazarAcciones(c, 'pantalla', p.id);
+  montarCondiciones(c, { mostrar_si: p.mostrar_si }, loc.b.id);
+  const reglas = montarReglas($('#reglas', c), $('#mas-regla', c), p.siguiente, loc.b);
+  const vals = montarValidaciones($('#validaciones', c), $('#mas-val', c), p.validaciones, loc.b.id);
+  $('#mas-preg', c).onclick = () => {
+    const d = structuredClone(S.def);
+    const id = idNuevo('P', idsUsados(d));
+    ubicarPantalla(d, p.id)?.p.preguntas.push({ id, tipo: 'simple', texto: '', opciones: [{ codigo: '1', texto: 'Opción 1' }] });
+    cambiar(d, { tipo: 'pregunta', pregunta: id });
+  };
+  $('#aplicar', c).onclick = () => intentar(() => {
+    const np = aplicarFormulario(c, campos, p);
+    fijar(np, 'mostrar_si', condicionDe('mostrar_si', p.mostrar_si));
+    fijar(np, 'siguiente', reglas.valor());
+    fijar(np, 'validaciones', vals.valor());
+    const d = structuredClone(S.def);
+    const l = /** @type {any} */ (ubicarPantalla(d, p.id));
+    l.b.pantallas[l.pi] = np;
+    const nuevo = idNuevoDe(c);
+    cambiar(nuevo !== p.id ? renombrar(d, 'pantalla', p.id, nuevo) : d, { tipo: 'pantalla', pantalla: nuevo });
+  });
+}
+
+/**
+ * Las reglas del flujo, cada una con su armador: «si … ir a / terminar con». Trabaja sobre copias de
+ * las reglas; lo que no se toca queda como estaba (C34).
+ * @param {HTMLElement} caja @param {HTMLElement} mas @param {any[]|undefined} original @param {any} b el bloque
+ */
+function montarReglas(caja, mas, original, b) {
+  /** @type {any[]} */ const items = structuredClone(original ?? []);
+  // C38: dentro de un bloque que se repite, un salto solo va a pantallas del mismo bloque.
+  const pantallas = (b.repetir ? [b] : S.def.bloques).flatMap((/** @type {any} */ x) => x.pantallas.map((/** @type {any} */ y) => y.id));
+  /** @type {Record<number, any>} */ let arms = {};
+  const sincronizar = () => { items.forEach((r, i) => { const e = arms[i]?.borrador(); fijar(r, 'si', e === null ? undefined : e); }); };
+  const pintar = () => {
+    caja.innerHTML = items.map((r, i) => `<div class="regla" data-regla="${i}"><div class="row between"><b class="small">Regla ${i + 1}</b>
+        <span>${i ? `<button type="button" class="btn btn-ghost btn-sm" data-subir="${i}" title="Antes">↑</button>` : ''}<button type="button" class="btn btn-ghost btn-sm" data-quitar="${i}" title="Quitar la regla">×</button></span></div>
+      <div class="small muted">Si se cumple</div><div data-arm-regla="${i}"></div>
+      <div class="row mt"><span class="small muted">entonces</span><select class="fselect" data-destino="${i}" style="width:auto">
+        <option value="ir_a" ${'fin' in r ? '' : 'selected'}>ir a la pantalla</option><option value="fin" ${'fin' in r ? 'selected' : ''}>terminar con la disposición</option></select>
+        ${'fin' in r ? `<input type="number" data-fin="${i}" value="${esc(r.fin)}" style="width:90px" title="Código de disposición de encuesta (por ejemplo, 20 filtrada)" />`
+          : `<select class="fselect" data-ir-a="${i}" style="width:auto">${pantallas.map((x) => `<option ${x === r.ir_a ? 'selected' : ''}>${esc(x)}</option>`).join('')}
+            ${r.ir_a && !pantallas.includes(r.ir_a) ? `<option selected>${esc(r.ir_a)}</option>` : ''}</select>`}</div></div>`).join('')
+      || '<div class="muted small">Sin reglas: después de esta pantalla viene la siguiente.</div>';
+    const ops = operandosEditor(b.id);
+    arms = {};
+    items.forEach((r, i) => { arms[i] = montarArmador($(`[data-arm-regla="${i}"]`, caja), { expr: r.si, operandos: ops, vacio: 'Sin condición: la regla se aplica siempre.' }); });
+  };
+  caja.onclick = (e) => {
+    const x = /** @type {HTMLElement|null} */ (/** @type {HTMLElement} */ (e.target).closest('[data-quitar],[data-subir]'));
+    if (!x) return;
+    sincronizar();
+    if (x.dataset.quitar !== undefined) items.splice(Number(x.dataset.quitar), 1);
+    else { const i = Number(x.dataset.subir); [items[i - 1], items[i]] = [items[i], items[i - 1]]; }
+    pintar();
+  };
+  caja.onchange = (e) => {
+    const t = /** @type {HTMLInputElement} */ (e.target);
+    if (t.dataset.destino !== undefined) {
+      sincronizar();
+      const r = items[Number(t.dataset.destino)];
+      if (t.value === 'fin') { delete r.ir_a; r.fin = 20; } else { delete r.fin; r.ir_a = pantallas[0]; }
+      pintar();
+    } else if (t.dataset.irA !== undefined) items[Number(t.dataset.irA)].ir_a = t.value;
+  };
+  caja.oninput = (e) => {
+    const t = /** @type {HTMLInputElement} */ (e.target);
+    if (t.dataset.fin !== undefined) items[Number(t.dataset.fin)].fin = t.value === '' ? undefined : Number(t.value);
+  };
+  mas.onclick = () => { sincronizar(); items.push({ ir_a: pantallas[0] }); pintar(); };
+  pintar();
+  return {
+    valor: () => {
+      const orig = original ?? [];
+      const out = items.map((r, i) => {
+        const res = arms[i].valor();
+        if (!res.ok) throw new Error(`regla ${i + 1}: ${res.error}`);
+        const y = { ...r };
+        const antes = orig.find((/** @type {any} */ o) => JSON.stringify({ ...o, si: undefined }) === JSON.stringify({ ...r, si: undefined }) && JSON.stringify(normalizar(o.si)) === JSON.stringify(res.expr ?? null));
+        fijar(y, 'si', antes ? antes.si : condicionAplicada(r.si, res.expr ?? undefined, normalizar));
+        if ('fin' in y && !Number.isInteger(y.fin)) throw new Error(`regla ${i + 1}: falta el código de disposición`);
+        return y;
+      });
+      if (JSON.stringify(out) === JSON.stringify(orig)) return original;
+      return out.length ? out : undefined;
+    },
+  };
+}
+
+/**
+ * Las validaciones de la pantalla: «es un error si …», el mensaje y si bloquea o solo avisa (C36).
+ * @param {HTMLElement} caja @param {HTMLElement} mas @param {any[]|undefined} original @param {string} bloque
+ */
+function montarValidaciones(caja, mas, original, bloque) {
+  /** @type {any[]} */ const items = structuredClone(original ?? []);
+  /** @type {Record<number, any>} */ let arms = {};
+  const sincronizar = () => { items.forEach((v, i) => { const e = arms[i]?.borrador(); fijar(v, 'si', e === null ? undefined : e); }); };
+  const pintar = () => {
+    caja.innerHTML = items.map((v, i) => `<div class="regla"><div class="row between"><b class="small">Validación ${i + 1}</b>
+        <span class="row"><select class="fselect" data-tipo="${i}" style="width:auto" title="C36"><option value="bloquea">Bloquea</option><option value="aviso" ${v.tipo === 'aviso' ? 'selected' : ''}>Aviso: se confirma y sigue</option></select>
+        <button type="button" class="btn btn-ghost btn-sm" data-quitar="${i}" title="Quitar la validación">×</button></span></div>
+      <div class="small muted">${v.tipo === 'aviso' ? 'Avisa si se cumple' : 'Es un error si se cumple'}</div><div data-arm-val="${i}"></div>
+      <div class="form-group mt"><label>Mensaje para el encuestador</label><input type="text" data-error="${i}" /></div></div>`).join('')
+      || '<div class="muted small">Sin validaciones de pantalla.</div>';
+    items.forEach((v, i) => { /** @type {HTMLInputElement} */ ($(`[data-error="${i}"]`, caja)).value = v.error ?? ''; });
+    const ops = operandosEditor(bloque);
+    arms = {};
+    items.forEach((v, i) => { arms[i] = montarArmador($(`[data-arm-val="${i}"]`, caja), { expr: v.si, operandos: ops, vacio: 'Armá la combinación de respuestas que no se acepta.' }); });
+  };
+  caja.onclick = (e) => {
+    const x = /** @type {HTMLElement|null} */ (/** @type {HTMLElement} */ (e.target).closest('[data-quitar]'));
+    if (!x) return;
+    sincronizar();
+    items.splice(Number(x.dataset.quitar), 1);
+    pintar();
+  };
+  caja.oninput = (e) => { const t = /** @type {HTMLInputElement} */ (e.target); if (t.dataset.error !== undefined) items[Number(t.dataset.error)].error = t.value; };
+  caja.onchange = (e) => {
+    const t = /** @type {HTMLSelectElement} */ (e.target);
+    if (t.dataset.tipo === undefined) return;
+    sincronizar();
+    const v = items[Number(t.dataset.tipo)];
+    // «bloquea» es el valor por defecto: una validación que no lo decía sigue sin decirlo.
+    if (t.value === 'aviso') v.tipo = 'aviso'; else if (v.tipo === 'aviso') delete v.tipo;
+    pintar();
+  };
+  mas.onclick = () => { sincronizar(); items.push({ error: '' }); pintar(); };
+  pintar();
+  return {
+    valor: () => {
+      const orig = original ?? [];
+      const out = items.map((v, i) => {
+        const res = arms[i].valor();
+        if (!res.ok) throw new Error(`validación ${i + 1}: ${res.error}`);
+        const y = { ...v };
+        const previo = orig[i];
+        fijar(y, 'si', previo && JSON.stringify(normalizar(previo.si)) === JSON.stringify(res.expr ?? null) ? previo.si : (res.expr ?? undefined));
+        if (y.si === undefined) throw new Error(`validación ${i + 1}: falta la condición`);
+        if (!String(y.error ?? '').trim()) throw new Error(`validación ${i + 1}: falta el mensaje`);
+        return y;
+      });
+      if (JSON.stringify(out) === JSON.stringify(orig)) return original;
+      return out.length ? out : undefined;
+    },
+  };
+}
+
+/** @param {HTMLElement} c @param {string} qid */
+function panelPregunta(c, qid) {
+  const loc = ubicarPregunta(S.def, qid);
+  if (!loc) return;
+  const q = loc.q;
+  const bloque = loc.b.id;
+  const t = q.tipo;
+  const campos = camposDe('pregunta', q);
+  const conOrigen = ['simple', 'multiple'].includes(t);
+  const anteriores = preguntasEnOrden(S.def).filter((x, i, todos) => i < todos.findIndex((y) => y.q.id === q.id));
+  const simplesAnteriores = anteriores.filter((x) => x.q.tipo === 'simple').map((x) => x.q);
+  const posibles = (/** @type {string[]} */ tipos) => anteriores.filter((x) => tipos.includes(x.q.tipo) && !x.b.repetir && x.p !== loc.p).map((x) => x.q);
+  const pre = q.precargar;
+  const modoPre = !pre ? '' : 'guia' in pre ? 'guia' : 'pregunta';
+  c.innerHTML = `<div class="row between mb"><div class="card-header-title">Pregunta ${esc(q.id)}</div>${htmlAcciones('pregunta')}</div>${htmlCampos(campos)}${AYUDA_REF}
+    ${CON_OPCIONES.includes(t) ? `<div class="form-group"><label>${t === 'grilla' ? 'Opciones de cada fila' : 'Opciones'}</label>
+      ${conOrigen ? '<div class="small muted">De otra pregunta (C37): las opciones salen de lo que se respondió en ella; las propias van al final.</div><div id="origen-op"></div>' : ''}
+      ${t === 'simple' ? `<div class="row mt"><span class="small muted">En cascada de (C48)</span><select class="fselect" id="cascada" style="width:auto"><option value="">—</option>
+        ${simplesAnteriores.map((x) => `<option value="${esc(x.id)}">${esc(x.id)}</option>`).join('')}${q.cascada_de && !simplesAnteriores.some((x) => x.id === q.cascada_de) ? `<option value="${esc(q.cascada_de)}">${esc(q.cascada_de)} (no es válida)</option>` : ''}</select>
+        <span class="field-hint">Se muestran las opciones cuyo padre es la respuesta a esa pregunta.</span></div>` : ''}
+      <div id="opciones" class="mt"></div></div>` : ''}
+    ${CON_FILAS.includes(t) ? `<div class="form-group"><label>Filas</label>
+      <div class="row"><span class="small muted">Las filas</span><select class="fselect" id="filas-modo" style="width:auto"><option value="">son propias</option><option value="desde">vienen de otra pregunta (C37)</option>
+        ${t === 'tabla' ? '<option value="veces">son un número (C49)</option>' : ''}</select><input type="text" id="filas-veces" placeholder='3, o {"var": "P2"}' style="width:200px" /></div>
+      <div id="origen-filas"></div><div id="filas" class="mt"></div></div>` : ''}
+    ${t === 'tabla' ? '<div class="form-group"><label>Columnas (C49)</label><div id="columnas"></div></div>' : ''}
+    ${t !== 'formula' ? `<div class="form-group"><label>Precargar (C44)</label><div class="row"><select class="fselect" id="pre-modo" style="width:auto"><option value="">Sin precarga</option>
+        <option value="guia">Con una propiedad de la guía</option><option value="pregunta">Con la respuesta a otra pregunta</option></select>
+      <select class="fselect" id="pre-guia" style="width:auto">${S.catalogo.map((/** @type {any} */ x) => `<option value="${esc(x.clave)}">${esc(x.etiqueta)} (${esc(x.clave)})</option>`).join('')}
+        ${pre?.guia && !S.catalogo.some((/** @type {any} */ x) => x.clave === pre.guia) ? `<option value="${esc(pre.guia)}">${esc(pre.guia)} (inactiva)</option>` : ''}</select>
+      <select class="fselect" id="pre-pregunta" style="width:auto">${anteriores.map((x) => `<option value="${esc(x.q.id)}">${esc(x.q.id)}</option>`).join('')}
+        ${pre?.pregunta && !anteriores.some((x) => x.q.id === pre.pregunta) ? `<option value="${esc(pre.pregunta)}">${esc(pre.pregunta)} (no es anterior)</option>` : ''}</select></div>
+      <div class="field-hint">La respuesta aparece cargada y el encuestador la confirma o la cambia.</div></div>` : ''}
+    ${condicion('mostrar_si')}
+    <div class="row"><button class="btn btn-dark btn-sm" id="aplicar">Aplicar</button></div>${htmlComentarios(q.id)}`;
+  cargarCampos(c, campos, q);
+  enlazarTexto(c);
+  enlazarAcciones(c, 'pregunta', q.id);
+  montarCondiciones(c, { mostrar_si: q.mostrar_si }, bloque);
+  // Cambiar el tipo aplica lo que hay en el formulario con el tipo nuevo, para mostrar sus campos.
+  $('[data-k="tipo"]', c).onchange = () => intentar(() => cambiar(leerPregunta2(true), { tipo: 'pregunta', pregunta: q.id }));
+
+  const origenOp = conOrigen ? montarOrigen($('#origen-op', c), q, 'opciones_desde', posibles(['simple', 'multiple'])) : null;
+  const casc = /** @type {HTMLSelectElement|null} */ ($('#cascada', c));
+  if (casc) casc.value = q.cascada_de ?? '';
+  const padresDe = (/** @type {string} */ id) => (id ? new Set(opcionesEstaticas(S.def, id).map((/** @type {any} */ o) => String(o.codigo))) : null);
+  /** @type {{valor: () => any[]}|null} */ let opciones = null;
+  if (CON_OPCIONES.includes(t)) {
+    opciones = montarLista($('#opciones', c), { items: q.opciones ?? [], nombre: 'opción', exclusiva: t === 'multiple', salto: t === 'simple', padres: q.cascada_de ? padresDe(q.cascada_de) : null, bloque });
+    // Elegir la pregunta de la cascada muestra la columna «padre», con lo que ya se cargó.
+    if (casc) casc.onchange = () => {
+      let actuales; try { actuales = /** @type {any} */ (opciones).valor(); } catch { actuales = q.opciones ?? []; }
+      opciones = montarLista($('#opciones', c), { items: actuales, nombre: 'opción', salto: true, padres: casc.value ? padresDe(casc.value) : null, bloque });
+    };
+  }
+
+  /** @type {{valor: () => any}|null} */ let origenFilas = null;
+  /** @type {{valor: () => any[]}|null} */ let filas = null;
+  const filasModo = /** @type {HTMLSelectElement|null} */ ($('#filas-modo', c));
+  if (filasModo) {
+    filasModo.value = q.filas_desde ? 'desde' : q.filas_veces !== undefined ? 'veces' : '';
+    /** @type {HTMLInputElement} */ ($('#filas-veces', c)).value = mostrarNumeroOExpr(q.filas_veces);
+    origenFilas = montarOrigen($('#origen-filas', c), q, 'filas_desde', posibles(['simple', 'multiple']));
+    filas = montarLista($('#filas', c), { items: q.filas ?? [], nombre: 'fila', bloque });
+    const ver = () => {
+      $('#origen-filas', c).hidden = filasModo.value !== 'desde';
+      $('#filas-veces', c).hidden = filasModo.value !== 'veces';
+      $('#filas', c).hidden = filasModo.value === 'veces';
+    };
+    filasModo.onchange = ver; ver();
+  }
+  const columnas = t === 'tabla' ? montarColumnas($('#columnas', c), q.columnas ?? [], bloque) : null;
+
+  const preModo = /** @type {HTMLSelectElement|null} */ ($('#pre-modo', c));
+  if (preModo) {
+    preModo.value = modoPre;
+    if (pre?.guia) /** @type {HTMLSelectElement} */ ($('#pre-guia', c)).value = pre.guia;
+    if (pre?.pregunta) /** @type {HTMLSelectElement} */ ($('#pre-pregunta', c)).value = pre.pregunta;
+    const ver = () => { $('#pre-guia', c).hidden = preModo.value !== 'guia'; $('#pre-pregunta', c).hidden = preModo.value !== 'pregunta'; };
+    preModo.onchange = ver; ver();
+  }
+
+  /** Todo el formulario sobre la pregunta original. @param {boolean} [cambioDeTipo] */
+  function leerPregunta2(cambioDeTipo = false) {
+    const nq = aplicarFormulario(c, campos, q);
+    fijar(nq, 'mostrar_si', condicionDe('mostrar_si', q.mostrar_si));
+    if (opciones) {
+      const v = opciones.valor();
+      if (JSON.stringify(v) !== JSON.stringify(q.opciones ?? [])) fijar(nq, 'opciones', v.length || !conOrigen ? v : (q.opciones ? [] : undefined));
+    }
+    if (origenOp) fijar(nq, 'opciones_desde', origenOp.valor());
+    if (casc && (casc.value || undefined) !== q.cascada_de) fijar(nq, 'cascada_de', casc.value || undefined);
+    if (filasModo && filas && origenFilas) {
+      const m = filasModo.value;
+      const v = filas.valor();
+      if (JSON.stringify(v) !== JSON.stringify(q.filas ?? [])) fijar(nq, 'filas', v);
+      fijar(nq, 'filas_desde', m === 'desde' ? origenFilas.valor() : undefined);
+      if (m === 'desde' && !nq.filas_desde) throw new Error('Filas: elegí la pregunta de la que vienen (+ Origen)');
+      if (m === 'veces') {
+        const n = numeroOExpr(/** @type {HTMLInputElement} */ ($('#filas-veces', c)).value, 'Cantidad de filas');
+        fijar(nq, 'filas_veces', JSON.stringify(n) === JSON.stringify(q.filas_veces) ? q.filas_veces : n);
+      } else fijar(nq, 'filas_veces', undefined);
+    }
+    if (columnas) { const v = columnas.valor(); if (JSON.stringify(v) !== JSON.stringify(q.columnas ?? [])) nq.columnas = v; }
+    if (preModo) {
+      const m = preModo.value;
+      const v = m === 'guia' ? { guia: /** @type {HTMLSelectElement} */ ($('#pre-guia', c)).value } : m === 'pregunta' ? { pregunta: /** @type {HTMLSelectElement} */ ($('#pre-pregunta', c)).value } : undefined;
+      const igual = JSON.stringify(v) === JSON.stringify(pre === undefined ? undefined : 'guia' in pre ? { guia: pre.guia } : { pregunta: pre.pregunta });
+      fijar(nq, 'precargar', igual ? pre : v);
+    }
+    if (cambioDeTipo) completarTipo(nq, /** @type {HTMLSelectElement} */ ($('[data-k="tipo"]', c)).value);
+    const d = reemplazarPregunta(S.def, nq);
+    const nuevo = idNuevoDe(c);
+    return nuevo !== q.id ? renombrar(d, 'pregunta', q.id, nuevo) : d;
+  }
+
+  $('#aplicar', c).onclick = () => intentar(() => {
+    const nuevo = idNuevoDe(c);
+    const d = leerPregunta2();
+    cambiar(d, { tipo: 'pregunta', pregunta: nuevo });
+    if (nuevo !== q.id) avisarRenombre(q.id, nuevo);
+  });
+}
+
+/** Lo que un tipo necesita para que el motor lo acepte, al cambiar de tipo. @param {any} q @param {string} tipo */
+function completarTipo(q, tipo) {
+  q.tipo = tipo;
+  if (CON_OPCIONES.includes(tipo) && !q.opciones && !q.opciones_desde) q.opciones = [{ codigo: '1', texto: 'Opción 1' }];
+  if (CON_FILAS.includes(tipo) && !q.filas && !q.filas_desde && q.filas_veces === undefined) q.filas = [{ codigo: 'a', texto: 'Fila a' }];
+  if (tipo === 'tabla' && !q.columnas) q.columnas = [{ id: 'c1', texto: 'Columna 1', tipo: 'texto' }];
+  if (tipo === 'suma' && q.total === undefined) q.total = 100;
+  if (tipo === 'formula' && q.expresion === undefined) q.expresion = 0;
+  if (tipo !== 'simple') { delete q.cascada_de; delete q.buscar; }
+  if (!['simple', 'multiple'].includes(tipo)) delete q.opciones_desde;
+}
+
+/**
+ * R35.4: si la variable está en una versión publicada, su columna de la exportación cambia de nombre
+ * entre versiones. Las cuotas que la usen las avisa el servidor al guardar.
+ * @param {string} viejo @param {string} nuevo
+ */
+async function avisarRenombre(viejo, nuevo) {
+  const publicadas = S.versiones.filter((/** @type {any} */ v) => v.publicado_en);
+  const con = [];
+  for (const v of publicadas) {
+    if (!S.publicadas.has(v.id)) S.publicadas.set(v.id, (await api('GET', `/api/cuestionarios/${v.id}`)).definicion);
+    if (ubicarPregunta(S.publicadas.get(v.id), viejo)) con.push(v.version);
+  }
+  if (con.length) toast(`${viejo} existe en la versión publicada ${con.join(', ')}: en la exportación, la columna pasa a llamarse ${nuevo} desde esta versión.`, 'err');
 }
 
 const AYUDA_REF = `<div class="field-hint">En los textos, {guia.clave} pone el dato de la guía (en una categórica, la etiqueta),
-  {VARIABLE} el código respondido y {VARIABLE.texto} la etiqueta elegida. Usá los botones para pegarlas: al guardar se verifica cada una.</div>`;
+  {VARIABLE} el código respondido y {VARIABLE.texto} la etiqueta elegida; dentro de un bloque que se repite, {iter.texto} es la vuelta.
+  **negrita**, *cursiva* y __subrayado__ se ven así en el puesto. Usá los botones para pegarlas: al guardar se verifica cada referencia.</div>`;
 
-// ───────────────────────────── referencias (C13) ─────────────────────────────
+// ───────────────────────────── referencias (C13) y formato (C51) ─────────────────────────────
 
-/** Enlaza «+ Propiedad de guía» y «+ Respuesta» de un formulario. @param {HTMLElement} c */
-function enlazarReferencias(c) {
-  S.ultimaOpcion = null;
-  c.addEventListener('focusin', (e) => { const t = /** @type {HTMLElement} */ (e.target); if (t.matches?.('[data-o=texto]')) S.ultimaOpcion = t; });
+/** Enlaza B/I/U, «+ Propiedad de guía» y «+ Respuesta» de un formulario. @param {HTMLElement} c */
+function enlazarTexto(c) {
+  c.addEventListener('focusin', (e) => {
+    const t = /** @type {HTMLElement} */ (e.target);
+    if (t.matches?.('textarea, input[type=text]')) S.foco = t;
+  });
+  /** @param {string} para */
+  const campoDe = (para) => /** @type {HTMLInputElement|HTMLTextAreaElement|null} */ (para === 'foco' ? (S.foco?.isConnected && c.contains(S.foco) ? S.foco : $('[data-f=texto]', c)) : $(para, c));
+  $$('[data-fmt]', c).forEach((b) => {
+    b.onclick = () => {
+      const campo = campoDe(b.dataset.para ?? '');
+      if (!campo) return;
+      const m = b.dataset.fmt ?? '';
+      const [i, f] = [campo.selectionStart ?? campo.value.length, campo.selectionEnd ?? campo.value.length];
+      const sel = campo.value.slice(i, f) || 'texto';
+      campo.value = campo.value.slice(0, i) + m + sel + m + campo.value.slice(f);
+      campo.focus();
+      campo.setSelectionRange(i + m.length, i + m.length + sel.length);
+      campo.dispatchEvent(new Event('input', { bubbles: true }));
+    };
+  });
   $$('[data-ins]', c).forEach((b) => {
     b.onclick = async () => {
-      const para = b.dataset.para || '';
-      /** @type {HTMLInputElement|HTMLTextAreaElement|null} */
-      const campo = para === 'opcion' ? (S.ultimaOpcion && S.ultimaOpcion.isConnected ? S.ultimaOpcion : $('[data-o=texto]', c)) : $(para, c);
+      const campo = campoDe(b.dataset.para ?? '');
       if (!campo) { toast('Agregá una opción primero.', 'err'); return; }
       const ref = b.dataset.ins === 'guia' ? await elegirPropiedad() : await elegirVariable();
       if (!ref) return;
@@ -382,6 +1239,7 @@ function enlazarReferencias(c) {
       campo.value = r.texto;
       campo.focus();
       campo.setSelectionRange(r.cursor, r.cursor);
+      campo.dispatchEvent(new Event('input', { bubbles: true }));
     };
   });
 }
@@ -431,84 +1289,215 @@ function elegirVariable() {
   });
 }
 
-/** La lista de referencias rotas, con dónde está cada una. @param {any[]} refs @param {boolean} bloquea */
-function pintarReferencias(refs, bloquea) {
-  if (!refs?.length) { $('#errores').innerHTML = ''; return; }
-  const n = refs.length;
-  $('#errores').innerHTML = `<div class="alert ${bloquea ? 'alert-error' : 'alert-warn'}"><div><b>${n} referencia${n > 1 ? 's' : ''} rota${n > 1 ? 's' : ''}.</b>
+/** La lista de referencias rotas y los avisos, con dónde está cada uno. @param {any[]} refs @param {boolean} bloquea @param {string[]} [avisos] */
+function pintarReferencias(refs, bloquea, avisos = []) {
+  const n = refs?.length ?? 0;
+  $('#errores').innerHTML = (n ? `<div class="alert ${bloquea ? 'alert-error' : 'alert-warn'}"><div><b>${n} referencia${n > 1 ? 's' : ''} rota${n > 1 ? 's' : ''}.</b>
     ${bloquea ? 'No se publicó.' : 'El borrador se guardó igual; no se va a poder publicar hasta corregirlas.'}
     <table class="tabla-mini mt" id="refs-rotas"><tbody>${refs.map((/** @type {any} */ r) => `<tr><td>${esc(r.ubicacion)}</td><td>${esc(r.campo)}</td>
-      <td class="mono">${esc(r.referencia)}</td><td>${esc(r.error)}</td></tr>`).join('')}</tbody></table></div></div>`;
+      <td class="mono">${esc(r.referencia)}</td><td>${esc(r.error)}</td></tr>`).join('')}</tbody></table></div></div>` : '')
+    + (avisos.length ? `<div class="alert alert-warn" id="avisos-guardado"><div><b>Para revisar (no impide guardar):</b><ul class="mt">${avisos.map((a) => `<li>${esc(a)}</li>`).join('')}</ul></div></div>` : '');
 }
 
-/** @param {() => void} f */
+/**
+ * @param {() => void} f
+ */
 function intentar(f) {
-  try { f(); pintarEditor(); validarLocal(); }
+  try { f(); }
   catch (e) { toast(`No se aplicó: ${/** @type {any} */ (e).message}`, 'err'); }
 }
 
+/** Lo que el editor ve sin el servidor: variables repetidas, saltos a pantallas que no existen y R35.6. */
 function validarLocal() {
   const errores = [];
-  const vars = new Set();
-  const pantallas = new Set();
-  for (const b of S.def.bloques) for (const p of b.pantallas) { pantallas.add(p.id); for (const q of p.preguntas) { if (vars.has(q.id)) errores.push(`Variable repetida: ${q.id}`); vars.add(q.id); } }
-  for (const b of S.def.bloques) for (const p of b.pantallas) {
-    for (const r of p.siguiente ?? []) if (r.ir_a && !pantallas.has(r.ir_a)) errores.push(`${p.id}: salta a ${r.ir_a}, que no existe`);
-    for (const q of p.preguntas) for (const v of variables(q.mostrar_si)) if (!vars.has(v) && !v.includes('.')) errores.push(`${q.id}: la condición usa ${v}, que no existe`);
+  const vistos = new Set();
+  for (const b of S.def.bloques) {
+    if (vistos.has(b.id)) errores.push(`Id repetido: ${b.id}`);
+    vistos.add(b.id);
+    for (const p of b.pantallas) {
+      if (vistos.has(p.id)) errores.push(`Id repetido: ${p.id}`);
+      vistos.add(p.id);
+      for (const q of p.preguntas) { if (vistos.has(q.id)) errores.push(`Id repetido: ${q.id}`); vistos.add(q.id); }
+    }
   }
-  $('#errores').innerHTML = errores.length ? `<div class="alert alert-warn">${errores.map(esc).join('<br>')}</div>` : '';
+  try { new Motor(S.def, {}, 1); } catch (e) { errores.push(/** @type {any} */ (e).message); }
+  const adelante = referenciasAdelante(S.def);
+  $('#errores').innerHTML = (errores.length ? `<div class="alert alert-error">${errores.map(esc).join('<br>')}</div>` : '')
+    + (adelante.length ? `<div class="alert alert-warn" id="adelante"><div><b>Condiciones que usan una respuesta que se pregunta después</b> (R35.6; no impide guardar):<br>${adelante.map(esc).join('<br>')}</div></div>` : '');
 }
 
 // ───────────────────────────── vista previa ─────────────────────────────
 
-function pintarPrevia() {
-  const caja = $('#previa');
-  let m;
+function reiniciarPrevia() {
+  const semilla = S.previa.semilla;
+  S.previa = { r: {}, pantalla: null, pila: [], fin: null, semilla, avisos: new Set() };
+}
+
+function motorPrevia() {
   // Sin un caso real, cada {guia.clave} se muestra con la etiqueta de la propiedad entre corchetes.
   /** @type {Record<string, string>} */ const ejemplo = {};
   for (const x of S.catalogo) ejemplo[x.clave] = `[${x.etiqueta}]`;
-  try { m = new Motor(S.def, {}, 1, ejemplo); }
+  return new Motor(S.def, {}, S.previa.semilla, ejemplo);
+}
+
+/** C42: la primera semilla que cae en la rama pedida. @param {string} rama */
+function semillaDeRama(rama) {
+  for (let s = 1; s < 10000; s++) if (new Motor(S.def, {}, s).rama === rama) return s;
+  return 1;
+}
+
+function pintarPrevia() {
+  const caja = $('#previa');
+  if (!caja) return;
+  let m;
+  try { m = motorPrevia(); }
   catch (e) { caja.innerHTML = `<div class="alert alert-error">${esc(/** @type {any} */ (e).message)}</div>`; return; }
   const pr = S.previa;
-  if (!pr.pantalla) { const r = m.primera(pr.respuestas); pr.pantalla = r.pantalla; pr.fin = r.fin; }
-  if (!pr.pantalla) { caja.innerHTML = `<div class="alert alert-success">Fin con disposición ${pr.fin}.</div>`; return; }
-  const p = m.pantallas[pr.pantalla];
-  caja.innerHTML = `<div class="small muted mb">${esc(pr.pantalla)}</div>${p.texto ? `<div class="speech">${esc(m.texto(p.texto, pr.respuestas))}</div>` : ''}
-    ${m.preguntas(pr.pantalla, pr.respuestas).filter((/** @type {any} */ q) => q.tipo !== 'formula').map((/** @type {any} */ q) => `<div class="pregunta"><div class="q-id">${esc(q.id)}</div>
-      <div class="q-texto">${esc(m.texto(q.texto, pr.respuestas))}</div>
-      ${['simple', 'multiple'].includes(q.tipo) ? `<div class="opciones">${m.opciones(q, pr.respuestas).map((/** @type {any} */ o) => `<label class="opcion"><input type="${q.tipo === 'simple' ? 'radio' : 'checkbox'}" name="pv-${esc(q.id)}" value="${esc(o.codigo)}" />${esc(o.texto)}</label>`).join('')}</div>`
-        : q.tipo === 'grilla' ? m.filas(q, pr.respuestas).map((/** @type {any} */ f) => `<div class="small mt"><b>${esc(f.texto)}</b> <select class="fselect" name="pv-${esc(q.id)}.${esc(f.codigo)}"><option value=""></option>${m.opciones(q, pr.respuestas).map((/** @type {any} */ o) => `<option value="${esc(o.codigo)}">${esc(o.texto)}</option>`).join('')}</select></div>`).join('')
-        : `<input type="text" name="pv-${esc(q.id)}" />`}<div class="q-error" data-pv-err="${esc(q.id)}"></div></div>`).join('')}
-    <div id="pv-err"></div><button class="btn btn-orange btn-sm mt" id="pv-sig">Siguiente</button>`;
-  $('#pv-sig').onclick = () => {
-    for (const q of m.preguntas(pr.pantalla, pr.respuestas)) {
-      if (q.tipo === 'simple') pr.respuestas[q.id] = $(`[name="pv-${CSS.escape(q.id)}"]:checked`, caja)?.value ?? null;
-      else if (q.tipo === 'multiple') pr.respuestas[q.id] = $$(`[name="pv-${CSS.escape(q.id)}"]:checked`, caja).map((x) => x.value);
-      else if (q.tipo === 'grilla') for (const f of m.filas(q, pr.respuestas)) pr.respuestas[`${q.id}.${f.codigo}`] = $(`[name="pv-${CSS.escape(q.id + '.' + f.codigo)}"]`, caja).value || null;
-      else if (q.tipo !== 'formula') pr.respuestas[q.id] = $(`[name="pv-${CSS.escape(q.id)}"]`, caja).value || null;
-    }
-    pr.respuestas = m.calcularFormulas(pr.pantalla, pr.respuestas);
-    const err = m.validarPantalla(pr.pantalla, pr.respuestas);
+  const ramas = S.def.ramas?.length ? `<div class="row mb small"><span class="muted">Rama</span><select class="fselect" id="pv-rama" style="width:auto">${S.def.ramas.map((/** @type {any} */ x) =>
+    `<option ${x.id === m.rama ? 'selected' : ''}>${esc(x.id)}</option>`).join('')}</select><span class="muted">semilla ${pr.semilla}</span></div>` : '';
+  try {
+    if (!pr.pantalla && pr.fin == null) { const r = m.primera(pr.r); pr.pantalla = r.pantalla ?? null; pr.fin = r.fin ?? null; }
+    if (pr.pantalla && !m.pantalla(pr.pantalla)) { reiniciarPrevia(); const r = m.primera(pr.r); pr.pantalla = r.pantalla ?? null; pr.fin = r.fin ?? null; }
+  } catch (e) { caja.innerHTML = `${ramas}<div class="alert alert-error">${esc(/** @type {any} */ (e).message)}</div>`; return; }
+  if (!pr.pantalla) {
+    caja.innerHTML = `${ramas}<div class="alert alert-success">Fin con disposición ${esc(pr.fin)}.</div>${pr.pila.length ? '<button class="btn btn-outline btn-sm" id="pv-atras">Atrás</button>' : ''}`;
+    enlazarPrevia(caja, m);
+    return;
+  }
+  const pid = pr.pantalla;
+  const it = m.iteracion(pid, pr.r);
+  pr.r = precargar(m, m.preguntas(pid, pr.r), pr.r);
+  const p = m.pantalla(pid);
+  const vuelta = rotuloVuelta(it);
+  caja.innerHTML = `${ramas}<div class="small muted mb">${esc(pid)}</div>${vuelta ? `<div class="vuelta">${esc(vuelta)}</div>` : ''}
+    ${p.texto ? `<div class="speech">${rico(m, p.texto, pr.r, it)}</div>` : ''}${p.ayuda ? `<div class="ayuda">${rico(m, p.ayuda, pr.r, it)}</div>` : ''}
+    <div id="pv-preguntas">${m.preguntas(pid, pr.r).map((/** @type {any} */ q) => htmlPregunta(m, q, pr.r)).join('')}</div>
+    <div id="pv-err"></div><div class="row between mt"><button class="btn btn-outline btn-sm" id="pv-atras" ${pr.pila.length ? '' : 'disabled'}>Atrás</button>
+    <button class="btn btn-orange btn-sm" id="pv-sig">Siguiente</button></div>`;
+  enlazarPrevia(caja, m);
+}
+
+/** @param {HTMLElement} caja @param {any} m */
+function enlazarPrevia(caja, m) {
+  const pr = S.previa;
+  const rama = /** @type {HTMLSelectElement|null} */ ($('#pv-rama', caja));
+  if (rama) rama.onchange = () => { pr.semilla = semillaDeRama(rama.value); reiniciarPrevia(); pintarPrevia(); };
+  const atras = $('#pv-atras', caja);
+  if (atras) atras.onclick = () => { const x = pr.pila.pop(); if (x) { pr.pantalla = x; pr.fin = null; pr.avisos = new Set(); pintarPrevia(); } };
+  const sig = $('#pv-sig', caja);
+  if (!sig) return;
+  const zona = $('#pv-preguntas', caja);
+  /** @type {import('./preguntas.js').Lector} */
+  const lector = {
+    marcado: (n) => /** @type {HTMLInputElement|null} */ ($(`input[name="${CSS.escape(n)}"]:checked`, zona))?.value ?? null,
+    marcados: (n) => $$(`input[name="${CSS.escape(n)}"]:checked`, zona).map((x) => /** @type {HTMLInputElement} */ (x).value),
+    valor: (n) => /** @type {HTMLInputElement|null} */ ($(`[name="${CSS.escape(n)}"]`, zona))?.value ?? null,
+  };
+  const leerTodo = () => {
+    for (const q of m.preguntas(pr.pantalla, pr.r)) Object.assign(pr.r, leerPregunta(m, q, pr.r, lector));
+    pr.r = m.calcularFormulas(pr.pantalla, pr.r);
+  };
+  const repintar = () => { zona.innerHTML = m.preguntas(pr.pantalla, pr.r).map((/** @type {any} */ q) => htmlPregunta(m, q, pr.r)).join(''); enlazarBuscadores(); };
+  const enlazarBuscadores = () => {
+    $$('input[data-buscar]', zona).forEach((b) => {
+      const qid = b.dataset.buscar ?? '';
+      const q = m.preguntas(pr.pantalla, pr.r).find((/** @type {any} */ x) => x.id === qid);
+      b.oninput = () => { $(`[data-resultados="${CSS.escape(qid)}"]`, zona).innerHTML = htmlResultados(m.opciones(q, pr.r), /** @type {HTMLInputElement} */ (b).value, qid); };
+    });
+  };
+  enlazarBuscadores();
+  zona.onclick = (e) => {
+    const b = /** @type {HTMLElement|null} */ (/** @type {HTMLElement} */ (e.target).closest('[data-elegir]'));
+    if (!b) return;
+    const oculto = /** @type {HTMLInputElement} */ ($(`input[type=hidden][name="${CSS.escape(b.dataset.elegir ?? '')}"]`, zona));
+    oculto.value = b.dataset.codigo ?? '';
+    leerTodo(); repintar();
+  };
+  zona.oninput = (e) => {
+    const t = /** @type {HTMLInputElement} */ (e.target);
+    const q = m.preguntas(pr.pantalla, pr.r).find((/** @type {any} */ x) => x.tipo === 'suma' && t.name?.startsWith(x.id + '.'));
+    if (!q) return;
+    leerTodo();
+    const total = $(`[data-total="${CSS.escape(q.id)}"]`, zona);
+    if (total) total.textContent = String(totalSuma(m, q, pr.r));
+  };
+  zona.onchange = (e) => {
+    const t = /** @type {HTMLInputElement} */ (e.target);
+    if (t.dataset?.buscar) return;
+    const firma = () => m.preguntas(pr.pantalla, pr.r).map((/** @type {any} */ q) => `${q.id}:${m.opciones(q, pr.r).length}`).join();
+    const antes = firma();
+    leerTodo();
+    const it = m.iteracion(pr.pantalla, pr.r);
+    const cascadas = m.pantalla(pr.pantalla).preguntas.filter((/** @type {any} */ q) => q.cascada_de).map((/** @type {any} */ q) => m.instancia(q, it));
+    if (antes !== firma() || limpiarCascadas(m, cascadas, pr.r).length) repintar();
+  };
+  sig.onclick = () => {
+    leerTodo();
+    $$('[data-err]', zona).forEach((x) => { x.textContent = ''; });
+    $('#pv-err', caja).innerHTML = '';
+    const err = m.validarPantalla(pr.pantalla, pr.r);
     if (Object.keys(err).length) {
-      for (const [k, v] of Object.entries(err)) { const e = k === '*' ? $('#pv-err', caja) : $(`[data-pv-err="${CSS.escape(k)}"]`, caja); if (e) e.textContent = v; }
+      for (const [k, v] of Object.entries(err)) {
+        if (k === '*') $('#pv-err', caja).innerHTML = `<div class="alert alert-error mt">${esc(v)}</div>`;
+        else { const x = $(`[data-err="${CSS.escape(k)}"]`, zona); if (x) x.textContent = String(v); }
+      }
       return;
     }
-    const r = m.siguiente(pr.pantalla, pr.respuestas);
-    pr.pantalla = r.pantalla ?? null; pr.fin = r.fin;
+    // C36: un aviso se muestra con «Confirmar y seguir»; en la vista previa no deja ningún hecho.
+    const aviso = m.avisos(pr.pantalla, pr.r).find((/** @type {any} */ a) => !pr.avisos.has(a.indice));
+    if (aviso) {
+      $('#pv-err', caja).innerHTML = `<div class="alert alert-warn mt">${esc(aviso.error)} <button class="btn btn-outline btn-sm" id="pv-confirmar">Confirmar y seguir</button></div>`;
+      $('#pv-confirmar', caja).onclick = () => { pr.avisos.add(aviso.indice); sig.click(); };
+      return;
+    }
+    const r = m.siguiente(pr.pantalla, pr.r);
+    pr.pila.push(pr.pantalla);
+    pr.pantalla = r.pantalla ?? null; pr.fin = r.fin ?? null; pr.avisos = new Set();
     pintarPrevia();
   };
 }
 
-// ───────────────────────────── guardar y publicar ─────────────────────────────
+// ───────────────────────────── guardar y publicar (C46) ─────────────────────────────
 
+/** @returns {Promise<any|null>} */
 async function guardar() {
   try {
-    const r = await api('PUT', `/api/estudios/${S.estudio}/cuestionario`, S.def);
-    $('#version').textContent = `v${r.version} · borrador guardado`;
-    pintarReferencias(r.referencias, false);
-    toast(r.referencias?.length ? 'Borrador guardado, con referencias rotas.' : 'Borrador guardado.', r.referencias?.length ? 'err' : 'ok');
+    const r = await api('PUT', `/api/estudios/${S.estudio}/cuestionario?revision=${S.revision}`, S.def);
+    S.cuestionarioId = r.id;
+    S.revision = r.revision;
+    S.versionVista = r;
+    S.sucio = false;
+    if (!S.versiones.some((/** @type {any} */ v) => v.id === r.id)) S.versiones.unshift({ id: r.id, version: r.version, publicado_en: null, nombre: S.def.nombre });
+    pintarVersion();
+    const avisos = [...(r.avisos ?? []), ...referenciasAdelante(S.def)];
+    pintarReferencias(r.referencias, false, avisos);
+    toast(r.referencias?.length ? 'Borrador guardado, con referencias rotas.' : avisos.length ? 'Borrador guardado, con avisos.' : 'Borrador guardado.', r.referencias?.length ? 'err' : 'ok');
     return r;
-  } catch (e) { $('#errores').innerHTML = `<div class="alert alert-error">${esc(/** @type {any} */ (e).message)}</div>`; return null; }
+  } catch (e) {
+    const x = /** @type {any} */ (e);
+    if (x.estado === 409 && x.detalle?.conflicto) { await conflicto(x.message, x.detalle.conflicto); return null; }
+    $('#errores').innerHTML = `<div class="alert alert-error">${esc(x.message)}</div>`;
+    return null;
+  }
+}
+
+/**
+ * R46.2: otra persona guardó el borrador en el medio. El trabajo propio sigue en pantalla; se puede
+ * ver la diferencia, recargar (y perderlo) o bajarlo como JSON.
+ * @param {string} mensaje @param {{revision: number, guardado_por: string, guardado_en: string, cuestionario_id: number}} c
+ */
+async function conflicto(mensaje, c) {
+  const que = await modal({ titulo: 'Alguien guardó este borrador mientras lo editabas', ancho: 620,
+    cuerpo: `<div class="alert alert-warn">${esc(mensaje)}</div><p>No se guardó nada: tu trabajo sigue en pantalla. Elegí cómo seguir.</p>`,
+    pie: `<button class="btn btn-outline" data-x="ver">Ver la diferencia</button><button class="btn btn-outline" data-x="json">Descargar mi JSON</button>
+      <button class="btn btn-orange" data-x="recargar">Recargar y perder lo mío</button>` },
+  (caja, cerrar) => { $$('[data-x]', caja).forEach((b) => { b.onclick = () => cerrar(b.dataset.x); }); });
+  if (que === 'json') H.bajarJson(S.def, '-mio');
+  else if (que === 'recargar') { S.sucio = false; await cargar(S.estudio); }
+  else if (que === 'ver') {
+    const otro = await api('GET', `/api/cuestionarios/${c.cuestionario_id}`);
+    await H.mostrarComparacion(contexto(), otro.definicion, S.def, `Lo de ${c.guardado_por} (revisión ${c.revision})`, 'lo tuyo');
+  }
 }
 
 async function publicar() {
@@ -517,7 +1506,7 @@ async function publicar() {
   if (!ok) return;
   const r = await guardar();
   if (!r) return;
-  try { await api('POST', `/api/cuestionarios/${r.id}/publicar`); toast(`Versión ${r.version} publicada.`, 'ok'); await cargar(S.estudio); }
+  try { await api('POST', `/api/cuestionarios/${r.id}/publicar`); toast(`Versión ${r.version} publicada.`, 'ok'); S.sucio = false; await cargar(S.estudio); }
   catch (e) {
     const refs = /** @type {any} */ (e).detalle?.referencias;
     if (refs) pintarReferencias(refs, true);
@@ -526,10 +1515,12 @@ async function publicar() {
 }
 
 async function verJson() {
-  await modal({ titulo: 'JSON del cuestionario', ancho: 760, cuerpo: `<textarea class="finput json-area" id="j" style="min-height:420px !important">${esc(JSON.stringify(S.def, null, 2))}</textarea>`,
+  await modal({ titulo: 'JSON del cuestionario', ancho: 760, cuerpo: '<textarea class="finput json-area" id="j" style="min-height:420px !important"></textarea>',
     pie: '<button class="btn btn-dark" data-ok>Aplicar cambios</button>' }, (caja, cerrar) => {
-    $('[data-ok]', caja).onclick = () => { try { S.def = JSON.parse($('#j', caja).value); cerrar(true); pintarEditor(); } catch { toast('JSON inválido.', 'err'); } };
+    const area = /** @type {HTMLTextAreaElement} */ ($('#j', caja));
+    area.value = JSON.stringify(S.def, null, 2);
+    $('[data-ok]', caja).onclick = () => { try { const d = JSON.parse(area.value); cerrar(true); cambiar(d); } catch { toast('JSON inválido.', 'err'); } };
   });
 }
 
-void descargar;
+void TIPOS_COLUMNA;

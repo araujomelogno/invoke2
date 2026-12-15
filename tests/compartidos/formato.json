@@ -1,0 +1,60 @@
+{
+ "nota": "C51: generado con invoke/dominio/formato.py; tests/js/compartidos.test.mjs exige lo mismo de web/js/formato.js",
+ "casos": [
+  {
+   "texto": "Texto **en negrita** y *cursiva* y __subrayado__",
+   "html": "Texto <b>en negrita</b> y <i>cursiva</i> y <u>subrayado</u>",
+   "plano": "Texto en negrita y cursiva y subrayado"
+  },
+  {
+   "texto": "NO LEER: **<script>alert(1)</script>**",
+   "html": "NO LEER: <b>&lt;script&gt;alert(1)&lt;/script&gt;</b>",
+   "plano": "NO LEER: <script>alert(1)</script>"
+  },
+  {
+   "texto": "línea 1\nlínea 2",
+   "html": "línea 1<br>línea 2",
+   "plano": "línea 1\nlínea 2"
+  },
+  {
+   "texto": "a * b * c",
+   "html": "a * b * c",
+   "plano": "a * b * c"
+  },
+  {
+   "texto": "**sin cerrar",
+   "html": "**sin cerrar",
+   "plano": "**sin cerrar"
+  },
+  {
+   "texto": "Precio: 5 * 3 = 15 & \"comillas\" 'simples'",
+   "html": "Precio: 5 * 3 = 15 &amp; &quot;comillas&quot; &#39;simples&#39;",
+   "plano": "Precio: 5 * 3 = 15 & \"comillas\" 'simples'"
+  },
+  {
+   "texto": "__**ambas**__",
+   "html": "<u><b>ambas</b></u>",
+   "plano": "ambas"
+  },
+  {
+   "texto": "*uno* y *dos*",
+   "html": "<i>uno</i> y <i>dos</i>",
+   "plano": "uno y dos"
+  },
+  {
+   "texto": "**NO LEER** la opción *Ns/Nc*",
+   "html": "<b>NO LEER</b> la opción <i>Ns/Nc</i>",
+   "plano": "NO LEER la opción Ns/Nc"
+  },
+  {
+   "texto": "\r\nwin",
+   "html": "<br>win",
+   "plano": "\nwin"
+  },
+  {
+   "texto": "nombre_de_variable y __ espacios __",
+   "html": "nombre_de_variable y __ espacios __",
+   "plano": "nombre_de_variable y __ espacios __"
+  }
+ ]
+}

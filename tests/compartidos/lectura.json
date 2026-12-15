@@ -1,0 +1,520 @@
+{
+ "catalogo": [
+  {
+   "clave": "segmento",
+   "etiqueta": "Segmento",
+   "tipo": "categorica",
+   "activa": true,
+   "categorias": [
+    {
+     "clave": "privado",
+     "etiqueta": "Privado"
+    },
+    {
+     "clave": "publico",
+     "etiqueta": "Público"
+    },
+    {
+     "clave": "viejo",
+     "etiqueta": "Ya no se usa",
+     "activa": false
+    }
+   ]
+  },
+  {
+   "clave": "edad",
+   "etiqueta": "Edad del titular",
+   "tipo": "numerica",
+   "activa": true,
+   "categorias": []
+  },
+  {
+   "clave": "baja",
+   "etiqueta": "Dada de baja",
+   "tipo": "texto",
+   "activa": false,
+   "categorias": []
+  }
+ ],
+ "casos": [
+  {
+   "definicion": "satisfaccion",
+   "expr": {
+    "op": "==",
+    "args": [
+     {
+      "var": "F1"
+     },
+     "1"
+    ]
+   },
+   "esperado": "F1 es Sí"
+  },
+  {
+   "definicion": "satisfaccion",
+   "expr": {
+    "op": "==",
+    "args": [
+     {
+      "var": "F1"
+     },
+     "2"
+    ]
+   },
+   "esperado": "F1 es No"
+  },
+  {
+   "definicion": "satisfaccion",
+   "expr": {
+    "op": ">",
+    "args": [
+     {
+      "var": "N_CANALES"
+     },
+     1
+    ]
+   },
+   "esperado": "N_CANALES > 1"
+  },
+  {
+   "definicion": "satisfaccion",
+   "expr": {
+    "op": "and",
+    "args": [
+     {
+      "op": "<",
+      "args": [
+       {
+        "var": "EDAD"
+       },
+       25
+      ]
+     },
+     {
+      "op": "contiene",
+      "args": [
+       {
+        "var": "CANALES"
+       },
+       "1"
+      ]
+     },
+     {
+      "op": "vacio",
+      "args": [
+       {
+        "var": "COMENT"
+       }
+      ]
+     }
+    ]
+   },
+   "esperado": "EDAD < 25 y CANALES contiene Sucursal de {guia.empresa} y COMENT está vacía"
+  },
+  {
+   "definicion": "avanzado",
+   "expr": {
+    "op": ">",
+    "args": [
+     {
+      "var": "EDAD"
+     },
+     90
+    ]
+   },
+   "esperado": "EDAD > 90"
+  },
+  {
+   "definicion": "avanzado",
+   "expr": {
+    "op": "<",
+    "args": [
+     {
+      "var": "EDAD"
+     },
+     18
+    ]
+   },
+   "esperado": "EDAD < 18"
+  },
+  {
+   "definicion": "avanzado",
+   "expr": {
+    "rama": "B"
+   },
+   "esperado": "la rama es B"
+  },
+  {
+   "definicion": "avanzado",
+   "expr": {
+    "op": ">=",
+    "args": [
+     {
+      "var": "P6"
+     },
+     3
+    ]
+   },
+   "esperado": "P6 — en la vuelta en curso ≥ Algo"
+  },
+  {
+   "definicion": "avanzado",
+   "expr": {
+    "op": "==",
+    "args": [
+     {
+      "iter": "codigo"
+     },
+     "1"
+    ]
+   },
+   "esperado": "Vuelta en curso (solo dentro de un bloque que se repite) es 1"
+  },
+  {
+   "definicion": "avanzado",
+   "expr": {
+    "op": ">=",
+    "args": [
+     {
+      "var": "EDAD"
+     },
+     18
+    ]
+   },
+   "esperado": "EDAD ≥ 18"
+  },
+  {
+   "definicion": "avanzado",
+   "expr": {
+    "op": "==",
+    "args": [
+     {
+      "var": "RK"
+     },
+     null
+    ]
+   },
+   "esperado": "{\"op\":\"==\",\"args\":[{\"var\":\"RK\"},null]}"
+  },
+  {
+   "definicion": "avanzado",
+   "expr": {
+    "op": "or",
+    "args": [
+     {
+      "op": "contiene",
+      "args": [
+       {
+        "var": "P4"
+       },
+       "1"
+      ]
+     },
+     {
+      "op": "contiene",
+      "args": [
+       {
+        "var": "P4"
+       },
+       "3"
+      ]
+     }
+    ]
+   },
+   "esperado": "P4 contiene alguna de Marca A, Marca C"
+  },
+  {
+   "definicion": "avanzado",
+   "expr": {
+    "op": "not",
+    "args": [
+     {
+      "op": "contiene",
+      "args": [
+       {
+        "var": "P4"
+       },
+       "2"
+      ]
+     }
+    ]
+   },
+   "esperado": "P4 no contiene Marca B"
+  },
+  {
+   "definicion": "avanzado",
+   "expr": {
+    "op": "not",
+    "args": [
+     {
+      "op": "in",
+      "args": [
+       {
+        "var": "CIUDAD"
+       },
+       "1",
+       "2"
+      ]
+     }
+    ]
+   },
+   "esperado": "CIUDAD no es ninguna de 1, 2"
+  },
+  {
+   "definicion": "avanzado",
+   "expr": {
+    "op": "entre",
+    "args": [
+     {
+      "var": "EDAD"
+     },
+     18,
+     65
+    ]
+   },
+   "esperado": "EDAD entre 18 y 65"
+  },
+  {
+   "definicion": "avanzado",
+   "expr": {
+    "op": ">=",
+    "args": [
+     {
+      "op": "cantidad",
+      "args": [
+       {
+        "var": "P4"
+       }
+      ]
+     },
+     2
+    ]
+   },
+   "esperado": "cantidad elegida en P4 ≥ 2"
+  },
+  {
+   "definicion": "avanzado",
+   "expr": {
+    "op": "en_posicion",
+    "args": [
+     {
+      "var": "RK"
+     },
+     "1",
+     1
+    ]
+   },
+   "esperado": "RK tiene Web en la posición 1"
+  },
+  {
+   "definicion": "avanzado",
+   "expr": {
+    "op": "entre_primeras",
+    "args": [
+     {
+      "var": "RK"
+     },
+     "2",
+     2
+    ]
+   },
+   "esperado": "RK tiene App entre las primeras 2"
+  },
+  {
+   "definicion": "avanzado",
+   "expr": {
+    "rama": "A"
+   },
+   "esperado": "la rama es A"
+  },
+  {
+   "definicion": "avanzado",
+   "expr": {
+    "op": "==",
+    "args": [
+     {
+      "guia": "segmento"
+     },
+     "publico"
+    ]
+   },
+   "esperado": "Segmento es Público"
+  },
+  {
+   "definicion": "avanzado",
+   "expr": {
+    "op": "<",
+    "args": [
+     {
+      "guia": "edad"
+     },
+     30
+    ]
+   },
+   "esperado": "Edad del titular < 30"
+  },
+  {
+   "definicion": "avanzado",
+   "expr": {
+    "op": "==",
+    "args": [
+     {
+      "guia": "baja"
+     },
+     "si"
+    ]
+   },
+   "esperado": "baja es si"
+  },
+  {
+   "definicion": "avanzado",
+   "expr": {
+    "op": "vacio",
+    "args": [
+     {
+      "guia": "estrato"
+     }
+    ]
+   },
+   "esperado": "Estrato está vacía"
+  },
+  {
+   "definicion": "avanzado",
+   "expr": {
+    "op": "==",
+    "args": [
+     {
+      "iter": "codigo"
+     },
+     "2"
+    ]
+   },
+   "esperado": "Vuelta en curso (solo dentro de un bloque que se repite) es 2"
+  },
+  {
+   "definicion": "avanzado",
+   "expr": {
+    "op": "and",
+    "args": [
+     {
+      "op": "!=",
+      "args": [
+       {
+        "var": "P5"
+       },
+       "1"
+      ]
+     },
+     {
+      "op": "not",
+      "args": [
+       {
+        "op": "or",
+        "args": [
+         {
+          "op": ">",
+          "args": [
+           {
+            "var": "EDAD"
+           },
+           90
+          ]
+         },
+         {
+          "op": "vacio",
+          "args": [
+           {
+            "var": "NPERS"
+           }
+          ]
+         }
+        ]
+       }
+      ]
+     }
+    ]
+   },
+   "esperado": "P5 no es Marca A y no (EDAD > 90 o NPERS está vacía)"
+  },
+  {
+   "definicion": "avanzado",
+   "expr": {
+    "op": "==",
+    "args": [
+     {
+      "var": "NO_EXISTE"
+     },
+     "1"
+    ]
+   },
+   "esperado": "NO_EXISTE es 1"
+  },
+  {
+   "definicion": "avanzado",
+   "expr": {
+    "op": "+",
+    "args": [
+     {
+      "var": "EDAD"
+     },
+     1
+    ]
+   },
+   "esperado": "{\"op\":\"+\",\"args\":[{\"var\":\"EDAD\"},1]}"
+  },
+  {
+   "definicion": "avanzado",
+   "expr": {
+    "op": "==",
+    "args": [
+     {
+      "var": "EDAD"
+     },
+     {
+      "var": "NPERS"
+     }
+    ]
+   },
+   "esperado": "{\"op\":\"==\",\"args\":[{\"var\":\"EDAD\"},{\"var\":\"NPERS\"}]}"
+  },
+  {
+   "definicion": "avanzado",
+   "expr": {
+    "op": "==",
+    "args": [
+     {
+      "var": "EDAD"
+     },
+     null
+    ]
+   },
+   "esperado": "{\"op\":\"==\",\"args\":[{\"var\":\"EDAD\"},null]}"
+  },
+  {
+   "definicion": "avanzado",
+   "expr": {
+    "op": "==",
+    "args": [
+     {
+      "var": "P5"
+     },
+     ""
+    ]
+   },
+   "esperado": "P5 es …"
+  },
+  {
+   "definicion": "avanzado",
+   "expr": {
+    "op": "==",
+    "args": [
+     {
+      "var": "EDAD"
+     },
+     1.5
+    ]
+   },
+   "esperado": "EDAD = 1.5"
+  }
+ ]
+}

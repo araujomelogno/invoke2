@@ -1,0 +1,71 @@
+{
+ "avanzado": {
+  "formato": 1, "id": "avanzado", "nombre": "Batería C34 a C53",
+  "ramas": [{"id": "A", "peso": 50}, {"id": "B", "peso": 50}],
+  "bloques": [
+   {"id": "B1", "pantallas": [
+    {"id": "S1", "preguntas": [
+     {"id": "CIUDAD", "tipo": "simple", "texto": "Ciudad", "precargar": {"guia": "ciudad"},
+      "opciones": [{"codigo": "mvd", "texto": "Montevideo"}, {"codigo": "can", "texto": "Canelones"}, {"codigo": "otr", "texto": "Otra"}]},
+     {"id": "DEPTO", "tipo": "simple", "texto": "Departamento",
+      "opciones": [{"codigo": "1", "texto": "Montevideo"}, {"codigo": "2", "texto": "Canelones"}, {"codigo": "3", "texto": "Paysandú"}]},
+     {"id": "LOC", "tipo": "simple", "texto": "Localidad", "cascada_de": "DEPTO",
+      "opciones": [{"codigo": "10", "texto": "Centro", "padre": "1"}, {"codigo": "11", "texto": "Pocitos", "padre": "1"},
+                   {"codigo": "20", "texto": "Las Piedras", "padre": "2"}, {"codigo": "99", "texto": "Ns/Nc", "fija": true}]}]},
+    {"id": "S2", "preguntas": [
+     {"id": "P4", "tipo": "multiple", "texto": "¿Qué marcas conoce?", "obligatoria": false,
+      "opciones": [{"codigo": "1", "texto": "Marca A"}, {"codigo": "2", "texto": "Marca B"}, {"codigo": "3", "texto": "Marca C"},
+                   {"codigo": "4", "texto": "Otra", "otro": true}, {"codigo": "9", "texto": "Ninguna", "exclusiva": true}]}]},
+    {"id": "S3", "texto": "Prefiere entre {P4.texto}", "preguntas": [
+     {"id": "P5", "tipo": "simple", "texto": "¿Cuál prefiere?", "opciones_desde": {"pregunta": "P4", "tomar": "elegidas"},
+      "opciones": [{"codigo": "98", "texto": "Ninguna en especial"}]}]},
+    {"id": "S4", "aleatorizar": true, "preguntas": [
+     {"id": "EDAD", "tipo": "numero", "texto": "Edad", "minimo": 0, "maximo": 120},
+     {"id": "NPERS", "tipo": "numero", "texto": "Personas en el hogar", "minimo": 0, "maximo": 5, "obligatoria": false},
+     {"id": "APODO", "tipo": "texto", "texto": "¿Cómo le dicen?", "obligatoria": false, "precargar": {"guia": "nombre"}}],
+     "validaciones": [{"si": {"op": ">", "args": [{"var": "EDAD"}, 90]}, "error": "Edad muy alta: confirmala", "tipo": "aviso"},
+                      {"si": {"op": "<", "args": [{"var": "EDAD"}, 18]}, "error": "Tiene que ser mayor de edad"}]},
+    {"id": "S5", "mostrar_si": {"rama": "B"}, "texto": "Solo la rama B", "preguntas": [
+     {"id": "PB", "tipo": "texto", "texto": "Comentario de la rama B", "obligatoria": false}]}]},
+   {"id": "B2", "repetir": {"por": "P4", "tomar": "elegidas"}, "pantallas": [
+    {"id": "S6", "texto": "Ahora sobre {iter.texto}", "preguntas": [
+     {"id": "P6", "tipo": "simple", "texto": "¿Qué tan satisfecho está con {iter.texto}?",
+      "opciones": [{"codigo": "1", "texto": "Nada"}, {"codigo": "2", "texto": "Poco"}, {"codigo": "3", "texto": "Algo"}, {"codigo": "4", "texto": "Muy"}]},
+     {"id": "F6", "tipo": "formula", "expresion": {"op": "*", "args": [{"var": "P6"}, 10]}}],
+     "siguiente": [{"si": {"op": ">=", "args": [{"var": "P6"}, 3]}, "ir_a": "S8"}]},
+    {"id": "S7", "preguntas": [
+     {"id": "P7", "tipo": "texto", "texto": "¿Por qué está poco satisfecho con {iter.texto} (código {iter.codigo})?"}]},
+    {"id": "S8", "mostrar_si": {"op": "==", "args": [{"iter": "codigo"}, "1"]}, "preguntas": [
+     {"id": "P8", "tipo": "texto", "texto": "Solo para la marca A: {P6.texto}", "obligatoria": false}]}]},
+   {"id": "B3", "pantallas": [
+    {"id": "S9", "texto": "Resumen: A={P6[1]} ({P6[1].texto}), C={P6[3]}", "preguntas": [
+     {"id": "RK", "tipo": "ranking", "texto": "Ordene las dos que más usa", "posiciones": 2,
+      "opciones": [{"codigo": "1", "texto": "Web"}, {"codigo": "2", "texto": "App"}, {"codigo": "3", "texto": "Sucursal"}]},
+     {"id": "G", "tipo": "grilla", "texto": "¿Qué asocia a cada marca?", "tipo_celda": "multiple", "filas_desde": {"pregunta": "P4"},
+      "opciones": [{"codigo": "1", "texto": "Precio"}, {"codigo": "2", "texto": "Calidad"}]}]},
+    {"id": "S10", "preguntas": [
+     {"id": "SUMA", "tipo": "suma", "texto": "Reparta 100 puntos", "total": 100,
+      "filas": [{"codigo": "a", "texto": "Casa"}, {"codigo": "b", "texto": "Trabajo"}]},
+     {"id": "T", "tipo": "tabla", "texto": "Integrantes del hogar", "filas_veces": {"var": "NPERS"},
+      "columnas": [{"id": "edad", "texto": "Edad", "tipo": "numero", "minimo": 0, "maximo": 120},
+                   {"id": "sexo", "texto": "Sexo", "tipo": "simple", "opciones": [{"codigo": "1", "texto": "Varón"}, {"codigo": "2", "texto": "Mujer"}]},
+                   {"id": "trab", "texto": "Trabaja", "tipo": "multiple", "obligatoria": false,
+                    "opciones": [{"codigo": "1", "texto": "Formal"}, {"codigo": "2", "texto": "Informal"}],
+                    "mostrar_si": {"op": ">=", "args": [{"var": "EDAD"}, 18]}}]}],
+     "siguiente": [{"si": {"op": "==", "args": [{"var": "RK"}, null]}, "fin": 20}]}]}]
+ },
+ "azar": {
+  "formato": 1, "id": "azar", "nombre": "Aleatorización C42",
+  "aleatorizar_bloques": [["X2", "X3", "X4"]],
+  "bloques": [
+   {"id": "X1", "pantallas": [{"id": "A1", "preguntas": [
+     {"id": "N", "tipo": "numero", "texto": "¿Cuántos?", "minimo": 0, "maximo": 9},
+     {"id": "Q", "tipo": "simple", "texto": "Elija", "opciones_al_azar": 2, "aleatorizar_opciones": true,
+      "opciones": [{"codigo": "1", "texto": "Uno"}, {"codigo": "2", "texto": "Dos"}, {"codigo": "3", "texto": "Tres"},
+                   {"codigo": "4", "texto": "Cuatro"}, {"codigo": "99", "texto": "Ns/Nc", "fija": true}]}]}]},
+   {"id": "X2", "pantallas": [{"id": "A2", "preguntas": []}]},
+   {"id": "X3", "mostrar_al_azar": 1, "pantallas": [{"id": "A3", "preguntas": []}, {"id": "A4", "preguntas": []}]},
+   {"id": "X4", "repetir": {"veces": {"var": "N"}}, "aleatorizar": true, "pantallas": [
+     {"id": "A5", "texto": "Vuelta {iter.codigo}", "preguntas": [{"id": "V", "tipo": "numero", "texto": "Valor {iter.texto}", "obligatoria": false}]}]}]
+ }
+}

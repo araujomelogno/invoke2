@@ -55,6 +55,17 @@ if [ "$que" != functions ]; then
     || falla "salaWs de $config no es una URL wss:// (paso 12.1)"
 fi
 
+# Cada secreto que declara functions/main.py tiene que existir en Secret Manager. Si falta, firebase
+# pregunta su valor en medio del despliegue y lo crea con lo que se escriba (C34 a C53: ANTHROPIC_API_KEY).
+if [ "$que" != hosting ] && [ -f functions/main.py ]; then
+  declarados="$(grep -o '^SECRETOS = \[[^]]*\]' functions/main.py || true)"
+  for s in $(grep -o '"[A-Z_][A-Z0-9_]*"' <<< "$declarados" || true); do
+    s="${s//\"/}"
+    gcloud secrets describe "$s" --project "$PROYECTO" >/dev/null 2>&1 \
+      || falla "falta el secreto $s en Secret Manager (paso 3 de docs/despliegue.md)"
+  done
+fi
+
 # ── Destino, en una línea propia ──
 echo
 echo "Desplegando a: $PROYECTO"
