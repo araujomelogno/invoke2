@@ -1,0 +1,434 @@
+"""Qué guías de despliegue de docs/ están aplicadas en un entorno, y qué falta.
+
+Uso, en tu máquina, desde la raíz del repositorio y con `main` al día:
+
+    source ~/invoke-despliegue.env
+    python3 scripts/verificar_despliegues.py              # todo
+    python3 scripts/verificar_despliegues.py --sin-base   # sin entrar a la VM pbx
+
+Nadie anota cuándo termina una guía, pero cada una deja marcas que se pueden consultar. Este script
+mira esas marcas y no escribe nada en ningún lado:
+
+- **Base.** Las migraciones aplicadas (`invoke_meta.migracion`). La base solo se alcanza desde la VPC,
+  así que la consulta corre en la VM `pbx` por `gcloud compute ssh`. La clave de `postgres` sale de
+  Secret Manager en tu máquina y viaja por la entrada estándar: no queda en ningún argumento ni archivo.
+- **Cloud Run.** Las imágenes llevan como etiqueta el commit con el que se construyeron. Cada guía pide
+  que la imagen de un servicio contenga cierto commit (`git merge-base --is-ancestor`).
+- **Functions y Hosting.** Una ruta propia de cada guía responde 401 sin sesión, en lugar de 404, y un
+  archivo de la web tiene una marca de esa versión.
+- **Lo que se crea una sola vez.** Buckets, trabajos, secretos y variables de Functions.
+
+Las guías que cambian sobre todo la VM del PBX (`aplicar-correcciones-*`) se comprueban a mano: el
+script dice dónde.
+
+Cada guía nueva se suma a GUIAS, abajo. `tests/test_verificar_despliegues.py` falla si una guía de
+docs/ no está, o si una marca ya no existe en el código.
+
+Sale con 0 si todo está aplicado, 1 si falta algo y 2 si algo no se pudo comprobar.
+"""
+from __future__ import annotations
+
+import argparse
+import dataclasses
+import ipaddress
+import os
+import pathlib
+import re
+import shlex
+import subprocess
+import sys
+import urllib.error
+import urllib.parse
+import urllib.request
+
+RAIZ = pathlib.Path(__file__).resolve().parent.parent
+REGION_FUNCIONES = "southamerica-east1"   # functions/main.py
+
+# Cómo dice gcloud que algo no existe (servicio, trabajo, bucket, secreto). Cualquier otro error, como
+# la falta de sesión o de permisos, es «no se pudo comprobar», no «falta».
+NO_EXISTE = re.compile(r"NOT_FOUND|not found|Cannot find|\b404\b")
+
+OK, FALTA, ERROR, A_MANO = "aplicada", "FALTA", "no se pudo comprobar", "a mano"
+
+
+# ─────────────────────────── controles ───────────────────────────
+
+@dataclasses.dataclass(frozen=True)
+class Migraciones:
+    nombres: tuple[str, ...]
+
+    def describir(self) -> str:
+        return "migraciones " + ", ".join(n[:4] for n in self.nombres)
+
+
+@dataclasses.dataclass(frozen=True)
+class Imagen:
+    """La imagen desplegada de un servicio (o trabajo) de Cloud Run contiene `commit`."""
+    nombre: str
+    commit: str
+    trabajo: bool = False
+
+    def describir(self) -> str:
+        return f"imagen de {self.nombre} con {self.commit[:7]}"
+
+
+@dataclasses.dataclass(frozen=True)
+class Ruta:
+    """Una ruta de la API que existe: sin sesión responde 401 (o 403), no 404."""
+    ruta: str
+    metodo: str = "GET"
+
+    def describir(self) -> str:
+        return f"{self.metodo} {self.ruta}"
+
+
+@dataclasses.dataclass(frozen=True)
+class Funcion:
+    """Una función de Cloud Functions aparte de `api`, llamada directo (no por Hosting)."""
+    nombre: str
+
+    def describir(self) -> str:
+        return f"función {self.nombre}"
+
+
+@dataclasses.dataclass(frozen=True)
+class Web:
+    """Un archivo de web/js publicado en Hosting con una marca de la versión."""
+    archivo: str
+    marca: str
+
+    def describir(self) -> str:
+        return f"web/js/{self.archivo} con «{self.marca}»"
+
+
+@dataclasses.dataclass(frozen=True)
+class Recurso:
+    """Algo que se crea una sola vez: bucket, trabajo, secreto o variable de Functions."""
+    tipo: str      # bucket | trabajo | secreto | variable
+    nombre: str    # {proyecto} se reemplaza
+
+    def describir(self) -> str:
+        return f"{self.tipo} {self.nombre}"
+
+
+@dataclasses.dataclass(frozen=True)
+class AMano:
+    donde: str
+
+    def describir(self) -> str:
+        return self.donde
+
+
+@dataclasses.dataclass(frozen=True)
+class Guia:
+    archivo: str
+    controles: tuple
+
+
+def _migraciones(*numeros: str) -> Migraciones:
+    todas = sorted(p.name for p in (RAIZ / "db" / "migrations").glob("*.sql"))
+    return Migraciones(tuple(n for n in todas if n[:4] in numeros))
+
+
+def _rango(desde: int, hasta: int) -> tuple[str, ...]:
+    return tuple(f"{n:04d}" for n in range(desde, hasta + 1))
+
+
+# El commit que cada imagen tiene que contener es el último que cambió ese servicio en el pedido de
+# la guía (git log -- services/NOMBRE). Las etiquetas de las imágenes son commits de main.
+GUIAS: tuple[Guia, ...] = (
+    Guia("despliegue.md", (
+        _migraciones(*_rango(1, 12)),
+        Ruta("/api/salud"),
+    )),
+    Guia("aplicar-correcciones-primer-despliegue.md", (
+        AMano("cambia la VM pbx (proxy de Cloud SQL, cifrado): sus «Comprobá» de la parte de la VM"),
+    )),
+    Guia("aplicar-correcciones-segunda-tanda.md", (
+        _migraciones("0013", "0014"),
+        Imagen("ari", "48ff2145ca860e10ed0fb7456f8f3cf0a97ac567"),
+        Imagen("pacer", "48ff2145ca860e10ed0fb7456f8f3cf0a97ac567"),
+        AMano("el dialplan de la VM pbx: el «Comprobá» de C8"),
+    )),
+    Guia("DESPLIEGUE - tablero de operativos.md", (
+        _migraciones("0015", "0016"),
+        Ruta("/api/tablero/resumen"),
+        Web("graficos.js", "escala"),
+    )),
+    Guia("DESPLIEGUE - C11 clasificar sin llamada pierde el intento.md", (
+        _migraciones(*_rango(17, 20)),
+        Imagen("ari", "7c61bddd6a99008629bf8845a2196e40a301c523"),
+        Imagen("pacer", "7c61bddd6a99008629bf8845a2196e40a301c523"),
+        Imagen("sala", "7c61bddd6a99008629bf8845a2196e40a301c523"),
+        Ruta("/api/propiedades"),
+        Ruta("/api/estacion/ultimo-cierre"),
+        Web("guia-mapeo.js", "mapeoInicial"),
+    )),
+    Guia("DESPLIEGUE - C17 a C20 números cortos, reservas de casos, desactivación y descarga.md", (
+        _migraciones(*_rango(21, 25)),
+        Imagen("ari", "b25a8cf05e246779dcaaae8d0217bc342a387e01"),
+        Imagen("pacer", "7c61cf083231cbfcefd3060b7601be8b88f9aeb5"),
+        Recurso("bucket", "{proyecto}-descargas"),
+        Recurso("trabajo", "descargas"),
+        Imagen("descargas", "8c7ff5ec5e2821b71156734c6015e6b0679d01e2", trabajo=True),
+        Recurso("variable", "DESCARGAS_JOB"),
+        Ruta("/api/telefonia"),
+        Ruta("/api/supervision/descargas"),
+        Web("descargas-reglas.js", "textoFiltro"),
+        Web("estacion-reglas.js", "ESPERA_AUTO_MS"),
+    )),
+    Guia("DESPLIEGUE - C21 a C23 cuota llena, guía desactivada y agendas hard y soft.md", (
+        _migraciones("0026"),
+        Ruta("/api/guias/1/consecuencias"),
+        Web("agendas-reglas.js", "textoNoSeEntregan"),
+        Web("tablero.js", "cumplimiento_hard"),
+    )),
+    Guia("DESPLIEGUE - C24 a C33 pantalla del encuestador, descarga del CDR y documentación del asignador.md", (
+        _migraciones("0027"),
+        Imagen("descargas", "b59f285f9017890eb059d38fb3adf173495d143e", trabajo=True),
+        Ruta("/api/estacion/intento"),
+        Web("acciones.js", "CALIFICAR_LLAMADA"),
+    )),
+    Guia("DESPLIEGUE - pacer predictivo trabado al subir N.md", (
+        Imagen("pacer", "8658be20809aa135efc5a60c220e044514a64e55"),
+    )),
+    Guia("DESPLIEGUE - C34 a C53 editor de cuestionarios y descarga de grabaciones.md", (
+        _migraciones("0028"),
+        Recurso("secreto", "ANTHROPIC_API_KEY"),
+        Imagen("descargas", "5b0607b71f08f8ac479b5fc4484912c36c9f66bc", trabajo=True),
+        Ruta("/api/libreria"),
+        Funcion("armar_desde_word"),
+        Web("editor_herramientas.js", "urlArmarDesdeWord"),
+    )),
+)
+
+
+# ─────────────────────────── el entorno ───────────────────────────
+
+def _primera_frase(error: str) -> str:
+    """«ERROR: (gcloud.run.services.describe) UNAUTHENTICATED: Request had ... . See ...» → hasta el primer punto."""
+    linea = (error.strip().splitlines() or ["falló sin detalle"])[0]
+    linea = re.sub(r"^ERROR: \([\w.-]+\) ", "", linea)
+    return linea.split(". ")[0].rstrip(".")
+
+
+class Entorno:
+    """Lo que el script consulta afuera. Los tests lo reemplazan por uno falso."""
+
+    def __init__(self, proyecto: str, region: str, zona: str, base: bool = True):
+        self.proyecto, self.region, self.zona, self.base = proyecto, region, zona, base
+        self._imagenes: dict[tuple[str, bool], str | None] = {}
+
+    def correr(self, *args: str, entrada: str | None = None, timeout: int = 120) -> subprocess.CompletedProcess:
+        return subprocess.run(args, input=entrada, capture_output=True, text=True, timeout=timeout, check=False)
+
+    def migraciones_aplicadas(self) -> set[str]:
+        ip = self.correr("gcloud", "sql", "instances", "describe", "invoke", "--project", self.proyecto,
+                         "--format=value(ipAddresses[0].ipAddress)").stdout.strip()
+        ipaddress.ip_address(ip)   # si no es una IP, ValueError: no se sigue
+        clave = self.correr("gcloud", "secrets", "versions", "access", "latest", "--secret=DB_CLAVE_POSTGRES",
+                            "--project", self.proyecto)
+        if clave.returncode != 0 or not clave.stdout:
+            raise RuntimeError("no se pudo leer DB_CLAVE_POSTGRES de Secret Manager")
+        consulta = "SELECT nombre FROM invoke_meta.migracion ORDER BY nombre"
+        adentro = ('IFS= read -r PGPASSWORD; export PGPASSWORD; '
+                   f'exec psql "host=$1 user=postgres dbname=invoke connect_timeout=10" -Atc "{consulta}"')
+        remoto = f"sudo docker run --rm -i --network host postgres:16 sh -c {shlex.quote(adentro)} sh {shlex.quote(ip)}"
+        r = self.correr("gcloud", "compute", "ssh", "pbx", f"--zone={self.zona}", "--project", self.proyecto,
+                        "--tunnel-through-iap", "--quiet", "--command", remoto, entrada=clave.stdout + "\n", timeout=300)
+        if r.returncode != 0:
+            raise RuntimeError("la consulta en la VM pbx falló: " + (r.stderr.strip().splitlines() or ["sin detalle"])[-1])
+        return {x.strip() for x in r.stdout.splitlines() if x.strip()}
+
+    def describir(self, *args: str) -> subprocess.CompletedProcess | None:
+        """`gcloud ... describe`: la respuesta si existe, None si no existe; si gcloud falla por otra cosa, error."""
+        r = self.correr(*args, "--project", self.proyecto)
+        if r.returncode == 0:
+            return r
+        if NO_EXISTE.search(r.stderr):
+            return None
+        raise RuntimeError("gcloud: " + _primera_frase(r.stderr))
+
+    def imagen(self, nombre: str, trabajo: bool) -> str | None:
+        """La etiqueta de la imagen desplegada, o None si el servicio o trabajo no existe."""
+        clave = (nombre, trabajo)
+        if clave not in self._imagenes:
+            if trabajo:
+                args = ("gcloud", "run", "jobs", "describe", nombre,
+                        "--format=value(spec.template.spec.template.spec.containers[0].image)")
+            else:
+                args = ("gcloud", "run", "services", "describe", nombre,
+                        "--format=value(spec.template.spec.containers[0].image)")
+            try:
+                r = self.describir(*args, f"--region={self.region}")
+            except Exception as e:  # noqa: BLE001 - se guarda para no repetir la consulta
+                self._imagenes[clave] = e
+            else:
+                img = r.stdout.strip() if r else ""
+                self._imagenes[clave] = img.rsplit(":", 1)[-1] if ":" in img else None
+        v = self._imagenes[clave]
+        if isinstance(v, Exception):
+            raise v
+        return v
+
+    def es_commit(self, ref: str) -> bool:
+        return self.correr("git", "-C", str(RAIZ), "cat-file", "-e", f"{ref}^{{commit}}").returncode == 0
+
+    def contiene(self, etiqueta: str, commit: str) -> bool:
+        return self.correr("git", "-C", str(RAIZ), "merge-base", "--is-ancestor", commit, etiqueta).returncode == 0
+
+    def http(self, metodo: str, url: str) -> tuple[int, str]:
+        pedido = urllib.request.Request(url, method=metodo, data=b"" if metodo == "POST" else None)
+        try:
+            with urllib.request.urlopen(pedido, timeout=30) as r:
+                return r.status, r.read().decode("utf-8", "replace")
+        except urllib.error.HTTPError as e:
+            return e.code, ""
+        except urllib.error.URLError as e:
+            raise RuntimeError(f"sin respuesta de {urllib.parse.urlsplit(url).hostname}: {e.reason}") from None
+
+    def existe(self, tipo: str, nombre: str) -> bool:
+        if tipo == "variable":
+            env = RAIZ / "functions" / f".env.{self.proyecto}"
+            return env.exists() and any(l.startswith(f"{nombre}=") for l in env.read_text().splitlines())
+        args = {
+            "bucket": ("gcloud", "storage", "buckets", "describe", f"gs://{nombre}"),
+            "trabajo": ("gcloud", "run", "jobs", "describe", nombre, f"--region={self.region}"),
+            "secreto": ("gcloud", "secrets", "describe", nombre),
+        }[tipo]
+        return self.describir(*args, "--format=value(name)") is not None
+
+    def sesion(self) -> str | None:
+        """None si gcloud tiene sesión; si no, por qué."""
+        r = self.correr("gcloud", "auth", "print-access-token", "--quiet")
+        if r.returncode == 0 and r.stdout.strip():
+            return None
+        return _primera_frase(r.stderr) if r.stderr.strip() else "sin sesión"
+
+
+# ─────────────────────────── la verificación ───────────────────────────
+
+@dataclasses.dataclass
+class Resultado:
+    control: str
+    estado: str
+    detalle: str = ""
+
+
+def comprobar(c, ent: Entorno, cache: dict) -> Resultado:
+    nombre = c.describir().format(proyecto=ent.proyecto)
+    try:
+        if isinstance(c, AMano):
+            return Resultado(nombre, A_MANO)
+        if isinstance(c, Migraciones):
+            if not ent.base:
+                return Resultado(nombre, ERROR, "--sin-base")
+            if "migraciones" not in cache:
+                try:
+                    cache["migraciones"] = ent.migraciones_aplicadas()
+                except Exception as e:  # noqa: BLE001 - se informa y se sigue con lo demás
+                    cache["migraciones"] = e
+            aplicadas = cache["migraciones"]
+            if isinstance(aplicadas, Exception):
+                return Resultado(nombre, ERROR, str(aplicadas))
+            faltan = [n for n in c.nombres if n not in aplicadas]
+            return Resultado(nombre, FALTA, "sin aplicar: " + ", ".join(faltan)) if faltan else Resultado(nombre, OK)
+        if isinstance(c, Imagen):
+            etiqueta = ent.imagen(c.nombre, c.trabajo)
+            if etiqueta is None:
+                return Resultado(nombre, FALTA, f"{'el trabajo' if c.trabajo else 'el servicio'} {c.nombre} no existe")
+            if not ent.es_commit(etiqueta):
+                return Resultado(nombre, ERROR, f"la etiqueta {etiqueta} no es un commit de este repositorio: corré git fetch")
+            if not ent.es_commit(c.commit):
+                return Resultado(nombre, ERROR, f"falta el commit {c.commit[:7]}: corré git fetch")
+            if ent.contiene(etiqueta, c.commit):
+                return Resultado(nombre, OK, f"etiqueta {etiqueta}")
+            return Resultado(nombre, FALTA, f"la imagen es de {etiqueta}, anterior al cambio")
+        if isinstance(c, (Ruta, Funcion)):
+            if isinstance(c, Ruta):
+                url = f"https://{ent.proyecto}.web.app{c.ruta}"
+                metodo = c.metodo
+            else:
+                url = f"https://{REGION_FUNCIONES}-{ent.proyecto}.cloudfunctions.net/{c.nombre}?estudio=1"
+                metodo = "POST"
+            codigo, _ = ent.http(metodo, url)
+            if c == Ruta("/api/salud"):
+                return Resultado(nombre, OK) if codigo == 200 else Resultado(nombre, FALTA, f"respondió {codigo}")
+            if codigo in (401, 403):
+                return Resultado(nombre, OK)
+            if codigo == 404:
+                return Resultado(nombre, FALTA, "404: Functions está en una versión anterior")
+            return Resultado(nombre, ERROR, f"respondió {codigo}")
+        if isinstance(c, Web):
+            codigo, cuerpo = ent.http("GET", f"https://{ent.proyecto}.web.app/js/{c.archivo}")
+            if codigo == 200 and c.marca in cuerpo:
+                return Resultado(nombre, OK)
+            if codigo in (200, 404):
+                return Resultado(nombre, FALTA, "Hosting está en una versión anterior")
+            return Resultado(nombre, ERROR, f"respondió {codigo}")
+        if isinstance(c, Recurso):
+            real = c.nombre.format(proyecto=ent.proyecto)
+            if ent.existe(c.tipo, real):
+                return Resultado(nombre, OK)
+            detalle = f"falta en functions/.env.{ent.proyecto}" if c.tipo == "variable" else "no existe"
+            return Resultado(nombre, FALTA, detalle)
+    except Exception as e:  # noqa: BLE001
+        return Resultado(nombre, ERROR, str(e) if isinstance(e, RuntimeError) else f"{type(e).__name__}: {e}")
+    raise TypeError(c)
+
+
+def estado_de(resultados: list[Resultado]) -> str:
+    estados = {r.estado for r in resultados}
+    for e in (FALTA, ERROR):
+        if e in estados:
+            return e
+    return A_MANO if estados == {A_MANO} else OK
+
+
+def verificar(ent: Entorno, guias=GUIAS, salida=print) -> int:
+    cache: dict = {}
+    tabla = []
+    for g in guias:
+        rs = [comprobar(c, ent, cache) for c in g.controles]
+        tabla.append((g, estado_de(rs), rs))
+    ancho = max(len(g.archivo) for g, _, _ in tabla)
+    salida(f"Entorno: {ent.proyecto}\n")
+    for g, estado, rs in tabla:
+        manual = [r for r in rs if r.estado == A_MANO]
+        marca = {OK: "✔", FALTA: "✘", ERROR: "?", A_MANO: "·"}[estado]
+        nota = f"  (+ a mano: {manual[0].control})" if manual and estado != A_MANO else ""
+        salida(f"{marca} {g.archivo.ljust(ancho)}  {estado}{nota}")
+        for r in rs:
+            if r.estado in (FALTA, ERROR) or (estado == A_MANO):
+                salida(f"      {r.estado}: {r.control}" + (f" — {r.detalle}" if r.detalle else ""))
+    estados = {e for _, e, _ in tabla}
+    salida("")
+    if FALTA in estados:
+        salida("Falta aplicar algo: seguí la guía de cada ✘ en docs/, en orden de arriba abajo.")
+        return 1
+    if ERROR in estados:
+        salida("Algo no se pudo comprobar (?): mirá el detalle y repetí.")
+        return 2
+    salida("Todas las guías que se pueden comprobar desde acá están aplicadas.")
+    return 0
+
+
+def main(argv=None) -> int:
+    ap = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
+    ap.add_argument("--sin-base", action="store_true", help="no entra a la VM pbx a mirar las migraciones")
+    a = ap.parse_args(argv)
+    faltan = [v for v in ("PROYECTO", "REGION", "ZONA") if not os.environ.get(v)]
+    if faltan:
+        print(f"falta {', '.join(faltan)}: corré source ~/invoke-despliegue.env", file=sys.stderr)
+        return 2
+    ent = Entorno(os.environ["PROYECTO"], os.environ["REGION"], os.environ["ZONA"], base=not a.sin_base)
+    sin_sesion = ent.sesion()
+    if sin_sesion:
+        print(f"gcloud no tiene sesión ({sin_sesion}): corré gcloud auth login", file=sys.stderr)
+        return 2
+    subprocess.run(["git", "-C", str(RAIZ), "fetch", "-q", "origin"], check=False)
+    return verificar(ent)
+
+
+if __name__ == "__main__":
+    sys.exit(main())

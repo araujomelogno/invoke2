@@ -34,6 +34,8 @@ Las decisiones de implementación están en `docs/decisiones.md`.
 13. **Alcance de la Fase 1**: solo los reportes que el piloto usa. No portar la biblioteca de reportes del legacy.
 14. **Todo pedido que cambia lo desplegado trae su guía de despliegue** en `docs/DESPLIEGUE - <nombre del pedido>.md` (así se llaman en todos los proyectos; ej. `docs/DESPLIEGUE - tablero de operativos.md`.
     Las `aplicar-correcciones-*` son anteriores a la regla y conservan su nombre): qué cambia y qué no, orden, si corta llamadas, comandos para pegar con su **Comprobá**, «Si algo falla» y «Volver atrás». Va en el mismo PR que el cambio, se suma a `GUIAS` en `tests/test_despliegue_doc.py` y `docs/despliegue.md` la enlaza.
+    También se suma a `GUIAS` en `scripts/verificar_despliegues.py`, con las marcas que deja (migraciones, commit de cada imagen, una
+    ruta, una marca de la web, lo que se crea una sola vez): así `python3 scripts/verificar_despliegues.py` sabe si está aplicada.
 
 ## Cómo verificar antes de proponer un cambio
 
