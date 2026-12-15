@@ -12,11 +12,12 @@ const leer = (p) => JSON.parse(readFileSync(new URL(p, raiz), 'utf8'));
 const expr = leer('tests/compartidos/expresiones.json');
 for (const [i, c] of expr.casos.entries()) {
   test(`expresión #${i} ${c.nota ?? JSON.stringify(c.expr)}`, () => {
-    const { respuestas, guia } = expr.contexto;
+    const { guia } = expr.contexto;
+    const respuestas = { ...expr.contexto.respuestas, ...(c.respuestas ?? {}) };
     if (c.error) {
-      assert.throws(() => evaluar(c.expr, respuestas, guia));
+      assert.throws(() => evaluar(c.expr, respuestas, guia, c.contexto));
     } else {
-      assert.deepEqual(evaluar(c.expr, respuestas, guia), c.esperado);
+      assert.deepEqual(evaluar(c.expr, respuestas, guia, c.contexto), c.esperado);
     }
   });
 }
@@ -50,5 +51,41 @@ for (const c of cq.casos) {
 for (const b of cq.barajar) {
   test(`barajar ${b.semilla} ${b.clave}`, () => {
     assert.deepEqual(barajar([...Array(10).keys()], b.semilla, b.clave), b.orden);
+  });
+}
+
+// C34 a C53: lo nuevo del motor (vueltas, listas desde otra pregunta, avisos, aleatorización, ranking,
+// suma, tabla, precarga y cascada). La salida la calcula Python; JS tiene que dar exactamente lo mismo.
+const c2 = leer('tests/compartidos/motor_c34_c53.json');
+const defs2 = leer(c2.definiciones);
+for (const c of c2.casos) {
+  test(`motor C34-C53: ${c.nombre}`, () => {
+    const m = new Motor(defs2[c.def], c2.guia, c.semilla, c2.guia_textos);
+    const res = m.recorrer(c.respuestas);
+    const e = c.esperado;
+    assert.deepEqual(res.visitadas, e.visitadas);
+    assert.deepEqual(res.fin, e.fin);
+    assert.deepEqual(res.errores, e.errores);
+    if (e.respuestas) assert.deepEqual(res.respuestas, e.respuestas);
+    const r = res.respuestas ?? c.respuestas;
+    assert.deepEqual(m.secuencia, e.secuencia);
+    assert.deepEqual(m.secuenciaDe(r), e.secuencia_de);
+    assert.deepEqual(res.visitadas.map((pid) => m.describirPantalla(pid, r)), e.pantallas);
+    /** @type {Record<string, any>} */ const avisos = {};
+    for (const pid of res.visitadas) { const a = m.avisos(pid, r); if (a.length) avisos[pid] = a; }
+    assert.deepEqual(avisos, e.avisos);
+    assert.equal(m.rama, e.rama);
+  });
+}
+test('C42: la rama de cada semilla es la misma que en Python', () => {
+  assert.deepEqual([...Array(c2.ramas.length).keys()].map((s) => new Motor(defs2.avanzado, {}, s).rama), c2.ramas);
+});
+
+// C51: el formato del texto, gemelo de invoke/dominio/formato.py.
+import { marcar, sinMarcas } from '../../web/js/formato.js';
+for (const c of leer('tests/compartidos/formato.json').casos) {
+  test(`formato: ${JSON.stringify(c.texto)}`, () => {
+    assert.equal(marcar(c.texto), c.html);
+    assert.equal(sinMarcas(c.texto), c.plano);
   });
 }

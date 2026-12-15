@@ -63,6 +63,7 @@ funcion invoke_app EXECUTE invoke.pedir_detalle_llamadas(bigint,text,jsonb,text,
 funcion invoke_app EXECUTE invoke.plantilla_valida(text)
 funcion invoke_app EXECUTE invoke.pool_elegible(bigint,timestamp with time zone)
 funcion invoke_app EXECUTE invoke.por_que_no_discable(bigint)
+funcion invoke_app EXECUTE invoke.pregunta_de_variable(text)
 funcion invoke_app EXECUTE invoke.productividad(bigint,timestamp with time zone,timestamp with time zone)
 funcion invoke_app EXECUTE invoke.puede_descargar(text,bigint)
 funcion invoke_app EXECUTE invoke.puede_descargar_detalle(text,bigint)
@@ -101,6 +102,7 @@ funcion invoke_lectura EXECUTE invoke.expr_igual(jsonb,jsonb)
 funcion invoke_lectura EXECUTE invoke.expr_numero(jsonb)
 funcion invoke_lectura EXECUTE invoke.expr_verdadero(jsonb)
 funcion invoke_lectura EXECUTE invoke.franja_de(bigint,timestamp with time zone)
+funcion invoke_lectura EXECUTE invoke.pregunta_de_variable(text)
 funcion invoke_lectura EXECUTE invoke.productividad(bigint,timestamp with time zone,timestamp with time zone)
 funcion invoke_lectura EXECUTE invoke.reparto_frescos(bigint,timestamp with time zone)
 funcion invoke_lectura EXECUTE invoke.tablero_calcular(bigint,date,date)
@@ -109,11 +111,13 @@ funcion invoke_lectura EXECUTE invoke.tasa_contacto_observada(bigint,text,timest
 secuencia invoke_app USAGE invoke.calidad_red_id_seq
 secuencia invoke_app USAGE invoke.caso_id_seq
 secuencia invoke_app USAGE invoke.comando_telefonia_id_seq
+secuencia invoke_app USAGE invoke.comentario_cuestionario_id_seq
 secuencia invoke_app USAGE invoke.cuestionario_id_seq
 secuencia invoke_app USAGE invoke.cuota_id_seq
 secuencia invoke_app USAGE invoke.estudio_id_seq
 secuencia invoke_app USAGE invoke.evento_id_seq
 secuencia invoke_app USAGE invoke.guia_id_seq
+secuencia invoke_app USAGE invoke.libreria_elemento_id_seq
 secuencia invoke_app USAGE invoke.participante_id_seq
 secuencia invoke_app USAGE invoke.propiedad_categoria_id_seq
 secuencia invoke_app USAGE invoke.propiedad_guia_id_seq
@@ -136,6 +140,7 @@ tabla invoke_app INSERT invoke.calidad_red
 tabla invoke_app INSERT invoke.caso
 tabla invoke_app INSERT invoke.caso_propiedad
 tabla invoke_app INSERT invoke.comando_telefonia
+tabla invoke_app INSERT invoke.comentario_cuestionario
 tabla invoke_app INSERT invoke.cuestionario
 tabla invoke_app INSERT invoke.cuota
 tabla invoke_app INSERT invoke.estudio
@@ -144,6 +149,7 @@ tabla invoke_app INSERT invoke.evento
 tabla invoke_app INSERT invoke.franja
 tabla invoke_app INSERT invoke.guia
 tabla invoke_app INSERT invoke.latido
+tabla invoke_app INSERT invoke.libreria_elemento
 tabla invoke_app INSERT invoke.numero_prohibido
 tabla invoke_app INSERT invoke.participante
 tabla invoke_app INSERT invoke.propiedad_categoria
@@ -167,6 +173,7 @@ tabla invoke_app SELECT invoke.caso_ultima_disp_enc
 tabla invoke_app SELECT invoke.casos_no_discables
 tabla invoke_app SELECT invoke.cdr_compat
 tabla invoke_app SELECT invoke.comando_telefonia
+tabla invoke_app SELECT invoke.comentario_cuestionario
 tabla invoke_app SELECT invoke.comportamiento
 tabla invoke_app SELECT invoke.cuestionario
 tabla invoke_app SELECT invoke.cuestionario_vigente
@@ -184,6 +191,7 @@ tabla invoke_app SELECT invoke.grabacion_en_bucket
 tabla invoke_app SELECT invoke.grabacion_pendiente
 tabla invoke_app SELECT invoke.guia
 tabla invoke_app SELECT invoke.latido
+tabla invoke_app SELECT invoke.libreria_elemento
 tabla invoke_app SELECT invoke.lista_negra
 tabla invoke_app SELECT invoke.llamada
 tabla invoke_app SELECT invoke.motivo_interrupcion
@@ -211,12 +219,14 @@ tabla invoke_app UPDATE asterisk.ps_auths
 tabla invoke_app UPDATE asterisk.ps_endpoints
 tabla invoke_app UPDATE invoke.caso
 tabla invoke_app UPDATE invoke.comando_telefonia
+tabla invoke_app UPDATE invoke.comentario_cuestionario
 tabla invoke_app UPDATE invoke.cuestionario
 tabla invoke_app UPDATE invoke.cuota
 tabla invoke_app UPDATE invoke.estudio
 tabla invoke_app UPDATE invoke.franja
 tabla invoke_app UPDATE invoke.guia
 tabla invoke_app UPDATE invoke.latido
+tabla invoke_app UPDATE invoke.libreria_elemento
 tabla invoke_app UPDATE invoke.participante
 tabla invoke_app UPDATE invoke.propiedad_categoria
 tabla invoke_app UPDATE invoke.propiedad_guia
@@ -230,6 +240,7 @@ tabla invoke_lectura SELECT invoke.caso_completo
 tabla invoke_lectura SELECT invoke.caso_propiedad
 tabla invoke_lectura SELECT invoke.caso_ultima_disp_enc
 tabla invoke_lectura SELECT invoke.cdr_compat
+tabla invoke_lectura SELECT invoke.comentario_cuestionario
 tabla invoke_lectura SELECT invoke.comportamiento
 tabla invoke_lectura SELECT invoke.cuestionario_vigente
 tabla invoke_lectura SELECT invoke.cuota
@@ -242,6 +253,7 @@ tabla invoke_lectura SELECT invoke.evento
 tabla invoke_lectura SELECT invoke.grabacion_en_bucket
 tabla invoke_lectura SELECT invoke.grabacion_pendiente
 tabla invoke_lectura SELECT invoke.guia
+tabla invoke_lectura SELECT invoke.libreria_elemento
 tabla invoke_lectura SELECT invoke.llamada
 tabla invoke_lectura SELECT invoke.motivo_interrupcion
 tabla invoke_lectura SELECT invoke.participante

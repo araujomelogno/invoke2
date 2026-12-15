@@ -30,7 +30,10 @@ BATERIA = json.loads((RAIZ / "tests/compartidos/expresiones.json").read_text())
 FUERA = set(ex.OPERADORES) - set(ex.SUBCONJUNTO_CUOTAS)
 # Los casos que la base tiene que evaluar igual: los que no usan operadores fuera del subconjunto
 # (los de error con un operador desconocido también: la base tiene que rechazarlos).
-CASOS_SQL = [c for c in BATERIA["casos"] if not (ex.operadores(c["expr"]) & FUERA)]
+# Los operandos del motor (C38 {"iter"}, C42 {"rama"}) no existen en una cuota: la base los rechaza
+# (test_c34_c53.py) y sus casos quedan fuera.
+CASOS_SQL = [c for c in BATERIA["casos"] if not (ex.operadores(c["expr"]) & FUERA)
+             and '"iter"' not in json.dumps(c["expr"]) and '"rama"' not in json.dumps(c["expr"])]
 
 V = lambda k: {"var": k}
 G = lambda k: {"guia": k}
@@ -45,7 +48,7 @@ def _eval_sql(cur, expr, respuestas, guia):
 
 @pytest.mark.parametrize("caso", CASOS_SQL, ids=lambda c: c.get("nota") or json.dumps(c["expr"])[:50])
 def test_el_evaluador_sql_pasa_la_bateria_compartida(cur, caso):
-    ctx = BATERIA["contexto"]
+    ctx = {**BATERIA["contexto"], "respuestas": {**BATERIA["contexto"]["respuestas"], **caso.get("respuestas", {})}}
     error = db.uno(cur, "SELECT invoke.condicion_error(%s) AS e", (db.Jsonb(caso["expr"]),))["e"]
     if caso.get("error"):
         if error is None:

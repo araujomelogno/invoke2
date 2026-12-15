@@ -68,6 +68,63 @@ def barajar(items: list, semilla: int, clave: str, fijo=lambda x: False) -> list
 
 # ───────────────────────────── validación de esquema ─────────────────────────────
 
+def _orden(definicion: Mapping[str, Any]) -> dict[str, dict]:
+    """Cada pregunta con su lugar en el cuestionario: índice global, pantalla, bloque."""
+    out: dict[str, dict] = {}
+    i = 0
+    for b in definicion.get("bloques", []):
+        for pi, p in enumerate(b.get("pantallas", [])):
+            for q in p.get("preguntas", []):
+                out.setdefault(q["id"], {"i": i, "pantalla": p["id"], "bloque": b, "q": q})
+                i += 1
+    return out
+
+
+def _origenes(desde: Any) -> list[dict]:
+    return desde if isinstance(desde, list) else ([desde] if desde else [])
+
+
+def opciones_estaticas(definicion: Mapping[str, Any], qid: str, _vistos: frozenset = frozenset()) -> list[dict]:
+    """Todas las opciones que una pregunta puede llegar a mostrar: las heredadas de sus orígenes (todas,
+    C37) y las propias. Es lo que usan la exportación, el documento y el armador."""
+    lugar = _orden(definicion).get(qid)
+    if lugar is None or qid in _vistos:
+        return []
+    q = lugar["q"]
+    out: dict[str, dict] = {}
+    for o in _origenes(q.get("opciones_desde")):
+        for x in opciones_estaticas(definicion, o["pregunta"], _vistos | {qid}):
+            out.setdefault(x["codigo"], {k: x[k] for k in ("codigo", "texto", "exclusiva", "fija", "otro") if k in x})
+    for o in q.get("opciones", []):
+        out.setdefault(o["codigo"], o)
+    return list(out.values())
+
+
+def filas_estaticas(definicion: Mapping[str, Any], q: Mapping[str, Any]) -> list[dict] | None:
+    """Las filas que una grilla, suma o tabla puede llegar a mostrar. None si salen de una expresión."""
+    if "filas_veces" in q:
+        n = q["filas_veces"]
+        return [{"codigo": str(i), "texto": str(i)} for i in range(1, n + 1)] if isinstance(n, int) else None
+    out: dict[str, dict] = {}
+    for o in _origenes(q.get("filas_desde")):
+        for x in opciones_estaticas(definicion, o["pregunta"]):
+            out.setdefault(x["codigo"], {"codigo": x["codigo"], "texto": x["texto"]})
+    for f in q.get("filas", []):
+        out.setdefault(f["codigo"], f)
+    return list(out.values())
+
+
+def vueltas_estaticas(definicion: Mapping[str, Any], bloque: Mapping[str, Any]) -> list[dict] | None:
+    """Las vueltas que un bloque puede llegar a tener. None si `veces` es una expresión."""
+    rep = bloque.get("repetir")
+    if not rep:
+        return []
+    if "veces" in rep:
+        n = rep["veces"]
+        return [{"codigo": str(i), "texto": str(i)} for i in range(1, n + 1)] if isinstance(n, int) else None
+    return [{"codigo": o["codigo"], "texto": o["texto"]} for o in opciones_estaticas(definicion, rep["por"])]
+
+
 def validar_definicion(definicion: Mapping[str, Any]) -> list[str]:
     """Errores del documento: esquema JSON más reglas que el esquema no expresa."""
     import jsonschema
@@ -92,19 +149,32 @@ def validar_definicion(definicion: Mapping[str, Any]) -> list[str]:
             for q in p["preguntas"]:
                 if q["id"] in ids_variable:
                     errores.append(f"pregunta duplicada: {q['id']}")
-                if q["id"] == "guia":
-                    errores.append("una pregunta no puede llamarse guia: {guia.x} es una propiedad de guía")
+                if q["id"] in ("guia", "iter"):
+                    errores.append(f"una pregunta no puede llamarse {q['id']}: {{{q['id']}.x}} es una referencia reservada")
                 ids_variable.add(q["id"])
-                codigos = [o["codigo"] for o in q.get("opciones", [])]
-                if len(codigos) != len(set(codigos)):
-                    errores.append(f"{q['id']}: códigos de opción repetidos")
-                if q["tipo"] == "texto" and q.get("patron"):
-                    try:
-                        re.compile(q["patron"])
-                    except re.error as e:
-                        errores.append(f"{q['id']}: patrón inválido ({e})")
+                for lista in ("opciones", "filas"):
+                    codigos = [o["codigo"] for o in q.get(lista, [])]
+                    if len(codigos) != len(set(codigos)):
+                        errores.append(f"{q['id']}: códigos de {'opción' if lista == 'opciones' else 'fila'} repetidos")
+                cols = [c["id"] for c in q.get("columnas", [])]
+                if len(cols) != len(set(cols)):
+                    errores.append(f"{q['id']}: columnas repetidas")
+                for c in q.get("columnas", []):
+                    if c["tipo"] in ("simple", "multiple") and not c.get("opciones"):
+                        errores.append(f"{q['id']}: la columna {c['id']} necesita opciones")
+                    codigos = [o["codigo"] for o in c.get("opciones", [])]
+                    if len(codigos) != len(set(codigos)):
+                        errores.append(f"{q['id']}: códigos repetidos en la columna {c['id']}")
+                for patron in [q.get("patron")] + [c.get("patron") for c in q.get("columnas", [])]:
+                    if patron:
+                        try:
+                            re.compile(patron)
+                        except re.error as e:
+                            errores.append(f"{q['id']}: patrón inválido ({e})")
     for ruta, expr in _expresiones(definicion):
         errores.extend(f"{ruta}: {e}" for e in ex.validar(expr))
+    errores.extend(_validar_origenes(definicion))
+    bloque_de_pantalla = {p["id"]: b for b in definicion["bloques"] for p in b["pantallas"]}
     for b in definicion["bloques"]:
         for p in b["pantallas"]:
             destinos = [r.get("ir_a") for r in p.get("siguiente", [])]
@@ -112,7 +182,129 @@ def validar_definicion(definicion: Mapping[str, Any]) -> list[str]:
             for d in destinos:
                 if d and d not in ids_pantalla:
                     errores.append(f"{p['id']}: salto a pantalla inexistente {d}")
+                elif d and (b.get("repetir") or bloque_de_pantalla[d].get("repetir")) and bloque_de_pantalla[d] is not b:
+                    errores.append(f"{p['id']}: un salto que entra o sale de un bloque que se repite solo puede ir a una "
+                                   f"pantalla del mismo bloque ({d} es de otro)")
+    vistos: set[str] = set()
+    bloques = {b["id"] for b in definicion["bloques"]}
+    for grupo in definicion.get("aleatorizar_bloques", []):
+        for x in grupo:
+            if x not in bloques:
+                errores.append(f"aleatorizar_bloques: el bloque {x} no existe")
+            elif x in vistos:
+                errores.append(f"aleatorizar_bloques: el bloque {x} está en más de un grupo")
+            vistos.add(x)
+    ramas = [r["id"] for r in definicion.get("ramas", [])]
+    if len(ramas) != len(set(ramas)):
+        errores.append("ramas: ids repetidos")
+    for b in definicion["bloques"]:
+        if b.get("mostrar_al_azar") and b["mostrar_al_azar"] > len(b["pantallas"]):
+            errores.append(f"{b['id']}: mostrar_al_azar es mayor que la cantidad de pantallas")
     return errores
+
+
+def _validar_origenes(definicion: Mapping[str, Any]) -> list[str]:
+    """C37, C38, C44 y C48: cada pregunta que toma algo de otra la nombra bien y la tiene antes."""
+    orden = _orden(definicion)
+    errores: list[str] = []
+
+    def previa(desde: str, qid: str, que: str, tipos=("simple", "multiple"), misma_pantalla=False,
+               bloque_repetido_ok=None) -> dict | None:
+        src, dst = orden.get(qid), orden.get(desde)
+        if src is None:
+            errores.append(f"{desde}: {que} nombra a {qid}, que no existe")
+            return None
+        if dst is not None and (src["i"] >= dst["i"] or (not misma_pantalla and src["pantalla"] == dst["pantalla"])):
+            errores.append(f"{desde}: {que} tiene que ser una pregunta anterior ({qid} no lo es)")
+            return None
+        if tipos and src["q"]["tipo"] not in tipos:
+            errores.append(f"{desde}: {que} tiene que ser una pregunta {' o '.join(tipos)} ({qid} es {src['q']['tipo']})")
+            return None
+        if src["bloque"].get("repetir") and (dst is None or src["bloque"] is not dst["bloque"]):
+            errores.append(f"{desde}: {que} no puede ser una pregunta de un bloque que se repite ({qid})")
+            return None
+        return src
+
+    for b in definicion["bloques"]:
+        rep = b.get("repetir")
+        if rep and "por" in rep:
+            primera = next((q["id"] for p in b["pantallas"] for q in p["preguntas"]), None)
+            if primera is None:
+                errores.append(f"{b['id']}: un bloque que se repite necesita alguna pregunta")
+            else:
+                previa(primera, rep["por"], f"el bloque {b['id']} se repite por una pregunta que")
+    for qid, lugar in orden.items():
+        q = lugar["q"]
+        for campo in ("opciones_desde", "filas_desde"):
+            if campo not in q:
+                continue
+            if campo == "opciones_desde" and q["tipo"] not in ("simple", "multiple", "ranking"):
+                errores.append(f"{qid}: opciones_desde va en una pregunta simple, múltiple o ranking")
+            if campo == "filas_desde" and q["tipo"] not in ("grilla", "suma", "tabla"):
+                errores.append(f"{qid}: filas_desde va en una grilla, suma o tabla")
+            heredadas: dict[str, str] = {}
+            for o in _origenes(q[campo]):
+                if previa(qid, o["pregunta"], f"{campo} ({o['pregunta']})") is None:
+                    continue
+                for x in opciones_estaticas(definicion, o["pregunta"]):
+                    heredadas.setdefault(x["codigo"], x["texto"])
+            propias = q.get("opciones" if campo == "opciones_desde" else "filas", [])
+            for o in propias:
+                if o["codigo"] in heredadas:
+                    errores.append(f"{qid}: el código propio {o['codigo']} choca con uno heredado de {campo}")
+        if q.get("cascada_de"):
+            src = previa(qid, q["cascada_de"], "cascada_de", tipos=("simple",), misma_pantalla=True)
+            if src is not None:
+                codigos = {o["codigo"] for o in opciones_estaticas(definicion, q["cascada_de"])}
+                for o in q.get("opciones", []):
+                    if "padre" in o and o["padre"] not in codigos:
+                        errores.append(f"{qid}: el padre {o['padre']} de la opción {o['codigo']} no es un código de {q['cascada_de']}")
+        pre = q.get("precargar") or {}
+        if "pregunta" in pre:
+            src = previa(qid, pre["pregunta"], "precargar", tipos=())
+            if src is not None and not _compatibles(src["q"]["tipo"], q["tipo"]):
+                errores.append(f"{qid}: no se puede precargar con {pre['pregunta']}: es {src['q']['tipo']} y la pregunta es {q['tipo']}")
+            elif src is not None and q["tipo"] in ("simple", "multiple"):
+                faltan = {o["codigo"] for o in opciones_estaticas(definicion, pre["pregunta"])} - {
+                    o["codigo"] for o in opciones_estaticas(definicion, qid)}
+                if faltan:
+                    errores.append(f"{qid}: para precargar con {pre['pregunta']} tiene que tener sus códigos (faltan {', '.join(sorted(faltan))})")
+        if "precargar" in q and q["tipo"] in ("tabla", "suma", "grilla", "ranking", "formula"):
+            errores.append(f"{qid}: una pregunta {q['tipo']} no se precarga")
+    return errores
+
+
+# C44, R44.2: qué tipo de origen sirve para precargar cada tipo de pregunta.
+_PRECARGA = {
+    "simple": {"simple"}, "multiple": {"multiple", "simple"}, "numero": {"numero", "codigo", "formula"},
+    "codigo": {"codigo", "numero"}, "texto": {"texto", "simple", "numero", "codigo", "fecha", "hora", "formula"},
+    "fecha": {"fecha"}, "hora": {"hora"},
+}
+# Y con una propiedad de la guía, según su tipo en el catálogo (C12).
+PRECARGA_GUIA = {
+    "simple": {"categorica"}, "multiple": {"categorica"}, "numero": {"numerica"}, "codigo": {"numerica"},
+    "texto": {"texto", "numerica", "categorica"}, "fecha": {"texto"}, "hora": {"texto"},
+}
+
+
+def _compatibles(origen: str, destino: str) -> bool:
+    return origen in _PRECARGA.get(destino, set())
+
+
+def avisos_definicion(definicion: Mapping[str, Any]) -> list[str]:
+    """Lo que el guardado avisa sin rechazar (C37, R37.7: un código con dos textos entre orígenes)."""
+    avisos = []
+    for qid, lugar in _orden(definicion).items():
+        q = lugar["q"]
+        for campo in ("opciones_desde", "filas_desde"):
+            textos: dict[str, tuple[str, str]] = {}
+            for o in _origenes(q.get(campo)):
+                for x in opciones_estaticas(definicion, o["pregunta"]):
+                    previo = textos.setdefault(x["codigo"], (x["texto"], o["pregunta"]))
+                    if previo[0] != x["texto"]:
+                        avisos.append(f"{qid}: el código {x['codigo']} es «{previo[0]}» en {previo[1]} y «{x['texto']}» "
+                                      f"en {o['pregunta']}; se muestra el primero")
+    return avisos
 
 
 def _profundidad(doc: Any) -> int:
@@ -133,6 +325,8 @@ def _expresiones(definicion: Mapping[str, Any]):
     for b in definicion["bloques"]:
         if "mostrar_si" in b:
             yield f"{b['id']}.mostrar_si", b["mostrar_si"]
+        if isinstance((b.get("repetir") or {}).get("veces"), dict):
+            yield f"{b['id']}.repetir.veces", b["repetir"]["veces"]
         for p in b["pantallas"]:
             if "mostrar_si" in p:
                 yield f"{p['id']}.mostrar_si", p["mostrar_si"]
@@ -146,9 +340,14 @@ def _expresiones(definicion: Mapping[str, Any]):
                     yield f"{q['id']}.mostrar_si", q["mostrar_si"]
                 if "expresion" in q:
                     yield f"{q['id']}.expresion", q["expresion"]
+                if isinstance(q.get("filas_veces"), dict):
+                    yield f"{q['id']}.filas_veces", q["filas_veces"]
                 for o in q.get("opciones", []) + q.get("filas", []):
                     if "mostrar_si" in o:
                         yield f"{q['id']}.{o['codigo']}.mostrar_si", o["mostrar_si"]
+                for c in q.get("columnas", []):
+                    if "mostrar_si" in c:
+                        yield f"{q['id']}.{c['id']}.mostrar_si", c["mostrar_si"]
 
 
 def _condiciones(definicion: Mapping[str, Any]):
@@ -156,6 +355,8 @@ def _condiciones(definicion: Mapping[str, Any]):
     for b in definicion.get("bloques", []):
         if "mostrar_si" in b:
             yield f"Bloque {b['id']}", "mostrar solo si", b["mostrar_si"]
+        if isinstance((b.get("repetir") or {}).get("veces"), dict):
+            yield f"Bloque {b['id']}", "cantidad de vueltas", b["repetir"]["veces"]
         for p in b.get("pantallas", []):
             lugar = f"Bloque {b['id']} › Pantalla {p['id']}"
             if "mostrar_si" in p:
@@ -171,9 +372,14 @@ def _condiciones(definicion: Mapping[str, Any]):
                     yield lq, "mostrar solo si", q["mostrar_si"]
                 if "expresion" in q:
                     yield lq, "fórmula", q["expresion"]
+                if isinstance(q.get("filas_veces"), dict):
+                    yield lq, "cantidad de filas", q["filas_veces"]
                 for o in q.get("opciones", []) + q.get("filas", []):
                     if "mostrar_si" in o:
                         yield lq, f"mostrar solo si de {o['codigo']}", o["mostrar_si"]
+                for c in q.get("columnas", []):
+                    if "mostrar_si" in c:
+                        yield lq, f"mostrar solo si de la columna {c['id']}", c["mostrar_si"]
 
 
 # Columnas reservadas de la guía que el cuestionario y las cuotas pueden citar como propiedad (C14):
@@ -184,7 +390,7 @@ RESERVADAS_GUIA = ("estrato", "area")
 
 _LLAVE = re.compile(r"\{([^{}]*)\}")
 _REF_GUIA = re.compile(r"guia\.([a-z][a-z0-9_]*)")
-_REF_VAR = re.compile(r"([A-Za-z_][A-Za-z0-9_]*)(?:\.([A-Za-z0-9_]+))?")
+_REF_VAR = re.compile(r"([A-Za-z_][A-Za-z0-9_]*)(\[[A-Za-z0-9_-]+\])?((?:\.[A-Za-z0-9_]+)*)")
 _FORMA = "se escribe {guia.clave}, {VARIABLE} o {VARIABLE.texto}, sin espacios ni tildes"
 
 
@@ -212,23 +418,45 @@ def textos(definicion: Mapping[str, Any]):
                 for f in q.get("filas", []):
                     if f.get("texto"):
                         yield lq, f"fila {f['codigo']}", f["texto"]
+                for c in q.get("columnas", []):
+                    if c.get("texto"):
+                        yield lq, f"columna {c['id']}", c["texto"]
+                    for o in c.get("opciones", []):
+                        if o.get("texto"):
+                            yield lq, f"columna {c['id']}, opción {o['codigo']}", o["texto"]
 
 
-def _variables(definicion: Mapping[str, Any]) -> tuple[set[str], set[str]]:
-    """Lo que {X} puede nombrar —preguntas, filas de grilla y «otro»— y lo que admite {X.texto}."""
+def _variables(definicion: Mapping[str, Any]) -> tuple[set[str], set[str], set[str]]:
+    """Lo que {X} puede nombrar —preguntas, filas de grilla y de suma, celdas de tabla, «otro» y las
+    vueltas P6[k]—, lo que admite {X.texto} y las preguntas cuyas vueltas salen de una expresión (en
+    esas, cualquier código entre corchetes es válido)."""
     nombres: set[str] = set()
     con_texto: set[str] = set()
+    abiertas: set[str] = set()
     for b in definicion.get("bloques", []):
+        vueltas = vueltas_estaticas(definicion, b)
         for p in b.get("pantallas", []):
             for q in p.get("preguntas", []):
-                nombres.add(q["id"])
-                if q.get("tipo") in ("simple", "multiple"):
+                propios = {q["id"]}
+                if q.get("tipo") in ("simple", "multiple", "ranking"):
                     con_texto.add(q["id"])
-                if any(o.get("otro") for o in q.get("opciones", [])):
-                    nombres.add(f"{q['id']}.otro")
-                if q.get("tipo") == "grilla":
-                    nombres.update(f"{q['id']}.{f['codigo']}" for f in q.get("filas", []))
-    return nombres, con_texto
+                if any(o.get("otro") for o in opciones_estaticas(definicion, q["id"])):
+                    propios.add(f"{q['id']}.otro")
+                if q.get("tipo") in ("grilla", "suma", "tabla"):
+                    filas = filas_estaticas(definicion, q) or []
+                    if q["tipo"] == "tabla":
+                        propios.update(f"{q['id']}.{f['codigo']}.{c['id']}" for f in filas for c in q.get("columnas", []))
+                    else:
+                        propios.update(f"{q['id']}.{f['codigo']}" for f in filas)
+                nombres.update(propios)
+                if b.get("repetir"):
+                    if vueltas is None:
+                        abiertas.add(q["id"])
+                    for x in vueltas or []:
+                        nombres.update(f"{q['id']}[{x['codigo']}]{v[len(q['id']):]}" for v in propios)
+                        if q["id"] in con_texto:
+                            con_texto.add(f"{q['id']}[{x['codigo']}]")
+    return nombres, con_texto, abiertas
 
 
 def claves_guia(definicion: Mapping[str, Any]) -> list[str]:
@@ -242,26 +470,41 @@ def claves_guia(definicion: Mapping[str, Any]) -> list[str]:
     for _, _, e in _condiciones(definicion):
         for clave in sorted(ex.propiedades(e)):
             vistas.setdefault(clave, None)
+    for _, lugar in _orden(definicion).items():
+        pre = lugar["q"].get("precargar") or {}
+        if "guia" in pre:
+            vistas.setdefault(pre["guia"], None)
     return [k for k in vistas if k not in RESERVADAS_GUIA]
 
 
-def validar_referencias(definicion: Mapping[str, Any], catalogo: Mapping[str, bool]) -> list[dict]:
+def validar_referencias(definicion: Mapping[str, Any], catalogo: Mapping[str, Any]) -> list[dict]:
     """Toda llave de un texto contra la gramática y contra lo que existe (C13), y desde C14 también
-    cada operando {"guia": …} de una condición.
+    cada operando {"guia": …} de una condición; desde C44, la propiedad con que se precarga.
 
-    `catalogo` es clave → activa. Devuelve un error por referencia, con dónde está.
+    `catalogo` es clave → activa, o clave → {"activa", "tipo", "categorias"} para revisar también la
+    precarga. Devuelve un error por referencia, con dónde está.
     """
-    nombres, con_texto = _variables(definicion)
+    nombres, con_texto, abiertas = _variables(definicion)
     errores: list[dict] = []
+
+    def activa(clave: str) -> bool:
+        c = catalogo[clave]
+        return c.get("activa", True) if isinstance(c, Mapping) else bool(c)
 
     def propiedad(clave: str) -> str | None:
         if clave in RESERVADAS_GUIA:
             return None
         if clave not in catalogo:
             return f"la propiedad de guía «{clave}» no existe en el catálogo"
-        if not catalogo[clave]:
+        if not activa(clave):
             return f"la propiedad de guía «{clave}» está desactivada"
         return None
+
+    def existe(var: str) -> bool:
+        if var in nombres:
+            return True
+        m = _VUELTA.match(var)
+        return bool(m) and m.group(1) in abiertas and f"{m.group(1)}{m.group(3)}" in nombres
 
     for lugar, campo, t in textos(definicion):
         def error(ref: str, msg: str) -> None:
@@ -277,14 +520,18 @@ def validar_referencias(definicion: Mapping[str, Any], catalogo: Mapping[str, bo
                     error(ref, msg)
             elif cuerpo.strip().startswith("ficha."):
                 error(ref, f"{{ficha.x}} ya no existe: usá {{guia.{cuerpo.strip()[6:].strip()}}} con una propiedad del catálogo")
+            elif cuerpo in ("iter.codigo", "iter.texto"):
+                if not lugar.startswith(tuple(f"Bloque {b['id']} " for b in definicion.get("bloques", []) if b.get("repetir"))):
+                    error(ref, f"{ref} solo vale dentro de un bloque que se repite")
             elif v and v.group(1) != "guia":
-                var, sufijo = v.group(1), v.group(2)
-                if sufijo == "texto":
-                    if var not in nombres:
+                var = v.group(1) + (v.group(2) or "")
+                if v.group(3) == ".texto":
+                    base = v.group(1)
+                    if not existe(var):
                         error(ref, f"la variable «{var}» no está definida en el cuestionario")
-                    elif var not in con_texto:
+                    elif base not in con_texto:
                         error(ref, f"«{var}» no es una pregunta simple o múltiple: {{{var}.texto}} no tiene etiqueta que mostrar")
-                elif cuerpo not in nombres:
+                elif not existe(cuerpo):
                     error(ref, f"la variable «{cuerpo}» no está definida en el cuestionario")
             else:
                 error(ref, f"no es una referencia válida: {_FORMA}")
@@ -296,6 +543,27 @@ def validar_referencias(definicion: Mapping[str, Any], catalogo: Mapping[str, bo
             msg = propiedad(clave)
             if msg:
                 errores.append({"ubicacion": lugar, "campo": campo, "referencia": f'{{"guia": "{clave}"}}', "error": msg})
+    for qid, lugar in _orden(definicion).items():
+        q = lugar["q"]
+        clave = (q.get("precargar") or {}).get("guia")
+        if not clave:
+            continue
+        donde = f"Bloque {lugar['bloque']['id']} › Pantalla {lugar['pantalla']} › Pregunta {qid}"
+        ref = f'{{"guia": "{clave}"}}'
+        msg = propiedad(clave)
+        if msg:
+            errores.append({"ubicacion": donde, "campo": "precargar", "referencia": ref, "error": msg})
+            continue
+        c = catalogo.get(clave)
+        if isinstance(c, Mapping) and c.get("tipo") and c["tipo"] not in PRECARGA_GUIA.get(q["tipo"], set()):
+            errores.append({"ubicacion": donde, "campo": "precargar", "referencia": ref,
+                            "error": f"la propiedad «{clave}» es {c['tipo']} y no sirve para precargar una pregunta {q['tipo']}"})
+        elif isinstance(c, Mapping) and c.get("tipo") == "categorica" and q["tipo"] in ("simple", "multiple"):
+            propios = {o["codigo"] for o in opciones_estaticas(definicion, qid)}
+            faltan = sorted({x["clave"] for x in c.get("categorias") or []} - propios)
+            if faltan:
+                errores.append({"ubicacion": donde, "campo": "precargar", "referencia": ref,
+                                "error": f"las categorías de «{clave}» tienen que ser códigos de la pregunta (faltan {', '.join(faltan)})"})
     return errores
 
 
@@ -310,10 +578,27 @@ def _vacio(v: Any) -> bool:
     return v is None or v == "" or v == []
 
 
-_PIPE = re.compile(r"\{([A-Za-z_][A-Za-z0-9_]*(?:\.[A-Za-z0-9_]+)?)\}")
+# {VAR}, {VAR.texto}, {P6[3]}, {P6[3].texto}, {T.3.edad}, {iter.codigo}, {guia.clave} (C13, C38, C49).
+_PIPE = re.compile(r"\{([A-Za-z_][A-Za-z0-9_]*(?:\[[A-Za-z0-9_-]+\])?(?:\.[A-Za-z0-9_]+)*)\}")
+_VUELTA = re.compile(r"^([A-Za-z_][A-Za-z0-9_]*)\[([A-Za-z0-9_-]+)\](.*)$")
 _FECHA = re.compile(r"^\d{4}-\d{2}-\d{2}$")
 _HORA = re.compile(r"^([01]\d|2[0-3]):[0-5]\d$")
 _ENTERO = re.compile(r"^-?\d+$")
+MAX_VUELTAS = 50
+# Tipos cuya lista (de opciones o de filas) se arma en el momento: si queda vacía, la pregunta no se
+# muestra, y una pantalla que se queda sin preguntas por eso se saltea (C37, C48, C49).
+_DINAMICAS = ("opciones_desde", "filas_desde", "filas_veces", "cascada_de")
+
+
+def partir(pid: str) -> tuple[str, str | None]:
+    """«S5[3]» → («S5», «3»); «S5» → («S5», None). Lo mismo para variables: «P6[3].otro» → («P6», «3»)."""
+    m = _VUELTA.match(pid)
+    return (m.group(1), m.group(2)) if m else (pid, None)
+
+
+def _escapar_html(texto: str) -> str:
+    from .formato import escapar
+    return escapar(texto)
 
 
 @dataclass
@@ -336,68 +621,298 @@ class Motor:
         self._pantallas: dict[str, dict] = {}
         self._bloque_de: dict[str, dict] = {}
         self._secuencia: list[str] = []
-        for b in self.definicion["bloques"]:
+        self._por_bloque: list[tuple[dict, list[str]]] = []
+        self._excluidas: set[str] = set()
+        self._preguntas: dict[str, dict] = {}
+        self._bloque_de_pregunta: dict[str, dict] = {}
+        self._vars_bloque: dict[str, set[str]] = {}
+        bloques = list(self.definicion["bloques"])
+        # C42, R42.1: cada grupo de bloques se baraja entre las posiciones que ocupa.
+        indice = {b["id"]: i for i, b in enumerate(bloques)}
+        for g, grupo in enumerate(self.definicion.get("aleatorizar_bloques", [])):
+            pos = sorted(indice[x] for x in dict.fromkeys(grupo) if x in indice)
+            for i, b in zip(pos, barajar([bloques[i] for i in pos], self.semilla, f"bloques:{g}")):
+                bloques[i] = b
+        for b in bloques:
             pantallas = list(b["pantallas"])
             if b.get("aleatorizar"):
                 pantallas = barajar(pantallas, self.semilla, b["id"])
+            if b.get("mostrar_al_azar"):
+                # C42, R42.3: k de las pantallas; las otras quedan en la secuencia pero no se muestran.
+                elegidas = {p["id"] for p in barajar(list(b["pantallas"]), self.semilla, b["id"] + ":al_azar")[: b["mostrar_al_azar"]]}
+                self._excluidas.update(p["id"] for p in b["pantallas"] if p["id"] not in elegidas)
+            self._por_bloque.append((b, [p["id"] for p in pantallas]))
+            self._vars_bloque[b["id"]] = set()
             for p in pantallas:
                 self._pantallas[p["id"]] = p
                 self._bloque_de[p["id"]] = b
                 self._secuencia.append(p["id"])
+                for q in p["preguntas"]:
+                    self._preguntas[q["id"]] = q
+                    self._bloque_de_pregunta[q["id"]] = b
+                    self._vars_bloque[b["id"]].add(q["id"])
+        self.rama = self._elegir_rama()
+
+    def _elegir_rama(self) -> str | None:
+        """C42, R42.4: la rama del caso, determinística según la semilla y en proporción a los pesos."""
+        ramas = self.definicion.get("ramas") or []
+        if not ramas:
+            return None
+        total = sum(r["peso"] for r in ramas)
+        x = mulberry32(fnv1a(f"{self.semilla}:ramas"))() * total
+        acumulado = 0.0
+        for r in ramas:
+            acumulado += r["peso"]
+            if x < acumulado:
+                return r["id"]
+        return ramas[-1]["id"]
+
+    # ── contexto de una vuelta (C38) ──
+
+    def _contexto(self, it: Mapping[str, Any] | None) -> dict:
+        return {"iter": {"codigo": it["codigo"], "texto": it["texto"]} if it else None, "rama": self.rama}
+
+    def _vista(self, r: Mapping[str, Any], it: Mapping[str, Any] | None) -> Mapping[str, Any]:
+        """Dentro de una vuelta, P6 es P6[codigo]: las respuestas de la vuelta en curso, sin corchetes."""
+        if not it:
+            return r
+        propias = self._vars_bloque.get(it["bloque"], set())
+        vista = dict(r)
+        for k, v in r.items():
+            base, cod = partir(k)
+            if cod == it["codigo"] and base in propias:
+                vista[base + _VUELTA.match(k).group(3)] = v
+        return vista
+
+    def _ev(self, expr: Any, r: Mapping[str, Any], it: Mapping[str, Any] | None = None) -> Any:
+        return ex.evaluar(expr, self._vista(r, it), self.guia, self._contexto(it))
+
+    def _visible(self, nodo: Mapping[str, Any], r: Mapping[str, Any], it: Mapping[str, Any] | None = None) -> bool:
+        if "mostrar_si" not in nodo:
+            return True
+        return ex.verdadero(self._ev(nodo["mostrar_si"], r, it))
+
+    def vueltas(self, bloque: Mapping[str, Any], r: Mapping[str, Any]) -> list[dict]:
+        """Las vueltas de un bloque que se repite, en orden: [{codigo, texto}]. Vacío si no se repite."""
+        rep = bloque.get("repetir")
+        if not rep:
+            return []
+        if "veces" in rep:
+            n = rep["veces"] if isinstance(rep["veces"], int) else ex._numero(self._ev(rep["veces"], r))
+            n = max(0, min(MAX_VUELTAS, int(n))) if n is not None else 0
+            items = [{"codigo": str(i), "texto": str(i)} for i in range(1, n + 1)]
+        else:
+            items = [{"codigo": o["codigo"], "texto": self.texto(o.get("texto"), r)}
+                     for o in self._de_origen({"pregunta": rep["por"], "tomar": rep.get("tomar", "elegidas")}, r)]
+        if bloque.get("aleatorizar"):
+            items = barajar(items, self.semilla, bloque["id"] + ":vueltas")
+        return items
+
+    def iteracion(self, pid: str, r: Mapping[str, Any]) -> dict | None:
+        """La vuelta de una pantalla «S5[3]»: {bloque, codigo, texto, n, de}; None fuera de un bloque que se repite."""
+        base, cod = partir(pid)
+        if cod is None:
+            return None
+        b = self._bloque_de[base]
+        items = self.vueltas(b, r)
+        for i, x in enumerate(items):
+            if x["codigo"] == cod:
+                return {"bloque": b["id"], "codigo": cod, "texto": x["texto"], "n": i + 1, "de": len(items)}
+        return {"bloque": b["id"], "codigo": cod, "texto": cod, "n": 0, "de": len(items)}
+
+    def _instancia(self, q: Mapping[str, Any], it: Mapping[str, Any] | None) -> dict:
+        if not it:
+            return dict(q)
+        return {**q, "id": f"{q['id']}[{it['codigo']}]", "iteracion": dict(it)}
 
     # ── orden y visibilidad ──
 
     @property
     def secuencia(self) -> list[str]:
+        """Las pantallas en el orden del caso, sin expandir las vueltas."""
         return list(self._secuencia)
 
+    def secuencia_de(self, r: Mapping[str, Any]) -> list[str]:
+        """La secuencia con las vueltas expandidas según las respuestas: S5[2], S6[2], S5[5], S6[5]…"""
+        out: list[str] = []
+        for b, pids in self._por_bloque:
+            if b.get("repetir"):
+                for x in self.vueltas(b, r):
+                    out.extend(f"{pid}[{x['codigo']}]" for pid in pids)
+            else:
+                out.extend(pids)
+        return out
+
+    def pantalla(self, pid: str) -> dict:
+        """La definición de una pantalla, también de una vuelta («S5[3]» → S5)."""
+        return self._pantallas[partir(pid)[0]]
+
+    def _de_origen(self, origen: Mapping[str, Any], r: Mapping[str, Any]) -> list[dict]:
+        """C37: las opciones de la pregunta de origen que corresponden, en su orden y con sus marcas."""
+        src = self._preguntas.get(origen["pregunta"])
+        if src is None:
+            return []
+        tomar = origen.get("tomar", "elegidas")
+        v = r.get(src["id"])
+        elegidas = {str(x) for x in v} if isinstance(v, list) else (set() if _vacio(v) else {str(v)})
+        out = []
+        for o in self._opciones_base(src, r):
+            if not self._visible(o, r):
+                continue
+            elegida = o["codigo"] in elegidas
+            if (tomar == "elegidas" and not elegida) or (tomar == "no_elegidas" and elegida):
+                continue
+            n = {k: o[k] for k in ("codigo", "texto", "exclusiva", "fija") if k in o}
+            if o.get("otro") and elegida and not _vacio(r.get(f"{src['id']}.otro")):
+                n["texto"] = f"{o['texto']}: {r.get(src['id'] + '.otro')}"
+            out.append(n)
+        return out
+
+    def _heredadas(self, desde: Any, r: Mapping[str, Any]) -> list[dict]:
+        out: dict[str, dict] = {}
+        for origen in desde if isinstance(desde, list) else [desde]:
+            for o in self._de_origen(origen, r):
+                out.setdefault(o["codigo"], o)
+        return list(out.values())
+
+    def _opciones_base(self, q: Mapping[str, Any], r: Mapping[str, Any]) -> list[dict]:
+        """Las opciones antes de barajar y de las condiciones: las heredadas (C37), las propias al final,
+        la cascada (C48) y las k al azar (C42)."""
+        it = q.get("iteracion")
+        propias = list(q.get("opciones", []))
+        if "opciones_desde" in q:
+            heredadas = self._heredadas(q["opciones_desde"], self._vista(r, it))
+            codigos = {o["codigo"] for o in heredadas}
+            ops = heredadas + [o for o in propias if o["codigo"] not in codigos]
+        else:
+            ops = propias
+        if q.get("cascada_de"):
+            padre = self._vista(r, it).get(q["cascada_de"])
+            ops = [o for o in ops if "padre" not in o or (not _vacio(padre) and o["padre"] == str(padre))]
+        if q.get("opciones_al_azar"):
+            libres = [o for o in ops if not o.get("fija")]
+            elegidas = {id(o) for o in barajar(libres, self.semilla, q["id"] + ":al_azar")[: q["opciones_al_azar"]]}
+            ops = [o for o in ops if o.get("fija") or id(o) in elegidas]
+        return ops
+
+    def _filas_base(self, q: Mapping[str, Any], r: Mapping[str, Any]) -> list[dict]:
+        it = q.get("iteracion")
+        if "filas_veces" in q:
+            n = q["filas_veces"] if isinstance(q["filas_veces"], int) else ex._numero(self._ev(q["filas_veces"], r, it))
+            n = max(0, min(MAX_VUELTAS, int(n))) if n is not None else 0
+            return [{"codigo": str(i), "texto": str(i)} for i in range(1, n + 1)]
+        propias = list(q.get("filas", []))
+        if "filas_desde" in q:
+            heredadas = self._heredadas(q["filas_desde"], self._vista(r, it))
+            codigos = {o["codigo"] for o in heredadas}
+            return heredadas + [f for f in propias if f["codigo"] not in codigos]
+        return propias
+
     def opciones(self, pregunta: Mapping[str, Any], respuestas: Mapping[str, Any]) -> list[dict]:
-        ops = list(pregunta.get("opciones", []))
+        it = pregunta.get("iteracion")
+        ops = self._opciones_base(pregunta, respuestas)
         if pregunta.get("aleatorizar_opciones"):
             ops = barajar(ops, self.semilla, pregunta["id"] + ":opciones", fijo=lambda o: o.get("fija", False))
-        return [self._con_texto(o, respuestas) for o in ops if self._visible(o, respuestas)]
+        return [self._con_texto(o, respuestas, it) for o in ops if self._visible(o, respuestas, it)]
 
     def filas(self, pregunta: Mapping[str, Any], respuestas: Mapping[str, Any]) -> list[dict]:
-        fs = list(pregunta.get("filas", []))
+        it = pregunta.get("iteracion")
+        fs = self._filas_base(pregunta, respuestas)
         if pregunta.get("aleatorizar_filas"):
             fs = barajar(fs, self.semilla, pregunta["id"] + ":filas", fijo=lambda o: o.get("fija", False))
-        return [self._con_texto(f, respuestas) for f in fs if self._visible(f, respuestas)]
+        return [self._con_texto(f, respuestas, it) for f in fs if self._visible(f, respuestas, it)]
 
-    def _con_texto(self, item: Mapping[str, Any], respuestas: Mapping[str, Any]) -> dict:
+    def columnas(self, pregunta: Mapping[str, Any], respuestas: Mapping[str, Any]) -> list[dict]:
+        """C49: las columnas visibles de una tabla, con su texto ya reemplazado."""
+        it = pregunta.get("iteracion")
+        return [self._con_texto(c, respuestas, it) for c in pregunta.get("columnas", []) if self._visible(c, respuestas, it)]
+
+    def _con_texto(self, item: Mapping[str, Any], respuestas: Mapping[str, Any], it: Mapping[str, Any] | None = None) -> dict:
         """Opción o fila con las referencias de su texto ya reemplazadas (C13)."""
-        return {**item, "texto": self.texto(item.get("texto"), respuestas)}
+        return {**item, "texto": self.texto(item.get("texto"), respuestas, it=it)}
 
-    def _visible(self, nodo: Mapping[str, Any], respuestas: Mapping[str, Any]) -> bool:
-        if "mostrar_si" not in nodo:
-            return True
-        return ex.verdadero(ex.evaluar(nodo["mostrar_si"], respuestas, self.guia))
+    def _lista_vacia(self, q: Mapping[str, Any], r: Mapping[str, Any]) -> bool:
+        """C37 y C48: una lista que se arma en el momento y quedó vacía oculta la pregunta. Con
+        `opciones_desde` cuenta lo heredado: las propias («Ninguna», «Ns/Nc») no alcanzan para mostrarla."""
+        if "opciones_desde" in q:
+            return not self._heredadas(q["opciones_desde"], self._vista(r, q.get("iteracion")))
+        if q.get("cascada_de"):
+            return not any("padre" in o for o in self._opciones_base(q, r))
+        if "filas_desde" in q or "filas_veces" in q:
+            return not self._filas_base(q, r)
+        return False
 
     def pantalla_visible(self, pid: str, respuestas: Mapping[str, Any]) -> bool:
-        return self._visible(self._bloque_de[pid], respuestas) and self._visible(self._pantallas[pid], respuestas)
+        base, cod = partir(pid)
+        if base in self._excluidas:
+            return False
+        it = self.iteracion(pid, respuestas)
+        if it is not None and not it["n"]:
+            return False                      # una vuelta que ya no corresponde (C38)
+        p = self._pantallas[base]
+        if not (self._visible(self._bloque_de[base], respuestas, it) and self._visible(p, respuestas, it)):
+            return False
+        if p["preguntas"] and any(k in q for q in p["preguntas"] for k in _DINAMICAS):
+            return bool(self.preguntas(pid, respuestas))
+        return True
 
     def preguntas(self, pid: str, respuestas: Mapping[str, Any]) -> list[dict]:
-        return [q for q in self._pantallas[pid]["preguntas"] if self._visible(q, respuestas)]
+        base, _ = partir(pid)
+        p = self._pantallas[base]
+        it = self.iteracion(pid, respuestas)
+        qs = list(p["preguntas"])
+        if p.get("aleatorizar"):
+            qs = barajar(qs, self.semilla, pid + ":preguntas")
+        out = []
+        for q in qs:
+            qi = self._instancia(q, it)
+            if self._visible(q, respuestas, it) and not self._lista_vacia(qi, respuestas):
+                out.append(qi)
+        return out
 
     def primera(self, respuestas: Mapping[str, Any] | None = None) -> Resultado:
-        return self._desde_indice(0, respuestas or {})
+        r = respuestas or {}
+        return self._desde(self.secuencia_de(r), 0, r)
 
-    def _desde_indice(self, i: int, respuestas: Mapping[str, Any]) -> Resultado:
-        while i < len(self._secuencia):
-            pid = self._secuencia[i]
-            if self.pantalla_visible(pid, respuestas):
-                return Resultado(pantalla=pid)
+    def _desde(self, seq: list[str], i: int, respuestas: Mapping[str, Any]) -> Resultado:
+        while i < len(seq):
+            if self.pantalla_visible(seq[i], respuestas):
+                return Resultado(pantalla=seq[i])
             i += 1
         return Resultado(fin=COMPLETA)
 
+    def _despues(self, seq: list[str], pid: str) -> int:
+        """El índice que sigue a pid; si pid no está (una vuelta que ya no corresponde), lo que sigue a su lugar."""
+        if pid in seq:
+            return seq.index(pid) + 1
+        base, cod = partir(pid)
+        lugar = self._secuencia.index(base)
+        b = self._bloque_de[base]
+        for i, x in enumerate(seq):
+            xb, _ = partir(x)
+            if self._secuencia.index(xb) > lugar and not (cod is not None and self._bloque_de[xb] is b):
+                return i
+        return len(seq)
+
     # ── texto ──
 
-    def texto(self, plantilla: str | None, respuestas: Mapping[str, Any], anidado: bool = False) -> str:
-        """Reemplaza {guia.clave}, {VAR} y {VAR.texto}. Lo que no reconoce queda tal cual:
-        el validador (validar_referencias) es el que impide publicarlo, no el reemplazo."""
+    def texto(self, plantilla: str | None, respuestas: Mapping[str, Any], anidado: bool = False,
+              it: Mapping[str, Any] | None = None, escapar: bool = False) -> str:
+        """Reemplaza {guia.clave}, {VAR}, {VAR.texto}, {P6[3]} y, dentro de una vuelta, {iter.codigo} e
+        {iter.texto}. Lo que no reconoce queda tal cual: el validador (validar_referencias) es el que
+        impide publicarlo, no el reemplazo.
+
+        Con `escapar`, cada valor que entra se escapa para HTML: es lo que se usa sobre un texto ya pasado
+        por formato.marcar (C51), para que lo que trae una respuesta no se vuelva marca ni etiqueta."""
         if not plantilla:
             return ""
+        r = self._vista(respuestas, it)
 
         def reemplazo(m: re.Match) -> str:
+            v = _reemplazo(m)
+            return _escapar_html(v) if escapar else v
+
+        def _reemplazo(m: re.Match) -> str:
             clave = m.group(1)
             if clave.startswith("guia."):
                 prop = clave[5:]
@@ -405,28 +920,56 @@ class Motor:
                     return self.guia_textos[prop]
                 v = self.guia.get(prop)
                 return "" if v is None else str(v)
-            var, _, sufijo = clave.partition(".")
-            if sufijo == "texto":
-                return self._etiqueta(var, respuestas, anidado)
-            v = respuestas.get(clave)
+            if clave in ("iter.codigo", "iter.texto"):
+                return it[clave[5:]] if it else ""
+            if clave.endswith(".texto"):
+                return self._etiqueta(clave[:-6], r, anidado, it)
+            v = r.get(clave)
             if isinstance(v, list):
                 return ", ".join(str(x) for x in v)
             return "" if v is None else str(v)
 
         return _PIPE.sub(reemplazo, plantilla)
 
-    def _etiqueta(self, var: str, respuestas: Mapping[str, Any], anidado: bool = False) -> str:
+    def _etiqueta(self, var: str, respuestas: Mapping[str, Any], anidado: bool = False, it: Mapping[str, Any] | None = None) -> str:
         v = respuestas.get(var)
-        for p in self._pantallas.values():
-            for q in p["preguntas"]:
-                if q["id"] == var:
-                    # La etiqueta de una opción también lleva sus referencias reemplazadas, un
-                    # solo nivel: un {X.texto} dentro de una etiqueta citada no se vuelve a expandir.
-                    textos = {o["codigo"]: o["texto"] if anidado else self.texto(o["texto"], respuestas, True)
-                              for o in q.get("opciones", [])}
-                    vals = v if isinstance(v, list) else ([] if v is None else [v])
-                    return ", ".join(textos.get(str(x), str(x)) for x in vals)
-        return ""
+        base, cod = partir(var)
+        q = self._preguntas.get(base)
+        if q is None or "." in base:
+            return ""
+        if cod is not None:
+            b = self._bloque_de_pregunta[base]
+            vuelta = next((x for x in self.vueltas(b, respuestas) if x["codigo"] == cod), {"codigo": cod, "texto": cod})
+            q = self._instancia(q, {"bloque": b["id"], **vuelta, "n": 1, "de": 1})
+        elif it and base in self._vars_bloque.get(it["bloque"], set()):
+            q = self._instancia(q, it)
+        # La etiqueta de una opción también lleva sus referencias reemplazadas, un solo nivel: un
+        # {X.texto} dentro de una etiqueta citada no se vuelve a expandir.
+        textos = {o["codigo"]: o["texto"] if anidado else self.texto(o["texto"], respuestas, True, q.get("iteracion"))
+                  for o in self._opciones_base(q, respuestas)}
+        vals = v if isinstance(v, list) else ([] if v is None else [v])
+        return ", ".join(textos.get(str(x), str(x)) for x in vals)
+
+    # ── precarga (C44) ──
+
+    def precarga(self, pregunta: Mapping[str, Any], respuestas: Mapping[str, Any]) -> Any:
+        """El valor con que la pregunta aparece cargada; None si no precarga o el dato no está."""
+        origen = pregunta.get("precargar")
+        if not origen:
+            return None
+        if "guia" in origen:
+            v = self.guia.get(origen["guia"])
+        else:
+            v = self._vista(respuestas, pregunta.get("iteracion")).get(origen["pregunta"])
+        if _vacio(v):
+            return None
+        if pregunta["tipo"] in ("simple", "multiple", "ranking"):
+            codigos = {o["codigo"] for o in self.opciones(pregunta, respuestas)}
+            if isinstance(v, list):
+                v = [str(x) for x in v if str(x) in codigos]
+                return v or None
+            return str(v) if str(v) in codigos else None
+        return v
 
     # ── fórmulas ──
 
@@ -434,24 +977,32 @@ class Motor:
         r = dict(respuestas)
         for q in self.preguntas(pid, r):
             if q["tipo"] == "formula":
-                r[q["id"]] = ex.evaluar(q["expresion"], r, self.guia)
+                r[q["id"]] = self._ev(q["expresion"], r, q.get("iteracion"))
         return r
 
     # ── validación ──
 
     def validar_pantalla(self, pid: str, respuestas: Mapping[str, Any]) -> dict[str, str]:
-        """Errores por variable ('*' para validaciones de pantalla). Vacío = válida."""
+        """Errores por variable ('*' para validaciones de pantalla que bloquean). Vacío = válida.
+        Los avisos (C36) no bloquean: los devuelve avisos()."""
         errores: dict[str, str] = {}
         for q in self.preguntas(pid, respuestas):
             error = self._validar_pregunta(q, respuestas)
             if error:
                 errores[q["id"]] = error
         if not errores:
-            for v in self._pantallas[pid].get("validaciones", []):
-                if ex.verdadero(ex.evaluar(v["si"], respuestas, self.guia)):
+            it = self.iteracion(pid, respuestas)
+            for v in self.pantalla(pid).get("validaciones", []):
+                if v.get("tipo", "bloquea") == "bloquea" and ex.verdadero(self._ev(v["si"], respuestas, it)):
                     errores["*"] = v["error"]
                     break
         return errores
+
+    def avisos(self, pid: str, respuestas: Mapping[str, Any]) -> list[dict]:
+        """C36: las validaciones de aviso que se cumplen, con su índice en la pantalla y su mensaje."""
+        it = self.iteracion(pid, respuestas)
+        return [{"indice": i, "error": v["error"]} for i, v in enumerate(self.pantalla(pid).get("validaciones", []))
+                if v.get("tipo") == "aviso" and ex.verdadero(self._ev(v["si"], respuestas, it))]
 
     def _validar_pregunta(self, q: Mapping[str, Any], r: Mapping[str, Any]) -> str | None:
         tipo = q["tipo"]
@@ -461,6 +1012,7 @@ class Motor:
             return None
         if tipo == "grilla":
             celdas = {o["codigo"] for o in self.opciones(q, r)}
+            celda = q.get("tipo_celda", "simple")
             for f in self.filas(q, r):
                 var = f"{q['id']}.{f['codigo']}"
                 v = r.get(var)
@@ -468,10 +1020,37 @@ class Motor:
                     if obligatoria:
                         return msg or f"Falta responder la fila «{f['texto']}»"
                     continue
-                if q.get("tipo_celda", "simple") == "simple" and str(v) not in celdas:
+                if celda == "simple" and str(v) not in celdas:
                     return msg or f"Respuesta inválida en «{f['texto']}»"
-                if q.get("tipo_celda") == "numero" and self._numero_invalido(q, v):
+                if celda == "multiple" and (not isinstance(v, list) or len({str(x) for x in v}) != len(v)
+                                            or any(str(x) not in celdas for x in v)):
+                    return msg or f"Respuesta inválida en «{f['texto']}»"
+                if celda == "numero" and self._numero_invalido(q, v):
                     return msg or f"Valor fuera de rango en «{f['texto']}»"
+            return None
+        if tipo == "suma":
+            total = 0.0
+            for f in self.filas(q, r):
+                v = r.get(f"{q['id']}.{f['codigo']}")
+                if _vacio(v):
+                    continue
+                if self._numero_invalido({"minimo": 0, **q}, v):
+                    return msg or f"Valor inválido en «{f['texto']}»"
+                total += ex._numero(v)
+            if "total" in q and abs(total - q["total"]) > 1e-9:
+                return msg or f"La suma tiene que dar {ex._normalizar(q['total'])} (da {ex._normalizar(total)})"
+            return None
+        if tipo == "tabla":
+            cols = self.columnas(q, r)
+            for f in self.filas(q, r):
+                for c in cols:
+                    celda = {k: x for k, x in c.items() if k not in ("id", "texto", "mostrar_si")}
+                    celda.update(id=f"{q['id']}.{f['codigo']}.{c['id']}", obligatoria=c.get("obligatoria", obligatoria))
+                    if q.get("iteracion"):
+                        celda["iteracion"] = q["iteracion"]
+                    e = self._validar_pregunta(celda, r)
+                    if e:
+                        return f"Fila «{f['texto']}», {c.get('texto') or c['id']}: {e}"
             return None
 
         v = r.get(q["id"])
@@ -499,6 +1078,16 @@ class Motor:
                 return "Una opción exclusiva no se combina con otras"
             if any(ops[x].get("otro") for x in vals) and _vacio(r.get(f"{q['id']}.otro")):
                 return "Especificá la opción «otro»"
+        elif tipo == "ranking":
+            ops = {o["codigo"] for o in self.opciones(q, r)}
+            if not isinstance(v, list):
+                return msg or "Se esperaba una lista ordenada"
+            vals = [str(x) for x in v]
+            k = min(q.get("posiciones", len(ops)), len(ops))
+            if len(set(vals)) != len(vals) or any(x not in ops for x in vals):
+                return msg or "Opción inválida o repetida"
+            if len(vals) != k:
+                return msg or f"Ordená {k} opciones"
         elif tipo == "texto":
             if not isinstance(v, str):
                 return msg or "Se esperaba texto"
@@ -547,30 +1136,38 @@ class Motor:
     # ── flujo ──
 
     def siguiente(self, pid: str, respuestas: Mapping[str, Any]) -> Resultado:
-        p = self._pantallas[pid]
+        p = self.pantalla(pid)
+        it = self.iteracion(pid, respuestas)
         for q in self.preguntas(pid, respuestas):
             if q["tipo"] == "simple":
                 elegida = respuestas.get(q["id"])
                 for o in q.get("opciones", []):
                     if o["codigo"] == str(elegida) and o.get("ir_a"):
-                        return Resultado(pantalla=o["ir_a"])
+                        return self._ir(o["ir_a"], respuestas, it)
         for regla in p.get("siguiente", []):
-            if "si" in regla and not ex.verdadero(ex.evaluar(regla["si"], respuestas, self.guia)):
+            if "si" in regla and not ex.verdadero(self._ev(regla["si"], respuestas, it)):
                 continue
             if "fin" in regla:
                 return Resultado(fin=int(regla["fin"]))
-            destino = regla["ir_a"]
-            if self.pantalla_visible(destino, respuestas):
-                return Resultado(pantalla=destino)
-            return self._desde_indice(self._secuencia.index(destino) + 1, respuestas)
-        return self._desde_indice(self._secuencia.index(pid) + 1, respuestas)
+            return self._ir(regla["ir_a"], respuestas, it)
+        return self._desde(self.secuencia_de(respuestas), self._despues(self.secuencia_de(respuestas), pid), respuestas)
+
+    def _ir(self, destino: str, respuestas: Mapping[str, Any], it: Mapping[str, Any] | None) -> Resultado:
+        """Un salto. Dentro de una vuelta queda en la vuelta (C38): el validador exige que el destino
+        sea del mismo bloque."""
+        if it:
+            destino = f"{destino}[{it['codigo']}]"
+        if self.pantalla_visible(destino, respuestas):
+            return Resultado(pantalla=destino)
+        seq = self.secuencia_de(respuestas)
+        return self._desde(seq, self._despues(seq, destino), respuestas)
 
     def recorrer(self, respuestas: Mapping[str, Any]) -> dict[str, Any]:
         """Valida una entrevista entera desde el principio con sus respuestas finales.
 
         Devuelve {"visitadas": [...], "fin": código | None, "errores": {pantalla: {...}}}.
         Lo usa el servidor antes de aceptar una completa: el navegador ya validó,
-        pero el servidor no confía en eso.
+        pero el servidor no confía en eso. Los avisos (C36) no frenan el recorrido.
         """
         r = dict(respuestas)
         visitadas: list[str] = []
@@ -589,3 +1186,52 @@ class Motor:
                 return {"visitadas": visitadas, "fin": None, "errores": errores}
             paso = self.siguiente(pid, r)
         return {"visitadas": visitadas, "fin": paso.fin, "errores": errores, "respuestas": r}
+
+    # ── fuera del recorrido (C52) ──
+
+    def variables_de(self, pid: str, respuestas: Mapping[str, Any]) -> list[str]:
+        """Las variables que guarda una pantalla (todas sus preguntas, visibles o no), con su vuelta."""
+        it = self.iteracion(pid, respuestas)
+        return [self._instancia(q, it)["id"] for q in self.pantalla(pid)["preguntas"]]
+
+    def fuera_de_recorrido(self, respuestas: Mapping[str, Any], visitadas: list[str]) -> list[str]:
+        """C52, R52.2: las variables respondidas que son de una pantalla que no está en `visitadas`.
+        Lo que no es del cuestionario (respuestas de la guía, otras claves) no se toca."""
+        propias = {v for pid in visitadas for v in self.variables_de(pid, respuestas)}
+        out = []
+        for k, v in respuestas.items():
+            if v is None:
+                continue
+            base, _ = partir(k)
+            raiz = k.split(".", 1)[0]
+            if base.split(".", 1)[0] not in self._preguntas:
+                continue
+            if raiz in propias or any(k == x or k.startswith(x + ".") for x in propias):
+                continue
+            out.append(k)
+        return sorted(out)
+
+    # ── lo que muestra una pantalla, para la batería compartida y la simulación ──
+
+    def describir_pantalla(self, pid: str, respuestas: Mapping[str, Any]) -> dict:
+        """Todo lo que el puesto muestra de una pantalla, en datos: la batería compartida lo compara entre
+        los dos motores (regla 9)."""
+        it = self.iteracion(pid, respuestas)
+        p = self.pantalla(pid)
+        qs = []
+        for q in self.preguntas(pid, respuestas):
+            d: dict[str, Any] = {"id": q["id"], "tipo": q["tipo"], "texto": self.texto(q.get("texto"), respuestas, it=it)}
+            if q["tipo"] in ("simple", "multiple", "grilla", "ranking"):
+                d["opciones"] = [[o["codigo"], o["texto"]] for o in self.opciones(q, respuestas)]
+            if q["tipo"] in ("grilla", "suma", "tabla"):
+                d["filas"] = [[f["codigo"], f["texto"]] for f in self.filas(q, respuestas)]
+            if q["tipo"] == "tabla":
+                d["columnas"] = [c["id"] for c in self.columnas(q, respuestas)]
+            pre = self.precarga(q, respuestas)
+            if pre is not None:
+                d["precarga"] = pre
+            qs.append(d)
+        out: dict[str, Any] = {"pantalla": pid, "texto": self.texto(p.get("texto"), respuestas, it=it), "preguntas": qs}
+        if it:
+            out["vuelta"] = f"{it['texto']} ({it['n']} de {it['de']})"
+        return out

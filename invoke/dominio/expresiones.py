@@ -11,6 +11,8 @@ Gramática:
           | {"var": "P1"}               respuesta vigente (None si no hay)
           | {"guia": "clave"}           propiedad de guía del caso (C14): en una categórica, la clave
                                         de la categoría; además, las reservadas estrato y area
+          | {"iter": "codigo"|"texto"}  la vuelta en curso de un bloque que se repite (C38); null afuera
+          | {"rama": "A"}               verdadero si el caso cayó en la rama A (C42); falso sin ramas
           | {"op": OP, "args": [expr, ...]}
 
 Operadores y semántica (idéntica en JS):
@@ -28,6 +30,9 @@ Operadores y semántica (idéntica en JS):
     min  max         sobre números, ignorando null
     redondear        redondear(x, decimales) mitad lejos de cero
     concat           texto
+    en_posicion      en_posicion(lista, codigo, k): el código está en la posición k (desde 1) de un
+                     ranking (C43); falso con la lista vacía
+    entre_primeras   entre_primeras(lista, codigo, k): el código está en las primeras k posiciones
 
 `{"ficha": …}` ya no existe (C14): se escribe `{"guia": …}`. Las cuotas se evalúan en la base con
 una tercera implementación (invoke.condicion_eval, 0019) que cubre SUBCONJUNTO_CUOTAS, los
@@ -100,9 +105,12 @@ def _redondear(x: float, decimales: int) -> float:
     return math.copysign(math.floor(abs(x) * f + 0.5) / f, x)
 
 
-def evaluar(expr: Any, respuestas: Mapping[str, Any] | None = None, guia: Mapping[str, Any] | None = None) -> Any:
+def evaluar(expr: Any, respuestas: Mapping[str, Any] | None = None, guia: Mapping[str, Any] | None = None,
+            contexto: Mapping[str, Any] | None = None) -> Any:
+    """`contexto` lo pone el motor: {"iter": {"codigo", "texto"} | None, "rama": "A" | None}."""
     respuestas = respuestas or {}
     guia = guia or {}
+    contexto = contexto or {}
     contador = [0]
     profundidad = [0]
 
@@ -129,6 +137,11 @@ def evaluar(expr: Any, respuestas: Mapping[str, Any] | None = None, guia: Mappin
             return respuestas.get(e["var"])
         if "guia" in e:
             return guia.get(e["guia"])
+        if "iter" in e:
+            vuelta = contexto.get("iter")
+            return None if not vuelta else vuelta.get(e["iter"])
+        if "rama" in e:
+            return contexto.get("rama") is not None and contexto.get("rama") == e["rama"]
         if "ficha" in e:
             raise ErrorExpresion(_SIN_FICHA)
         op = e.get("op")
@@ -255,6 +268,25 @@ def _concat(ev, args):
     return "".join(_texto(ev(a)) for a in args)
 
 
+def _posicion(ev, args, op):
+    _aridad(args, 3, op)
+    lista, codigo, k = ev(args[0]), ev(args[1]), _numero(ev(args[2]))
+    if not isinstance(lista, list) or k is None:
+        return None, None, None
+    pos = next((i + 1 for i, x in enumerate(lista) if _igual(x, codigo)), None)
+    return lista, pos, k
+
+
+def _en_posicion(ev, args):
+    _, pos, k = _posicion(ev, args, "en_posicion")
+    return pos is not None and pos == k
+
+
+def _entre_primeras(ev, args):
+    _, pos, k = _posicion(ev, args, "entre_primeras")
+    return pos is not None and pos <= k
+
+
 _OPERADORES: dict[str, Callable] = {
     "==": lambda ev, a: (_aridad(a, 2, "==") or _igual(ev(a[0]), ev(a[1]))),
     "!=": lambda ev, a: (_aridad(a, 2, "!=") or not _igual(ev(a[0]), ev(a[1]))),
@@ -279,6 +311,8 @@ _OPERADORES: dict[str, Callable] = {
     "max": _extremo(max),
     "redondear": _redondear_op,
     "concat": _concat,
+    "en_posicion": _en_posicion,
+    "entre_primeras": _entre_primeras,
 }
 
 OPERADORES = tuple(sorted(_OPERADORES))
@@ -352,10 +386,14 @@ def validar(expr: Any) -> list[str]:
         if "ficha" in e:
             errores.append(f"{ruta}: {_SIN_FICHA}")
             return
-        if "var" in e or "guia" in e:
-            clave = "var" if "var" in e else "guia"
+        if "var" in e or "guia" in e or "rama" in e:
+            clave = "var" if "var" in e else "guia" if "guia" in e else "rama"
             if not isinstance(e[clave], str) or len(e) != 1:
                 errores.append(f"{ruta}: {clave} debe ser un texto y único campo")
+            return
+        if "iter" in e:
+            if e["iter"] not in ("codigo", "texto") or len(e) != 1:
+                errores.append(f'{ruta}: iter es "codigo" o "texto" y único campo')
             return
         if e.get("op") not in _OPERADORES:
             errores.append(f"{ruta}: operador desconocido {e.get('op')!r}")

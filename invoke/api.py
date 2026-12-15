@@ -288,7 +288,8 @@ def cq_obtener(p):
 @app.ruta("PUT", "/api/estudios/{id}/cuestionario", "administrador", "investigador")
 def cq_guardar(p):
     with db.transaccion() as cur:
-        return cuestionarios.guardar(cur, p.entero("id"), p.json(), p.usuario.uid)
+        rev = p.query.get("revision")
+        return cuestionarios.guardar(cur, p.entero("id"), p.json(), p.usuario.uid, int(rev) if rev not in (None, "") else None)
 
 
 @app.ruta("POST", "/api/cuestionarios/{id}/publicar", "administrador", "investigador")
@@ -334,7 +335,7 @@ def rep_cdr(p):
 def exportar(p):
     with db.transaccion() as cur:
         contenido, tipo, nombre = exportacion.exportar(
-            cur, p.entero("id"), p.query.get("formato", "csv"), p.query.get("todas") != "1")
+            cur, p.entero("id"), p.query.get("formato", "csv"), p.query.get("todas") != "1", p.query.get("avisos") == "1")
     return Respuesta(200, contenido, tipo, {"Content-Disposition": f'attachment; filename="{nombre}"'})
 
 
@@ -727,6 +728,13 @@ def est_guardar(p):
     with db.transaccion() as cur:
         return estacion.guardar_respuestas(cur, p.usuario, p.entero("id"), d.get("respuestas", {}),
                                            d.get("llamada_id"), d.get("pantalla"))
+
+
+@app.ruta("POST", "/api/estacion/casos/{id}/avisos", *ENC)
+def est_aviso(p):
+    """C36, R36.2: «Confirmar y seguir» en un aviso."""
+    with db.transaccion() as cur:
+        estacion.confirmar_aviso(cur, p.usuario, p.entero("id"), p.json())
 
 
 @app.ruta("POST", "/api/estacion/casos/{id}/cuotas", *ENC)

@@ -73,9 +73,10 @@ function texto(v) {
  * @param {unknown} expr
  * @param {Record<string, unknown>} [respuestas]
  * @param {Record<string, unknown>} [guia] propiedades de guía del caso (C14)
+ * @param {{iter?: Record<string, unknown>|null, rama?: string|null}} [contexto] lo pone el motor: la vuelta (C38) y la rama (C42)
  * @returns {unknown}
  */
-export function evaluar(expr, respuestas = {}, guia = {}) {
+export function evaluar(expr, respuestas = {}, guia = {}, contexto = {}) {
   let contador = 0;
   let profundidad = 0;
 
@@ -101,6 +102,8 @@ export function evaluar(expr, respuestas = {}, guia = {}) {
     if (typeof e !== 'object') throw new ErrorExpresion('nodo inválido');
     if ('var' in e) return respuestas[e.var] ?? null;
     if ('guia' in e) return guia[e.guia] ?? null;
+    if ('iter' in e) return contexto.iter ? contexto.iter[e.iter] ?? null : null;
+    if ('rama' in e) return contexto.rama != null && contexto.rama === e.rama;
     if ('ficha' in e) throw new ErrorExpresion(SIN_FICHA);
     const op = e.op;
     const args = e.args ?? [];
@@ -165,6 +168,14 @@ export function evaluar(expr, respuestas = {}, guia = {}) {
         return normalizar(redondear(x, Math.trunc(d)));
       }
       case 'concat': return args.map((a) => texto(ev(a))).join('');
+      case 'en_posicion': case 'entre_primeras': {
+        aridad(args, 3, op);
+        const lista = ev(args[0]), codigo = ev(args[1]), k = numero(ev(args[2]));
+        if (!Array.isArray(lista) || k === null) return false;
+        const i = lista.findIndex((x) => igual(x, codigo));
+        if (i < 0) return false;
+        return op === 'en_posicion' ? i + 1 === k : i + 1 <= k;
+      }
       default: throw new ErrorExpresion(`operador desconocido: ${JSON.stringify(op)}`);
     }
   };

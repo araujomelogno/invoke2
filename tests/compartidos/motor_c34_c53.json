@@ -1,0 +1,5373 @@
+{
+ "definiciones": "tests/compartidos/definiciones_c34_c53.json",
+ "guia": {
+  "ciudad": "mvd",
+  "nombre": "Pepe"
+ },
+ "guia_textos": {
+  "ciudad": "Montevideo"
+ },
+ "casos": [
+  {
+   "nombre": "vueltas por las marcas elegidas",
+   "def": "avanzado",
+   "semilla": 1,
+   "respuestas": {
+    "DEPTO": "1",
+    "LOC": "11",
+    "CIUDAD": "mvd",
+    "EDAD": 40,
+    "NPERS": 0,
+    "RK": [
+     "2",
+     "1"
+    ],
+    "SUMA.a": 60,
+    "SUMA.b": 40,
+    "P4": [
+     "1",
+     "3"
+    ],
+    "P5": "3",
+    "P6[1]": "4",
+    "P6[3]": "1",
+    "P7[3]": "caro",
+    "G.1": [
+     "1"
+    ],
+    "G.3": [
+     "1",
+     "2"
+    ]
+   },
+   "esperado": {
+    "visitadas": [
+     "S1",
+     "S2",
+     "S3",
+     "S4",
+     "S6[1]",
+     "S8[1]",
+     "S6[3]",
+     "S7[3]",
+     "S9",
+     "S10"
+    ],
+    "fin": 3,
+    "errores": {},
+    "respuestas": {
+     "DEPTO": "1",
+     "LOC": "11",
+     "CIUDAD": "mvd",
+     "EDAD": 40,
+     "NPERS": 0,
+     "RK": [
+      "2",
+      "1"
+     ],
+     "SUMA.a": 60,
+     "SUMA.b": 40,
+     "P4": [
+      "1",
+      "3"
+     ],
+     "P5": "3",
+     "P6[1]": "4",
+     "P6[3]": "1",
+     "P7[3]": "caro",
+     "G.1": [
+      "1"
+     ],
+     "G.3": [
+      "1",
+      "2"
+     ],
+     "F6[1]": 40,
+     "F6[3]": 10
+    },
+    "secuencia": [
+     "S1",
+     "S2",
+     "S3",
+     "S4",
+     "S5",
+     "S6",
+     "S7",
+     "S8",
+     "S9",
+     "S10"
+    ],
+    "secuencia_de": [
+     "S1",
+     "S2",
+     "S3",
+     "S4",
+     "S5",
+     "S6[1]",
+     "S7[1]",
+     "S8[1]",
+     "S6[3]",
+     "S7[3]",
+     "S8[3]",
+     "S9",
+     "S10"
+    ],
+    "pantallas": [
+     {
+      "pantalla": "S1",
+      "texto": "",
+      "preguntas": [
+       {
+        "id": "CIUDAD",
+        "tipo": "simple",
+        "texto": "Ciudad",
+        "opciones": [
+         [
+          "mvd",
+          "Montevideo"
+         ],
+         [
+          "can",
+          "Canelones"
+         ],
+         [
+          "otr",
+          "Otra"
+         ]
+        ],
+        "precarga": "mvd"
+       },
+       {
+        "id": "DEPTO",
+        "tipo": "simple",
+        "texto": "Departamento",
+        "opciones": [
+         [
+          "1",
+          "Montevideo"
+         ],
+         [
+          "2",
+          "Canelones"
+         ],
+         [
+          "3",
+          "Paysandú"
+         ]
+        ]
+       },
+       {
+        "id": "LOC",
+        "tipo": "simple",
+        "texto": "Localidad",
+        "opciones": [
+         [
+          "10",
+          "Centro"
+         ],
+         [
+          "11",
+          "Pocitos"
+         ],
+         [
+          "99",
+          "Ns/Nc"
+         ]
+        ]
+       }
+      ]
+     },
+     {
+      "pantalla": "S2",
+      "texto": "",
+      "preguntas": [
+       {
+        "id": "P4",
+        "tipo": "multiple",
+        "texto": "¿Qué marcas conoce?",
+        "opciones": [
+         [
+          "1",
+          "Marca A"
+         ],
+         [
+          "2",
+          "Marca B"
+         ],
+         [
+          "3",
+          "Marca C"
+         ],
+         [
+          "4",
+          "Otra"
+         ],
+         [
+          "9",
+          "Ninguna"
+         ]
+        ]
+       }
+      ]
+     },
+     {
+      "pantalla": "S3",
+      "texto": "Prefiere entre Marca A, Marca C",
+      "preguntas": [
+       {
+        "id": "P5",
+        "tipo": "simple",
+        "texto": "¿Cuál prefiere?",
+        "opciones": [
+         [
+          "1",
+          "Marca A"
+         ],
+         [
+          "3",
+          "Marca C"
+         ],
+         [
+          "98",
+          "Ninguna en especial"
+         ]
+        ]
+       }
+      ]
+     },
+     {
+      "pantalla": "S4",
+      "texto": "",
+      "preguntas": [
+       {
+        "id": "EDAD",
+        "tipo": "numero",
+        "texto": "Edad"
+       },
+       {
+        "id": "NPERS",
+        "tipo": "numero",
+        "texto": "Personas en el hogar"
+       },
+       {
+        "id": "APODO",
+        "tipo": "texto",
+        "texto": "¿Cómo le dicen?",
+        "precarga": "Pepe"
+       }
+      ]
+     },
+     {
+      "pantalla": "S6[1]",
+      "texto": "Ahora sobre Marca A",
+      "preguntas": [
+       {
+        "id": "P6[1]",
+        "tipo": "simple",
+        "texto": "¿Qué tan satisfecho está con Marca A?",
+        "opciones": [
+         [
+          "1",
+          "Nada"
+         ],
+         [
+          "2",
+          "Poco"
+         ],
+         [
+          "3",
+          "Algo"
+         ],
+         [
+          "4",
+          "Muy"
+         ]
+        ]
+       },
+       {
+        "id": "F6[1]",
+        "tipo": "formula",
+        "texto": ""
+       }
+      ],
+      "vuelta": "Marca A (1 de 2)"
+     },
+     {
+      "pantalla": "S8[1]",
+      "texto": "",
+      "preguntas": [
+       {
+        "id": "P8[1]",
+        "tipo": "texto",
+        "texto": "Solo para la marca A: Muy"
+       }
+      ],
+      "vuelta": "Marca A (1 de 2)"
+     },
+     {
+      "pantalla": "S6[3]",
+      "texto": "Ahora sobre Marca C",
+      "preguntas": [
+       {
+        "id": "P6[3]",
+        "tipo": "simple",
+        "texto": "¿Qué tan satisfecho está con Marca C?",
+        "opciones": [
+         [
+          "1",
+          "Nada"
+         ],
+         [
+          "2",
+          "Poco"
+         ],
+         [
+          "3",
+          "Algo"
+         ],
+         [
+          "4",
+          "Muy"
+         ]
+        ]
+       },
+       {
+        "id": "F6[3]",
+        "tipo": "formula",
+        "texto": ""
+       }
+      ],
+      "vuelta": "Marca C (2 de 2)"
+     },
+     {
+      "pantalla": "S7[3]",
+      "texto": "",
+      "preguntas": [
+       {
+        "id": "P7[3]",
+        "tipo": "texto",
+        "texto": "¿Por qué está poco satisfecho con Marca C (código 3)?"
+       }
+      ],
+      "vuelta": "Marca C (2 de 2)"
+     },
+     {
+      "pantalla": "S9",
+      "texto": "Resumen: A=4 (Muy), C=1",
+      "preguntas": [
+       {
+        "id": "RK",
+        "tipo": "ranking",
+        "texto": "Ordene las dos que más usa",
+        "opciones": [
+         [
+          "1",
+          "Web"
+         ],
+         [
+          "2",
+          "App"
+         ],
+         [
+          "3",
+          "Sucursal"
+         ]
+        ]
+       },
+       {
+        "id": "G",
+        "tipo": "grilla",
+        "texto": "¿Qué asocia a cada marca?",
+        "opciones": [
+         [
+          "1",
+          "Precio"
+         ],
+         [
+          "2",
+          "Calidad"
+         ]
+        ],
+        "filas": [
+         [
+          "1",
+          "Marca A"
+         ],
+         [
+          "3",
+          "Marca C"
+         ]
+        ]
+       }
+      ]
+     },
+     {
+      "pantalla": "S10",
+      "texto": "",
+      "preguntas": [
+       {
+        "id": "SUMA",
+        "tipo": "suma",
+        "texto": "Reparta 100 puntos",
+        "filas": [
+         [
+          "a",
+          "Casa"
+         ],
+         [
+          "b",
+          "Trabajo"
+         ]
+        ]
+       }
+      ]
+     }
+    ],
+    "avisos": {},
+    "rama": "A",
+    "fuera_de_recorrido": []
+   }
+  },
+  {
+   "nombre": "vuelta con ir_a que queda dentro de la vuelta",
+   "def": "avanzado",
+   "semilla": 1,
+   "respuestas": {
+    "DEPTO": "1",
+    "LOC": "11",
+    "CIUDAD": "mvd",
+    "EDAD": 40,
+    "NPERS": 0,
+    "RK": [
+     "2",
+     "1"
+    ],
+    "SUMA.a": 60,
+    "SUMA.b": 40,
+    "P4": [
+     "1",
+     "2"
+    ],
+    "P5": "98",
+    "P6[1]": "1",
+    "P7[1]": "no",
+    "P8[1]": "ok",
+    "P6[2]": "3",
+    "G.1": [
+     "2"
+    ],
+    "G.2": [
+     "1"
+    ]
+   },
+   "esperado": {
+    "visitadas": [
+     "S1",
+     "S2",
+     "S3",
+     "S4",
+     "S6[1]",
+     "S7[1]",
+     "S8[1]",
+     "S6[2]",
+     "S9",
+     "S10"
+    ],
+    "fin": 3,
+    "errores": {},
+    "respuestas": {
+     "DEPTO": "1",
+     "LOC": "11",
+     "CIUDAD": "mvd",
+     "EDAD": 40,
+     "NPERS": 0,
+     "RK": [
+      "2",
+      "1"
+     ],
+     "SUMA.a": 60,
+     "SUMA.b": 40,
+     "P4": [
+      "1",
+      "2"
+     ],
+     "P5": "98",
+     "P6[1]": "1",
+     "P7[1]": "no",
+     "P8[1]": "ok",
+     "P6[2]": "3",
+     "G.1": [
+      "2"
+     ],
+     "G.2": [
+      "1"
+     ],
+     "F6[1]": 10,
+     "F6[2]": 30
+    },
+    "secuencia": [
+     "S1",
+     "S2",
+     "S3",
+     "S4",
+     "S5",
+     "S6",
+     "S7",
+     "S8",
+     "S9",
+     "S10"
+    ],
+    "secuencia_de": [
+     "S1",
+     "S2",
+     "S3",
+     "S4",
+     "S5",
+     "S6[1]",
+     "S7[1]",
+     "S8[1]",
+     "S6[2]",
+     "S7[2]",
+     "S8[2]",
+     "S9",
+     "S10"
+    ],
+    "pantallas": [
+     {
+      "pantalla": "S1",
+      "texto": "",
+      "preguntas": [
+       {
+        "id": "CIUDAD",
+        "tipo": "simple",
+        "texto": "Ciudad",
+        "opciones": [
+         [
+          "mvd",
+          "Montevideo"
+         ],
+         [
+          "can",
+          "Canelones"
+         ],
+         [
+          "otr",
+          "Otra"
+         ]
+        ],
+        "precarga": "mvd"
+       },
+       {
+        "id": "DEPTO",
+        "tipo": "simple",
+        "texto": "Departamento",
+        "opciones": [
+         [
+          "1",
+          "Montevideo"
+         ],
+         [
+          "2",
+          "Canelones"
+         ],
+         [
+          "3",
+          "Paysandú"
+         ]
+        ]
+       },
+       {
+        "id": "LOC",
+        "tipo": "simple",
+        "texto": "Localidad",
+        "opciones": [
+         [
+          "10",
+          "Centro"
+         ],
+         [
+          "11",
+          "Pocitos"
+         ],
+         [
+          "99",
+          "Ns/Nc"
+         ]
+        ]
+       }
+      ]
+     },
+     {
+      "pantalla": "S2",
+      "texto": "",
+      "preguntas": [
+       {
+        "id": "P4",
+        "tipo": "multiple",
+        "texto": "¿Qué marcas conoce?",
+        "opciones": [
+         [
+          "1",
+          "Marca A"
+         ],
+         [
+          "2",
+          "Marca B"
+         ],
+         [
+          "3",
+          "Marca C"
+         ],
+         [
+          "4",
+          "Otra"
+         ],
+         [
+          "9",
+          "Ninguna"
+         ]
+        ]
+       }
+      ]
+     },
+     {
+      "pantalla": "S3",
+      "texto": "Prefiere entre Marca A, Marca B",
+      "preguntas": [
+       {
+        "id": "P5",
+        "tipo": "simple",
+        "texto": "¿Cuál prefiere?",
+        "opciones": [
+         [
+          "1",
+          "Marca A"
+         ],
+         [
+          "2",
+          "Marca B"
+         ],
+         [
+          "98",
+          "Ninguna en especial"
+         ]
+        ]
+       }
+      ]
+     },
+     {
+      "pantalla": "S4",
+      "texto": "",
+      "preguntas": [
+       {
+        "id": "EDAD",
+        "tipo": "numero",
+        "texto": "Edad"
+       },
+       {
+        "id": "NPERS",
+        "tipo": "numero",
+        "texto": "Personas en el hogar"
+       },
+       {
+        "id": "APODO",
+        "tipo": "texto",
+        "texto": "¿Cómo le dicen?",
+        "precarga": "Pepe"
+       }
+      ]
+     },
+     {
+      "pantalla": "S6[1]",
+      "texto": "Ahora sobre Marca A",
+      "preguntas": [
+       {
+        "id": "P6[1]",
+        "tipo": "simple",
+        "texto": "¿Qué tan satisfecho está con Marca A?",
+        "opciones": [
+         [
+          "1",
+          "Nada"
+         ],
+         [
+          "2",
+          "Poco"
+         ],
+         [
+          "3",
+          "Algo"
+         ],
+         [
+          "4",
+          "Muy"
+         ]
+        ]
+       },
+       {
+        "id": "F6[1]",
+        "tipo": "formula",
+        "texto": ""
+       }
+      ],
+      "vuelta": "Marca A (1 de 2)"
+     },
+     {
+      "pantalla": "S7[1]",
+      "texto": "",
+      "preguntas": [
+       {
+        "id": "P7[1]",
+        "tipo": "texto",
+        "texto": "¿Por qué está poco satisfecho con Marca A (código 1)?"
+       }
+      ],
+      "vuelta": "Marca A (1 de 2)"
+     },
+     {
+      "pantalla": "S8[1]",
+      "texto": "",
+      "preguntas": [
+       {
+        "id": "P8[1]",
+        "tipo": "texto",
+        "texto": "Solo para la marca A: Nada"
+       }
+      ],
+      "vuelta": "Marca A (1 de 2)"
+     },
+     {
+      "pantalla": "S6[2]",
+      "texto": "Ahora sobre Marca B",
+      "preguntas": [
+       {
+        "id": "P6[2]",
+        "tipo": "simple",
+        "texto": "¿Qué tan satisfecho está con Marca B?",
+        "opciones": [
+         [
+          "1",
+          "Nada"
+         ],
+         [
+          "2",
+          "Poco"
+         ],
+         [
+          "3",
+          "Algo"
+         ],
+         [
+          "4",
+          "Muy"
+         ]
+        ]
+       },
+       {
+        "id": "F6[2]",
+        "tipo": "formula",
+        "texto": ""
+       }
+      ],
+      "vuelta": "Marca B (2 de 2)"
+     },
+     {
+      "pantalla": "S9",
+      "texto": "Resumen: A=1 (Nada), C=",
+      "preguntas": [
+       {
+        "id": "RK",
+        "tipo": "ranking",
+        "texto": "Ordene las dos que más usa",
+        "opciones": [
+         [
+          "1",
+          "Web"
+         ],
+         [
+          "2",
+          "App"
+         ],
+         [
+          "3",
+          "Sucursal"
+         ]
+        ]
+       },
+       {
+        "id": "G",
+        "tipo": "grilla",
+        "texto": "¿Qué asocia a cada marca?",
+        "opciones": [
+         [
+          "1",
+          "Precio"
+         ],
+         [
+          "2",
+          "Calidad"
+         ]
+        ],
+        "filas": [
+         [
+          "1",
+          "Marca A"
+         ],
+         [
+          "2",
+          "Marca B"
+         ]
+        ]
+       }
+      ]
+     },
+     {
+      "pantalla": "S10",
+      "texto": "",
+      "preguntas": [
+       {
+        "id": "SUMA",
+        "tipo": "suma",
+        "texto": "Reparta 100 puntos",
+        "filas": [
+         [
+          "a",
+          "Casa"
+         ],
+         [
+          "b",
+          "Trabajo"
+         ]
+        ]
+       }
+      ]
+     }
+    ],
+    "avisos": {},
+    "rama": "A",
+    "fuera_de_recorrido": []
+   }
+  },
+  {
+   "nombre": "origen vacío: sin lista heredada ni vueltas",
+   "def": "avanzado",
+   "semilla": 1,
+   "respuestas": {
+    "DEPTO": "1",
+    "LOC": "11",
+    "CIUDAD": "mvd",
+    "EDAD": 40,
+    "NPERS": 0,
+    "RK": [
+     "2",
+     "1"
+    ],
+    "SUMA.a": 60,
+    "SUMA.b": 40,
+    "P4": []
+   },
+   "esperado": {
+    "visitadas": [
+     "S1",
+     "S2",
+     "S4",
+     "S9",
+     "S10"
+    ],
+    "fin": 3,
+    "errores": {},
+    "respuestas": {
+     "DEPTO": "1",
+     "LOC": "11",
+     "CIUDAD": "mvd",
+     "EDAD": 40,
+     "NPERS": 0,
+     "RK": [
+      "2",
+      "1"
+     ],
+     "SUMA.a": 60,
+     "SUMA.b": 40,
+     "P4": []
+    },
+    "secuencia": [
+     "S1",
+     "S2",
+     "S3",
+     "S4",
+     "S5",
+     "S6",
+     "S7",
+     "S8",
+     "S9",
+     "S10"
+    ],
+    "secuencia_de": [
+     "S1",
+     "S2",
+     "S3",
+     "S4",
+     "S5",
+     "S9",
+     "S10"
+    ],
+    "pantallas": [
+     {
+      "pantalla": "S1",
+      "texto": "",
+      "preguntas": [
+       {
+        "id": "CIUDAD",
+        "tipo": "simple",
+        "texto": "Ciudad",
+        "opciones": [
+         [
+          "mvd",
+          "Montevideo"
+         ],
+         [
+          "can",
+          "Canelones"
+         ],
+         [
+          "otr",
+          "Otra"
+         ]
+        ],
+        "precarga": "mvd"
+       },
+       {
+        "id": "DEPTO",
+        "tipo": "simple",
+        "texto": "Departamento",
+        "opciones": [
+         [
+          "1",
+          "Montevideo"
+         ],
+         [
+          "2",
+          "Canelones"
+         ],
+         [
+          "3",
+          "Paysandú"
+         ]
+        ]
+       },
+       {
+        "id": "LOC",
+        "tipo": "simple",
+        "texto": "Localidad",
+        "opciones": [
+         [
+          "10",
+          "Centro"
+         ],
+         [
+          "11",
+          "Pocitos"
+         ],
+         [
+          "99",
+          "Ns/Nc"
+         ]
+        ]
+       }
+      ]
+     },
+     {
+      "pantalla": "S2",
+      "texto": "",
+      "preguntas": [
+       {
+        "id": "P4",
+        "tipo": "multiple",
+        "texto": "¿Qué marcas conoce?",
+        "opciones": [
+         [
+          "1",
+          "Marca A"
+         ],
+         [
+          "2",
+          "Marca B"
+         ],
+         [
+          "3",
+          "Marca C"
+         ],
+         [
+          "4",
+          "Otra"
+         ],
+         [
+          "9",
+          "Ninguna"
+         ]
+        ]
+       }
+      ]
+     },
+     {
+      "pantalla": "S4",
+      "texto": "",
+      "preguntas": [
+       {
+        "id": "EDAD",
+        "tipo": "numero",
+        "texto": "Edad"
+       },
+       {
+        "id": "NPERS",
+        "tipo": "numero",
+        "texto": "Personas en el hogar"
+       },
+       {
+        "id": "APODO",
+        "tipo": "texto",
+        "texto": "¿Cómo le dicen?",
+        "precarga": "Pepe"
+       }
+      ]
+     },
+     {
+      "pantalla": "S9",
+      "texto": "Resumen: A= (), C=",
+      "preguntas": [
+       {
+        "id": "RK",
+        "tipo": "ranking",
+        "texto": "Ordene las dos que más usa",
+        "opciones": [
+         [
+          "1",
+          "Web"
+         ],
+         [
+          "2",
+          "App"
+         ],
+         [
+          "3",
+          "Sucursal"
+         ]
+        ]
+       }
+      ]
+     },
+     {
+      "pantalla": "S10",
+      "texto": "",
+      "preguntas": [
+       {
+        "id": "SUMA",
+        "tipo": "suma",
+        "texto": "Reparta 100 puntos",
+        "filas": [
+         [
+          "a",
+          "Casa"
+         ],
+         [
+          "b",
+          "Trabajo"
+         ]
+        ]
+       }
+      ]
+     }
+    ],
+    "avisos": {},
+    "rama": "A",
+    "fuera_de_recorrido": []
+   }
+  },
+  {
+   "nombre": "otro heredado con lo especificado",
+   "def": "avanzado",
+   "semilla": 1,
+   "respuestas": {
+    "DEPTO": "1",
+    "LOC": "11",
+    "CIUDAD": "mvd",
+    "EDAD": 40,
+    "NPERS": 0,
+    "RK": [
+     "2",
+     "1"
+    ],
+    "SUMA.a": 60,
+    "SUMA.b": 40,
+    "P4": [
+     "4"
+    ],
+    "P4.otro": "Marca Z",
+    "P5": "4",
+    "P6[4]": "3",
+    "G.4": [
+     "1"
+    ]
+   },
+   "esperado": {
+    "visitadas": [
+     "S1",
+     "S2",
+     "S3",
+     "S4",
+     "S6[4]",
+     "S9",
+     "S10"
+    ],
+    "fin": 3,
+    "errores": {},
+    "respuestas": {
+     "DEPTO": "1",
+     "LOC": "11",
+     "CIUDAD": "mvd",
+     "EDAD": 40,
+     "NPERS": 0,
+     "RK": [
+      "2",
+      "1"
+     ],
+     "SUMA.a": 60,
+     "SUMA.b": 40,
+     "P4": [
+      "4"
+     ],
+     "P4.otro": "Marca Z",
+     "P5": "4",
+     "P6[4]": "3",
+     "G.4": [
+      "1"
+     ],
+     "F6[4]": 30
+    },
+    "secuencia": [
+     "S1",
+     "S2",
+     "S3",
+     "S4",
+     "S5",
+     "S6",
+     "S7",
+     "S8",
+     "S9",
+     "S10"
+    ],
+    "secuencia_de": [
+     "S1",
+     "S2",
+     "S3",
+     "S4",
+     "S5",
+     "S6[4]",
+     "S7[4]",
+     "S8[4]",
+     "S9",
+     "S10"
+    ],
+    "pantallas": [
+     {
+      "pantalla": "S1",
+      "texto": "",
+      "preguntas": [
+       {
+        "id": "CIUDAD",
+        "tipo": "simple",
+        "texto": "Ciudad",
+        "opciones": [
+         [
+          "mvd",
+          "Montevideo"
+         ],
+         [
+          "can",
+          "Canelones"
+         ],
+         [
+          "otr",
+          "Otra"
+         ]
+        ],
+        "precarga": "mvd"
+       },
+       {
+        "id": "DEPTO",
+        "tipo": "simple",
+        "texto": "Departamento",
+        "opciones": [
+         [
+          "1",
+          "Montevideo"
+         ],
+         [
+          "2",
+          "Canelones"
+         ],
+         [
+          "3",
+          "Paysandú"
+         ]
+        ]
+       },
+       {
+        "id": "LOC",
+        "tipo": "simple",
+        "texto": "Localidad",
+        "opciones": [
+         [
+          "10",
+          "Centro"
+         ],
+         [
+          "11",
+          "Pocitos"
+         ],
+         [
+          "99",
+          "Ns/Nc"
+         ]
+        ]
+       }
+      ]
+     },
+     {
+      "pantalla": "S2",
+      "texto": "",
+      "preguntas": [
+       {
+        "id": "P4",
+        "tipo": "multiple",
+        "texto": "¿Qué marcas conoce?",
+        "opciones": [
+         [
+          "1",
+          "Marca A"
+         ],
+         [
+          "2",
+          "Marca B"
+         ],
+         [
+          "3",
+          "Marca C"
+         ],
+         [
+          "4",
+          "Otra"
+         ],
+         [
+          "9",
+          "Ninguna"
+         ]
+        ]
+       }
+      ]
+     },
+     {
+      "pantalla": "S3",
+      "texto": "Prefiere entre Otra",
+      "preguntas": [
+       {
+        "id": "P5",
+        "tipo": "simple",
+        "texto": "¿Cuál prefiere?",
+        "opciones": [
+         [
+          "4",
+          "Otra: Marca Z"
+         ],
+         [
+          "98",
+          "Ninguna en especial"
+         ]
+        ]
+       }
+      ]
+     },
+     {
+      "pantalla": "S4",
+      "texto": "",
+      "preguntas": [
+       {
+        "id": "EDAD",
+        "tipo": "numero",
+        "texto": "Edad"
+       },
+       {
+        "id": "NPERS",
+        "tipo": "numero",
+        "texto": "Personas en el hogar"
+       },
+       {
+        "id": "APODO",
+        "tipo": "texto",
+        "texto": "¿Cómo le dicen?",
+        "precarga": "Pepe"
+       }
+      ]
+     },
+     {
+      "pantalla": "S6[4]",
+      "texto": "Ahora sobre Otra: Marca Z",
+      "preguntas": [
+       {
+        "id": "P6[4]",
+        "tipo": "simple",
+        "texto": "¿Qué tan satisfecho está con Otra: Marca Z?",
+        "opciones": [
+         [
+          "1",
+          "Nada"
+         ],
+         [
+          "2",
+          "Poco"
+         ],
+         [
+          "3",
+          "Algo"
+         ],
+         [
+          "4",
+          "Muy"
+         ]
+        ]
+       },
+       {
+        "id": "F6[4]",
+        "tipo": "formula",
+        "texto": ""
+       }
+      ],
+      "vuelta": "Otra: Marca Z (1 de 1)"
+     },
+     {
+      "pantalla": "S9",
+      "texto": "Resumen: A= (), C=",
+      "preguntas": [
+       {
+        "id": "RK",
+        "tipo": "ranking",
+        "texto": "Ordene las dos que más usa",
+        "opciones": [
+         [
+          "1",
+          "Web"
+         ],
+         [
+          "2",
+          "App"
+         ],
+         [
+          "3",
+          "Sucursal"
+         ]
+        ]
+       },
+       {
+        "id": "G",
+        "tipo": "grilla",
+        "texto": "¿Qué asocia a cada marca?",
+        "opciones": [
+         [
+          "1",
+          "Precio"
+         ],
+         [
+          "2",
+          "Calidad"
+         ]
+        ],
+        "filas": [
+         [
+          "4",
+          "Otra: Marca Z"
+         ]
+        ]
+       }
+      ]
+     },
+     {
+      "pantalla": "S10",
+      "texto": "",
+      "preguntas": [
+       {
+        "id": "SUMA",
+        "tipo": "suma",
+        "texto": "Reparta 100 puntos",
+        "filas": [
+         [
+          "a",
+          "Casa"
+         ],
+         [
+          "b",
+          "Trabajo"
+         ]
+        ]
+       }
+      ]
+     }
+    ],
+    "avisos": {},
+    "rama": "A",
+    "fuera_de_recorrido": []
+   }
+  },
+  {
+   "nombre": "el origen cambió a mitad: la vuelta vieja queda fuera",
+   "def": "avanzado",
+   "semilla": 1,
+   "respuestas": {
+    "DEPTO": "1",
+    "LOC": "11",
+    "CIUDAD": "mvd",
+    "EDAD": 40,
+    "NPERS": 0,
+    "RK": [
+     "2",
+     "1"
+    ],
+    "SUMA.a": 60,
+    "SUMA.b": 40,
+    "P4": [
+     "1"
+    ],
+    "P5": "1",
+    "P6[1]": "4",
+    "P6[3]": "2",
+    "P7[3]": "viejo",
+    "G.1": [
+     "1"
+    ],
+    "G.3": [
+     "2"
+    ]
+   },
+   "esperado": {
+    "visitadas": [
+     "S1",
+     "S2",
+     "S3",
+     "S4",
+     "S6[1]",
+     "S8[1]",
+     "S9",
+     "S10"
+    ],
+    "fin": 3,
+    "errores": {},
+    "respuestas": {
+     "DEPTO": "1",
+     "LOC": "11",
+     "CIUDAD": "mvd",
+     "EDAD": 40,
+     "NPERS": 0,
+     "RK": [
+      "2",
+      "1"
+     ],
+     "SUMA.a": 60,
+     "SUMA.b": 40,
+     "P4": [
+      "1"
+     ],
+     "P5": "1",
+     "P6[1]": "4",
+     "P6[3]": "2",
+     "P7[3]": "viejo",
+     "G.1": [
+      "1"
+     ],
+     "G.3": [
+      "2"
+     ],
+     "F6[1]": 40
+    },
+    "secuencia": [
+     "S1",
+     "S2",
+     "S3",
+     "S4",
+     "S5",
+     "S6",
+     "S7",
+     "S8",
+     "S9",
+     "S10"
+    ],
+    "secuencia_de": [
+     "S1",
+     "S2",
+     "S3",
+     "S4",
+     "S5",
+     "S6[1]",
+     "S7[1]",
+     "S8[1]",
+     "S9",
+     "S10"
+    ],
+    "pantallas": [
+     {
+      "pantalla": "S1",
+      "texto": "",
+      "preguntas": [
+       {
+        "id": "CIUDAD",
+        "tipo": "simple",
+        "texto": "Ciudad",
+        "opciones": [
+         [
+          "mvd",
+          "Montevideo"
+         ],
+         [
+          "can",
+          "Canelones"
+         ],
+         [
+          "otr",
+          "Otra"
+         ]
+        ],
+        "precarga": "mvd"
+       },
+       {
+        "id": "DEPTO",
+        "tipo": "simple",
+        "texto": "Departamento",
+        "opciones": [
+         [
+          "1",
+          "Montevideo"
+         ],
+         [
+          "2",
+          "Canelones"
+         ],
+         [
+          "3",
+          "Paysandú"
+         ]
+        ]
+       },
+       {
+        "id": "LOC",
+        "tipo": "simple",
+        "texto": "Localidad",
+        "opciones": [
+         [
+          "10",
+          "Centro"
+         ],
+         [
+          "11",
+          "Pocitos"
+         ],
+         [
+          "99",
+          "Ns/Nc"
+         ]
+        ]
+       }
+      ]
+     },
+     {
+      "pantalla": "S2",
+      "texto": "",
+      "preguntas": [
+       {
+        "id": "P4",
+        "tipo": "multiple",
+        "texto": "¿Qué marcas conoce?",
+        "opciones": [
+         [
+          "1",
+          "Marca A"
+         ],
+         [
+          "2",
+          "Marca B"
+         ],
+         [
+          "3",
+          "Marca C"
+         ],
+         [
+          "4",
+          "Otra"
+         ],
+         [
+          "9",
+          "Ninguna"
+         ]
+        ]
+       }
+      ]
+     },
+     {
+      "pantalla": "S3",
+      "texto": "Prefiere entre Marca A",
+      "preguntas": [
+       {
+        "id": "P5",
+        "tipo": "simple",
+        "texto": "¿Cuál prefiere?",
+        "opciones": [
+         [
+          "1",
+          "Marca A"
+         ],
+         [
+          "98",
+          "Ninguna en especial"
+         ]
+        ]
+       }
+      ]
+     },
+     {
+      "pantalla": "S4",
+      "texto": "",
+      "preguntas": [
+       {
+        "id": "EDAD",
+        "tipo": "numero",
+        "texto": "Edad"
+       },
+       {
+        "id": "NPERS",
+        "tipo": "numero",
+        "texto": "Personas en el hogar"
+       },
+       {
+        "id": "APODO",
+        "tipo": "texto",
+        "texto": "¿Cómo le dicen?",
+        "precarga": "Pepe"
+       }
+      ]
+     },
+     {
+      "pantalla": "S6[1]",
+      "texto": "Ahora sobre Marca A",
+      "preguntas": [
+       {
+        "id": "P6[1]",
+        "tipo": "simple",
+        "texto": "¿Qué tan satisfecho está con Marca A?",
+        "opciones": [
+         [
+          "1",
+          "Nada"
+         ],
+         [
+          "2",
+          "Poco"
+         ],
+         [
+          "3",
+          "Algo"
+         ],
+         [
+          "4",
+          "Muy"
+         ]
+        ]
+       },
+       {
+        "id": "F6[1]",
+        "tipo": "formula",
+        "texto": ""
+       }
+      ],
+      "vuelta": "Marca A (1 de 1)"
+     },
+     {
+      "pantalla": "S8[1]",
+      "texto": "",
+      "preguntas": [
+       {
+        "id": "P8[1]",
+        "tipo": "texto",
+        "texto": "Solo para la marca A: Muy"
+       }
+      ],
+      "vuelta": "Marca A (1 de 1)"
+     },
+     {
+      "pantalla": "S9",
+      "texto": "Resumen: A=4 (Muy), C=2",
+      "preguntas": [
+       {
+        "id": "RK",
+        "tipo": "ranking",
+        "texto": "Ordene las dos que más usa",
+        "opciones": [
+         [
+          "1",
+          "Web"
+         ],
+         [
+          "2",
+          "App"
+         ],
+         [
+          "3",
+          "Sucursal"
+         ]
+        ]
+       },
+       {
+        "id": "G",
+        "tipo": "grilla",
+        "texto": "¿Qué asocia a cada marca?",
+        "opciones": [
+         [
+          "1",
+          "Precio"
+         ],
+         [
+          "2",
+          "Calidad"
+         ]
+        ],
+        "filas": [
+         [
+          "1",
+          "Marca A"
+         ]
+        ]
+       }
+      ]
+     },
+     {
+      "pantalla": "S10",
+      "texto": "",
+      "preguntas": [
+       {
+        "id": "SUMA",
+        "tipo": "suma",
+        "texto": "Reparta 100 puntos",
+        "filas": [
+         [
+          "a",
+          "Casa"
+         ],
+         [
+          "b",
+          "Trabajo"
+         ]
+        ]
+       }
+      ]
+     }
+    ],
+    "avisos": {},
+    "rama": "A",
+    "fuera_de_recorrido": [
+     "P6[3]",
+     "P7[3]"
+    ]
+   }
+  },
+  {
+   "nombre": "atrás entre vueltas: cambiar la primera no pierde la segunda",
+   "def": "avanzado",
+   "semilla": 1,
+   "respuestas": {
+    "DEPTO": "1",
+    "LOC": "11",
+    "CIUDAD": "mvd",
+    "EDAD": 40,
+    "NPERS": 0,
+    "RK": [
+     "2",
+     "1"
+    ],
+    "SUMA.a": 60,
+    "SUMA.b": 40,
+    "P4": [
+     "1",
+     "3"
+    ],
+    "P5": "1",
+    "P6[1]": "2",
+    "P7[1]": "volví y cambié",
+    "P6[3]": "4",
+    "G.1": [
+     "1"
+    ],
+    "G.3": [
+     "2"
+    ]
+   },
+   "esperado": {
+    "visitadas": [
+     "S1",
+     "S2",
+     "S3",
+     "S4",
+     "S6[1]",
+     "S7[1]",
+     "S8[1]",
+     "S6[3]",
+     "S9",
+     "S10"
+    ],
+    "fin": 3,
+    "errores": {},
+    "respuestas": {
+     "DEPTO": "1",
+     "LOC": "11",
+     "CIUDAD": "mvd",
+     "EDAD": 40,
+     "NPERS": 0,
+     "RK": [
+      "2",
+      "1"
+     ],
+     "SUMA.a": 60,
+     "SUMA.b": 40,
+     "P4": [
+      "1",
+      "3"
+     ],
+     "P5": "1",
+     "P6[1]": "2",
+     "P7[1]": "volví y cambié",
+     "P6[3]": "4",
+     "G.1": [
+      "1"
+     ],
+     "G.3": [
+      "2"
+     ],
+     "F6[1]": 20,
+     "F6[3]": 40
+    },
+    "secuencia": [
+     "S1",
+     "S2",
+     "S3",
+     "S4",
+     "S5",
+     "S6",
+     "S7",
+     "S8",
+     "S9",
+     "S10"
+    ],
+    "secuencia_de": [
+     "S1",
+     "S2",
+     "S3",
+     "S4",
+     "S5",
+     "S6[1]",
+     "S7[1]",
+     "S8[1]",
+     "S6[3]",
+     "S7[3]",
+     "S8[3]",
+     "S9",
+     "S10"
+    ],
+    "pantallas": [
+     {
+      "pantalla": "S1",
+      "texto": "",
+      "preguntas": [
+       {
+        "id": "CIUDAD",
+        "tipo": "simple",
+        "texto": "Ciudad",
+        "opciones": [
+         [
+          "mvd",
+          "Montevideo"
+         ],
+         [
+          "can",
+          "Canelones"
+         ],
+         [
+          "otr",
+          "Otra"
+         ]
+        ],
+        "precarga": "mvd"
+       },
+       {
+        "id": "DEPTO",
+        "tipo": "simple",
+        "texto": "Departamento",
+        "opciones": [
+         [
+          "1",
+          "Montevideo"
+         ],
+         [
+          "2",
+          "Canelones"
+         ],
+         [
+          "3",
+          "Paysandú"
+         ]
+        ]
+       },
+       {
+        "id": "LOC",
+        "tipo": "simple",
+        "texto": "Localidad",
+        "opciones": [
+         [
+          "10",
+          "Centro"
+         ],
+         [
+          "11",
+          "Pocitos"
+         ],
+         [
+          "99",
+          "Ns/Nc"
+         ]
+        ]
+       }
+      ]
+     },
+     {
+      "pantalla": "S2",
+      "texto": "",
+      "preguntas": [
+       {
+        "id": "P4",
+        "tipo": "multiple",
+        "texto": "¿Qué marcas conoce?",
+        "opciones": [
+         [
+          "1",
+          "Marca A"
+         ],
+         [
+          "2",
+          "Marca B"
+         ],
+         [
+          "3",
+          "Marca C"
+         ],
+         [
+          "4",
+          "Otra"
+         ],
+         [
+          "9",
+          "Ninguna"
+         ]
+        ]
+       }
+      ]
+     },
+     {
+      "pantalla": "S3",
+      "texto": "Prefiere entre Marca A, Marca C",
+      "preguntas": [
+       {
+        "id": "P5",
+        "tipo": "simple",
+        "texto": "¿Cuál prefiere?",
+        "opciones": [
+         [
+          "1",
+          "Marca A"
+         ],
+         [
+          "3",
+          "Marca C"
+         ],
+         [
+          "98",
+          "Ninguna en especial"
+         ]
+        ]
+       }
+      ]
+     },
+     {
+      "pantalla": "S4",
+      "texto": "",
+      "preguntas": [
+       {
+        "id": "EDAD",
+        "tipo": "numero",
+        "texto": "Edad"
+       },
+       {
+        "id": "NPERS",
+        "tipo": "numero",
+        "texto": "Personas en el hogar"
+       },
+       {
+        "id": "APODO",
+        "tipo": "texto",
+        "texto": "¿Cómo le dicen?",
+        "precarga": "Pepe"
+       }
+      ]
+     },
+     {
+      "pantalla": "S6[1]",
+      "texto": "Ahora sobre Marca A",
+      "preguntas": [
+       {
+        "id": "P6[1]",
+        "tipo": "simple",
+        "texto": "¿Qué tan satisfecho está con Marca A?",
+        "opciones": [
+         [
+          "1",
+          "Nada"
+         ],
+         [
+          "2",
+          "Poco"
+         ],
+         [
+          "3",
+          "Algo"
+         ],
+         [
+          "4",
+          "Muy"
+         ]
+        ]
+       },
+       {
+        "id": "F6[1]",
+        "tipo": "formula",
+        "texto": ""
+       }
+      ],
+      "vuelta": "Marca A (1 de 2)"
+     },
+     {
+      "pantalla": "S7[1]",
+      "texto": "",
+      "preguntas": [
+       {
+        "id": "P7[1]",
+        "tipo": "texto",
+        "texto": "¿Por qué está poco satisfecho con Marca A (código 1)?"
+       }
+      ],
+      "vuelta": "Marca A (1 de 2)"
+     },
+     {
+      "pantalla": "S8[1]",
+      "texto": "",
+      "preguntas": [
+       {
+        "id": "P8[1]",
+        "tipo": "texto",
+        "texto": "Solo para la marca A: Poco"
+       }
+      ],
+      "vuelta": "Marca A (1 de 2)"
+     },
+     {
+      "pantalla": "S6[3]",
+      "texto": "Ahora sobre Marca C",
+      "preguntas": [
+       {
+        "id": "P6[3]",
+        "tipo": "simple",
+        "texto": "¿Qué tan satisfecho está con Marca C?",
+        "opciones": [
+         [
+          "1",
+          "Nada"
+         ],
+         [
+          "2",
+          "Poco"
+         ],
+         [
+          "3",
+          "Algo"
+         ],
+         [
+          "4",
+          "Muy"
+         ]
+        ]
+       },
+       {
+        "id": "F6[3]",
+        "tipo": "formula",
+        "texto": ""
+       }
+      ],
+      "vuelta": "Marca C (2 de 2)"
+     },
+     {
+      "pantalla": "S9",
+      "texto": "Resumen: A=2 (Poco), C=4",
+      "preguntas": [
+       {
+        "id": "RK",
+        "tipo": "ranking",
+        "texto": "Ordene las dos que más usa",
+        "opciones": [
+         [
+          "1",
+          "Web"
+         ],
+         [
+          "2",
+          "App"
+         ],
+         [
+          "3",
+          "Sucursal"
+         ]
+        ]
+       },
+       {
+        "id": "G",
+        "tipo": "grilla",
+        "texto": "¿Qué asocia a cada marca?",
+        "opciones": [
+         [
+          "1",
+          "Precio"
+         ],
+         [
+          "2",
+          "Calidad"
+         ]
+        ],
+        "filas": [
+         [
+          "1",
+          "Marca A"
+         ],
+         [
+          "3",
+          "Marca C"
+         ]
+        ]
+       }
+      ]
+     },
+     {
+      "pantalla": "S10",
+      "texto": "",
+      "preguntas": [
+       {
+        "id": "SUMA",
+        "tipo": "suma",
+        "texto": "Reparta 100 puntos",
+        "filas": [
+         [
+          "a",
+          "Casa"
+         ],
+         [
+          "b",
+          "Trabajo"
+         ]
+        ]
+       }
+      ]
+     }
+    ],
+    "avisos": {},
+    "rama": "A",
+    "fuera_de_recorrido": []
+   }
+  },
+  {
+   "nombre": "aviso que no bloquea",
+   "def": "avanzado",
+   "semilla": 1,
+   "respuestas": {
+    "DEPTO": "1",
+    "LOC": "11",
+    "CIUDAD": "mvd",
+    "EDAD": 97,
+    "NPERS": 0,
+    "RK": [
+     "2",
+     "1"
+    ],
+    "SUMA.a": 60,
+    "SUMA.b": 40,
+    "P4": []
+   },
+   "esperado": {
+    "visitadas": [
+     "S1",
+     "S2",
+     "S4",
+     "S9",
+     "S10"
+    ],
+    "fin": 3,
+    "errores": {},
+    "respuestas": {
+     "DEPTO": "1",
+     "LOC": "11",
+     "CIUDAD": "mvd",
+     "EDAD": 97,
+     "NPERS": 0,
+     "RK": [
+      "2",
+      "1"
+     ],
+     "SUMA.a": 60,
+     "SUMA.b": 40,
+     "P4": []
+    },
+    "secuencia": [
+     "S1",
+     "S2",
+     "S3",
+     "S4",
+     "S5",
+     "S6",
+     "S7",
+     "S8",
+     "S9",
+     "S10"
+    ],
+    "secuencia_de": [
+     "S1",
+     "S2",
+     "S3",
+     "S4",
+     "S5",
+     "S9",
+     "S10"
+    ],
+    "pantallas": [
+     {
+      "pantalla": "S1",
+      "texto": "",
+      "preguntas": [
+       {
+        "id": "CIUDAD",
+        "tipo": "simple",
+        "texto": "Ciudad",
+        "opciones": [
+         [
+          "mvd",
+          "Montevideo"
+         ],
+         [
+          "can",
+          "Canelones"
+         ],
+         [
+          "otr",
+          "Otra"
+         ]
+        ],
+        "precarga": "mvd"
+       },
+       {
+        "id": "DEPTO",
+        "tipo": "simple",
+        "texto": "Departamento",
+        "opciones": [
+         [
+          "1",
+          "Montevideo"
+         ],
+         [
+          "2",
+          "Canelones"
+         ],
+         [
+          "3",
+          "Paysandú"
+         ]
+        ]
+       },
+       {
+        "id": "LOC",
+        "tipo": "simple",
+        "texto": "Localidad",
+        "opciones": [
+         [
+          "10",
+          "Centro"
+         ],
+         [
+          "11",
+          "Pocitos"
+         ],
+         [
+          "99",
+          "Ns/Nc"
+         ]
+        ]
+       }
+      ]
+     },
+     {
+      "pantalla": "S2",
+      "texto": "",
+      "preguntas": [
+       {
+        "id": "P4",
+        "tipo": "multiple",
+        "texto": "¿Qué marcas conoce?",
+        "opciones": [
+         [
+          "1",
+          "Marca A"
+         ],
+         [
+          "2",
+          "Marca B"
+         ],
+         [
+          "3",
+          "Marca C"
+         ],
+         [
+          "4",
+          "Otra"
+         ],
+         [
+          "9",
+          "Ninguna"
+         ]
+        ]
+       }
+      ]
+     },
+     {
+      "pantalla": "S4",
+      "texto": "",
+      "preguntas": [
+       {
+        "id": "EDAD",
+        "tipo": "numero",
+        "texto": "Edad"
+       },
+       {
+        "id": "NPERS",
+        "tipo": "numero",
+        "texto": "Personas en el hogar"
+       },
+       {
+        "id": "APODO",
+        "tipo": "texto",
+        "texto": "¿Cómo le dicen?",
+        "precarga": "Pepe"
+       }
+      ]
+     },
+     {
+      "pantalla": "S9",
+      "texto": "Resumen: A= (), C=",
+      "preguntas": [
+       {
+        "id": "RK",
+        "tipo": "ranking",
+        "texto": "Ordene las dos que más usa",
+        "opciones": [
+         [
+          "1",
+          "Web"
+         ],
+         [
+          "2",
+          "App"
+         ],
+         [
+          "3",
+          "Sucursal"
+         ]
+        ]
+       }
+      ]
+     },
+     {
+      "pantalla": "S10",
+      "texto": "",
+      "preguntas": [
+       {
+        "id": "SUMA",
+        "tipo": "suma",
+        "texto": "Reparta 100 puntos",
+        "filas": [
+         [
+          "a",
+          "Casa"
+         ],
+         [
+          "b",
+          "Trabajo"
+         ]
+        ]
+       }
+      ]
+     }
+    ],
+    "avisos": {
+     "S4": [
+      {
+       "indice": 0,
+       "error": "Edad muy alta: confirmala"
+      }
+     ]
+    },
+    "rama": "A",
+    "fuera_de_recorrido": []
+   }
+  },
+  {
+   "nombre": "validación que bloquea",
+   "def": "avanzado",
+   "semilla": 1,
+   "respuestas": {
+    "DEPTO": "1",
+    "LOC": "11",
+    "CIUDAD": "mvd",
+    "EDAD": 15,
+    "NPERS": 0,
+    "RK": [
+     "2",
+     "1"
+    ],
+    "SUMA.a": 60,
+    "SUMA.b": 40,
+    "P4": []
+   },
+   "esperado": {
+    "visitadas": [
+     "S1",
+     "S2",
+     "S4"
+    ],
+    "fin": null,
+    "errores": {
+     "S4": {
+      "*": "Tiene que ser mayor de edad"
+     }
+    },
+    "secuencia": [
+     "S1",
+     "S2",
+     "S3",
+     "S4",
+     "S5",
+     "S6",
+     "S7",
+     "S8",
+     "S9",
+     "S10"
+    ],
+    "secuencia_de": [
+     "S1",
+     "S2",
+     "S3",
+     "S4",
+     "S5",
+     "S9",
+     "S10"
+    ],
+    "pantallas": [
+     {
+      "pantalla": "S1",
+      "texto": "",
+      "preguntas": [
+       {
+        "id": "CIUDAD",
+        "tipo": "simple",
+        "texto": "Ciudad",
+        "opciones": [
+         [
+          "mvd",
+          "Montevideo"
+         ],
+         [
+          "can",
+          "Canelones"
+         ],
+         [
+          "otr",
+          "Otra"
+         ]
+        ],
+        "precarga": "mvd"
+       },
+       {
+        "id": "DEPTO",
+        "tipo": "simple",
+        "texto": "Departamento",
+        "opciones": [
+         [
+          "1",
+          "Montevideo"
+         ],
+         [
+          "2",
+          "Canelones"
+         ],
+         [
+          "3",
+          "Paysandú"
+         ]
+        ]
+       },
+       {
+        "id": "LOC",
+        "tipo": "simple",
+        "texto": "Localidad",
+        "opciones": [
+         [
+          "10",
+          "Centro"
+         ],
+         [
+          "11",
+          "Pocitos"
+         ],
+         [
+          "99",
+          "Ns/Nc"
+         ]
+        ]
+       }
+      ]
+     },
+     {
+      "pantalla": "S2",
+      "texto": "",
+      "preguntas": [
+       {
+        "id": "P4",
+        "tipo": "multiple",
+        "texto": "¿Qué marcas conoce?",
+        "opciones": [
+         [
+          "1",
+          "Marca A"
+         ],
+         [
+          "2",
+          "Marca B"
+         ],
+         [
+          "3",
+          "Marca C"
+         ],
+         [
+          "4",
+          "Otra"
+         ],
+         [
+          "9",
+          "Ninguna"
+         ]
+        ]
+       }
+      ]
+     },
+     {
+      "pantalla": "S4",
+      "texto": "",
+      "preguntas": [
+       {
+        "id": "EDAD",
+        "tipo": "numero",
+        "texto": "Edad"
+       },
+       {
+        "id": "NPERS",
+        "tipo": "numero",
+        "texto": "Personas en el hogar"
+       },
+       {
+        "id": "APODO",
+        "tipo": "texto",
+        "texto": "¿Cómo le dicen?",
+        "precarga": "Pepe"
+       }
+      ]
+     }
+    ],
+    "avisos": {},
+    "rama": "A",
+    "fuera_de_recorrido": [
+     "RK",
+     "SUMA.a",
+     "SUMA.b"
+    ]
+   }
+  },
+  {
+   "nombre": "cascada: localidad que no es del departamento",
+   "def": "avanzado",
+   "semilla": 1,
+   "respuestas": {
+    "DEPTO": "2",
+    "LOC": "11",
+    "CIUDAD": "mvd",
+    "EDAD": 40,
+    "NPERS": 0,
+    "RK": [
+     "2",
+     "1"
+    ],
+    "SUMA.a": 60,
+    "SUMA.b": 40,
+    "P4": []
+   },
+   "esperado": {
+    "visitadas": [
+     "S1"
+    ],
+    "fin": null,
+    "errores": {
+     "S1": {
+      "LOC": "Opción inválida"
+     }
+    },
+    "secuencia": [
+     "S1",
+     "S2",
+     "S3",
+     "S4",
+     "S5",
+     "S6",
+     "S7",
+     "S8",
+     "S9",
+     "S10"
+    ],
+    "secuencia_de": [
+     "S1",
+     "S2",
+     "S3",
+     "S4",
+     "S5",
+     "S9",
+     "S10"
+    ],
+    "pantallas": [
+     {
+      "pantalla": "S1",
+      "texto": "",
+      "preguntas": [
+       {
+        "id": "CIUDAD",
+        "tipo": "simple",
+        "texto": "Ciudad",
+        "opciones": [
+         [
+          "mvd",
+          "Montevideo"
+         ],
+         [
+          "can",
+          "Canelones"
+         ],
+         [
+          "otr",
+          "Otra"
+         ]
+        ],
+        "precarga": "mvd"
+       },
+       {
+        "id": "DEPTO",
+        "tipo": "simple",
+        "texto": "Departamento",
+        "opciones": [
+         [
+          "1",
+          "Montevideo"
+         ],
+         [
+          "2",
+          "Canelones"
+         ],
+         [
+          "3",
+          "Paysandú"
+         ]
+        ]
+       },
+       {
+        "id": "LOC",
+        "tipo": "simple",
+        "texto": "Localidad",
+        "opciones": [
+         [
+          "20",
+          "Las Piedras"
+         ],
+         [
+          "99",
+          "Ns/Nc"
+         ]
+        ]
+       }
+      ]
+     }
+    ],
+    "avisos": {},
+    "rama": "A",
+    "fuera_de_recorrido": [
+     "EDAD",
+     "NPERS",
+     "P4",
+     "RK",
+     "SUMA.a",
+     "SUMA.b"
+    ]
+   }
+  },
+  {
+   "nombre": "cascada sin opciones: la pregunta se saltea",
+   "def": "avanzado",
+   "semilla": 1,
+   "respuestas": {
+    "DEPTO": "3",
+    "LOC": null,
+    "CIUDAD": "mvd",
+    "EDAD": 40,
+    "NPERS": 0,
+    "RK": [
+     "2",
+     "1"
+    ],
+    "SUMA.a": 60,
+    "SUMA.b": 40,
+    "P4": []
+   },
+   "esperado": {
+    "visitadas": [
+     "S1",
+     "S2",
+     "S4",
+     "S9",
+     "S10"
+    ],
+    "fin": 3,
+    "errores": {},
+    "respuestas": {
+     "DEPTO": "3",
+     "LOC": null,
+     "CIUDAD": "mvd",
+     "EDAD": 40,
+     "NPERS": 0,
+     "RK": [
+      "2",
+      "1"
+     ],
+     "SUMA.a": 60,
+     "SUMA.b": 40,
+     "P4": []
+    },
+    "secuencia": [
+     "S1",
+     "S2",
+     "S3",
+     "S4",
+     "S5",
+     "S6",
+     "S7",
+     "S8",
+     "S9",
+     "S10"
+    ],
+    "secuencia_de": [
+     "S1",
+     "S2",
+     "S3",
+     "S4",
+     "S5",
+     "S9",
+     "S10"
+    ],
+    "pantallas": [
+     {
+      "pantalla": "S1",
+      "texto": "",
+      "preguntas": [
+       {
+        "id": "CIUDAD",
+        "tipo": "simple",
+        "texto": "Ciudad",
+        "opciones": [
+         [
+          "mvd",
+          "Montevideo"
+         ],
+         [
+          "can",
+          "Canelones"
+         ],
+         [
+          "otr",
+          "Otra"
+         ]
+        ],
+        "precarga": "mvd"
+       },
+       {
+        "id": "DEPTO",
+        "tipo": "simple",
+        "texto": "Departamento",
+        "opciones": [
+         [
+          "1",
+          "Montevideo"
+         ],
+         [
+          "2",
+          "Canelones"
+         ],
+         [
+          "3",
+          "Paysandú"
+         ]
+        ]
+       }
+      ]
+     },
+     {
+      "pantalla": "S2",
+      "texto": "",
+      "preguntas": [
+       {
+        "id": "P4",
+        "tipo": "multiple",
+        "texto": "¿Qué marcas conoce?",
+        "opciones": [
+         [
+          "1",
+          "Marca A"
+         ],
+         [
+          "2",
+          "Marca B"
+         ],
+         [
+          "3",
+          "Marca C"
+         ],
+         [
+          "4",
+          "Otra"
+         ],
+         [
+          "9",
+          "Ninguna"
+         ]
+        ]
+       }
+      ]
+     },
+     {
+      "pantalla": "S4",
+      "texto": "",
+      "preguntas": [
+       {
+        "id": "EDAD",
+        "tipo": "numero",
+        "texto": "Edad"
+       },
+       {
+        "id": "NPERS",
+        "tipo": "numero",
+        "texto": "Personas en el hogar"
+       },
+       {
+        "id": "APODO",
+        "tipo": "texto",
+        "texto": "¿Cómo le dicen?",
+        "precarga": "Pepe"
+       }
+      ]
+     },
+     {
+      "pantalla": "S9",
+      "texto": "Resumen: A= (), C=",
+      "preguntas": [
+       {
+        "id": "RK",
+        "tipo": "ranking",
+        "texto": "Ordene las dos que más usa",
+        "opciones": [
+         [
+          "1",
+          "Web"
+         ],
+         [
+          "2",
+          "App"
+         ],
+         [
+          "3",
+          "Sucursal"
+         ]
+        ]
+       }
+      ]
+     },
+     {
+      "pantalla": "S10",
+      "texto": "",
+      "preguntas": [
+       {
+        "id": "SUMA",
+        "tipo": "suma",
+        "texto": "Reparta 100 puntos",
+        "filas": [
+         [
+          "a",
+          "Casa"
+         ],
+         [
+          "b",
+          "Trabajo"
+         ]
+        ]
+       }
+      ]
+     }
+    ],
+    "avisos": {},
+    "rama": "A",
+    "fuera_de_recorrido": []
+   }
+  },
+  {
+   "nombre": "ranking con una opción repetida",
+   "def": "avanzado",
+   "semilla": 1,
+   "respuestas": {
+    "DEPTO": "1",
+    "LOC": "11",
+    "CIUDAD": "mvd",
+    "EDAD": 40,
+    "NPERS": 0,
+    "RK": [
+     "1",
+     "1"
+    ],
+    "SUMA.a": 60,
+    "SUMA.b": 40,
+    "P4": []
+   },
+   "esperado": {
+    "visitadas": [
+     "S1",
+     "S2",
+     "S4",
+     "S9"
+    ],
+    "fin": null,
+    "errores": {
+     "S9": {
+      "RK": "Opción inválida o repetida"
+     }
+    },
+    "secuencia": [
+     "S1",
+     "S2",
+     "S3",
+     "S4",
+     "S5",
+     "S6",
+     "S7",
+     "S8",
+     "S9",
+     "S10"
+    ],
+    "secuencia_de": [
+     "S1",
+     "S2",
+     "S3",
+     "S4",
+     "S5",
+     "S9",
+     "S10"
+    ],
+    "pantallas": [
+     {
+      "pantalla": "S1",
+      "texto": "",
+      "preguntas": [
+       {
+        "id": "CIUDAD",
+        "tipo": "simple",
+        "texto": "Ciudad",
+        "opciones": [
+         [
+          "mvd",
+          "Montevideo"
+         ],
+         [
+          "can",
+          "Canelones"
+         ],
+         [
+          "otr",
+          "Otra"
+         ]
+        ],
+        "precarga": "mvd"
+       },
+       {
+        "id": "DEPTO",
+        "tipo": "simple",
+        "texto": "Departamento",
+        "opciones": [
+         [
+          "1",
+          "Montevideo"
+         ],
+         [
+          "2",
+          "Canelones"
+         ],
+         [
+          "3",
+          "Paysandú"
+         ]
+        ]
+       },
+       {
+        "id": "LOC",
+        "tipo": "simple",
+        "texto": "Localidad",
+        "opciones": [
+         [
+          "10",
+          "Centro"
+         ],
+         [
+          "11",
+          "Pocitos"
+         ],
+         [
+          "99",
+          "Ns/Nc"
+         ]
+        ]
+       }
+      ]
+     },
+     {
+      "pantalla": "S2",
+      "texto": "",
+      "preguntas": [
+       {
+        "id": "P4",
+        "tipo": "multiple",
+        "texto": "¿Qué marcas conoce?",
+        "opciones": [
+         [
+          "1",
+          "Marca A"
+         ],
+         [
+          "2",
+          "Marca B"
+         ],
+         [
+          "3",
+          "Marca C"
+         ],
+         [
+          "4",
+          "Otra"
+         ],
+         [
+          "9",
+          "Ninguna"
+         ]
+        ]
+       }
+      ]
+     },
+     {
+      "pantalla": "S4",
+      "texto": "",
+      "preguntas": [
+       {
+        "id": "EDAD",
+        "tipo": "numero",
+        "texto": "Edad"
+       },
+       {
+        "id": "NPERS",
+        "tipo": "numero",
+        "texto": "Personas en el hogar"
+       },
+       {
+        "id": "APODO",
+        "tipo": "texto",
+        "texto": "¿Cómo le dicen?",
+        "precarga": "Pepe"
+       }
+      ]
+     },
+     {
+      "pantalla": "S9",
+      "texto": "Resumen: A= (), C=",
+      "preguntas": [
+       {
+        "id": "RK",
+        "tipo": "ranking",
+        "texto": "Ordene las dos que más usa",
+        "opciones": [
+         [
+          "1",
+          "Web"
+         ],
+         [
+          "2",
+          "App"
+         ],
+         [
+          "3",
+          "Sucursal"
+         ]
+        ]
+       }
+      ]
+     }
+    ],
+    "avisos": {},
+    "rama": "A",
+    "fuera_de_recorrido": [
+     "SUMA.a",
+     "SUMA.b"
+    ]
+   }
+  },
+  {
+   "nombre": "ranking corto",
+   "def": "avanzado",
+   "semilla": 1,
+   "respuestas": {
+    "DEPTO": "1",
+    "LOC": "11",
+    "CIUDAD": "mvd",
+    "EDAD": 40,
+    "NPERS": 0,
+    "RK": [
+     "3"
+    ],
+    "SUMA.a": 60,
+    "SUMA.b": 40,
+    "P4": []
+   },
+   "esperado": {
+    "visitadas": [
+     "S1",
+     "S2",
+     "S4",
+     "S9"
+    ],
+    "fin": null,
+    "errores": {
+     "S9": {
+      "RK": "Ordená 2 opciones"
+     }
+    },
+    "secuencia": [
+     "S1",
+     "S2",
+     "S3",
+     "S4",
+     "S5",
+     "S6",
+     "S7",
+     "S8",
+     "S9",
+     "S10"
+    ],
+    "secuencia_de": [
+     "S1",
+     "S2",
+     "S3",
+     "S4",
+     "S5",
+     "S9",
+     "S10"
+    ],
+    "pantallas": [
+     {
+      "pantalla": "S1",
+      "texto": "",
+      "preguntas": [
+       {
+        "id": "CIUDAD",
+        "tipo": "simple",
+        "texto": "Ciudad",
+        "opciones": [
+         [
+          "mvd",
+          "Montevideo"
+         ],
+         [
+          "can",
+          "Canelones"
+         ],
+         [
+          "otr",
+          "Otra"
+         ]
+        ],
+        "precarga": "mvd"
+       },
+       {
+        "id": "DEPTO",
+        "tipo": "simple",
+        "texto": "Departamento",
+        "opciones": [
+         [
+          "1",
+          "Montevideo"
+         ],
+         [
+          "2",
+          "Canelones"
+         ],
+         [
+          "3",
+          "Paysandú"
+         ]
+        ]
+       },
+       {
+        "id": "LOC",
+        "tipo": "simple",
+        "texto": "Localidad",
+        "opciones": [
+         [
+          "10",
+          "Centro"
+         ],
+         [
+          "11",
+          "Pocitos"
+         ],
+         [
+          "99",
+          "Ns/Nc"
+         ]
+        ]
+       }
+      ]
+     },
+     {
+      "pantalla": "S2",
+      "texto": "",
+      "preguntas": [
+       {
+        "id": "P4",
+        "tipo": "multiple",
+        "texto": "¿Qué marcas conoce?",
+        "opciones": [
+         [
+          "1",
+          "Marca A"
+         ],
+         [
+          "2",
+          "Marca B"
+         ],
+         [
+          "3",
+          "Marca C"
+         ],
+         [
+          "4",
+          "Otra"
+         ],
+         [
+          "9",
+          "Ninguna"
+         ]
+        ]
+       }
+      ]
+     },
+     {
+      "pantalla": "S4",
+      "texto": "",
+      "preguntas": [
+       {
+        "id": "EDAD",
+        "tipo": "numero",
+        "texto": "Edad"
+       },
+       {
+        "id": "NPERS",
+        "tipo": "numero",
+        "texto": "Personas en el hogar"
+       },
+       {
+        "id": "APODO",
+        "tipo": "texto",
+        "texto": "¿Cómo le dicen?",
+        "precarga": "Pepe"
+       }
+      ]
+     },
+     {
+      "pantalla": "S9",
+      "texto": "Resumen: A= (), C=",
+      "preguntas": [
+       {
+        "id": "RK",
+        "tipo": "ranking",
+        "texto": "Ordene las dos que más usa",
+        "opciones": [
+         [
+          "1",
+          "Web"
+         ],
+         [
+          "2",
+          "App"
+         ],
+         [
+          "3",
+          "Sucursal"
+         ]
+        ]
+       }
+      ]
+     }
+    ],
+    "avisos": {},
+    "rama": "A",
+    "fuera_de_recorrido": [
+     "SUMA.a",
+     "SUMA.b"
+    ]
+   }
+  },
+  {
+   "nombre": "grilla múltiple con un código que no es columna",
+   "def": "avanzado",
+   "semilla": 1,
+   "respuestas": {
+    "DEPTO": "1",
+    "LOC": "11",
+    "CIUDAD": "mvd",
+    "EDAD": 40,
+    "NPERS": 0,
+    "RK": [
+     "2",
+     "1"
+    ],
+    "SUMA.a": 60,
+    "SUMA.b": 40,
+    "P4": [
+     "2"
+    ],
+    "P5": "2",
+    "P6[2]": "4",
+    "G.2": [
+     "1",
+     "7"
+    ]
+   },
+   "esperado": {
+    "visitadas": [
+     "S1",
+     "S2",
+     "S3",
+     "S4",
+     "S6[2]",
+     "S9"
+    ],
+    "fin": null,
+    "errores": {
+     "S9": {
+      "G": "Respuesta inválida en «Marca B»"
+     }
+    },
+    "secuencia": [
+     "S1",
+     "S2",
+     "S3",
+     "S4",
+     "S5",
+     "S6",
+     "S7",
+     "S8",
+     "S9",
+     "S10"
+    ],
+    "secuencia_de": [
+     "S1",
+     "S2",
+     "S3",
+     "S4",
+     "S5",
+     "S6[2]",
+     "S7[2]",
+     "S8[2]",
+     "S9",
+     "S10"
+    ],
+    "pantallas": [
+     {
+      "pantalla": "S1",
+      "texto": "",
+      "preguntas": [
+       {
+        "id": "CIUDAD",
+        "tipo": "simple",
+        "texto": "Ciudad",
+        "opciones": [
+         [
+          "mvd",
+          "Montevideo"
+         ],
+         [
+          "can",
+          "Canelones"
+         ],
+         [
+          "otr",
+          "Otra"
+         ]
+        ],
+        "precarga": "mvd"
+       },
+       {
+        "id": "DEPTO",
+        "tipo": "simple",
+        "texto": "Departamento",
+        "opciones": [
+         [
+          "1",
+          "Montevideo"
+         ],
+         [
+          "2",
+          "Canelones"
+         ],
+         [
+          "3",
+          "Paysandú"
+         ]
+        ]
+       },
+       {
+        "id": "LOC",
+        "tipo": "simple",
+        "texto": "Localidad",
+        "opciones": [
+         [
+          "10",
+          "Centro"
+         ],
+         [
+          "11",
+          "Pocitos"
+         ],
+         [
+          "99",
+          "Ns/Nc"
+         ]
+        ]
+       }
+      ]
+     },
+     {
+      "pantalla": "S2",
+      "texto": "",
+      "preguntas": [
+       {
+        "id": "P4",
+        "tipo": "multiple",
+        "texto": "¿Qué marcas conoce?",
+        "opciones": [
+         [
+          "1",
+          "Marca A"
+         ],
+         [
+          "2",
+          "Marca B"
+         ],
+         [
+          "3",
+          "Marca C"
+         ],
+         [
+          "4",
+          "Otra"
+         ],
+         [
+          "9",
+          "Ninguna"
+         ]
+        ]
+       }
+      ]
+     },
+     {
+      "pantalla": "S3",
+      "texto": "Prefiere entre Marca B",
+      "preguntas": [
+       {
+        "id": "P5",
+        "tipo": "simple",
+        "texto": "¿Cuál prefiere?",
+        "opciones": [
+         [
+          "2",
+          "Marca B"
+         ],
+         [
+          "98",
+          "Ninguna en especial"
+         ]
+        ]
+       }
+      ]
+     },
+     {
+      "pantalla": "S4",
+      "texto": "",
+      "preguntas": [
+       {
+        "id": "EDAD",
+        "tipo": "numero",
+        "texto": "Edad"
+       },
+       {
+        "id": "NPERS",
+        "tipo": "numero",
+        "texto": "Personas en el hogar"
+       },
+       {
+        "id": "APODO",
+        "tipo": "texto",
+        "texto": "¿Cómo le dicen?",
+        "precarga": "Pepe"
+       }
+      ]
+     },
+     {
+      "pantalla": "S6[2]",
+      "texto": "Ahora sobre Marca B",
+      "preguntas": [
+       {
+        "id": "P6[2]",
+        "tipo": "simple",
+        "texto": "¿Qué tan satisfecho está con Marca B?",
+        "opciones": [
+         [
+          "1",
+          "Nada"
+         ],
+         [
+          "2",
+          "Poco"
+         ],
+         [
+          "3",
+          "Algo"
+         ],
+         [
+          "4",
+          "Muy"
+         ]
+        ]
+       },
+       {
+        "id": "F6[2]",
+        "tipo": "formula",
+        "texto": ""
+       }
+      ],
+      "vuelta": "Marca B (1 de 1)"
+     },
+     {
+      "pantalla": "S9",
+      "texto": "Resumen: A= (), C=",
+      "preguntas": [
+       {
+        "id": "RK",
+        "tipo": "ranking",
+        "texto": "Ordene las dos que más usa",
+        "opciones": [
+         [
+          "1",
+          "Web"
+         ],
+         [
+          "2",
+          "App"
+         ],
+         [
+          "3",
+          "Sucursal"
+         ]
+        ]
+       },
+       {
+        "id": "G",
+        "tipo": "grilla",
+        "texto": "¿Qué asocia a cada marca?",
+        "opciones": [
+         [
+          "1",
+          "Precio"
+         ],
+         [
+          "2",
+          "Calidad"
+         ]
+        ],
+        "filas": [
+         [
+          "2",
+          "Marca B"
+         ]
+        ]
+       }
+      ]
+     }
+    ],
+    "avisos": {},
+    "rama": "A",
+    "fuera_de_recorrido": [
+     "SUMA.a",
+     "SUMA.b"
+    ]
+   }
+  },
+  {
+   "nombre": "suma que no da el total",
+   "def": "avanzado",
+   "semilla": 1,
+   "respuestas": {
+    "DEPTO": "1",
+    "LOC": "11",
+    "CIUDAD": "mvd",
+    "EDAD": 40,
+    "NPERS": 0,
+    "RK": [
+     "2",
+     "1"
+    ],
+    "SUMA.a": 70,
+    "SUMA.b": 40,
+    "P4": []
+   },
+   "esperado": {
+    "visitadas": [
+     "S1",
+     "S2",
+     "S4",
+     "S9",
+     "S10"
+    ],
+    "fin": null,
+    "errores": {
+     "S10": {
+      "SUMA": "La suma tiene que dar 100 (da 110)"
+     }
+    },
+    "secuencia": [
+     "S1",
+     "S2",
+     "S3",
+     "S4",
+     "S5",
+     "S6",
+     "S7",
+     "S8",
+     "S9",
+     "S10"
+    ],
+    "secuencia_de": [
+     "S1",
+     "S2",
+     "S3",
+     "S4",
+     "S5",
+     "S9",
+     "S10"
+    ],
+    "pantallas": [
+     {
+      "pantalla": "S1",
+      "texto": "",
+      "preguntas": [
+       {
+        "id": "CIUDAD",
+        "tipo": "simple",
+        "texto": "Ciudad",
+        "opciones": [
+         [
+          "mvd",
+          "Montevideo"
+         ],
+         [
+          "can",
+          "Canelones"
+         ],
+         [
+          "otr",
+          "Otra"
+         ]
+        ],
+        "precarga": "mvd"
+       },
+       {
+        "id": "DEPTO",
+        "tipo": "simple",
+        "texto": "Departamento",
+        "opciones": [
+         [
+          "1",
+          "Montevideo"
+         ],
+         [
+          "2",
+          "Canelones"
+         ],
+         [
+          "3",
+          "Paysandú"
+         ]
+        ]
+       },
+       {
+        "id": "LOC",
+        "tipo": "simple",
+        "texto": "Localidad",
+        "opciones": [
+         [
+          "10",
+          "Centro"
+         ],
+         [
+          "11",
+          "Pocitos"
+         ],
+         [
+          "99",
+          "Ns/Nc"
+         ]
+        ]
+       }
+      ]
+     },
+     {
+      "pantalla": "S2",
+      "texto": "",
+      "preguntas": [
+       {
+        "id": "P4",
+        "tipo": "multiple",
+        "texto": "¿Qué marcas conoce?",
+        "opciones": [
+         [
+          "1",
+          "Marca A"
+         ],
+         [
+          "2",
+          "Marca B"
+         ],
+         [
+          "3",
+          "Marca C"
+         ],
+         [
+          "4",
+          "Otra"
+         ],
+         [
+          "9",
+          "Ninguna"
+         ]
+        ]
+       }
+      ]
+     },
+     {
+      "pantalla": "S4",
+      "texto": "",
+      "preguntas": [
+       {
+        "id": "EDAD",
+        "tipo": "numero",
+        "texto": "Edad"
+       },
+       {
+        "id": "NPERS",
+        "tipo": "numero",
+        "texto": "Personas en el hogar"
+       },
+       {
+        "id": "APODO",
+        "tipo": "texto",
+        "texto": "¿Cómo le dicen?",
+        "precarga": "Pepe"
+       }
+      ]
+     },
+     {
+      "pantalla": "S9",
+      "texto": "Resumen: A= (), C=",
+      "preguntas": [
+       {
+        "id": "RK",
+        "tipo": "ranking",
+        "texto": "Ordene las dos que más usa",
+        "opciones": [
+         [
+          "1",
+          "Web"
+         ],
+         [
+          "2",
+          "App"
+         ],
+         [
+          "3",
+          "Sucursal"
+         ]
+        ]
+       }
+      ]
+     },
+     {
+      "pantalla": "S10",
+      "texto": "",
+      "preguntas": [
+       {
+        "id": "SUMA",
+        "tipo": "suma",
+        "texto": "Reparta 100 puntos",
+        "filas": [
+         [
+          "a",
+          "Casa"
+         ],
+         [
+          "b",
+          "Trabajo"
+         ]
+        ]
+       }
+      ]
+     }
+    ],
+    "avisos": {},
+    "rama": "A",
+    "fuera_de_recorrido": []
+   }
+  },
+  {
+   "nombre": "tabla con filas de una expresión y celdas válidas",
+   "def": "avanzado",
+   "semilla": 1,
+   "respuestas": {
+    "DEPTO": "1",
+    "LOC": "11",
+    "CIUDAD": "mvd",
+    "EDAD": 40,
+    "NPERS": 2,
+    "RK": [
+     "2",
+     "1"
+    ],
+    "SUMA.a": 60,
+    "SUMA.b": 40,
+    "P4": [],
+    "T.1.edad": 40,
+    "T.1.sexo": "2",
+    "T.1.trab": [
+     "1"
+    ],
+    "T.2.edad": 8,
+    "T.2.sexo": "1"
+   },
+   "esperado": {
+    "visitadas": [
+     "S1",
+     "S2",
+     "S4",
+     "S9",
+     "S10"
+    ],
+    "fin": 3,
+    "errores": {},
+    "respuestas": {
+     "DEPTO": "1",
+     "LOC": "11",
+     "CIUDAD": "mvd",
+     "EDAD": 40,
+     "NPERS": 2,
+     "RK": [
+      "2",
+      "1"
+     ],
+     "SUMA.a": 60,
+     "SUMA.b": 40,
+     "P4": [],
+     "T.1.edad": 40,
+     "T.1.sexo": "2",
+     "T.1.trab": [
+      "1"
+     ],
+     "T.2.edad": 8,
+     "T.2.sexo": "1"
+    },
+    "secuencia": [
+     "S1",
+     "S2",
+     "S3",
+     "S4",
+     "S5",
+     "S6",
+     "S7",
+     "S8",
+     "S9",
+     "S10"
+    ],
+    "secuencia_de": [
+     "S1",
+     "S2",
+     "S3",
+     "S4",
+     "S5",
+     "S9",
+     "S10"
+    ],
+    "pantallas": [
+     {
+      "pantalla": "S1",
+      "texto": "",
+      "preguntas": [
+       {
+        "id": "CIUDAD",
+        "tipo": "simple",
+        "texto": "Ciudad",
+        "opciones": [
+         [
+          "mvd",
+          "Montevideo"
+         ],
+         [
+          "can",
+          "Canelones"
+         ],
+         [
+          "otr",
+          "Otra"
+         ]
+        ],
+        "precarga": "mvd"
+       },
+       {
+        "id": "DEPTO",
+        "tipo": "simple",
+        "texto": "Departamento",
+        "opciones": [
+         [
+          "1",
+          "Montevideo"
+         ],
+         [
+          "2",
+          "Canelones"
+         ],
+         [
+          "3",
+          "Paysandú"
+         ]
+        ]
+       },
+       {
+        "id": "LOC",
+        "tipo": "simple",
+        "texto": "Localidad",
+        "opciones": [
+         [
+          "10",
+          "Centro"
+         ],
+         [
+          "11",
+          "Pocitos"
+         ],
+         [
+          "99",
+          "Ns/Nc"
+         ]
+        ]
+       }
+      ]
+     },
+     {
+      "pantalla": "S2",
+      "texto": "",
+      "preguntas": [
+       {
+        "id": "P4",
+        "tipo": "multiple",
+        "texto": "¿Qué marcas conoce?",
+        "opciones": [
+         [
+          "1",
+          "Marca A"
+         ],
+         [
+          "2",
+          "Marca B"
+         ],
+         [
+          "3",
+          "Marca C"
+         ],
+         [
+          "4",
+          "Otra"
+         ],
+         [
+          "9",
+          "Ninguna"
+         ]
+        ]
+       }
+      ]
+     },
+     {
+      "pantalla": "S4",
+      "texto": "",
+      "preguntas": [
+       {
+        "id": "EDAD",
+        "tipo": "numero",
+        "texto": "Edad"
+       },
+       {
+        "id": "NPERS",
+        "tipo": "numero",
+        "texto": "Personas en el hogar"
+       },
+       {
+        "id": "APODO",
+        "tipo": "texto",
+        "texto": "¿Cómo le dicen?",
+        "precarga": "Pepe"
+       }
+      ]
+     },
+     {
+      "pantalla": "S9",
+      "texto": "Resumen: A= (), C=",
+      "preguntas": [
+       {
+        "id": "RK",
+        "tipo": "ranking",
+        "texto": "Ordene las dos que más usa",
+        "opciones": [
+         [
+          "1",
+          "Web"
+         ],
+         [
+          "2",
+          "App"
+         ],
+         [
+          "3",
+          "Sucursal"
+         ]
+        ]
+       }
+      ]
+     },
+     {
+      "pantalla": "S10",
+      "texto": "",
+      "preguntas": [
+       {
+        "id": "SUMA",
+        "tipo": "suma",
+        "texto": "Reparta 100 puntos",
+        "filas": [
+         [
+          "a",
+          "Casa"
+         ],
+         [
+          "b",
+          "Trabajo"
+         ]
+        ]
+       },
+       {
+        "id": "T",
+        "tipo": "tabla",
+        "texto": "Integrantes del hogar",
+        "filas": [
+         [
+          "1",
+          "1"
+         ],
+         [
+          "2",
+          "2"
+         ]
+        ],
+        "columnas": [
+         "edad",
+         "sexo",
+         "trab"
+        ]
+       }
+      ]
+     }
+    ],
+    "avisos": {},
+    "rama": "A",
+    "fuera_de_recorrido": []
+   }
+  },
+  {
+   "nombre": "tabla con una celda fuera de rango",
+   "def": "avanzado",
+   "semilla": 1,
+   "respuestas": {
+    "DEPTO": "1",
+    "LOC": "11",
+    "CIUDAD": "mvd",
+    "EDAD": 40,
+    "NPERS": 1,
+    "RK": [
+     "2",
+     "1"
+    ],
+    "SUMA.a": 60,
+    "SUMA.b": 40,
+    "P4": [],
+    "T.1.edad": 140,
+    "T.1.sexo": "1"
+   },
+   "esperado": {
+    "visitadas": [
+     "S1",
+     "S2",
+     "S4",
+     "S9",
+     "S10"
+    ],
+    "fin": null,
+    "errores": {
+     "S10": {
+      "T": "Fila «1», Edad: Ingresá un valor entre 0 y 120"
+     }
+    },
+    "secuencia": [
+     "S1",
+     "S2",
+     "S3",
+     "S4",
+     "S5",
+     "S6",
+     "S7",
+     "S8",
+     "S9",
+     "S10"
+    ],
+    "secuencia_de": [
+     "S1",
+     "S2",
+     "S3",
+     "S4",
+     "S5",
+     "S9",
+     "S10"
+    ],
+    "pantallas": [
+     {
+      "pantalla": "S1",
+      "texto": "",
+      "preguntas": [
+       {
+        "id": "CIUDAD",
+        "tipo": "simple",
+        "texto": "Ciudad",
+        "opciones": [
+         [
+          "mvd",
+          "Montevideo"
+         ],
+         [
+          "can",
+          "Canelones"
+         ],
+         [
+          "otr",
+          "Otra"
+         ]
+        ],
+        "precarga": "mvd"
+       },
+       {
+        "id": "DEPTO",
+        "tipo": "simple",
+        "texto": "Departamento",
+        "opciones": [
+         [
+          "1",
+          "Montevideo"
+         ],
+         [
+          "2",
+          "Canelones"
+         ],
+         [
+          "3",
+          "Paysandú"
+         ]
+        ]
+       },
+       {
+        "id": "LOC",
+        "tipo": "simple",
+        "texto": "Localidad",
+        "opciones": [
+         [
+          "10",
+          "Centro"
+         ],
+         [
+          "11",
+          "Pocitos"
+         ],
+         [
+          "99",
+          "Ns/Nc"
+         ]
+        ]
+       }
+      ]
+     },
+     {
+      "pantalla": "S2",
+      "texto": "",
+      "preguntas": [
+       {
+        "id": "P4",
+        "tipo": "multiple",
+        "texto": "¿Qué marcas conoce?",
+        "opciones": [
+         [
+          "1",
+          "Marca A"
+         ],
+         [
+          "2",
+          "Marca B"
+         ],
+         [
+          "3",
+          "Marca C"
+         ],
+         [
+          "4",
+          "Otra"
+         ],
+         [
+          "9",
+          "Ninguna"
+         ]
+        ]
+       }
+      ]
+     },
+     {
+      "pantalla": "S4",
+      "texto": "",
+      "preguntas": [
+       {
+        "id": "EDAD",
+        "tipo": "numero",
+        "texto": "Edad"
+       },
+       {
+        "id": "NPERS",
+        "tipo": "numero",
+        "texto": "Personas en el hogar"
+       },
+       {
+        "id": "APODO",
+        "tipo": "texto",
+        "texto": "¿Cómo le dicen?",
+        "precarga": "Pepe"
+       }
+      ]
+     },
+     {
+      "pantalla": "S9",
+      "texto": "Resumen: A= (), C=",
+      "preguntas": [
+       {
+        "id": "RK",
+        "tipo": "ranking",
+        "texto": "Ordene las dos que más usa",
+        "opciones": [
+         [
+          "1",
+          "Web"
+         ],
+         [
+          "2",
+          "App"
+         ],
+         [
+          "3",
+          "Sucursal"
+         ]
+        ]
+       }
+      ]
+     },
+     {
+      "pantalla": "S10",
+      "texto": "",
+      "preguntas": [
+       {
+        "id": "SUMA",
+        "tipo": "suma",
+        "texto": "Reparta 100 puntos",
+        "filas": [
+         [
+          "a",
+          "Casa"
+         ],
+         [
+          "b",
+          "Trabajo"
+         ]
+        ]
+       },
+       {
+        "id": "T",
+        "tipo": "tabla",
+        "texto": "Integrantes del hogar",
+        "filas": [
+         [
+          "1",
+          "1"
+         ]
+        ],
+        "columnas": [
+         "edad",
+         "sexo",
+         "trab"
+        ]
+       }
+      ]
+     }
+    ],
+    "avisos": {},
+    "rama": "A",
+    "fuera_de_recorrido": []
+   }
+  },
+  {
+   "nombre": "rama B",
+   "def": "avanzado",
+   "semilla": 2,
+   "respuestas": {
+    "DEPTO": "1",
+    "LOC": "11",
+    "CIUDAD": "mvd",
+    "EDAD": 40,
+    "NPERS": 0,
+    "RK": [
+     "2",
+     "1"
+    ],
+    "SUMA.a": 60,
+    "SUMA.b": 40,
+    "P4": [],
+    "PB": "hola"
+   },
+   "esperado": {
+    "visitadas": [
+     "S1",
+     "S2",
+     "S4",
+     "S5",
+     "S9",
+     "S10"
+    ],
+    "fin": 3,
+    "errores": {},
+    "respuestas": {
+     "DEPTO": "1",
+     "LOC": "11",
+     "CIUDAD": "mvd",
+     "EDAD": 40,
+     "NPERS": 0,
+     "RK": [
+      "2",
+      "1"
+     ],
+     "SUMA.a": 60,
+     "SUMA.b": 40,
+     "P4": [],
+     "PB": "hola"
+    },
+    "secuencia": [
+     "S1",
+     "S2",
+     "S3",
+     "S4",
+     "S5",
+     "S6",
+     "S7",
+     "S8",
+     "S9",
+     "S10"
+    ],
+    "secuencia_de": [
+     "S1",
+     "S2",
+     "S3",
+     "S4",
+     "S5",
+     "S9",
+     "S10"
+    ],
+    "pantallas": [
+     {
+      "pantalla": "S1",
+      "texto": "",
+      "preguntas": [
+       {
+        "id": "CIUDAD",
+        "tipo": "simple",
+        "texto": "Ciudad",
+        "opciones": [
+         [
+          "mvd",
+          "Montevideo"
+         ],
+         [
+          "can",
+          "Canelones"
+         ],
+         [
+          "otr",
+          "Otra"
+         ]
+        ],
+        "precarga": "mvd"
+       },
+       {
+        "id": "DEPTO",
+        "tipo": "simple",
+        "texto": "Departamento",
+        "opciones": [
+         [
+          "1",
+          "Montevideo"
+         ],
+         [
+          "2",
+          "Canelones"
+         ],
+         [
+          "3",
+          "Paysandú"
+         ]
+        ]
+       },
+       {
+        "id": "LOC",
+        "tipo": "simple",
+        "texto": "Localidad",
+        "opciones": [
+         [
+          "10",
+          "Centro"
+         ],
+         [
+          "11",
+          "Pocitos"
+         ],
+         [
+          "99",
+          "Ns/Nc"
+         ]
+        ]
+       }
+      ]
+     },
+     {
+      "pantalla": "S2",
+      "texto": "",
+      "preguntas": [
+       {
+        "id": "P4",
+        "tipo": "multiple",
+        "texto": "¿Qué marcas conoce?",
+        "opciones": [
+         [
+          "1",
+          "Marca A"
+         ],
+         [
+          "2",
+          "Marca B"
+         ],
+         [
+          "3",
+          "Marca C"
+         ],
+         [
+          "4",
+          "Otra"
+         ],
+         [
+          "9",
+          "Ninguna"
+         ]
+        ]
+       }
+      ]
+     },
+     {
+      "pantalla": "S4",
+      "texto": "",
+      "preguntas": [
+       {
+        "id": "EDAD",
+        "tipo": "numero",
+        "texto": "Edad"
+       },
+       {
+        "id": "NPERS",
+        "tipo": "numero",
+        "texto": "Personas en el hogar"
+       },
+       {
+        "id": "APODO",
+        "tipo": "texto",
+        "texto": "¿Cómo le dicen?",
+        "precarga": "Pepe"
+       }
+      ]
+     },
+     {
+      "pantalla": "S5",
+      "texto": "Solo la rama B",
+      "preguntas": [
+       {
+        "id": "PB",
+        "tipo": "texto",
+        "texto": "Comentario de la rama B"
+       }
+      ]
+     },
+     {
+      "pantalla": "S9",
+      "texto": "Resumen: A= (), C=",
+      "preguntas": [
+       {
+        "id": "RK",
+        "tipo": "ranking",
+        "texto": "Ordene las dos que más usa",
+        "opciones": [
+         [
+          "1",
+          "Web"
+         ],
+         [
+          "2",
+          "App"
+         ],
+         [
+          "3",
+          "Sucursal"
+         ]
+        ]
+       }
+      ]
+     },
+     {
+      "pantalla": "S10",
+      "texto": "",
+      "preguntas": [
+       {
+        "id": "SUMA",
+        "tipo": "suma",
+        "texto": "Reparta 100 puntos",
+        "filas": [
+         [
+          "a",
+          "Casa"
+         ],
+         [
+          "b",
+          "Trabajo"
+         ]
+        ]
+       }
+      ]
+     }
+    ],
+    "avisos": {},
+    "rama": "B",
+    "fuera_de_recorrido": []
+   }
+  },
+  {
+   "nombre": "rama de otra semilla",
+   "def": "avanzado",
+   "semilla": 3,
+   "respuestas": {
+    "DEPTO": "1",
+    "LOC": "11",
+    "CIUDAD": "mvd",
+    "EDAD": 40,
+    "NPERS": 0,
+    "RK": [
+     "2",
+     "1"
+    ],
+    "SUMA.a": 60,
+    "SUMA.b": 40,
+    "P4": []
+   },
+   "esperado": {
+    "visitadas": [
+     "S1",
+     "S2",
+     "S4",
+     "S9",
+     "S10"
+    ],
+    "fin": 3,
+    "errores": {},
+    "respuestas": {
+     "DEPTO": "1",
+     "LOC": "11",
+     "CIUDAD": "mvd",
+     "EDAD": 40,
+     "NPERS": 0,
+     "RK": [
+      "2",
+      "1"
+     ],
+     "SUMA.a": 60,
+     "SUMA.b": 40,
+     "P4": []
+    },
+    "secuencia": [
+     "S1",
+     "S2",
+     "S3",
+     "S4",
+     "S5",
+     "S6",
+     "S7",
+     "S8",
+     "S9",
+     "S10"
+    ],
+    "secuencia_de": [
+     "S1",
+     "S2",
+     "S3",
+     "S4",
+     "S5",
+     "S9",
+     "S10"
+    ],
+    "pantallas": [
+     {
+      "pantalla": "S1",
+      "texto": "",
+      "preguntas": [
+       {
+        "id": "CIUDAD",
+        "tipo": "simple",
+        "texto": "Ciudad",
+        "opciones": [
+         [
+          "mvd",
+          "Montevideo"
+         ],
+         [
+          "can",
+          "Canelones"
+         ],
+         [
+          "otr",
+          "Otra"
+         ]
+        ],
+        "precarga": "mvd"
+       },
+       {
+        "id": "DEPTO",
+        "tipo": "simple",
+        "texto": "Departamento",
+        "opciones": [
+         [
+          "1",
+          "Montevideo"
+         ],
+         [
+          "2",
+          "Canelones"
+         ],
+         [
+          "3",
+          "Paysandú"
+         ]
+        ]
+       },
+       {
+        "id": "LOC",
+        "tipo": "simple",
+        "texto": "Localidad",
+        "opciones": [
+         [
+          "10",
+          "Centro"
+         ],
+         [
+          "11",
+          "Pocitos"
+         ],
+         [
+          "99",
+          "Ns/Nc"
+         ]
+        ]
+       }
+      ]
+     },
+     {
+      "pantalla": "S2",
+      "texto": "",
+      "preguntas": [
+       {
+        "id": "P4",
+        "tipo": "multiple",
+        "texto": "¿Qué marcas conoce?",
+        "opciones": [
+         [
+          "1",
+          "Marca A"
+         ],
+         [
+          "2",
+          "Marca B"
+         ],
+         [
+          "3",
+          "Marca C"
+         ],
+         [
+          "4",
+          "Otra"
+         ],
+         [
+          "9",
+          "Ninguna"
+         ]
+        ]
+       }
+      ]
+     },
+     {
+      "pantalla": "S4",
+      "texto": "",
+      "preguntas": [
+       {
+        "id": "APODO",
+        "tipo": "texto",
+        "texto": "¿Cómo le dicen?",
+        "precarga": "Pepe"
+       },
+       {
+        "id": "NPERS",
+        "tipo": "numero",
+        "texto": "Personas en el hogar"
+       },
+       {
+        "id": "EDAD",
+        "tipo": "numero",
+        "texto": "Edad"
+       }
+      ]
+     },
+     {
+      "pantalla": "S9",
+      "texto": "Resumen: A= (), C=",
+      "preguntas": [
+       {
+        "id": "RK",
+        "tipo": "ranking",
+        "texto": "Ordene las dos que más usa",
+        "opciones": [
+         [
+          "1",
+          "Web"
+         ],
+         [
+          "2",
+          "App"
+         ],
+         [
+          "3",
+          "Sucursal"
+         ]
+        ]
+       }
+      ]
+     },
+     {
+      "pantalla": "S10",
+      "texto": "",
+      "preguntas": [
+       {
+        "id": "SUMA",
+        "tipo": "suma",
+        "texto": "Reparta 100 puntos",
+        "filas": [
+         [
+          "a",
+          "Casa"
+         ],
+         [
+          "b",
+          "Trabajo"
+         ]
+        ]
+       }
+      ]
+     }
+    ],
+    "avisos": {},
+    "rama": "A",
+    "fuera_de_recorrido": []
+   }
+  },
+  {
+   "nombre": "precarga desde la guía, sin respuesta todavía",
+   "def": "avanzado",
+   "semilla": 5,
+   "respuestas": {
+    "DEPTO": "1"
+   },
+   "esperado": {
+    "visitadas": [
+     "S1"
+    ],
+    "fin": null,
+    "errores": {
+     "S1": {
+      "CIUDAD": "Respuesta obligatoria",
+      "LOC": "Respuesta obligatoria"
+     }
+    },
+    "secuencia": [
+     "S1",
+     "S2",
+     "S3",
+     "S4",
+     "S5",
+     "S6",
+     "S7",
+     "S8",
+     "S9",
+     "S10"
+    ],
+    "secuencia_de": [
+     "S1",
+     "S2",
+     "S3",
+     "S4",
+     "S5",
+     "S9",
+     "S10"
+    ],
+    "pantallas": [
+     {
+      "pantalla": "S1",
+      "texto": "",
+      "preguntas": [
+       {
+        "id": "CIUDAD",
+        "tipo": "simple",
+        "texto": "Ciudad",
+        "opciones": [
+         [
+          "mvd",
+          "Montevideo"
+         ],
+         [
+          "can",
+          "Canelones"
+         ],
+         [
+          "otr",
+          "Otra"
+         ]
+        ],
+        "precarga": "mvd"
+       },
+       {
+        "id": "DEPTO",
+        "tipo": "simple",
+        "texto": "Departamento",
+        "opciones": [
+         [
+          "1",
+          "Montevideo"
+         ],
+         [
+          "2",
+          "Canelones"
+         ],
+         [
+          "3",
+          "Paysandú"
+         ]
+        ]
+       },
+       {
+        "id": "LOC",
+        "tipo": "simple",
+        "texto": "Localidad",
+        "opciones": [
+         [
+          "10",
+          "Centro"
+         ],
+         [
+          "11",
+          "Pocitos"
+         ],
+         [
+          "99",
+          "Ns/Nc"
+         ]
+        ]
+       }
+      ]
+     }
+    ],
+    "avisos": {},
+    "rama": "A",
+    "fuera_de_recorrido": []
+   }
+  },
+  {
+   "nombre": "bloques barajados, k de n y vueltas barajadas",
+   "def": "azar",
+   "semilla": 7,
+   "respuestas": {
+    "N": 3,
+    "Q": "99",
+    "V[1]": 1,
+    "V[2]": 2
+   },
+   "esperado": {
+    "visitadas": [
+     "A1",
+     "A3",
+     "A2",
+     "A5[3]",
+     "A5[2]",
+     "A5[1]"
+    ],
+    "fin": 3,
+    "errores": {},
+    "respuestas": {
+     "N": 3,
+     "Q": "99",
+     "V[1]": 1,
+     "V[2]": 2
+    },
+    "secuencia": [
+     "A1",
+     "A3",
+     "A4",
+     "A2",
+     "A5"
+    ],
+    "secuencia_de": [
+     "A1",
+     "A3",
+     "A4",
+     "A2",
+     "A5[3]",
+     "A5[2]",
+     "A5[1]"
+    ],
+    "pantallas": [
+     {
+      "pantalla": "A1",
+      "texto": "",
+      "preguntas": [
+       {
+        "id": "N",
+        "tipo": "numero",
+        "texto": "¿Cuántos?"
+       },
+       {
+        "id": "Q",
+        "tipo": "simple",
+        "texto": "Elija",
+        "opciones": [
+         [
+          "1",
+          "Uno"
+         ],
+         [
+          "4",
+          "Cuatro"
+         ],
+         [
+          "99",
+          "Ns/Nc"
+         ]
+        ]
+       }
+      ]
+     },
+     {
+      "pantalla": "A3",
+      "texto": "",
+      "preguntas": []
+     },
+     {
+      "pantalla": "A2",
+      "texto": "",
+      "preguntas": []
+     },
+     {
+      "pantalla": "A5[3]",
+      "texto": "Vuelta 3",
+      "preguntas": [
+       {
+        "id": "V[3]",
+        "tipo": "numero",
+        "texto": "Valor 3"
+       }
+      ],
+      "vuelta": "3 (1 de 3)"
+     },
+     {
+      "pantalla": "A5[2]",
+      "texto": "Vuelta 2",
+      "preguntas": [
+       {
+        "id": "V[2]",
+        "tipo": "numero",
+        "texto": "Valor 2"
+       }
+      ],
+      "vuelta": "2 (2 de 3)"
+     },
+     {
+      "pantalla": "A5[1]",
+      "texto": "Vuelta 1",
+      "preguntas": [
+       {
+        "id": "V[1]",
+        "tipo": "numero",
+        "texto": "Valor 1"
+       }
+      ],
+      "vuelta": "1 (3 de 3)"
+     }
+    ],
+    "avisos": {},
+    "rama": null,
+    "fuera_de_recorrido": []
+   }
+  },
+  {
+   "nombre": "otra semilla",
+   "def": "azar",
+   "semilla": 12,
+   "respuestas": {
+    "N": 2,
+    "Q": "99"
+   },
+   "esperado": {
+    "visitadas": [
+     "A1",
+     "A2",
+     "A4",
+     "A5[2]",
+     "A5[1]"
+    ],
+    "fin": 3,
+    "errores": {},
+    "respuestas": {
+     "N": 2,
+     "Q": "99"
+    },
+    "secuencia": [
+     "A1",
+     "A2",
+     "A3",
+     "A4",
+     "A5"
+    ],
+    "secuencia_de": [
+     "A1",
+     "A2",
+     "A3",
+     "A4",
+     "A5[2]",
+     "A5[1]"
+    ],
+    "pantallas": [
+     {
+      "pantalla": "A1",
+      "texto": "",
+      "preguntas": [
+       {
+        "id": "N",
+        "tipo": "numero",
+        "texto": "¿Cuántos?"
+       },
+       {
+        "id": "Q",
+        "tipo": "simple",
+        "texto": "Elija",
+        "opciones": [
+         [
+          "4",
+          "Cuatro"
+         ],
+         [
+          "2",
+          "Dos"
+         ],
+         [
+          "99",
+          "Ns/Nc"
+         ]
+        ]
+       }
+      ]
+     },
+     {
+      "pantalla": "A2",
+      "texto": "",
+      "preguntas": []
+     },
+     {
+      "pantalla": "A4",
+      "texto": "",
+      "preguntas": []
+     },
+     {
+      "pantalla": "A5[2]",
+      "texto": "Vuelta 2",
+      "preguntas": [
+       {
+        "id": "V[2]",
+        "tipo": "numero",
+        "texto": "Valor 2"
+       }
+      ],
+      "vuelta": "2 (1 de 2)"
+     },
+     {
+      "pantalla": "A5[1]",
+      "texto": "Vuelta 1",
+      "preguntas": [
+       {
+        "id": "V[1]",
+        "tipo": "numero",
+        "texto": "Valor 1"
+       }
+      ],
+      "vuelta": "1 (2 de 2)"
+     }
+    ],
+    "avisos": {},
+    "rama": null,
+    "fuera_de_recorrido": []
+   }
+  },
+  {
+   "nombre": "cero vueltas",
+   "def": "azar",
+   "semilla": 12,
+   "respuestas": {
+    "N": 0,
+    "Q": "99"
+   },
+   "esperado": {
+    "visitadas": [
+     "A1",
+     "A2",
+     "A4"
+    ],
+    "fin": 3,
+    "errores": {},
+    "respuestas": {
+     "N": 0,
+     "Q": "99"
+    },
+    "secuencia": [
+     "A1",
+     "A2",
+     "A3",
+     "A4",
+     "A5"
+    ],
+    "secuencia_de": [
+     "A1",
+     "A2",
+     "A3",
+     "A4"
+    ],
+    "pantallas": [
+     {
+      "pantalla": "A1",
+      "texto": "",
+      "preguntas": [
+       {
+        "id": "N",
+        "tipo": "numero",
+        "texto": "¿Cuántos?"
+       },
+       {
+        "id": "Q",
+        "tipo": "simple",
+        "texto": "Elija",
+        "opciones": [
+         [
+          "4",
+          "Cuatro"
+         ],
+         [
+          "2",
+          "Dos"
+         ],
+         [
+          "99",
+          "Ns/Nc"
+         ]
+        ]
+       }
+      ]
+     },
+     {
+      "pantalla": "A2",
+      "texto": "",
+      "preguntas": []
+     },
+     {
+      "pantalla": "A4",
+      "texto": "",
+      "preguntas": []
+     }
+    ],
+    "avisos": {},
+    "rama": null,
+    "fuera_de_recorrido": []
+   }
+  }
+ ],
+ "ramas": [
+  "A",
+  "A",
+  "B",
+  "A",
+  "A",
+  "A",
+  "A",
+  "B",
+  "A",
+  "B",
+  "A",
+  "A",
+  "A",
+  "A",
+  "B",
+  "B",
+  "B",
+  "A",
+  "A",
+  "A",
+  "A",
+  "A",
+  "A",
+  "A",
+  "B",
+  "A",
+  "B",
+  "B",
+  "A",
+  "A",
+  "B",
+  "B",
+  "A",
+  "B",
+  "A",
+  "A",
+  "A",
+  "B",
+  "B",
+  "B",
+  "B",
+  "A",
+  "B",
+  "A",
+  "A",
+  "A",
+  "B",
+  "A",
+  "B",
+  "B",
+  "A",
+  "B",
+  "B",
+  "A",
+  "A",
+  "B",
+  "B",
+  "B",
+  "B",
+  "A"
+ ]
+}
