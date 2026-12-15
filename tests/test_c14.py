@@ -126,11 +126,20 @@ def test_la_guia_del_caso_es_la_misma_en_python_y_en_la_base(cur, esc):
 
 # ───────────────────────── cuotas ─────────────────────────
 
-def _completar(cur, esc, a, respuestas_por_caso, esperar=None):
-    """Toma casos del pool y los completa con las respuestas que les tocan. Devuelve el orden."""
+def _tomar_sin_0027(cur, a):
+    """El siguiente caso en una base anterior a la 0027 (sin disparo ni autoliberación):
+    lo mismo que hacía `estacion.siguiente_caso` entonces."""
+    pid = estacion._participante(cur, a)
+    pe = estacion._estado(cur, pid)
+    caso_id = db.uno(cur, "SELECT invoke.asignar_caso(%s, %s) AS caso", (pid, pe["estudio_id"]))["caso"]
+    return None if caso_id is None else muestra.ficha_caso(cur, caso_id)
+
+def _completar(cur, esc, a, respuestas_por_caso, esperar=None, tomar=None):
+    """Toma casos del pool y los completa con las respuestas que les tocan. Devuelve el orden.
+    `tomar` reemplaza a `estacion.siguiente_caso` en una base vieja, que no tiene lo de la 0027."""
     hechos = []
     while True:
-        caso = estacion.siguiente_caso(cur, a)
+        caso = (tomar or estacion.siguiente_caso)(cur, a)
         if not caso or (esperar is not None and len(hechos) == esperar):
             return hechos, caso
         estacion.guardar_respuestas(cur, a, caso["id"], respuestas_por_caso.get(caso["id"], {"SEXO": "1", "NOTA": 5}), None)
@@ -383,7 +392,7 @@ def test_las_cuotas_migradas_dan_las_mismas_logradas():
                             cur.execute("""INSERT INTO invoke.caso_propiedad (caso_id, propiedad_id, categoria_id, valor_crudo)
                                            VALUES (%s, %s, %s, %s)""", (caso["id"], seg["id"], cats[s], s.capitalize()))
                         resp[caso["id"]] = r
-                    hechos, _ = _completar(cur, esc, a, resp)
+                    hechos, _ = _completar(cur, esc, a, resp, tomar=_tomar_sin_0027)
                     assert len(hechos) == len(plan)
                     antes = {q["nombre"]: (q["logradas"], q["logradas_fuera_marco"]) for q in cuotas.avance(cur, e["id"])}
                 c.commit()

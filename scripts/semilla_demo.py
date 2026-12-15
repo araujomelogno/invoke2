@@ -118,7 +118,8 @@ def main() -> None:
                 db.evento(cur, "disposicion_encuesta", caso_id=cid, llamada_id=ll, participante_id=pid, datos={"codigo": 3})
             elif r < 0.85:
                 db.evento(cur, "disposicion_encuesta", caso_id=cid, llamada_id=ll, participante_id=pid,
-                          datos={"codigo": 5, "agenda_desde": "2030-01-01T21:00:00Z", "agenda_hasta": "2030-01-01T22:00:00Z"})
+                          datos={"codigo": 5, "agenda_desde": "2030-01-01T21:00:00Z", "agenda_hasta": "2030-01-01T22:00:00Z",
+                                 "clase": "soft"})
             else:
                 db.evento(cur, "disposicion_encuesta", caso_id=cid, llamada_id=ll, participante_id=pid,
                           datos={"codigo": 7, "motivo": "Tenía que salir"})

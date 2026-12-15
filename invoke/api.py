@@ -11,7 +11,7 @@ from . import db
 from .auth import autenticar
 from .config import config
 from .enrutador import Enrutador, ErrorHttp, Peticion, Respuesta
-from .servicios import (agendas, cuestionarios, cuotas, descargas, estacion, estudios, exportacion, grabaciones, muestra, propiedades,
+from .servicios import (agendas, cuestionarios, cuotas, descargas, detalle_llamadas, estacion, estudios, exportacion, grabaciones, muestra, propiedades,
                         reportes, sesiones, supervision, tablero, tablero_excel, telefonia, usuarios)
 
 log = logging.getLogger("invoke.api")
@@ -555,7 +555,7 @@ def sup_descargas_pedir(p):
     return r
 
 
-@app.ruta("GET", "/api/supervision/descargas", *SUPERV)
+@app.ruta("GET", "/api/supervision/descargas", *GESTION)
 def sup_descargas_mias(p):
     with db.transaccion() as cur:
         filas = descargas.mias(cur, p.usuario)
@@ -564,7 +564,7 @@ def sup_descargas_mias(p):
     return filas
 
 
-@app.ruta("POST", "/api/supervision/descargas/{did}/reintentar", *SUPERV)
+@app.ruta("POST", "/api/supervision/descargas/{did}/reintentar", *GESTION)
 def sup_descargas_reintentar(p):
     with db.transaccion() as cur:
         r = descargas.reintentar(cur, p.usuario, p.entero("did"))
@@ -572,7 +572,7 @@ def sup_descargas_reintentar(p):
     return r
 
 
-@app.ruta("GET", "/api/supervision/descargas/{did}/enlace", *SUPERV)
+@app.ruta("GET", "/api/supervision/descargas/{did}/enlace", *GESTION)
 def sup_descargas_enlace(p):
     try:
         parte = int(p.query.get("parte") or 1)
@@ -580,6 +580,34 @@ def sup_descargas_enlace(p):
         raise ErrorHttp(400, "parte inválida") from None
     with db.transaccion() as cur:
         return descargas.enlace(cur, p.usuario, p.entero("did"), parte)
+
+
+# C32: detalle de llamadas. Supervisión, administración e investigación (R32.4); la base lo vuelve a mirar.
+@app.ruta("GET", "/api/detalle-llamadas/{id}/opciones", *GESTION)
+def detalle_opciones(p):
+    with db.transaccion() as cur:
+        return detalle_llamadas.opciones(cur, p.usuario, p.entero("id"))
+
+
+@app.ruta("POST", "/api/detalle-llamadas/{id}/resumen", *GESTION)
+def detalle_resumen(p):
+    with db.transaccion() as cur:
+        return detalle_llamadas.resumen(cur, p.usuario, p.entero("id"), p.json() or {})
+
+
+@app.ruta("POST", "/api/detalle-llamadas/{id}/descargar", *GESTION)
+def detalle_descargar(p):
+    with db.transaccion() as cur:
+        contenido, tipo, nombre = detalle_llamadas.descargar(cur, p.usuario, p.entero("id"), p.json() or {})
+    return Respuesta(200, contenido, tipo, {"Content-Disposition": f'attachment; filename="{nombre}"'})
+
+
+@app.ruta("POST", "/api/detalle-llamadas/{id}/pedir", *GESTION)
+def detalle_pedir(p):
+    with db.transaccion() as cur:
+        r = detalle_llamadas.pedir(cur, p.usuario, p.entero("id"), p.json() or {})
+    descargas.lanzar_trabajo()          # después del commit: el trabajo tiene que ver el pedido
+    return r
 
 
 # ───────────────────────────── puesto del encuestador ─────────────────────────────
@@ -621,7 +649,8 @@ def est_siguiente(p):
         cierre = estacion.cerrar_si_no_activo(cur, p.usuario)
         if cierre:
             return {"caso": None, "sesion_cerrada": cierre}
-        return {"caso": estacion.siguiente_caso(cur, p.usuario)}
+        # C26: `liberados`, los casos no discables que el sistema sacó de circulación en el camino.
+        return estacion.siguiente(cur, p.usuario)
 
 
 @app.ruta("GET", "/api/estacion/agendas-hoy", *ENC)
@@ -711,6 +740,61 @@ def est_finalizar(p):
     with db.transaccion() as cur:
         r = estacion.finalizar(cur, p.usuario, p.json())
         return {**r, "sesion_cerrada": estacion.cerrar_si_no_activo(cur, p.usuario)}
+
+
+# C25, R25.4: reintentar el disparo automático (por ejemplo, cuando volvió el audio).
+@app.ruta("POST", "/api/estacion/casos/{id}/disparar", *ENC)
+def est_disparar(p):
+    return _sin_prohibidos(p, lambda cur: estacion.disparar(cur, p.usuario, p.entero("id")))
+
+
+@app.ruta("GET", "/api/estacion/intento", *ENC)
+def est_intento(p):
+    caso = p.query.get("caso")
+    if not caso:
+        raise ErrorHttp(400, "falta el caso")
+    with db.transaccion() as cur:
+        pid = estacion._participante(cur, p.usuario)
+        return estacion.estado_intento(cur, pid, int(caso), p.query.get("llamada") or None)
+
+
+def _accion(p, hacer):
+    """C27 a C29: las acciones que cierran el intento devuelven lo mismo que `finalizar`."""
+    with db.transaccion() as cur:
+        r = hacer(cur, p.usuario, p.json() or {})
+        return {**r, "sesion_cerrada": estacion.cerrar_si_no_activo(cur, p.usuario) if "caso" in r else None}
+
+
+@app.ruta("POST", "/api/estacion/calificar-llamada", *ENC)
+def est_calificar_llamada(p):
+    return _accion(p, estacion.calificar_llamada)
+
+
+@app.ruta("POST", "/api/estacion/calificar-encuesta", *ENC)
+def est_calificar_encuesta(p):
+    return _accion(p, estacion.calificar_encuesta)
+
+
+@app.ruta("POST", "/api/estacion/interrumpir", *ENC)
+def est_interrumpir(p):
+    return _accion(p, estacion.interrumpir)
+
+
+@app.ruta("POST", "/api/estacion/agendar", *ENC)
+def est_agendar(p):
+    return _accion(p, estacion.agendar)
+
+
+@app.ruta("POST", "/api/estacion/terminar", *ENC)
+def est_terminar(p):
+    return _accion(p, estacion.terminar_encuesta)
+
+
+@app.ruta("POST", "/api/estacion/casos/{id}/notas", *ENC)
+def est_nota(p):
+    d = p.json() or {}
+    with db.transaccion() as cur:
+        return estacion.escribir_nota(cur, p.usuario, p.entero("id"), d.get("texto", ""), d.get("llamada_id"))
 
 
 @app.ruta("POST", "/api/estacion/calidad", *ENC)

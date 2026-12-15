@@ -13,7 +13,12 @@ from ..enrutador import ErrorHttp
 
 COLUMNAS_FIJAS = ["caso_id", "identificador", "origen", "caso_origen", "estrato", "area", "guia",
                   "grupo_calculo", "disposicion_encuesta", "disposicion_telefono", "intentos",
-                  "encuestador_cierre", "version_cuestionario", "ponderable"]
+                  "encuestador_cierre", "version_cuestionario", "ponderable", "notas"]
+
+# C31, R31.6: las notas del caso salen en la exportación, una debajo de la otra, con fecha y autor. Son
+# texto libre que escribe el encuestador: la pantalla de exportación lo advierte.
+AVISO_NOTAS = ("La exportación incluye las notas del caso (columna «notas»): son texto libre de los encuestadores "
+               "y pueden tener datos personales. Revisalas antes de compartir el archivo.")
 
 
 def _variables(definicion: dict) -> tuple[list[str], dict[str, dict]]:
@@ -64,10 +69,19 @@ def datos(cur, estudio_id: int, solo_completas: bool = True) -> tuple[list[str],
     if ids:
         for r in db.todos(cur, "SELECT caso_id, variable, valor FROM invoke.respuesta_vigente WHERE caso_id = ANY(%s)", (ids,)):
             respuestas.setdefault(r["caso_id"], {})[r["variable"]] = r["valor"]
+    notas: dict[int, list[str]] = {}
+    if ids:
+        for n in db.todos(cur, """
+                SELECT e.caso_id, e.ocurrido_en, COALESCE(u.nombre, e.autor) AS autor, e.datos ->> 'texto' AS texto
+                FROM invoke.evento e JOIN invoke.estudio es ON es.id = e.estudio_id
+                LEFT JOIN invoke.usuario u ON u.uid = e.autor
+                WHERE e.tipo = 'caso_nota' AND e.caso_id = ANY(%s) ORDER BY e.caso_id, e.id""", (ids,)):
+            notas.setdefault(n["caso_id"], []).append(f"[{n['ocurrido_en']:%Y-%m-%d %H:%M} {n['autor']}] {n['texto']}")
     filas = []
     for c in casos:
         r = respuestas.get(c["caso_id"], {})
         fila = dict(c)
+        fila["notas"] = "\n".join(notas.get(c["caso_id"], [])) or None
         fila["version_cuestionario"] = cq["version"]
         # Política: un caso fuera de marco no tiene peso de diseño y queda fuera del análisis ponderado.
         fila["ponderable"] = 1 if c["origen"] == "marco" else 0

@@ -15,7 +15,7 @@ EDITABLES = {
     "modo_discado", "n_inicial", "n_maximo", "abandono_objetivo", "ajuste_automatico",
     "ventana_abandono_min", "min_agentes_predictivo",
     "fuera_marco_habilitado", "umbral_alerta_derivados", "sustitutos_habilitados",
-    "ignorar_agendados", "preservar_encuestador",
+    "ignorar_agendados", "preservar_encuestador", "disparo_automatico", "permite_devolver",
     "tope_intentos_caso", "tope_intentos_franja", "zona_horaria", "proporcion_frescos",
     "version_diccionario", "version_formulas",
 }
@@ -69,6 +69,11 @@ def actualizar(cur, estudio_id: int, datos: dict[str, Any], autor: str) -> dict:
     desconocidos = set(datos) - EDITABLES - {"estado", "franjas", "reintentos"}
     if desconocidos:
         raise ErrorHttp(400, f"campos no editables: {', '.join(sorted(desconocidos))}")
+    # C25, R25.1: el disparo automático es solo de preview. La base lo rechaza con un CHECK; acá se
+    # dice con palabras. Pasar a otro modo sin tocar el disparo lo apaga solo (tg_estudio_disparo).
+    modo = datos.get("modo_discado", actual["modo_discado"])
+    if datos.get("disparo_automatico") and modo != "preview":
+        raise ErrorHttp(400, "el disparo automático es solo para preview: «Preview con disparo automático»")
     if cambios:
         sets = ", ".join(f"{k} = %s" for k in cambios)
         cur.execute(f"UPDATE invoke.estudio SET {sets} WHERE id = %s", (*cambios.values(), estudio_id))

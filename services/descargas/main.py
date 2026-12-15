@@ -10,6 +10,7 @@ Variables: DATABASE_URL (como los demás servicios) y DESCARGAS_BUCKET.
 from __future__ import annotations
 
 import contextlib
+import io
 import logging
 import os
 import secrets
@@ -43,9 +44,9 @@ class DestinoGcs:
         self.cliente, self.bucket = cliente, bucket
 
     @contextlib.contextmanager
-    def escribir(self, objeto: str) -> Iterator[BinaryIO]:
+    def escribir(self, objeto: str, tipo: str = "application/zip") -> Iterator[BinaryIO]:
         blob = self.cliente.bucket(self.bucket).blob(objeto)
-        with blob.open("wb", content_type="application/zip", chunk_size=32 * 1024 * 1024) as fp:
+        with blob.open("wb", content_type=tipo, chunk_size=32 * 1024 * 1024) as fp:
             yield fp
 
     def borrar(self, objeto: str) -> None:
@@ -73,9 +74,48 @@ def avance(did: int, pct: int) -> None:
         cur.execute("SELECT invoke.avance_descarga(%s, %s)", (did, pct))
 
 
+def armar_detalle(d: dict, destino) -> tuple[list[dict], int]:
+    """C32, R32.3: un detalle de llamadas grande. Un solo CSV (unos pocos megabytes por mes de
+    operativo), escrito de a tramos a medida que sale de la base: no se arma entero en memoria."""
+    import csv
+
+    from invoke.servicios import detalle_llamadas as dl
+
+    with db.transaccion() as cur:
+        e = db.uno(cur, "SELECT codigo, zona_horaria FROM invoke.estudio WHERE id = %s", (d["estudio_id"],))
+        cur.execute(dl._consulta(d["formato"]), (d["estudio_id"], db.Jsonb(d["filtro"])))
+        nombre = dl.nombre_archivo(e["codigo"], d["filtro"], d["formato"])
+        objeto = f"{d['estudio']}/{d['id']}-{secrets.token_hex(4)}.csv"
+        n = total = 0
+        with destino.escribir(objeto, dl.TIPO_CSV) as fp:
+            buf = io.StringIO()
+            w = csv.writer(buf, delimiter=";", lineterminator="\r\n")
+            buf.write("\ufeff")
+            w.writerow(dl.encabezados(d["formato"]))
+            for f in cur:
+                w.writerow(dl.fila_texto(f, d["formato"], e["zona_horaria"]))
+                n += 1
+                if buf.tell() > 1 << 20:
+                    datos = buf.getvalue().encode("utf-8")
+                    fp.write(datos)
+                    total += len(datos)
+                    buf.seek(0)
+                    buf.truncate()
+            datos = buf.getvalue().encode("utf-8")
+            fp.write(datos)
+            total += len(datos)
+    return [{"bucket": destino.bucket, "objeto": objeto, "nombre": nombre, "grabaciones": n, "bytes": total}], n
+
+
 def procesar(d: dict, lector: armado.Lector, destino: armado.Destino, *, limite_parte: int = armado.LIMITE_PARTE) -> None:
     """Arma un pedido ya tomado y deja el resultado (lista o fallo) en la base."""
     try:
+        if d.get("tipo") == "detalle_llamadas":
+            partes, n = armar_detalle(d, destino)
+            with db.transaccion() as cur:
+                cur.execute("SELECT invoke.descarga_lista(%s, %s, %s)", (d["id"], db.Jsonb(partes), n))
+            log.info("detalle de llamadas %s listo: %s llamadas", d["id"], n)
+            return
         filas = filas_del_pedido(d)
         if not filas:
             raise RuntimeError("ninguna grabación del pedido está en el bucket")

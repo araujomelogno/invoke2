@@ -14,19 +14,25 @@ import { LIMITE_PARTE, avisoSinGrabacion, duracionTotal, estadoPedido, hayEnCurs
 /** @type {any} */
 const S = { yo: null, estudios: [], estudio: null, foto: null, vista: 'sala', telefono: null, sala: null, vivo: false };
 
-S.yo = await exigir(['supervisor', 'administrador']);
-S.estudios = (await api('GET', '/api/estudios')).filter((/** @type {any} */ e) => e.estado === 'activo');
-S.estudio = S.estudios[0]?.id ?? null;
+// C32, R32.5: el investigador entra a la consola solo para el detalle de llamadas.
+S.yo = await exigir(['supervisor', 'administrador', 'investigador']);
+S.superv = S.yo.roles.some((/** @type {string} */ r) => r === 'supervisor' || r === 'administrador');
+if (!S.superv) S.vista = 'detalle';
+S.todosEstudios = await api('GET', '/api/estudios');
+S.estudios = S.todosEstudios.filter((/** @type {any} */ e) => e.estado === 'activo');
+S.estudio = (S.superv ? S.estudios : S.todosEstudios)[0]?.id ?? null;
 pintar();
-S.sala = conectarSala({ rol: 'supervisor', estudio: S.estudio }, (m) => {
-  if (m.tipo === 'sala') { S.foto = m; S.fotoEn = Date.now(); if (S.vista === 'sala') pintarSala(); }
-}, (vivo) => { S.vivo = vivo; const e = $('#vivo'); if (e) e.className = `en-vivo ${vivo ? '' : 'off'}`; });
+if (S.superv) {
+  S.sala = conectarSala({ rol: 'supervisor', estudio: S.estudio }, (m) => {
+    if (m.tipo === 'sala') { S.foto = m; S.fotoEn = Date.now(); if (S.vista === 'sala') pintarSala(); }
+  }, (vivo) => { S.vivo = vivo; const e = $('#vivo'); if (e) e.className = `en-vivo ${vivo ? '' : 'off'}`; });
+}
 setInterval(() => { if (S.vista === 'sala' && S.foto) pintarSala(); }, 1000);
 // R18.8: una agenda se vuelve huérfana con el reloj; el listado se refresca solo cada minuto.
 setInterval(() => { if (S.vista === 'agendas' && !$('.modal-backdrop')) cargarAgendas(); }, 60_000);
 // R20.2: «Mis descargas» se mira cada 5 segundos mientras algo se arma; si no, cada minuto (vencen).
 setInterval(() => {
-  if (S.vista !== 'descargas' || $('.modal-backdrop')) return;
+  if ((S.vista !== 'descargas' && S.vista !== 'detalle') || $('.modal-backdrop')) return;
   if (hayEnCurso(S.pedidos || []) || Date.now() - (S.pedidosEn || 0) > 60_000) cargarPedidos();
 }, 5_000);
 
@@ -39,15 +45,16 @@ function pintar() {
     { id: 'fuera', icono: '🔗', texto: 'Fuera de marco' },
     { id: 'nodiscables', icono: '☎️', texto: 'Teléfonos no discables' },
     { id: 'descargas', icono: '⬇️', texto: 'Descargar grabaciones' },
-  ];
+    { id: 'detalle', icono: '📞', texto: 'Detalle de llamadas' },
+  ].filter((x) => S.superv || x.id === 'detalle');
   $('#app').innerHTML = barraLateral(S.yo, items, S.vista) + '<main class="main" id="main"></main>';
   $$('[data-nav]').forEach((b) => { b.onclick = () => { S.vista = b.dataset.nav; pintar(); }; });
   $('#salir').onclick = salir;
-  ({ sala: pintarSala, agendas: pintarAgendas, parciales: pintarParciales, amd: pintarAmd, fuera: pintarFuera, nodiscables: pintarNoDiscables, descargas: pintarDescargas })[S.vista]();
+  ({ sala: pintarSala, agendas: pintarAgendas, parciales: pintarParciales, amd: pintarAmd, fuera: pintarFuera, nodiscables: pintarNoDiscables, descargas: pintarDescargas, detalle: pintarDetalle })[S.vista]();
 }
 
-function selectorEstudio() {
-  return `<select class="fselect" id="sel-estudio" style="width:auto">${S.estudios.map((/** @type {any} */ e) =>
+function selectorEstudio(lista = S.estudios) {
+  return `<select class="fselect" id="sel-estudio" style="width:auto">${lista.map((/** @type {any} */ e) =>
     `<option value="${e.id}" ${e.id === S.estudio ? 'selected' : ''}>${esc(e.codigo)} · ${esc(e.nombre)}</option>`).join('')}</select>`;
 }
 
@@ -63,7 +70,8 @@ function enlazarSelector(/** @type {() => void} */ despues) {
 function filtroPuestos() {
   return S.fPuestos ??= crearFiltro({ id: 'sup-puestos', placeholder: 'Buscar encuestador', buscarEn: (p) => [p.nombre],
     desplegables: [{ clave: 'estado', etiqueta: 'Estado', valor: (p) => p.estado, opciones: [['disponible', 'disponible'], ['preview', 'preview'],
-      ['en_llamada', 'en llamada'], ['clasificando', 'clasificando'], ['pausa', 'pausa']] }],
+      ['en_llamada', 'en llamada'], ['clasificando', 'clasificando'], ['pausa', 'pausa']] },
+      { clave: 'salteos', etiqueta: 'Devolvió casos', valor: (p) => (p.salteos_turno > 0 ? 'si' : 'no'), opciones: [['si', 'devolvió en el turno'], ['no', 'no devolvió']] }],
     alCambiar: () => pintarSala() });
 }
 
@@ -97,6 +105,7 @@ function pintarSala() {
     return `<div class="puesto p-${esc(p.estado)} ${p.red_degradada ? 'red-mala' : ''} ${p.no_atendio ? 'no-atendio' : ''}">
       <div class="row between"><span class="p-nombre">${esc(p.nombre)}</span><span class="est est-${esc(p.estado)}">${esc(p.estado.replace('_', ' '))}</span></div>
       <div class="p-meta">${duracion(seg)} en el estado${p.caso_id ? ` · caso ${esc(p.caso_identificador || p.caso_id)}` : ''}
+        ${p.permite_devolver ? `<span class="p-salteos${p.salteos_turno ? ' con' : ''}" title="Casos que devolvió a la cola en este turno (no cuenta los que el sistema liberó solo)">· devolvió ${p.salteos_turno || 0}</span>` : ''}
         ${p.caso_origen && p.caso_origen !== 'marco' ? `<span class="badge badge-warn">${esc(p.caso_origen)}</span>` : ''}</div>
       ${p.no_atendio ? '<div class="p-aviso">No atendió la llamada que le entregó el discador: quedó en pausa.</div>' : ''}
       <div class="p-red">${sinSenal ? `<span class="mal">sin señal hace ${duracion(p.segundos_sin_latido)}</span>` : ''}${p.audio_conectado ? '' : '<span class="mal">sin audio</span>'}
@@ -207,8 +216,10 @@ async function escuchar(pid, susurro) {
  * teléfono, encuestador o nota. */
 function filtroAgendas() {
   return S.fAgendas ??= crearFiltro({ id: 'sup-agendas', placeholder: 'Buscar por caso, teléfono, encuestador o nota',
-    buscarEn: (x) => [x.identificador, x.caso_id, x.telefono, x.para, x.nota],
+    buscarEn: (x) => [x.identificador, x.caso_id, x.telefono, x.para, x.nota, x.ultima_nota?.texto],
     desplegables: [
+      // C30, R30.2: la muestra (guía) del caso.
+      { clave: 'muestra', etiqueta: 'Muestra', valor: (x) => x.guia, opciones: muestrasDe(S.agendas) },
       { clave: 'encuestador', etiqueta: 'Encuestador', valor: encuestadorDe,
         opciones: [[GENERAL, 'agenda general (cualquiera)'], ...(S.encuestadores || []).map((/** @type {any} */ u) => [u.uid, u.nombre])] },
       { clave: 'tipo', etiqueta: 'Tipo', valor: (x) => (x.personal ? 'personal' : 'general'), opciones: [['personal', 'personal (reservada)'], ['general', 'general']] },
@@ -245,6 +256,13 @@ async function cargarAgendas() {
   if (!$('#tabla-agendas')) return;
   try { S.agendas = await api('GET', `/api/supervision/estudios/${S.estudio}/agendas`); }
   catch (e) { toast(/** @type {any} */ (e).message, 'err'); return; }
+  // Las muestras del desplegable salen de las filas: si cambian, se rearma la barra (el filtro elegido se conserva).
+  const muestras = muestrasDe(S.agendas).map(([v]) => v).join('|');
+  if (S.muestrasAgendas !== muestras) {
+    S.muestrasAgendas = muestras;
+    S.fAgendas = null;
+    $('#barra-agendas').innerHTML = `<div class="card-header">${filtroAgendas().barra()}</div>`;
+  }
   S.marcadas = new Set([...(S.marcadas || [])].filter((id) => S.agendas.some((/** @type {any} */ f) => f.caso_id === id)));
   tablaAgendas();
 }
@@ -285,7 +303,7 @@ function tablaAgendas() {
         ${x.abierto_por ? `<span class="badge badge-warn">la tiene abierta ${esc(x.abierto_por)}</span>` : ''}
         ${textoAlertaHard(x) ? `<span class="badge badge-warn">${esc(textoAlertaHard(x))}</span>` : ''}
         ${motivosNoEntrega(x).map((m) => `<span class="badge badge-err" title="No se le va a entregar a nadie">no se entrega: ${esc(m)}</span>`).join(' ')}</td>
-      <td class="td-muted">${esc(x.nota || '')}</td>
+      <td class="td-muted">${esc(x.nota || '')}${x.ultima_nota ? `<div class="small" title="${esc(`${x.ultima_nota.autor} · ${fechaHora(x.ultima_nota.ocurrido_en)}`)}">📝 ${esc(x.ultima_nota.texto)}${x.ultima_nota.cuantas > 1 ? ` <span class="muted">(+${x.ultima_nota.cuantas - 1})</span>` : ''}</div>` : ''}</td>
       <td><div class="row" style="flex-wrap:nowrap"><button class="btn btn-outline btn-sm" data-reasignar="${x.caso_id}" ${x.abierto_por ? 'disabled' : ''}>Reasignar</button>
         ${x.para ? `<button class="btn btn-outline btn-sm btn-del" data-liberar="${x.caso_id}">Liberar</button>` : ''}</div></td></tr>`).join('')}</tbody></table></div>`;
   $$('[data-marcar]').forEach((/** @type {any} */ c) => {
@@ -393,6 +411,15 @@ function irADescargas(filtro) {
   S.pedidoInicial = filtro;
   S.vista = 'descargas';
   pintar();
+}
+
+/**
+ * C30, R30.2: las muestras (guías) que aparecen en un listado, para su desplegable.
+ * @param {any[]|undefined} filas @param {string} [campo]
+ * @returns {[string, string][]}
+ */
+function muestrasDe(filas, campo = 'guia') {
+  return [...new Set((filas || []).map((x) => x[campo]).filter(Boolean))].sort().map((m) => /** @type {[string, string]} */ ([m, m]));
 }
 
 function filtroPedidos() {
@@ -561,7 +588,7 @@ function tablaPedidos() {
       }
       return `<tr><td style="white-space:nowrap"><span class="td-strong">${esc(d.estudio)}</span><div class="small muted">${esc(fechaHora(d.pedido_en))}</div></td>
         <td class="td-muted">${esc(textoFiltro(d.filtro, ops))}</td>
-        <td style="white-space:nowrap">${d.grabaciones} ${d.grabaciones === 1 ? 'grabación' : 'grabaciones'}<div class="small muted">${d.formato.toUpperCase()} · ${esc(tamano(d.partes.length ? d.partes.reduce((/** @type {number} */ a, /** @type {any} */ p) => a + (p.bytes || 0), 0) : d.bytes_estimados))}</div></td>
+        <td style="white-space:nowrap">${d.tipo === 'detalle_llamadas' ? `${d.grabaciones} ${d.grabaciones === 1 ? 'llamada' : 'llamadas'}` : `${d.grabaciones} ${d.grabaciones === 1 ? 'grabación' : 'grabaciones'}`}<div class="small muted">${d.tipo === 'detalle_llamadas' ? `CSV ${d.formato === 'cdr' ? 'CDR anterior' : 'INVOKE 2'}` : d.formato.toUpperCase()} · ${esc(tamano(d.partes.length ? d.partes.reduce((/** @type {number} */ a, /** @type {any} */ p) => a + (p.bytes || 0), 0) : d.bytes_estimados))}</div></td>
         <td><span class="badge ${st.clase}">${esc(st.texto)}</span>
           ${st.clave === 'armando' ? `<div class="medidor"><div style="width:${d.progreso || 0}%"></div></div>` : ''}
           ${st.clave === 'fallo' && d.error ? `<div class="small text-err">${esc(d.error)}</div>` : ''}</td>
@@ -578,6 +605,7 @@ function tablaPedidos() {
     b.onclick = () => {
       const d = todos.find((/** @type {any} */ x) => x.id === Number(b.dataset.repetir));
       if (d.estudio_id !== S.estudio) { S.estudio = d.estudio_id; S.sala?.enviar({ tipo: 'estudio', estudio: S.estudio }); }
+      if (d.tipo === 'detalle_llamadas') { S.pedidoInicial = { ...d.filtro, formato: d.formato }; S.vista = 'detalle'; pintar(); return; }
       irADescargas({ ...d.filtro, formato: d.formato });
     };
   });
@@ -601,15 +629,20 @@ async function pintarParciales() {
   $('#ph-acciones').innerHTML = selectorEstudio();
   enlazarSelector(pintarParciales);
   const filas = await api('GET', `/api/supervision/estudios/${S.estudio}/parciales`);
-  const f = crearFiltro({ id: 'sup-parciales', placeholder: 'Buscar por encuestador o caso', buscarEn: (x) => [x.encuestador, x.identificador, x.caso_id],
+  const f = crearFiltro({ id: 'sup-parciales', placeholder: 'Buscar por encuestador, caso, motivo o nota',
+    buscarEn: (x) => [x.encuestador, x.identificador, x.caso_id, x.motivo, x.observaciones, x.nota?.texto],
+    desplegables: [{ clave: 'muestra', etiqueta: 'Muestra', valor: (x) => x.muestra, opciones: muestrasDe(filas, 'muestra') },
+      { clave: 'motivo', etiqueta: 'Motivo', valor: (x) => x.motivo_frecuente || '', opciones: [...new Set(filas.map((/** @type {any} */ x) => x.motivo_frecuente).filter(Boolean))].map((m) => [m, m]) }],
     alCambiar: () => tabla() });
   $('#tabla').insertAdjacentHTML('beforebegin', `<div class="card-header">${f.barra()}</div>`);
   const tabla = () => {
     const vis = f.aplicar(filas);
     $('#tabla').innerHTML = !filas.length ? '<div class="empty-state"><span class="ei">✅</span>No hay entrevistas interrumpidas.</div>' : !vis.length ? f.vacio()
-      : `<div class="table-wrap"><table><thead><tr><th>Caso</th><th>Cuándo</th><th>Encuestador</th><th>Motivo</th><th>Respuestas</th><th></th></tr></thead><tbody>
-    ${vis.map((/** @type {any} */ f) => `<tr><td class="td-strong">${esc(f.identificador || f.caso_id)}</td><td>${fechaHora(f.ocurrido_en)}</td>
-      <td>${esc(f.encuestador || '—')}</td><td class="td-muted">${esc(f.motivo || '')}</td><td>${f.respuestas}</td>
+      : `<div class="table-wrap"><table><thead><tr><th>Caso</th><th>Cuándo</th><th>Encuestador</th><th>Motivo</th><th>Observaciones</th><th>Respuestas</th><th></th></tr></thead><tbody>
+    ${vis.map((/** @type {any} */ f) => `<tr><td><span class="td-strong">${esc(f.identificador || f.caso_id)}</span>${f.muestra ? `<div class="small muted">${esc(f.muestra)}</div>` : ''}</td>
+      <td>${fechaHora(f.ocurrido_en)}</td><td>${esc(f.encuestador || '—')}</td>
+      <td>${f.motivo_frecuente ? `<span class="badge badge-warn">${esc(f.motivo_frecuente)}</span>` : `<span class="td-muted">${esc(f.motivo || '')}</span>`}</td>
+      <td class="td-muted">${esc(f.observaciones || '')}${f.nota ? `<div class="small" title="${esc(`${f.nota.autor} · ${fechaHora(f.nota.ocurrido_en)}`)}">📝 ${esc(f.nota.texto)}</div>` : ''}</td><td>${f.respuestas}</td>
       <td><button class="btn btn-orange btn-sm" data-promover="${f.caso_id}">Promover a completa</button></td></tr>`).join('')}</tbody></table></div>`;
     enlazarPromover();
   };
@@ -764,3 +797,121 @@ function enlazarNoDiscables(cierres) {
 }
 
 S.fotoEn = Date.now();
+
+// ───────────────────────────── C32: detalle de llamadas ─────────────────────────────
+
+/**
+ * R32.1 a R32.7: el detalle de llamadas de un estudio, en CSV, sin pedírselo a sistemas. Rango de
+ * fechas obligatorio, filtros de C15, cuántas y cuánto pesa antes de confirmar, las primeras filas,
+ * y dos formatos: el de INVOKE 2 (por defecto) y el compatible con el CDR anterior (de transición).
+ * Lo chico baja en el momento; lo grande se arma aparte, como las grabaciones (C20).
+ */
+async function pintarDetalle() {
+  $('#main').innerHTML = encabezado('Detalle', 'de llamadas',
+    'Una fila por llamada del estudio, en CSV (separado por punto y coma, abre en Excel). Las horas, en la zona del estudio.') +
+    `<div class="card mb"><div class="card-header"><span class="card-header-title">Qué llamadas</span></div><div class="card-body" id="form-detalle">
+      <div class="empty-state">Cargando…</div></div></div>
+    <div class="card"><div class="card-header"><span class="card-header-title">Mis descargas</span></div><div id="barra-pedidos"></div>
+      <div class="card-body tight" id="tabla-pedidos"></div></div>`;
+  $('#ph-acciones').innerHTML = selectorEstudio(S.todosEstudios);
+  enlazarSelector(() => { S.pedidoInicial = null; pintarDetalle(); });
+  const inicial = S.pedidoInicial;
+  S.pedidoInicial = null;
+  try { S.opcionesDescarga = await api('GET', `/api/detalle-llamadas/${S.estudio}/opciones`); }
+  catch (e) { $('#form-detalle').innerHTML = `<div class="alert alert-error">${esc(/** @type {any} */ (e).message)}</div>`; return; }
+  formularioDetalle({ ...rangoPorDefecto(new Date()), formato: 'invoke', ...(inicial || {}) });
+  $('#barra-pedidos').innerHTML = `<div class="card-header">${filtroPedidos().barra()}</div>`;
+  await cargarPedidos();
+}
+
+/** @param {any} f */
+function formularioDetalle(f) {
+  const op = S.opcionesDescarga;
+  $('#form-detalle').innerHTML = `<div class="grid-3">
+      <div class="form-group"><label>Desde</label><input type="date" class="finput" id="l-desde" value="${esc(f.desde)}" required /></div>
+      <div class="form-group"><label>Hasta</label><input type="date" class="finput" id="l-hasta" value="${esc(f.hasta)}" required />
+        <div class="field-hint">Fecha de la llamada, inclusive. Obligatoria.</div></div>
+      <div class="form-group"><label>Formato</label><div class="column" style="padding-top:.3rem">
+        <label class="check-inline"><input type="radio" name="l-formato" value="invoke" ${f.formato !== 'cdr' ? 'checked' : ''} /> INVOKE 2</label>
+        <label class="check-inline"><input type="radio" name="l-formato" value="cdr" ${f.formato === 'cdr' ? 'checked' : ''} /> Compatible con el CDR anterior</label></div>
+        <div class="field-hint ${f.formato === 'cdr' ? '' : 'hidden'}" id="l-aviso-cdr">${esc(op.aviso_cdr)}</div></div>
+      ${multiple('l-quien', 'Encuestador', op.encuestadores.map((/** @type {any} */ u) => [u.uid, `${u.nombre}${u.activo ? '' : ' (inactivo)'}`]), f.encuestadores, 'todos')}
+      ${multiple('l-tel', 'Disposición de teléfono', op.telefono.map((/** @type {any} */ x) => [x.codigo, `${x.codigo} · ${x.etiqueta}`]), f.disp_tel)}
+      ${multiple('l-enc', 'Disposición de encuesta', op.encuesta.map((/** @type {any} */ x) => [x.codigo, `${x.codigo} · ${x.etiqueta}`]), f.disp_enc)}
+      ${multiple('l-modo', 'Modo de discado', op.modos.map((/** @type {string} */ m) => [m, m]), f.modos, 'todos')}
+    </div>
+    <div id="l-resumen" aria-live="polite"></div>`;
+  const leer = () => ({ desde: $('#l-desde').value, hasta: $('#l-hasta').value, formato: $('[name=l-formato]:checked').value,
+    encuestadores: marcadasDe('l-quien'), disp_tel: marcadasDe('l-tel').map(Number), disp_enc: marcadasDe('l-enc').map(Number), modos: marcadasDe('l-modo') });
+  /** @type {any} */
+  let espera = null;
+  const cambio = () => {
+    ['l-quien', 'l-tel', 'l-enc', 'l-modo'].forEach(resumirMultiple);
+    S.pedidoDetalle = leer();
+    $('#l-aviso-cdr').classList.toggle('hidden', S.pedidoDetalle.formato !== 'cdr');
+    clearTimeout(espera);
+    espera = setTimeout(resumenDetalle, 350);
+  };
+  $$('#form-detalle input').forEach((/** @type {any} */ i) => { i.addEventListener('change', cambio); });
+  ['l-quien', 'l-tel', 'l-enc', 'l-modo'].forEach(resumirMultiple);
+  S.pedidoDetalle = leer();
+  resumenDetalle();
+}
+
+/** R32.1: cuántas llamadas y cuánto pesa, antes de confirmar; con cero no se confirma. R32.6: las primeras filas. */
+async function resumenDetalle() {
+  const caja = $('#l-resumen');
+  if (!caja) return;
+  const pedido = S.pedidoDetalle;
+  if (!pedido.desde || !pedido.hasta) {
+    caja.innerHTML = '<div class="alert alert-warn">Elegí el rango de fechas: es obligatorio, para no bajar un estudio entero sin querer.</div>';
+    return;
+  }
+  /** @type {any} */
+  let r;
+  try { r = await api('POST', `/api/detalle-llamadas/${S.estudio}/resumen`, pedido); }
+  catch (e) { caja.innerHTML = `<div class="alert alert-error">${esc(/** @type {any} */ (e).message)}</div>`; return; }
+  if (S.pedidoDetalle !== pedido) return;      // el filtro cambió mientras tanto
+  const n = r.llamadas;
+  caja.innerHTML = `<div class="stat-grid mt">
+      <div class="stat s-total"><div class="stat-num" id="l-cuantas">${n}</div><div class="stat-label">${n === 1 ? 'Llamada' : 'Llamadas'}</div></div>
+      <div class="stat"><div class="stat-num">${esc(tamano(r.bytes))}</div><div class="stat-label">Aproximado, en CSV</div></div>
+      <div class="stat"><div class="stat-num" style="font-size:1rem;word-break:break-all">${esc(r.nombre)}</div><div class="stat-label">Archivo</div></div>
+    </div>
+    ${r.aviso ? `<div class="alert alert-warn mb">${esc(r.aviso)}</div>` : ''}
+    ${n && !r.directa ? `<div class="alert alert-info mb">Son más de ${r.umbral.toLocaleString('es-UY')} llamadas: se arma aparte y la bajás desde «Mis descargas».</div>` : ''}
+    ${r.primeras.length ? `<details class="mb" id="l-primeras"><summary class="small">Ver las primeras ${r.primeras.length} filas</summary>
+      <div class="table-wrap mt"><table class="tabla-mini"><thead><tr>${r.columnas.map((/** @type {string} */ c) => `<th>${esc(c)}</th>`).join('')}</tr></thead>
+      <tbody>${r.primeras.map((/** @type {string[]} */ f) => `<tr>${f.map((v) => `<td class="small">${esc(v)}</td>`).join('')}</tr>`).join('')}</tbody></table></div></details>` : ''}
+    <div class="row between"><span class="small muted">${n ? 'Cada descarga queda registrada con quién la hizo y con qué filtro.' : 'Con este filtro no hay ninguna llamada: no hay nada que bajar.'}</span>
+      <button class="btn btn-orange" id="l-bajar" ${n ? '' : 'disabled'}>${!n || r.directa ? 'Descargar el CSV' : 'Pedir la descarga'}</button></div>`;
+  $('#l-bajar').onclick = () => (r.directa ? bajarDetalle(pedido, r) : pedirDetalle(pedido, r));
+}
+
+/** @param {any} pedido @param {any} r */
+async function bajarDetalle(pedido, r) {
+  const b = $('#l-bajar');
+  b.disabled = true;
+  try {
+    const blob = await api('POST', `/api/detalle-llamadas/${S.estudio}/descargar`, pedido);
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(blob);
+    a.download = r.nombre;
+    document.body.appendChild(a); a.click(); a.remove();
+    setTimeout(() => URL.revokeObjectURL(a.href), 2000);
+    toast(`Bajaste ${r.llamadas} ${r.llamadas === 1 ? 'llamada' : 'llamadas'}.`, 'ok');
+  } catch (e) { toast(/** @type {any} */ (e).message, 'err'); }
+  finally { b.disabled = false; }
+}
+
+/** @param {any} pedido @param {any} r */
+async function pedirDetalle(pedido, r) {
+  const b = $('#l-bajar');
+  b.disabled = true;
+  try {
+    await api('POST', `/api/detalle-llamadas/${S.estudio}/pedir`, pedido);
+    toast(`Pedido en cola: ${r.llamadas} llamadas. Te avisa acá abajo cuando esté listo.`, 'ok');
+    await cargarPedidos();
+  } catch (e) { toast(/** @type {any} */ (e).message, 'err'); }
+  finally { b.disabled = false; }
+}

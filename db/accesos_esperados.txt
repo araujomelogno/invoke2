@@ -30,6 +30,8 @@ funcion invoke_app EXECUTE invoke.cuotas_pool_llenas(bigint)
 funcion invoke_app EXECUTE invoke.cuotas_pool_llenas_detalle(bigint)
 funcion invoke_app EXECUTE invoke.descarga_fallida(bigint,text)
 funcion invoke_app EXECUTE invoke.descarga_lista(bigint,jsonb,integer)
+funcion invoke_app EXECUTE invoke.detalle_llamadas(bigint,jsonb)
+funcion invoke_app EXECUTE invoke.detalle_llamadas_cdr(bigint,jsonb)
 funcion invoke_app EXECUTE invoke.ejemplos_telefono()
 funcion invoke_app EXECUTE invoke.enlace_descarga(bigint,text,integer)
 funcion invoke_app EXECUTE invoke.estudio_completo(bigint)
@@ -40,10 +42,12 @@ funcion invoke_app EXECUTE invoke.expr_numero(jsonb)
 funcion invoke_app EXECUTE invoke.expr_verdadero(jsonb)
 funcion invoke_app EXECUTE invoke.forma_nacional(text)
 funcion invoke_app EXECUTE invoke.franja_de(bigint,timestamp with time zone)
+funcion invoke_app EXECUTE invoke.liberar_no_discable(bigint,bigint)
 funcion invoke_app EXECUTE invoke.liberar_reserva(bigint,text)
 funcion invoke_app EXECUTE invoke.liberar_reservas_guia(bigint,text)
 funcion invoke_app EXECUTE invoke.llamadas_para_descarga(bigint,jsonb)
 funcion invoke_app EXECUTE invoke.normalizar_telefono(text)
+funcion invoke_app EXECUTE invoke.nota_largo_maximo()
 funcion invoke_app EXECUTE invoke.numero_es_prohibido(text)
 funcion invoke_app EXECUTE invoke.orden_determinista(bigint,bigint)
 funcion invoke_app EXECUTE invoke.participante_vivo(bigint,interval)
@@ -55,10 +59,14 @@ funcion invoke_app EXECUTE invoke.patron_tokens(text)
 funcion invoke_app EXECUTE invoke.patron_valido(text)
 funcion invoke_app EXECUTE invoke.patrones_se_solapan(text,text)
 funcion invoke_app EXECUTE invoke.pedir_descarga(bigint,text,jsonb,text)
+funcion invoke_app EXECUTE invoke.pedir_detalle_llamadas(bigint,text,jsonb,text,bigint)
 funcion invoke_app EXECUTE invoke.plantilla_valida(text)
 funcion invoke_app EXECUTE invoke.pool_elegible(bigint,timestamp with time zone)
+funcion invoke_app EXECUTE invoke.por_que_no_discable(bigint)
 funcion invoke_app EXECUTE invoke.productividad(bigint,timestamp with time zone,timestamp with time zone)
 funcion invoke_app EXECUTE invoke.puede_descargar(text,bigint)
+funcion invoke_app EXECUTE invoke.puede_descargar_detalle(text,bigint)
+funcion invoke_app EXECUTE invoke.registrar_detalle_llamadas(bigint,text,jsonb,text,integer)
 funcion invoke_app EXECUTE invoke.regla_telefono()
 funcion invoke_app EXECUTE invoke.reintentar_descarga(bigint,text)
 funcion invoke_app EXECUTE invoke.reparto_frescos(bigint,timestamp with time zone)
@@ -178,6 +186,7 @@ tabla invoke_app SELECT invoke.guia
 tabla invoke_app SELECT invoke.latido
 tabla invoke_app SELECT invoke.lista_negra
 tabla invoke_app SELECT invoke.llamada
+tabla invoke_app SELECT invoke.motivo_interrupcion
 tabla invoke_app SELECT invoke.numero_prohibido
 tabla invoke_app SELECT invoke.participante
 tabla invoke_app SELECT invoke.participante_estado
@@ -234,6 +243,7 @@ tabla invoke_lectura SELECT invoke.grabacion_en_bucket
 tabla invoke_lectura SELECT invoke.grabacion_pendiente
 tabla invoke_lectura SELECT invoke.guia
 tabla invoke_lectura SELECT invoke.llamada
+tabla invoke_lectura SELECT invoke.motivo_interrupcion
 tabla invoke_lectura SELECT invoke.participante
 tabla invoke_lectura SELECT invoke.propiedad_categoria
 tabla invoke_lectura SELECT invoke.propiedad_guia

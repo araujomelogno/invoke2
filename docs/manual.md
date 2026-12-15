@@ -13,7 +13,7 @@ Todos entran a la misma dirección con su correo y contraseña. Cada uno llega d
 | Encuestador | Puesto | Recibe el caso y el audio juntos, aplica el cuestionario, clasifica y agenda |
 | Supervisor | Sala en vivo | Ve quién está y en qué estado, escucha llamadas, controla el discador, promueve parciales y revisa el AMD |
 | Administrador | Administración | Crea estudios, elige el modo de discado, carga la muestra, define cuotas y da de alta usuarios |
-| Investigador | Administración y editor | Diseña el cuestionario, sigue el avance de cuotas, lee los reportes y exporta |
+| Investigador | Administración y editor | Diseña el cuestionario, sigue el avance de cuotas, lee los reportes, exporta y baja el detalle de llamadas |
 
 Una persona puede tener varios roles. En ese caso, la barra lateral muestra accesos a las demás pantallas (Admin, Sala, Editor, Tablero, Puesto).
 
@@ -60,6 +60,7 @@ El modo lo elige la administración para cada estudio y figura al lado del nombr
 | Modo | Quién llama | Qué hacés vos |
 | --- | --- | --- |
 | preview | El sistema, cuando vos tocás «Llamar» | Quedás **Disponible** y el caso aparece solo. Leés la ficha y el historial, y tocás **Llamar** en el teléfono que corresponda |
+| preview con disparo automático | El sistema, apenas te llega el caso | Como preview, pero la llamada sale sola, al teléfono que elige el sistema: no hay botón **Llamar**. La ficha, la nota de la supervisión y la última nota del caso ya están en pantalla mientras suena, y **Colgar** anda desde el primer segundo. La primera vez en el turno, la barra de llamada lo avisa. Si tu audio no está conectado, la llamada no sale: la ficha lo dice y ofrece **Reintentar** |
 | manual | Vos, con el teclado | Pedí un caso o marcá un número en el **Teclado**. Si el número no está en la muestra, el sistema te pregunta quién es antes de llamar |
 | power / predictivo | El sistema, antes de que estés libre | Quedás **Disponible** y esperás. Cuando alguien atiende, su ficha y la primera pantalla aparecen al instante y la llamada ya está conectada. Un caso que reservaste («Que la retome yo»), una agenda o un caso que el sistema abandonó antes te llega **como en preview**: ves la ficha y tocás **Llamar** |
 
@@ -69,10 +70,13 @@ Lo que ves en el puesto:
 
 - **Barra de llamada** (oscura, arriba a la izquierda): estado, número, tiempo, y los botones **Colgar**, **Mudo** y **Pausa al terminar**.
 - **Ficha del contacto**: las propiedades de guía del caso, los datos que se cargaron «solo para la ficha» y los teléfonos. Un número marcado **No llamar** pidió no ser llamado nunca más, en ningún estudio.
+- **Muestra**: en la ficha, la carga de la que salió el caso. Sirve para saber, por ejemplo, si es de la base del cliente o de una muestra de refuerzo.
+- **Notas del caso**: debajo de la ficha. Ver «Las notas del caso».
 - **Historial**: los intentos anteriores, con su resultado, quién llamó y la nota si la hubo.
+- **Los pasos y la fila de acciones**: arriba de la entrevista. Ver «La fila de acciones».
 - Si el caso dice **derivado**, alguien lo agregó fuera de la muestra original.
 
-**Pausas.** Con **Pausa** dejás de recibir casos. En medio de una llamada no se puede: usá **Pausa al terminar** y quedás en pausa apenas clasifiques. Las horas de sesión se cuentan desde que empezás el turno hasta que salís, así que salí con **Salir** al terminar.
+**Pausas.** Con **Pausa** dejás de recibir casos. En medio de una llamada no se puede: usá **Pausa al terminar** (queda con un ✓) y quedás en pausa apenas se cierre el intento. Las horas de sesión se cuentan desde que empezás el turno hasta que salís, así que salí con **Salir** al terminar.
 
 ### Cuándo se cierra la sesión sin que toques «Salir»
 
@@ -97,9 +101,43 @@ En los tres casos, si tenías un caso en pantalla vuelve a la cola sin contar in
 
 **Si te desactivan.** El puesto dice «Tu usuario fue desactivado» y deja de trabajar: la llamada en curso se corta, el caso vuelve a la cola y las agendas que dejaste para vos quedan libres para cualquier encuestador. Si es un error, avisale a la coordinación: al reactivarte volvés a tus estudios, pero las agendas liberadas no vuelven.
 
+### La fila de acciones
+
+Arriba de la entrevista, una línea de pasos dice en qué momento está el intento, y debajo explica qué toca hacer:
+
+**Sin llamada → Llamando → Calificar la línea → Calificar la encuesta → En encuesta → Fin del cuestionario**
+
+Debajo está la **fila de acciones**. Solo se prende lo que corresponde al momento, y al pasar el mouse por un botón apagado dice por qué. Cada acción tiene su atajo con **Alt** y una letra (en macOS, Option):
+
+| Acción | Atajo | Cuándo | Qué hace |
+| --- | --- | --- | --- |
+| **Calificar llamada** | Alt+L | Atendieron | Elegís qué pasó con la línea: **4 Contesta**, **5 No volver a llamar**, **9 Contestador verificado** u **8 Desconectado**. Cualquiera que no sea 4 cierra el intento. Con 4 se abre enseguida **Calificar encuesta** |
+| **Calificar encuesta** | Alt+E | La línea quedó en 4 | Cuatro salidas: **Acepta** abre el cuestionario y no cierra nada; **No es un hogar**, **Rechazada** y **No cumple condición** cierran el caso (la última pide motivo) |
+| **Agendar** | Alt+A | Con la llamada en curso, también en medio del cuestionario | La persona pide que la llamen en otro momento: ver «Agendar», más abajo. Podés dejar una nota para el que la llame |
+| **Interrumpir** | Alt+I | Con la entrevista empezada, aunque la persona ya haya cortado | La entrevista queda **Interrumpida** (parcial), con un motivo de la lista |
+| **Terminar como…** | Alt+T | Al final del cuestionario | Confirma cómo terminó: **Completa**, **Filtrada** o lo que diga el cuestionario |
+
+Dentro de cada diálogo, las opciones también tienen su tecla, que se ve en el botón.
+
+**Si el detector dijo que es una persona.** En power y predictivo, cuando el detector de contestador ya dijo que atendió una persona, la línea no se califica: **Calificar llamada** queda apagado y se pasa directo a **Calificar encuesta**. El 4 se registra solo con lo que elijas.
+
+**El cuestionario se abre con Acepta.** Que la llamada conecte no abre el cuestionario: primero se califica la línea y después la encuesta. Así, quien no quiere responder no tiene una entrevista empezada a su nombre.
+
+**Interrumpir.** Elegí el motivo: **Cortó**, **Pidió que lo llamen después**, **No era el seleccionado**, **Problema de audio** u **Otro**. Con **Otro** hay que escribir qué pasó. Las observaciones siempre se pueden agregar. El caso sale de circulación con lo que ya respondió, y la supervisión lo ve en **Parciales**. Si pidió que lo llamen después y te dio una hora, usá **Agendar**, no **Interrumpir**.
+
+**Cuando no quedan casos.** Al cerrar el último caso, el puesto vuelve a «Listo para el próximo caso» con **Pedir caso**, sin el cuestionario ni la fila de acciones, y avisa que no hay casos disponibles. Si algo falla de una forma que el puesto no esperaba, aparece arriba un aviso fijo con **Recargar**. Recargar no pierde nada: lo registrado ya está en el servidor.
+
+### Las notas del caso
+
+Debajo de la ficha, **Notas del caso** junta en orden lo que se sabe del caso: las notas de los encuestadores, los motivos de cada clasificación anterior y la nota de la supervisión. La más reciente se ve sin abrir nada, y **Ver las otras** despliega el resto.
+
+Escribí lo que ayuda a conseguir la entrevista: cuándo llamar, por quién preguntar, qué pasó la vez anterior («atiende la hija; la señora vuelve a las 18»). Lo que la persona contesta en la encuesta no va acá, va en las respuestas. Hasta 500 caracteres; el contador dice cuántos quedan. **Guardar nota** la registra con tu nombre y la hora, y ya no se puede editar ni borrar. La ve cualquier encuestador que reciba el caso, la supervisión y la coordinación, y sale en la exportación de datos.
+
+**Por qué te llega el caso que te llega.** El orden en que el sistema entrega los casos, el sorteo y cómo trabaja cada modo de discado están explicados en `docs/Selección de casos y modos de discado — INVOKE 2.md`.
+
 ### Durante la entrevista
 
-1. Cuando atiendan y corresponda encuestar, tocá **Empezar encuesta**. En power y predictivo empieza sola.
+1. El cuestionario se abre cuando, después de calificar la línea como **4 Contesta**, elegís **Acepta** (ver «La fila de acciones»).
 2. Leé el recuadro naranja tal cual: es el speech, con los datos de la guía ya reemplazados. La ayuda, las opciones y las filas de una grilla también los traen.
 3. Marcá la respuesta y tocá **Siguiente**. Si falta algo o está fuera de rango, aparece en rojo debajo de la pregunta. Algunas preguntas aparecen solo según lo que respondiste antes en la misma pantalla.
 4. **Atrás** vuelve a la pantalla anterior sin perder lo respondido. Cambiar una respuesta no borra la anterior: queda registrado el cambio.
@@ -111,7 +149,7 @@ En los tres casos, si tenías un caso en pantalla vuelve a la cola sin contar in
 
 **Fuera de cuota.** Si una respuesta hace caer el caso en una cuota que ya está completa, aparece el aviso **Fuera de cuota**. Agradecé, despedite y tocá **Cerrar entrevista**: queda clasificada sola.
 
-**Se corta o hay que terminar antes.** Tocá **Terminar y clasificar** y elegí qué pasó. Una entrevista cortada a la mitad queda como **Interrumpida** y pide un motivo. Solo un supervisor puede convertirla en completa.
+**Se corta o hay que terminar antes.** Usá **Interrumpir** o **Agendar** en la fila de acciones. Una entrevista cortada a la mitad queda como **Interrumpida**, con su motivo. Solo un supervisor puede convertirla en completa.
 
 ### Clasificar el intento
 
@@ -119,7 +157,9 @@ Cada intento tiene dos respuestas: qué pasó con la línea y, si contestaron, q
 
 ![Clasificación de un intento que termina en agenda](img/clasificar.jpg)
 
-**No se puede clasificar sin haber llamado.** Un intento es una llamada: mientras no llamaste, **Clasificar** y **Empezar encuesta** están apagados y al lado dice por qué. Después de colgar se clasifica como siempre. Si el teléfono **no se puede discar** (le faltan dígitos, es de otro país, está mal cargado), no lo clasifiques: tocá **Devolver a la cola** y elegí **El teléfono no se puede discar**. El caso no vuelve a salir por unas horas, no cuenta como intento y le aparece a la supervisión para que corrija el número.
+**No se puede clasificar sin haber llamado.** Un intento es una llamada: mientras no llamaste, toda la fila de acciones está apagada y, al pasar el mouse, dice por qué. Si el teléfono **no se puede discar** (le faltan dígitos, es de otro país, está mal cargado), no lo clasifiques: tocá **Devolver a la cola** y elegí **El teléfono no se puede discar**. El caso no vuelve a salir por unas horas, no cuenta como intento y le aparece a la supervisión para que corrija el número.
+
+**Devolver a la cola.** Cada estudio decide si el encuestador puede devolver un caso sin llamarlo. Si no puede, el botón no está y la salida por «el teléfono no se puede discar» sigue. Un caso que ya no tiene ningún número que se pueda discar (por ejemplo, porque su número pasó a la lista de los que nunca se discan) no te llega: el sistema lo saca solo y te avisa «El caso … volvió a la cola solo: …».
 
 ![Sin llamada, «Clasificar» está apagado y la salida es «Devolver a la cola»](img/sin-llamada.jpg)
 
@@ -137,9 +177,9 @@ Si la llamada **no llegó a conectarse** (no contesta, ocupado, fuera de servici
 | Pidió que no lo llamen nunca más | 5 No volver a llamar | — |
 | Un mensaje de la compañía dice que el número no existe | 7 Fuera de servicio | — |
 
-**Agendar.** Elegí el día y la franja horaria en que la persona dijo que puede. Con **Que la retome yo** marcado, el caso queda **reservado para vos**: nadie más lo recibe, ni a mano, y te llega antes que cualquier otra agenda, desde que empieza la ventana. Si en la ventana no lo llamaste, o no contestaron, sigue siendo tuyo hasta el cierre de ese día (el final de la última franja del estudio); después lo puede atender cualquiera. Sin la casilla, la agenda es para cualquier encuestador. Si un caso que tenías reservado lo volvés a agendar sin la casilla, deja de ser tuyo.
+**Agendar.** Con **Agendar** (Alt+A), en cualquier momento de la llamada, también en medio del cuestionario. Elegí el día y la franja horaria en que la persona dijo que puede, y si querés dejá una nota para quien la llame: queda como una nota del caso. Con **Que la retome yo** marcado, el caso queda **reservado para vos**: nadie más lo recibe, ni a mano, y te llega antes que cualquier otra agenda, desde que empieza la ventana. Si en la ventana no lo llamaste, o no contestaron, sigue siendo tuyo hasta el cierre de ese día (el final de la última franja del estudio); después lo puede atender cualquiera. Sin la casilla, la agenda es para cualquier encuestador. Si un caso que tenías reservado lo volvés a agendar sin la casilla, deja de ser tuyo.
 
-**Compromiso o preferencia.** Toda agenda pide elegir una de dos, y hasta que no elegís, **Clasificar** está apagado (no viene ninguna marcada):
+**Compromiso o preferencia.** Toda agenda pide elegir una de dos, y hasta que no elegís, **Agendar** está apagado (no viene ninguna marcada):
 
 | Elegí | Cuando la persona dijo | Qué pasa |
 | --- | --- | --- |
@@ -193,6 +233,8 @@ Con la sala 100% remota, esta consola es el único mecanismo de control. Se actu
 | Naranja | En llamada |
 | Ámbar | Clasificando: la llamada terminó y falta la disposición |
 | Gris | En pausa |
+
+**Casos devueltos.** En los estudios donde el encuestador puede devolver casos a la cola, cada tarjeta dice «· devolvió N»: cuántos devolvió en el turno. No cuenta los que el sistema liberó solo por no tener un número discable. El filtro **Devolvió casos** deja solo a quienes devolvieron alguno. Muchos devueltos seguidos suelen ser alguien eligiendo qué casos llamar.
 
 **Calidad de red del puesto.** Cada tarjeta muestra la pérdida de paquetes y el jitter de los últimos segundos, si la llamada va por TURN (relay) y el códec. Lo normal es G.711 (PCMA o PCMU): Asterisk solo puentea. Si un puesto habla Opus, la tarjeta dice «transcodifica» y arriba se cuenta cuántos están así: cada uno le suma trabajo al servidor. Con **más de 3 % de pérdida o más de 30 ms de jitter** la tarjeta se marca en rojo: ese encuestador probablemente se oye entrecortado. «Sin audio» quiere decir que el puesto no tiene la conexión de audio levantada.
 
@@ -250,7 +292,7 @@ En **Supervisión → Agendas y asignación**, con el estudio elegido arriba.
 
 Lo que asignás vos cuenta como un **compromiso** (hard): va antes que las preferencias de todos.
 
-**El listado de agendas.** Debajo están todos los casos agendados o reservados del estudio, en el orden en que salen: primero los compromisos (hard), después las preferencias (soft), y dentro de cada clase por hora de la ventana. Por fila: caso y teléfono, la clase, ventana y hasta cuándo es exclusiva, para quién (o «cualquiera») y si la agendó él o se la asignó la supervisión, la situación y la nota. Se filtra por encuestador, tipo (personal o general), clase, situación (vigentes, huérfanas, vencidas), entrega (las que no se van a entregar) y fecha (hoy, mañana, próximos 7 días, más adelante, días anteriores, sin horario), y se busca por caso, teléfono, encuestador o nota.
+**El listado de agendas.** Debajo están todos los casos agendados o reservados del estudio, en el orden en que salen: primero los compromisos (hard), después las preferencias (soft), y dentro de cada clase por hora de la ventana. Por fila: caso y teléfono, la clase, ventana y hasta cuándo es exclusiva, para quién (o «cualquiera») y si la agendó él o se la asignó la supervisión, la situación, la nota de la supervisión y, debajo, la última nota del caso. Se filtra por encuestador, tipo (personal o general), clase, situación (vigentes, huérfanas, vencidas), entrega (las que no se van a entregar), muestra y fecha (hoy, mañana, próximos 7 días, más adelante, días anteriores, sin horario), y se busca por caso, teléfono, encuestador o cualquiera de las dos notas.
 
 **Lo que no se va a entregar.** Una fila de una cuota que ya se llenó lleva «no se entrega: fuera de cuota («nombre de la cuota»)», y una de una guía desactivada, «no se entrega: guía desactivada («nombre»)». Arriba del listado, el aviso las cuenta («3 agendas o reservas no se van a entregar: 2 fuera de cuota, 1 por guía desactivada») y **Ver solo esas** las filtra. La marca se calcula en el momento: si la cuota se desocupa (se sube el objetivo, se anula una completa) o se reactiva la guía, desaparece sola y el caso vuelve a salir con su reserva. Si no va a volver, liberala o decidí qué hacer con la persona a la que se le prometió el llamado.
 
@@ -292,9 +334,26 @@ Entran solo las llamadas de encuesta que conectaron: son las que se graban. Mien
 
 **Queda registrado.** Las grabaciones son la voz de personas: cada pedido (quién, cuándo, con qué filtro y cuántas grabaciones) y cada vez que se genera el enlace de descarga quedan en el log. Cada uno ve solo sus pedidos; los encuestadores no tienen acceso.
 
+### Detalle de llamadas
+
+En **Supervisión → Detalle de llamadas** se baja una fila por cada llamada del estudio, para analizarla en Excel. Lo ven el supervisor, el administrador y el investigador. El investigador entra a la consola solo a esta vista.
+
+**El filtro.** El estudio y el rango de fechas son obligatorios. Además se puede elegir encuestador, disposición de teléfono, disposición de encuesta y modo de discado; si no tocás ninguno, valen todos.
+
+**Ver antes de bajar.** Mientras cambiás el filtro, abajo dice cuántas llamadas son, cuánto va a pesar más o menos y las primeras filas. Si son cero, **Bajar** queda apagado.
+
+**El archivo.** Un CSV que Excel abre con las tildes bien, separado por punto y coma. Viene en uno de dos formatos:
+
+- **INVOKE 2**: las dos disposiciones en columnas separadas, con código y nombre, y las horas en la zona del estudio.
+- **CDR anterior**: las columnas del CDR del sistema viejo, para las planillas que ya existen. Este formato se retira junto con el tablero viejo, y la pantalla lo avisa.
+
+**Pedidos grandes.** Hasta 50 000 llamadas, el archivo se baja en el momento. Con más, el pedido se arma aparte, como las grabaciones, y se baja desde **Mis descargas** durante 24 horas.
+
+**Queda registrado.** Cada descarga (quién, cuándo, con qué filtro y cuántas llamadas) queda en el log. En **Mis descargas** se ve como «N llamadas · CSV INVOKE 2» (o «CDR anterior»), y **Pedir de nuevo** vuelve al filtro.
+
 ### Parciales, AMD y casos derivados
 
-**Promover una parcial.** En **Parciales** están las entrevistas interrumpidas. Una parcial nunca cuenta sola como completa: solo vos podés promoverla, con un motivo, y queda registrado quién lo hizo y cuándo.
+**Promover una parcial.** En **Parciales** están las entrevistas interrumpidas, con el motivo frecuente, las observaciones, la última nota del caso y la muestra de la que salió. Se filtran por muestra y por motivo. Muchas de «Problema de audio» no son un problema de campo: mirá la calidad de red de esos puestos. Una parcial nunca cuenta sola como completa: solo vos podés promoverla, con un motivo, y queda registrado quién lo hizo y cuándo.
 
 **Revisión del detector de contestador (AMD).** El detector a veces confunde a una persona con un contestador y le corta la llamada: es un abandono que no se ve. En **Revisión de AMD** se listan llamadas grabadas que el detector marcó como máquina, con el identificador del caso (se puede buscar por él o por el número, y elegir solo las pendientes o solo las que ya marcaste como persona). Tocá **Escuchar** (la grabación se abre en la consola) y, si era una persona, tocá **Era una persona**. La tasa de error se recalcula y entra en el abandono real. Conviene hacerlo todas las semanas, no una sola vez.
 
@@ -315,6 +374,9 @@ Arriba se elige el **estudio** y el **período**: hoy, los últimos 7 días, el 
 - **Productividad por encuestador**: horas de sesión, ocupación, intentos, contactos, completas, **cooperación** y **completas por hora** en la misma fila. Son exactamente los números del reporte de productividad para ese período. Como en los reportes, se miran juntas: una sola de las dos empuja a la sala en la dirección equivocada. Con menos de 30 casos, la cooperación aparece como «x de y».
 - **Calidad de audio**: de las muestras de red tomadas durante los turnos del estudio, cuántas tuvieron red degradada (con los mismos umbrales que la consola), cuántas fueron por TURN y cuántas en Opus, que obliga al servidor a transcodificar.
 - **Parciales** y **casos fuera de marco por encuestador**: las mismas listas de la consola, para revisar sin apuro.
+- **Del caso a la llamada (preview)**: cuántos segundos pasan entre que le llega el caso al encuestador y sale la llamada, en mediana y percentil 90. Se separa lo que salió solo (disparo automático) de lo que originó el encuestador. Un hueco largo en preview es tiempo de sala que se va leyendo la ficha.
+- **Devueltos a la cola**: cuántos casos devolvió cada encuestador en el período. No cuenta los que el sistema liberó solo por no tener número discable, que se dicen aparte. Se cuentan desde esta versión: los devueltos de antes no se distinguen.
+- **Interrumpidas por motivo**: cuántas interrumpidas hubo con cada motivo y qué parte del total son. «Sin motivo de la lista» son las de antes de esta versión.
 
 El tablero no es en vivo: cada vez que cambiás el estudio o el período lee lo registrado hasta ese momento.
 
@@ -354,6 +416,20 @@ No se lo saca de sus estudios: en «Encuestadores asignados» aparece atenuado, 
 | Población difícil de alcanzar | Prendido: el referido puede ser el único camino |
 
 La **alerta de composición derivada** (por estrato) es del estudio. El **tope de casos fuera de marco** es de cada guía: al alcanzarlo, el sistema deja de permitir crear derivados en esa guía.
+
+**El modo de discado.** Se elige en una escalera de cinco escalones, de menos a más agresivo:
+
+| Escalón | Quién origina la llamada | Riesgo de abandono |
+| --- | --- | --- |
+| **Manual** | El encuestador marca los números con el teclado | No |
+| **Preview** | El encuestador, cuando toca **Llamar** después de leer la ficha | No |
+| **Preview con disparo automático** | El sistema, apenas le llega el caso al encuestador, al teléfono que elige la base | No: la llamada sale con un encuestador ya asignado |
+| **Power** | El sistema, varias por encuestador disponible, con N fijo | Sí |
+| **Predictivo** | El sistema, con N ajustado al abandono objetivo | Sí |
+
+Los parámetros del discador (abajo) solo aparecen en Power y Predictivo. Pasar a cualquier otro escalón apaga el disparo automático. El documento `docs/Selección de casos y modos de discado — INVOKE 2.md` explica cada modo en detalle y qué tocar para cambiar cada cosa.
+
+**Devolver casos a la cola.** **El encuestador puede devolver casos a la cola** viene tildado. Destildado, el puesto no ofrece **Devolver a la cola**, así que el encuestador llama lo que le toca. Los casos sin un número que se pueda discar vuelven a la cola solos igual.
 
 **Parámetros de discado.**
 
@@ -594,7 +670,11 @@ Con menos de 30 casos en el denominador, la tasa se muestra como «x de y» y no
 
 **Fuera de marco.** Las completas de casos derivados o de listas externas **se entregan**, pero no participan de las tasas del marco ni del análisis ponderado. El reporte las muestra aparte, por origen, y alerta cuando un estrato supera el umbral de composición derivada.
 
-**Exportar.** SPSS (.sav), Excel o CSV. Cada registro trae `origen`, `caso_origen`, el grupo de cálculo, las disposiciones y la variable `ponderable` (0 para fuera de marco). Las preguntas múltiples salen como una variable 0/1 por opción y las grillas como una variable por fila. El .sav lleva etiquetas de variable y de valor.
+**Exportar.** SPSS (.sav), Excel o CSV. Cada registro trae `origen`, `caso_origen`, el grupo de cálculo, las disposiciones y la variable `ponderable` (0 para fuera de marco). Trae además la columna `notas`, con las notas del caso, su autor y su fecha. Son texto libre de la sala y pueden tener datos personales: la pantalla lo avisa antes de exportar. Revisalas antes de mandarle el archivo a un cliente. Las preguntas múltiples salen como una variable 0/1 por opción y las grillas como una variable por fila. El .sav lleva etiquetas de variable y de valor.
+
+### Detalle de llamadas
+
+El investigador también baja el detalle de llamadas, desde el acceso **Detalle de llamadas** de la barra lateral: la consola le muestra solo esa vista. Se usa igual que la describe el capítulo del supervisor («Detalle de llamadas»).
 
 ### Tablero: vista Muestra y cuotas
 

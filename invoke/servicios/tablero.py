@@ -212,6 +212,70 @@ def sala(cur, estudio_id: int, desde: str | None = None, hasta: str | None = Non
         "calidad": calidad_audio(cur, estudio_id, p["t0"], p["t1"]),
         "parciales": supervision.parciales(cur, estudio_id),
         "fuera_de_marco": fuera,
+        "puesto": puesto(cur, estudio_id, p["t0"], p["t1"]),
+    }
+
+
+def _cuantil(valores: list[float], q: float) -> float | None:
+    """Cuantil por el método del rango más cercano: un valor que existe, no uno interpolado."""
+    if not valores:
+        return None
+    v = sorted(valores)
+    return v[max(0, min(len(v) - 1, int(-(-q * len(v) // 1)) - 1))]
+
+
+def puesto(cur, estudio_id: int, t0, t1) -> dict:
+    """C25 a C27, sobre el log (regla 2): lo que pasa en el puesto entre que llega el caso y se cierra.
+
+      hueco         R25.7: segundos entre `caso_asignado` y la `llamada_originada` de preview que le sigue
+                    (mismo caso, mismo encuestador), separado por quién la originó. Es lo que el disparo
+                    automático tiene que llevar a cero.
+      salteos       R26.5: casos que cada encuestador devolvió a la cola (`caso_liberado` con `salteo`,
+                    desde la 0027). La liberación automática por número no discable no cuenta: nadie la
+                    decidió.
+      interrumpidas R27.5: disposición 7 por motivo frecuente («sin motivo» = antes de C27 o desde otro camino).
+    """
+    rango = {"e": estudio_id, "t0": t0, "t1": t1}
+    huecos = db.todos(cur, """
+        SELECT COALESCE(o.datos ->> 'disparo', 'encuestador') AS disparo,
+               EXTRACT(EPOCH FROM o.ocurrido_en - a.ocurrido_en)::float AS segundos
+        FROM invoke.evento o
+        JOIN LATERAL (SELECT x.ocurrido_en FROM invoke.evento x
+                      WHERE x.caso_id = o.caso_id AND x.tipo = 'caso_asignado' AND x.participante_id = o.participante_id
+                        AND x.id < o.id ORDER BY x.id DESC LIMIT 1) a ON true
+        WHERE o.estudio_id = %(e)s AND o.tipo = 'llamada_originada' AND o.datos ->> 'modo' = 'preview'
+          AND o.ocurrido_en >= %(t0)s AND o.ocurrido_en < %(t1)s
+          -- Solo el primer intento después de la asignación: una segunda llamada al mismo caso no es hueco.
+          AND NOT EXISTS (SELECT 1 FROM invoke.evento y WHERE y.caso_id = o.caso_id AND y.tipo = 'llamada_originada'
+                            AND y.participante_id = o.participante_id AND y.id < o.id AND y.ocurrido_en >= a.ocurrido_en)""",
+                     rango)
+    hueco = []
+    for quien in ("automatico", "encuestador"):
+        v = [h["segundos"] for h in huecos if h["disparo"] == quien]
+        hueco.append({"disparo": quien, "llamadas": len(v), "mediana_s": _cuantil(v, 0.5), "p90_s": _cuantil(v, 0.9)})
+    salteos = db.todos(cur, """
+        SELECT p.nombre, count(*)::int AS salteos
+        FROM invoke.evento e JOIN invoke.participante p ON p.id = e.participante_id
+        WHERE e.estudio_id = %(e)s AND e.tipo = 'caso_liberado' AND (e.datos ->> 'salteo')::boolean
+          AND e.datos ->> 'motivo' IS DISTINCT FROM 'telefono_no_discable'
+          AND e.ocurrido_en >= %(t0)s AND e.ocurrido_en < %(t1)s
+        GROUP BY p.nombre ORDER BY salteos DESC, p.nombre""", rango)
+    automaticos = db.uno(cur, """
+        SELECT count(*)::int AS n FROM invoke.evento e
+        WHERE e.estudio_id = %(e)s AND e.tipo = 'caso_liberado' AND e.autor = 'sistema'
+          AND e.datos ->> 'motivo' = 'telefono_no_discable' AND e.ocurrido_en >= %(t0)s AND e.ocurrido_en < %(t1)s""", rango)["n"]
+    interrumpidas = db.todos(cur, """
+        SELECT COALESCE(m.etiqueta, 'Sin motivo de la lista') AS motivo, count(*)::int AS casos
+        FROM invoke.evento e LEFT JOIN invoke.motivo_interrupcion m ON m.clave = e.datos ->> 'motivo_frecuente'
+        WHERE e.estudio_id = %(e)s AND e.tipo = 'disposicion_encuesta' AND (e.datos ->> 'codigo')::int = 7
+          AND e.ocurrido_en >= %(t0)s AND e.ocurrido_en < %(t1)s
+        GROUP BY 1 ORDER BY casos DESC, 1""", rango)
+    total7 = sum(f["casos"] for f in interrumpidas)
+    return {
+        "hueco": hueco,
+        "salteos": salteos, "salteos_total": sum(f["salteos"] for f in salteos), "liberados_por_sistema": automaticos,
+        "interrumpidas": [{**f, "proporcion": formulas.Tasa("Interrumpidas con este motivo", f["casos"], total7).como_dict()}
+                          for f in interrumpidas],
     }
 
 
