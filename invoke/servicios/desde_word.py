@@ -280,8 +280,12 @@ def armar(texto: str, nombre: str, cliente=None, modelo: str | None = None, esfu
             "errores": errores, **uso}
 
 
-def importar(cur, estudio_id: int, datos: dict, autor: str, cliente=None) -> dict:
-    """R47.1–R47.3. `datos`: {nombre, contenido (base64 del .docx), reemplazar}."""
+def preparar(cur, estudio_id: int, datos: dict) -> dict:
+    """Todo lo que se controla antes de llamar a la API: configuración, estudio, archivo y borrador.
+
+    Es la primera de tres partes. `armar` va fuera de toda transacción (tarda minutos) y `registrar`
+    guarda en otra transacción corta: así una importación no tiene una conexión de la base tomada
+    mientras espera a la API (DI-145)."""
     cfg = config()
     if not cfg.claude_modelo:
         raise ErrorHttp(503, "armar desde Word no está configurado en este despliegue (falta INVOKE_CLAUDE_MODELO)")
@@ -299,32 +303,62 @@ def importar(cur, estudio_id: int, datos: dict, autor: str, cliente=None) -> dic
         raise ErrorHttp(422, "el Word está vacío")
     if len(contenido) > MAX_BYTES:
         raise ErrorHttp(413, f"el Word pesa más de {MAX_BYTES // (1024 * 1024)} MB")
-    borrador = db.uno(cur, """SELECT version FROM invoke.cuestionario WHERE estudio_id = %s AND publicado_en IS NULL
-                              ORDER BY version DESC LIMIT 1""", (estudio_id,))
-    if borrador and not datos.get("reemplazar"):
-        raise ErrorHttp(409, f"el estudio ya tiene un borrador (versión {borrador['version']}): el Word lo reemplazaría",
-                        {"borrador": borrador["version"]})
+    _sin_borrador_que_pisar(cur, estudio_id, datos)
     texto = extraer_texto(contenido)
     if not texto:
         raise ErrorHttp(422, "el Word no tiene texto")
     if len(texto) > MAX_CARACTERES:
         raise ErrorHttp(413, "el Word es demasiado largo para armarlo de una vez: partí el cuestionario en secciones")
+    return {"nombre": nombre, "bytes": len(contenido), "texto": texto, "reemplazar": bool(datos.get("reemplazar"))}
 
-    r = armar(texto, nombre, cliente=cliente)
-    guardado = None
+
+def _sin_borrador_que_pisar(cur, estudio_id: int, datos: dict) -> None:
+    borrador = db.uno(cur, """SELECT version FROM invoke.cuestionario WHERE estudio_id = %s AND publicado_en IS NULL
+                              ORDER BY version DESC LIMIT 1""", (estudio_id,))
+    if borrador and not datos.get("reemplazar"):
+        raise ErrorHttp(409, f"el estudio ya tiene un borrador (versión {borrador['version']}): el Word lo reemplazaría",
+                        {"borrador": borrador["version"]})
+
+
+def registrar(cur, estudio_id: int, preparado: dict, r: dict, autor: str) -> dict:
+    """Guarda el borrador, si salió uno válido, y deja el hecho con lo que costó (R47.3).
+
+    Si mientras se esperaba a la API alguien abrió un borrador y no se pidió reemplazarlo, no se pisa:
+    el hecho queda igual, sin cuestionario, porque los tokens se gastaron."""
+    guardado, errores = None, list(r["errores"])
     if r["definicion"] is not None:
-        guardado = cuestionarios.guardar(cur, estudio_id, r["definicion"], autor)
+        try:
+            _sin_borrador_que_pisar(cur, estudio_id, preparado)
+            guardado = cuestionarios.guardar(cur, estudio_id, r["definicion"], autor)
+        except ErrorHttp as e:
+            errores = [e.mensaje]
     db.evento(cur, "cuestionario_importado", estudio_id=estudio_id, autor=autor, datos={
-        "archivo": nombre, "bytes": len(contenido), "caracteres": len(texto),
+        "archivo": preparado["nombre"], "bytes": preparado["bytes"], "caracteres": len(preparado["texto"]),
         "tokens_entrada": r["tokens_entrada"], "tokens_salida": r["tokens_salida"], "intentos": r["intentos"],
         "modelo": r["modelo"], "cuestionario_id": guardado["id"] if guardado else None,
         "version": guardado["version"] if guardado else None, "no_interpretado": len(r["no_interpretado"]),
-        "errores": r["errores"][:20],
+        "errores": errores[:20],
     })
     return {
         "cuestionario": guardado,
         "no_interpretado": r["no_interpretado"],
-        "errores": r["errores"],
+        "errores": errores,
         "tokens": {"entrada": r["tokens_entrada"], "salida": r["tokens_salida"]},
         "intentos": r["intentos"],
     }
+
+
+def importar(cur, estudio_id: int, datos: dict, autor: str, cliente=None) -> dict:
+    """R47.1–R47.3 en una sola transacción. `datos`: {nombre, contenido (base64 del .docx), reemplazar}.
+    La API usa `importar_en_tres_pasos`, que no tiene la base tomada mientras espera."""
+    preparado = preparar(cur, estudio_id, datos)
+    return registrar(cur, estudio_id, preparado, armar(preparado["texto"], preparado["nombre"], cliente=cliente), autor)
+
+
+def importar_en_tres_pasos(transaccion, estudio_id: int, datos: dict, autor: str, cliente=None) -> dict:
+    """Lo mismo que `importar`, con una transacción corta antes y otra después de la llamada a la API."""
+    with transaccion() as cur:
+        preparado = preparar(cur, estudio_id, datos)
+    r = armar(preparado["texto"], preparado["nombre"], cliente=cliente)
+    with transaccion() as cur:
+        return registrar(cur, estudio_id, preparado, r, autor)

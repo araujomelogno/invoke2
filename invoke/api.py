@@ -296,8 +296,10 @@ def cq_guardar(p):
 # C47: armar un borrador desde un Word con la API de Claude. Entra siempre como borrador (R47.2).
 @app.ruta("POST", "/api/estudios/{id}/cuestionario/desde-word", "administrador", "investigador")
 def cq_desde_word(p):
-    with db.transaccion() as cur:
-        return desde_word.importar(cur, p.entero("id"), p.json(), p.usuario.uid)
+    # La API de Claude tarda minutos: no se tiene una conexión de la base tomada mientras tanto. En el
+    # despliegue esta ruta se llama por la función armar_desde_word (functions/main.py), no por Hosting,
+    # que corta a los 60 segundos.
+    return desde_word.importar_en_tres_pasos(db.transaccion, p.entero("id"), p.json(), p.usuario.uid)
 
 
 @app.ruta("POST", "/api/cuestionarios/{id}/publicar", "administrador", "investigador")

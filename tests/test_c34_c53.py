@@ -582,3 +582,58 @@ def test_r47_1_el_esquema_de_salida_acepta_los_cuestionarios_validos():
     texto = json.dumps(s)
     for fuera in ('"if":', '"not":', '"oneOf":', '"minimum":', '"pattern":'):
         assert fuera not in texto
+
+
+def test_revisar_cuestionarios_antes_de_desplegar(cur, esc):
+    """La guía de despliegue (parte B) pasa cada cuestionario de la base por la validación nueva."""
+    import importlib.util
+
+    ruta = Path(__file__).resolve().parent.parent / "scripts" / "revisar_cuestionarios.py"
+    spec = importlib.util.spec_from_file_location("revisar_cuestionarios", ruta)
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    e = esc.estudio(codigo="REVISAR-OK")
+    n, problemas = mod.revisar(cur)
+    assert n >= 1 and not [p for p in problemas if p.startswith("REVISAR-")]
+    # Un borrador que la validación nueva rechaza (escrito a mano, sin pasar por guardar).
+    cur.execute("INSERT INTO invoke.cuestionario (estudio_id, version, definicion) VALUES (%s, 2, %s)",
+                (e["id"], db.Jsonb({"id": "x", "bloques": "no es una lista"})))
+    _, problemas = mod.revisar(cur)
+    (p,) = [p for p in problemas if p.startswith("REVISAR-")]
+    assert p.startswith("REVISAR-OK v2 (borrador): ")
+
+
+@pytest.mark.usefixtures("dsn_base")
+def test_r47_la_api_no_tiene_la_base_tomada_y_no_pisa_un_borrador_nuevo(cur, esc, monkeypatch):
+    """La llamada a la API va entre dos transacciones cortas. Si en el medio alguien abre un borrador,
+    el Word no lo pisa: el hecho queda igual, sin cuestionario, porque los tokens ya se gastaron."""
+    import contextlib
+
+    from invoke.servicios import desde_word
+
+    monkeypatch.setenv("INVOKE_CLAUDE_MODELO", "modelo-de-prueba")
+    e = esc.estudio()
+    adm = esc.usuario("Admin", ("administrador",))
+    otro = esc.usuario("Investigadora", ("investigador",))
+    abiertas = []
+
+    @contextlib.contextmanager
+    def transaccion():
+        abiertas.append(True)
+        yield cur
+        abiertas.pop()
+
+    class ClienteQueMira(ClienteClaude):
+        def stream(self, **kw):
+            assert not abiertas, "la llamada a la API no puede ir dentro de una transacción"
+            cuestionarios.guardar(cur, e["id"], DEFS["azar"], otro.uid)   # alguien guarda mientras tanto
+            return super().stream(**kw)
+
+    cliente = ClienteQueMira(_mensaje({"definicion": DEFS["avanzado"], "no_interpretado": []}))
+    r = desde_word.importar_en_tres_pasos(transaccion, e["id"], {"nombre": "q.docx", "contenido": _word("hola")},
+                                          adm.uid, cliente=cliente)
+    assert r["cuestionario"] is None and "ya tiene un borrador" in r["errores"][0]
+    assert db.uno(cur, "SELECT creado_por FROM invoke.cuestionario WHERE estudio_id = %s ORDER BY version DESC LIMIT 1",
+                  (e["id"],))["creado_por"] == otro.uid
+    h = db.uno(cur, "SELECT datos FROM invoke.evento WHERE tipo = 'cuestionario_importado' AND estudio_id = %s", (e["id"],))
+    assert h["datos"]["cuestionario_id"] is None and h["datos"]["tokens_salida"] == 2000

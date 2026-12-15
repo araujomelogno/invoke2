@@ -147,6 +147,33 @@ Escribí lo que ayuda a conseguir la entrevista: cuándo llamar, por quién preg
 
 **El orden de las opciones cambia.** Cuando el cuestionario lo pide, las opciones o las pantallas se barajan. Es a propósito, y el orden es siempre el mismo para un mismo caso: si retomás la entrevista, la ves igual.
 
+**Avisos que no frenan.** Algunas validaciones no son errores sino avisos, por ejemplo «¿seguro que tiene 95 años?». Aparecen con dos botones:
+- **Corregir** vuelve a la pantalla.
+- **Confirmar y seguir** pasa igual.
+
+Si confirmás, queda registrado: la supervisión lo ve en la exportación.
+
+**Lo que ya viene contestado.** Una pregunta puede venir **precargada** con un dato de la guía o de una respuesta anterior (por ejemplo, la ciudad). Debajo dice que vino precargada. Confirmalo con la persona: si cambia, marcá lo que te dice.
+
+**Preguntas que se repiten.** Un grupo de preguntas puede repetirse por cada marca, persona o producto que se nombró antes. El rótulo dice cuál toca y cuántas son, por ejemplo «Marca C (2 de 2)». **Atrás** recorre las vueltas sin perder lo respondido.
+
+**Opciones que vienen de otra pregunta.** Una lista puede armarse con lo que se eligió (o no se eligió) en una pregunta anterior. Si allí se especificó un «otro», aparece con lo especificado, por ejemplo «Otra: Marca Z».
+
+**Listas largas.** Con más de 30 opciones aparece un buscador:
+- no distingue tildes ni mayúsculas, y encuentra también por código;
+- muestra las primeras 50 coincidencias.
+
+En una lista **en cascada** (por ejemplo, la localidad después del departamento), solo aparecen las opciones que corresponden. Si cambiás el departamento, la localidad se borra si ya no corresponde.
+
+**Ranking, suma y tablas.**
+- En un **ranking** se elige, para cada posición, qué opción va ahí, como se pregunta por teléfono: «¿cuál va primero?». No se puede repetir una opción.
+- En una **suma** (por ejemplo, porcentajes que tienen que dar 100), el total parcial está a la vista, y no deja seguir hasta que dé.
+- Una **tabla** se carga fila por fila, con Tab entre celdas.
+
+**Texto con formato.** Las palabras en **negrita**, *cursiva* o subrayadas se leen con énfasis: así las marcó quien armó el cuestionario.
+
+**Lo que queda fuera del recorrido.** Si volvés atrás y cambiás una respuesta que hace saltear una pantalla que ya habías contestado, esas respuestas se descartan al completar. Solo queda lo que corresponde al recorrido final, y el valor anterior queda registrado.
+
 **Fuera de cuota.** Si una respuesta hace caer el caso en una cuota que ya está completa, aparece el aviso **Fuera de cuota**. Agradecé, despedite y tocá **Cerrar entrevista**: queda clasificada sola.
 
 **Se corta o hay que terminar antes.** Usá **Interrumpir** o **Agendar** en la fila de acciones. Una entrevista cortada a la mitad queda como **Interrumpida**, con su motivo. Solo un supervisor puede convertirla en completa.
@@ -649,6 +676,56 @@ En la vista previa, cada `{guia.x}` aparece como la etiqueta de la propiedad ent
 
 **Publicar** no publica si queda una sola referencia rota. Una versión publicada ya no se modifica: las entrevistas quedan atadas a ella, y los cambios posteriores abren una versión nueva. También se puede importar y exportar el JSON; uno importado se valida igual al guardarlo.
 
+**Editar sin perder nada.** **Aplicar** cambia solo los campos que el formulario muestra. Lo demás queda como estaba: condiciones de una opción, saltos, atributos que el formulario no tiene. Las filas de una grilla se editan como las opciones: código, texto, «otro», fija.
+
+Cada opción y cada fila tiene, además, sus propias acciones:
+- **Condición**: muestra la opción solo si se cumple. Se arma con el armador.
+- **Saltar a**, en una pregunta simple: elegir esa opción lleva a otra pantalla.
+
+**Pegar opciones** acepta líneas `código;texto` (o `código;texto;padre`, para una cascada) copiadas de Excel. **Importar CSV** hace lo mismo desde un archivo.
+
+**Mover, duplicar, deshacer y renombrar.**
+- **↑** y **↓** cambian el orden dentro del contenedor, y **Mover a…** lleva una pregunta, una pantalla o un bloque a otro lugar.
+- **Duplicar** copia con ids nuevos y ajusta las condiciones internas de la copia.
+- **↶ Deshacer** (Ctrl+Z) y **↷ Rehacer** (Ctrl+Shift+Z) guardan cien pasos.
+- Cambiar el código de una pregunta o de una pantalla reescribe todas sus referencias: condiciones, flujos, validaciones, saltos, fórmulas y textos. Si ese código ya está en una versión publicada, el editor avisa que en la exportación la columna va a cambiar de nombre.
+- **Borrar** algo que otra parte cita muestra quién lo cita y pide confirmación.
+- Guardar avisa, sin frenar, si una condición usa una respuesta que todavía no se preguntó.
+
+**Lo que se puede armar.** Además de lo de arriba:
+
+| Qué | Dónde | Cómo se ve en el puesto |
+| --- | --- | --- |
+| Validación que avisa | Validaciones de la pantalla: **Aviso: se confirma y sigue** en lugar de **Bloquea** | **Corregir** o **Confirmar y seguir**, y queda registrado |
+| Opciones o filas de otra pregunta | Opciones: **De otra pregunta**, con qué tomar (las elegidas, las no elegidas o todas). Puede haber varios orígenes | La lista con lo que se respondió antes |
+| Repetir un bloque | El bloque: por cada respuesta de una pregunta anterior, o un número de veces | Una vuelta por cada una, con «(2 de 3)». Las variables se llaman `P6[3]`; en el .sav, `P6_3` |
+| Azar | Bloques que se barajan entre sí, preguntas de una pantalla, k de n pantallas u opciones, y **Ramas A/B** con su peso | El orden sale de la semilla del caso y no cambia si se retoma. La rama se exporta |
+| Grilla múltiple, ranking, suma constante, tabla | El tipo de la pregunta | Ver «Durante la entrevista». Ninguno de los cuatro puede usarse en una cuota |
+| Precargar | La pregunta: una propiedad de guía o una respuesta anterior, del mismo tipo | Viene marcada y se puede cambiar |
+| Buscador y cascada | La pregunta simple: **buscar** (se prende solo con más de 30 opciones) y **cascada de** otra pregunta, con el **padre** de cada opción | Ver «Listas largas» |
+| Formato | Los botones de negrita, cursiva y subrayado de cada texto, con la vista previa al lado | El énfasis |
+| Respuestas fuera del recorrido | Por defecto se descartan al completar. El cuestionario puede pedir conservarlas | Se exportan marcadas |
+
+**Reusar.**
+- **Traer de otro estudio** elige un estudio, una versión publicada y qué copiar (bloques, pantallas o preguntas).
+- **Librería** inserta piezas guardadas. Trae de fábrica escalas NPS, acuerdo, satisfacción, diferencial semántico y contacto. Se busca sin importar tildes y se filtra por tipo y etiqueta.
+- **Guardar en librería**, en cada elemento, agrega lo propio, con etiquetas.
+
+Si al insertar un código ya existe, la copia queda con `_2`, y sus condiciones se ajustan. El editor avisa de las propiedades de guía que la copia usa y no están activas.
+
+**Revisar antes de publicar.**
+- **Simular** corre entre 10 y 5000 entrevistas al azar con el mismo motor del puesto. Antes de simular se pueden fijar respuestas, por ejemplo P1 = 1 para probar una rama. El informe dice cuántas veces se vio cada pantalla y pregunta, cómo terminaron y qué validación trabó entrevistas. **Exportar la misma corrida** baja esas entrevistas con las columnas de la exportación real, con `SIMULADO` en el nombre, para armar la sintaxis antes de salir a campo.
+- **Comparar con…** muestra qué se agregó, quitó, movió o cambió entre esta versión y otra, campo por campo, con el antes y el después. Las condiciones se comparan leídas en castellano.
+- **Comentarios.** Sobre cualquier pregunta, pantalla o bloque del borrador, con **Comentar**. El botón cuenta los abiertos, y el árbol los marca con 💬. Se resuelven, no se borran. En una versión publicada se leen, pero no se agregan.
+- **Documento Word** y **Descargar PDF** arman el cuestionario para el cliente: las preguntas en orden, con sus opciones y las condiciones leídas en castellano. El PDF se abre para imprimir. Un borrador sale con **BORRADOR** en la portada y en el pie.
+
+**Armar desde Word.** Para empezar un cuestionario que llegó en un .docx. La API de Claude lee el documento y arma un borrador, que entra como cualquier otro: se valida, no se publica solo y se revisa como siempre. Tiene que ser un .docx de hasta 10 MB. Mientras tanto, no cierres la pestaña: puede tardar varios minutos. Al terminar, el editor lista lo que no pudo interpretar («si no contestó P3, saltar»: no hay P3), para resolverlo a mano. Si el estudio ya tenía un borrador, pregunta antes de reemplazarlo. Cada importación queda registrada con su tamaño y su costo en tokens. Si el botón dice que no está configurado, el despliegue todavía no lo prendió.
+
+**Dos personas en el mismo borrador.** Si guardás después de que otro guardó, no se pisa nada. Aparece «Alguien guardó este borrador mientras lo editabas», con quién y cuándo, y tres caminos:
+- **Ver la diferencia**;
+- **Descargar mi JSON**, para no perder lo tuyo;
+- **Recargar y perder lo mío**.
+
 ### Reportes
 
 Cada número sale de los hechos registrados, con las fórmulas del documento de fórmulas v1, y siempre con su denominador al lado.
@@ -670,7 +747,12 @@ Con menos de 30 casos en el denominador, la tasa se muestra como «x de y» y no
 
 **Fuera de marco.** Las completas de casos derivados o de listas externas **se entregan**, pero no participan de las tasas del marco ni del análisis ponderado. El reporte las muestra aparte, por origen, y alerta cuando un estrato supera el umbral de composición derivada.
 
-**Exportar.** SPSS (.sav), Excel o CSV. Cada registro trae `origen`, `caso_origen`, el grupo de cálculo, las disposiciones y la variable `ponderable` (0 para fuera de marco). Trae además la columna `notas`, con las notas del caso, su autor y su fecha. Son texto libre de la sala y pueden tener datos personales: la pantalla lo avisa antes de exportar. Revisalas antes de mandarle el archivo a un cliente. Las preguntas múltiples salen como una variable 0/1 por opción y las grillas como una variable por fila. El .sav lleva etiquetas de variable y de valor.
+**Exportar.** SPSS (.sav), Excel o CSV. Cada registro trae `origen`, `caso_origen`, el grupo de cálculo, las disposiciones y la variable `ponderable` (0 para fuera de marco). Trae además la columna `notas`, con las notas del caso, su autor y su fecha. Son texto libre de la sala y pueden tener datos personales: la pantalla lo avisa antes de exportar. Revisalas antes de mandarle el archivo a un cliente. Las preguntas múltiples salen como una variable 0/1 por opción y las grillas como una variable por fila. Además:
+- Una pregunta dentro de un bloque que se repite sale una vez por vuelta: `P6[3]`, para la vuelta 3, que en el .sav se llama `P6_3` (SPSS no admite corchetes ni puntos).
+- Un ranking sale como `R_1`, `R_2`…, con el código de cada posición.
+- Una grilla múltiple sale como una variable 0/1 por celda, y una tabla como una variable por celda, `T.fila.columna` (en el .sav, `T_fila_columna`).
+- Con ramas A/B sale la rama de cada caso.
+- Opcionalmente sale la cantidad de avisos confirmados por caso, con una hoja de detalle. El .sav lleva etiquetas de variable y de valor.
 
 ### Detalle de llamadas
 

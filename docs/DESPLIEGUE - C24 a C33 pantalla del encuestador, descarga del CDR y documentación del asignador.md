@@ -247,7 +247,7 @@ gcloud logging read "resource.type=cloud_run_job AND resource.labels.job_name=de
 
 - `~/descargas-antes-c24.txt` tiene una línea, la imagen anterior.
 - La ejecución termina bien (`Execution [descargas-…] has successfully completed`).
-- Los logs muestran `cola vacía: 0 pedidos armados`, o los pedidos que había en la cola, armados.
+- Los logs muestran `cola vacía: 0 pedidos armados`, o los pedidos que había en la cola, armados. Eso solo prueba que el trabajo arranca y llega a la base: con la cola vacía no se abre ningún ZIP. La prueba de verdad es pedir una descarga y abrir el archivo (C53, DI-147). Con esta imagen, una descarga de grabaciones todavía falla al cerrar el ZIP: el arreglo está en `docs/DESPLIEGUE - C34 a C53 editor de cuestionarios y descarga de grabaciones.md`.
 
 ---
 

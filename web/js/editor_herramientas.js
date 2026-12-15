@@ -207,6 +207,18 @@ function base64De(f) {
   });
 }
 
+/**
+ * C47: dónde se pide el borrador. Hosting corta a los 60 segundos y la API de Claude tarda minutos, así
+ * que en el despliegue se llama directo a la función armar_desde_word (functions/main.py, misma región),
+ * que tiene 30 minutos. En el servidor local, la ruta de siempre.
+ * @param {number} estudio
+ */
+export function urlArmarDesdeWord(estudio) {
+  const proyecto = /** @type {any} */ (window).INVOKE_CONFIG?.firebase?.projectId;
+  if (!proyecto || ['localhost', '127.0.0.1'].includes(location.hostname)) return `/api/estudios/${estudio}/cuestionario/desde-word`;
+  return `https://southamerica-east1-${proyecto}.cloudfunctions.net/armar_desde_word?estudio=${estudio}`;
+}
+
 /** R47.1 y R47.2. @param {Ctx} ctx */
 export async function armarDesdeWord(ctx) {
   const { S } = ctx;
@@ -222,13 +234,13 @@ export async function armarDesdeWord(ctx) {
     const espera = esperando('Armando el borrador desde el Word', 'La API de Claude lee el documento y arma el cuestionario. Puede tardar un par de minutos; no cierres la pestaña.');
     try {
       try {
-        r = await api('POST', `/api/estudios/${S.estudio}/cuestionario/desde-word`, cuerpo);
+        r = await api('POST', urlArmarDesdeWord(S.estudio), cuerpo);
       } catch (e) {
         if (!(e instanceof ErrorApi) || e.estado !== 409 || !e.detalle?.borrador) throw e;
         espera.cerrar();
         if (!confirm(`${e.message}. ¿Lo reemplazás con lo que salga del Word? (El borrador actual se pierde; las versiones publicadas no se tocan.)`)) return;
         espera.abrir();
-        r = await api('POST', `/api/estudios/${S.estudio}/cuestionario/desde-word`, { ...cuerpo, reemplazar: true });
+        r = await api('POST', urlArmarDesdeWord(S.estudio), { ...cuerpo, reemplazar: true });
       }
     } catch (e) {
       espera.cerrar();

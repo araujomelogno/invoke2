@@ -288,6 +288,23 @@ Lo que los documentos dejaron sin precisar y el código resolvió. Las provisori
 | DI-133 | **C33: el documento del asignador.** `docs/Selección de casos y modos de discado — INVOKE 2.md` dice en su primera línea que, si discrepa con el código, manda el código. Lleva el commit y la migración contra los que se escribió, y cada sección cierra con las funciones que la definen. `tests/test_doc_seleccion.py` falla si nombra una función que ya no está en las migraciones (sigue los `DROP`, los `RENAME` y los `CREATE` en orden) o si se rompe la cadena del asignador. | `docs/Selección de casos y modos de discado — INVOKE 2.md`, `tests/test_doc_seleccion.py` | Tomada |
 | DI-134 | **La semilla de demostración agenda con clase.** `scripts/semilla_demo.py` escribía una agenda sin `clase` y fallaba contra la `0026`. Ahora la escribe soft. | `scripts/semilla_demo.py` | Tomada |
 | DI-135 | **El cambio de N se compara en centésimas.** El `pacer` guarda un N nuevo (y su `pacer_ajuste`) solo si cambia al menos 0,05, y eso se comparaba en coma flotante: `1,15 − 1,10` da `0,0499…`. Fallaba en 108 de los 180 valores de la grilla de 0,05 entre 1 y 10, así que el lazo calculaba la subida, no la guardaba y volvía a partir del N viejo. Desde un N de 1,00 el predictivo no pasaba de 1,10, y desde 2,00 no subía nada. Bajar no tenía el problema. Ahora `cambio_significativo` compara en centésimas enteras, que es como lo guarda la base (`numeric(4,2)`), con `UMBRAL_CAMBIO = 0.05`. Además guarda un cambio menor al umbral cuando N llega a un extremo (1 o `n_maximo`): si no, un N fuera de la grilla, como 2,98, no llegaba nunca al tope. Se encontró al escribir el documento de C33. | `invoke/dominio/pacer.py`, `services/pacer/main.py`, `tests/test_pacer.py`, `tests/test_discado.py`, `docs/DESPLIEGUE - pacer predictivo trabado al subir N.md` | Tomada |
+| DI-136 | **Una sola guía para C34 a C53.** El pedido nombra una guía para C53 sola (`DESPLIEGUE - C53 la descarga de grabaciones falla al cerrar el ZIP.md`). Como todo el pedido va en un PR y se despliega junto, la guía es una, con el nombre del pedido, igual que DI-123. C53 tiene su propia parte, la E, que se puede desplegar sola y en horario de sala. | `docs/DESPLIEGUE - C34 a C53 editor de cuestionarios y descarga de grabaciones.md` | Tomada |
+| DI-137 | **P-C38: la vuelta se llama `P6[3]` y se exporta `P6_3`.** Equipos eligió la convención recomendada. Adentro del motor, de las condiciones y de las referencias `{P6[3]}`, la variable lleva el código de la vuelta entre corchetes. En Excel y CSV la columna conserva ese nombre, como ya pasaba con las filas de grilla (`G.a`). En el .sav, porque SPSS no admite corchetes ni puntos, los corchetes y los puntos pasan a `_`: `P6_3`. Las celdas de una tabla (C49) son `T.fila.columna`, y en SPSS `T_fila_columna`. La función SQL `invoke.pregunta_de_variable` saca la pregunta de cualquiera de las dos formas. | `invoke/dominio/cuestionario.py`, `web/js/motor.js`, `invoke/servicios/exportacion.py`, `0028` | Tomada |
+| DI-138 | **El armador no abre «X == null» como condición incompleta.** La comparación con `null` («P3 no se contestó») no la representa el armador. Antes, `desdeArbol` la tomaba como una condición sin valor y **Aplicar** fallaba con «falta el valor»: R34.5 lo encontró en un cuestionario de la batería. Ahora los dos gemelos la dejan como expresión avanzada, que se conserva tal cual y se lee como JSON compacto. | `web/js/condiciones.js`, `invoke/dominio/lectura.py`, `tests/compartidos/lectura.json` | Tomada |
+| DI-139 | **Una sola lectura en castellano, en dos gemelos (R39.2).** `invoke/dominio/lectura.py` es la lectura de `condiciones.js`, línea por línea. La batería `tests/compartidos/lectura.json` la generan las dos implementaciones y tiene que dar igual en las dos. La usan el documento (C39) y la comparación de condiciones (C45). Al portarla apareció un error en la lectura de «cantidad de elegidas», que se corrigió en las dos. | `invoke/dominio/lectura.py`, `web/js/condiciones.js`, `tests/compartidos/generar_lectura.py` | Tomada |
+| DI-140 | **El simulador es gemelo y reproducible (C40).** <ul><li>Corre en el navegador para el informe (R40.2) y en el servidor para la exportación (R40.3), con la misma semilla y el mismo resultado: `tests/compartidos/simulacion.json` lo prueba.</li><li>Las respuestas de cada entrevista salen de su propia semilla, `fnv1a(«semilla:k:respuestas»)`, así que la entrevista k no depende de las anteriores.</li><li>Si una pantalla no pasa sus validaciones, sus respuestas se vuelven a sortear, hasta 3 veces. Si sigue sin pasar, la entrevista se corta ahí y el informe cuenta esa validación como un bloqueo.</li><li>La exportación simulada no escribe nada en la base. Solo las que terminan completas van al grupo de cálculo «C».</li></ul> | `invoke/dominio/simulador.py`, `web/js/simulador.js`, `invoke/servicios/simulacion.py` | Tomada |
+| DI-141 | **P-C41: una librería para toda la empresa.** `invoke.libreria_elemento` no tiene cliente. Las nueve piezas de fábrica de R41.5 tienen autor `sistema`. Buscar no distingue tildes ni mayúsculas. Un elemento no se borra: se desactiva. Al insertar o traer de otro estudio (R41.1), un id que ya existe se renombra con `_2`, `_3`…, y las referencias internas de lo copiado se reescriben. Las propiedades de guía que no están activas se avisan (R41.3). | `invoke/servicios/libreria.py`, `web/js/editor_modelo.js` (`traer`), `web/js/editor_herramientas.js` | Tomada |
+| DI-142 | **Los comentarios del borrador no son hechos (C45).** Se resuelven, así que son una tabla, `invoke.comentario_cuestionario`, no eventos. Se comenta solo un borrador: en una versión publicada se leen y no se escriben (409). El editor marca con 💬 lo que tiene comentarios abiertos y los cuenta en el botón. | `invoke/servicios/libreria.py`, `0028` | Tomada |
+| DI-143 | **C46: control optimista con la revisión.** Cada guardado suma uno a `cuestionario.revision`. El editor manda la que tenía, y si no coincide la base responde 409 con quién y cuándo guardó. Ahí el editor ofrece ver la diferencia (C45), descargar lo propio o recargar. Un guardado sin revisión, de un script o de una importación, no se controla. El aviso de presencia (R46.3) queda pendiente. | `invoke/servicios/cuestionarios.py`, `web/js/editor.js` | Tomada |
+| DI-144 | **C47: armar desde Word.** <ul><li>Apagado mientras `INVOKE_CLAUDE_MODELO` esté vacío: responde 503 y no llama a nada. El modelo y el esfuerzo (`INVOKE_CLAUDE_ESFUERZO`, `high` por defecto) se configuran en el `.env` de Functions, no en el repositorio. La clave, `ANTHROPIC_API_KEY`, sale de Secret Manager (regla 11).</li><li>El texto del Word (párrafos, títulos, listas y tablas) va a la API con salida estructurada. El esquema de salida es el del cuestionario, adaptado a lo que la API acepta: sin `if`, `not` ni patrones, con `anyOf` en lugar de `oneOf`. Si la API rechaza el esquema, se pide el cuestionario como texto JSON.</li><li>Lo que vuelve pasa por `validar_definicion`. Si no valida, se le devuelven los errores una vez (dos intentos en total).</li><li>Si el modelo se niega a responder, el pedido lo pasa a otro modelo del lado del servidor (`fallbacks: "default"`).</li><li>Entra siempre como borrador (R47.2). Si el estudio ya tiene un borrador, pide confirmar antes de reemplazarlo (409).</li><li>El hecho `cuestionario_importado` queda siempre, aunque no salga nada válido, porque los tokens se gastaron.</li></ul> | `invoke/servicios/desde_word.py`, `invoke/config.py` | Tomada |
+| DI-145 | **C47 no tiene la base tomada mientras espera, ni pasa por Hosting.** La API de Claude tarda minutos con un cuestionario real. Hosting corta toda petición a Functions a los 60 segundos, y la función `api` tiene 60 segundos de plazo. Por eso:<ul><li>La ruta se atiende en una segunda función, `armar_desde_word`, con 30 minutos de plazo y CORS solo para `*.web.app` y `*.firebaseapp.com`. El editor la llama directo; en el servidor local, por la ruta de siempre.</li><li>La importación va en tres pasos: controlar en una transacción corta, llamar a la API sin conexión a la base, y guardar en otra transacción corta.</li><li>Si mientras tanto alguien abrió un borrador, no se pisa: el hecho queda, sin cuestionario.</li></ul> | `functions/main.py`, `invoke/servicios/desde_word.py` (`importar_en_tres_pasos`), `web/js/editor_herramientas.js` (`urlArmarDesdeWord`) | Tomada |
+| DI-146 | **El secreto `ANTHROPIC_API_KEY` existe siempre.** Functions declara sus secretos, y uno declarado que no existe frena el despliegue: Firebase pregunta su valor en medio. Por eso se crea con el relleno `sin-configurar`, que nadie usa mientras C47 esté apagado. `scripts/desplegar_web.sh` controla, antes de tocar nada, que exista cada secreto de la lista `SECRETOS` de `functions/main.py`. | `functions/main.py`, `scripts/desplegar_web.sh`, `docs/despliegue.md` (paso 3) | Tomada |
+| DI-147 | **C53: el ZIP se cierra con `ignore_flush=True`, y el doble de los tests rechaza `flush()`.**<ul><li>El escritor falso de los tests se porta como el `BlobWriter` de Cloud Storage: rechaza `flush()` si no se abrió con `ignore_flush`. Con el código anterior, el test falla (R53.2).</li><li>Si el armado falla a mitad, se borra también la parte que se estaba escribiendo. Un `NotFound` al borrar no es un error.</li><li>Quien pidió la descarga ve una línea en castellano con qué hacer. La excepción queda en los registros del trabajo (R53.4).</li><li>R53.5 (un emulador de Cloud Storage) queda pendiente: el doble estricto cubre el defecto.</li><li>Las guías que comprobaban el trabajo con «cola vacía» ahora dicen que la prueba de verdad es pedir una descarga y abrir el archivo.</li></ul> | `services/descargas/main.py`, `services/descargas/armado.py`, `tests/test_c34_c53.py` | Tomada |
+| DI-148 | **C52: descartar agrega, no borra.** Al aceptar una completa, cada respuesta vigente de una pantalla que quedó fuera del recorrido se reemplaza por una fila nula en `invoke.respuesta` (append-only). Además deja el hecho `respuesta_descartada`, con el valor anterior. Con `fuera_de_recorrido: "conservar"` (R52.3) no se descarta, y la exportación marca esas respuestas. Por P-C52, las completas ya tomadas no se corrigen. | `invoke/servicios/estacion.py`, `invoke/servicios/exportacion.py` | Tomada |
+| DI-149 | **Una cuota no cuenta preguntas compuestas.** El disparador `cuota_tipos_permitidos` rechaza una cuota que use un ranking, una suma, una tabla o una grilla múltiple, igual que la base ya rechazaba operadores fuera del subconjunto de C14. Mira la última versión del cuestionario. Las variables de una vuelta (`P6[3]`) sí entran (R38.5). | `0028` | Tomada |
+| DI-150 | **Renombrar avisa solo si la variable ya salió a campo.** R35.4 reescribe todas las referencias del documento. El aviso de que la exportación va a cambiar de columna aparece solo si el id está en una versión **publicada** del estudio: renombrar algo que solo existe en el borrador no rompe nada. | `web/js/editor.js`, `web/js/editor_modelo.js` | Tomada |
+| DI-151 | **P-C37 y P-C42, por defecto.** <ul><li>Una opción «otro» heredada se muestra con lo que se especificó: «Otra: Marca Z».</li><li>De la aleatorización se exporta solo la rama A/B: el orden mostrado (R42.6) queda pendiente.</li><li>El orden de un elemento barajado sale de la semilla del caso. Volver atrás o recargar no lo cambia.</li></ul> | `invoke/dominio/cuestionario.py`, `web/js/motor.js` | Tomada |
+| DI-152 | **Revisar los cuestionarios antes de desplegar.** Los motores amplían el esquema y la validación. `scripts/revisar_cuestionarios.py` pasa la última publicada y el borrador de cada estudio por la validación nueva, sin escribir nada. La guía lo corre antes de migrar: un cuestionario que la versión nueva rechazara no se podría volver a guardar. | `scripts/revisar_cuestionarios.py` | Tomada |
 
 ### Hallazgos de la validación contra Asterisk real
 
@@ -762,6 +779,75 @@ Esta tabla da el estado de los criterios de aceptación de `specs/INVOKE 2 — C
 Las preguntas abiertas quedan en su valor por defecto (DI-123). **P-C29b**, deshacer una línea mal calificada, queda para otro pedido, como dice el pedido.
 
 Las decisiones DI-123 a DI-134 están en la tabla de decisiones de implementación.
+
+## C34 a C53: lo que le falta al editor de cuestionarios
+
+Esta tabla da el estado de los criterios de aceptación de `specs/INVOKE 2 — C34 a C53 lo que le falta al editor de cuestionarios.md`. Las decisiones de Equipos: todo en un PR, la convención `P6[3]` / `P6_3` (P-C38) y C47 sí, C50 no. Las demás preguntas abiertas toman el valor por defecto del pedido.
+
+**Dónde están las pruebas:**
+
+- Del servidor: en `tests/test_c34_c53.py` y `tests/test_compartidos.py`.
+- Del navegador: en `tests/js/editor_modelo.test.mjs`, `tests/js/preguntas.test.mjs`, `tests/js/condiciones.test.mjs` y `tests/js/compartidos.test.mjs`.
+- De los motores: la batería compartida `tests/compartidos/motor_c34_c53.json`, con 22 casos que corren igual en Python y en JavaScript.
+
+El editor, además, se recorrió con Playwright contra el servidor local, y eso no queda como test. El recorrido incluyó:
+
+- **Aplicar** sin cambios en 31 elementos;
+- simular y exportar;
+- comentar y resolver;
+- librería y traer;
+- comparar;
+- Word y PDF;
+- C47 apagado.
+
+| Criterio | Estado | Dónde | Verificación |
+| --- | --- | --- | --- |
+| R34.1 Aplicar no borra | Cumplido | `editor_modelo.js` (`poner`) | `editor_modelo.test.mjs` (R34.1) |
+| R34.2 a R34.4 Filas como filas, condición y salto por opción | Cumplido | `editor.js` | Recorrido con Playwright |
+| R34.5 Ida y vuelta | Cumplido | DI-138 | `editor_modelo.test.mjs` con todos los cuestionarios de `tests/compartidos/`, y recorrido con Playwright (31 elementos, sin «No se aplicó») |
+| R35.1 a R35.3 Mover, duplicar, deshacer | Cumplido | `editor_modelo.js` | `editor_modelo.test.mjs` (R35.1, R35.2, R35.3, más de 50 pasos) |
+| R35.4 Renombrar | Cumplido | DI-150 | `editor_modelo.test.mjs` (R35.4) |
+| R35.5 y R35.6 Borrar con referencias, referencias hacia adelante | Cumplido | `editor_modelo.js` | `editor_modelo.test.mjs` (R35.5, R35.6) |
+| R36.1 a R36.3 Validación blanda | Cumplido | `cuestionario.py`, `motor.js`, `estacion.js`, `editor.js` | Batería («aviso que no bloquea», «validación que bloquea»), `test_r36_confirmar_un_aviso_deja_el_hecho_y_sale_en_la_exportacion` |
+| R36.4 Avisos en la exportación | Cumplido | `exportacion.py` | `test_r36_confirmar_un_aviso_deja_el_hecho_y_sale_en_la_exportacion` |
+| R37.1 a R37.6 Opciones y filas de otra pregunta | Cumplido | DI-151 | Batería («otro heredado con lo especificado», «origen vacío»), `editor_modelo.test.mjs` (R37.3), `test_validar_definicion_c34_c53`, `test_r38_r43_r49_las_columnas_de_la_exportacion` |
+| R37.7 Varios orígenes | Cumplido | `cuestionario.py` (`avisos_definicion`) | `test_r37_7_dos_origenes_con_textos_distintos_avisa` |
+| R38.1 a R38.4 El bloque que se repite | Cumplido | DI-137 | Batería («vueltas por las marcas elegidas», «atrás entre vueltas», «cero vueltas»…), `test_r38_vueltas_iguales_a_las_del_origen_y_atras_no_pierde`, `preguntas.test.mjs` (R38.6) |
+| R38.5 Cuotas con corchetes | Cumplido | DI-149 | `test_r43_r49_una_cuota_no_usa_ranking_suma_tabla_ni_grilla_multiple` |
+| R38.6 En el editor | Cumplido | `editor.js` | Recorrido con Playwright |
+| R39.1 a R39.4 Documento Word y PDF | Cumplido | DI-139 | `test_r39_el_documento_lleva_las_preguntas_en_orden_y_las_condiciones_leidas`, batería `lectura.json` |
+| R39.5 Plantilla de Equipos | Pendiente (P1) | — | Espera la plantilla institucional (P-C39) |
+| R39.6 Anexo de cambios | Pendiente (P1) | — | — |
+| R40.1, R40.2 y R40.4 Simular, informe y respuestas fijadas | Cumplido | DI-140 | Batería `simulacion.json` (los dos gemelos), `test_r42_4_ramas_50_50_en_mil_casos_simulados` |
+| R40.3 Exportación simulada | Cumplido | DI-140 | `test_r40_3_la_simulacion_exporta_sin_escribir_y_es_reproducible` |
+| R40.5 Duración y diagnóstico | Pendiente (P1) | — | — |
+| R41.1 a R41.5 Traer y librería | Cumplido | DI-141 | `test_r41_la_libreria_lista_busca_sin_tildes_y_desactiva`, `editor_modelo.test.mjs` (R41.1) |
+| R42.1 a R42.4 Aleatorización y ramas | Cumplido | DI-151 | Batería («bloques barajados, k de n y vueltas barajadas», «rama B»), `test_r42_4_ramas_50_50_en_mil_casos` |
+| R42.5 Rotar | Pendiente (P1) | — | — |
+| R42.6 Orden mostrado en la exportación | Pendiente (P1) | DI-151 | Por P-C42 alcanza con la rama |
+| R43.1 a R43.3 Grilla múltiple, ranking, suma | Cumplido | DI-149 | Batería («ranking con una opción repetida», «suma que no da el total»…), `preguntas.test.mjs` (R43.1 a R43.3) |
+| R44.1 y R44.2 Precargar y validar | Cumplido | `cuestionario.py` | Batería («precarga desde la guía»), `preguntas.test.mjs` (R44.1), `test_validar_definicion_c34_c53` |
+| R44.3 Si se corrigió la precarga | Pendiente (P1) | — | — |
+| R45.1 Comparar | Cumplido | `editor_modelo.js` (`comparar`) | `editor_modelo.test.mjs` (R45.1), recorrido con Playwright |
+| R45.2 Comentarios | Cumplido | DI-142 | `test_r45_2_comentarios_en_el_borrador_y_solo_lectura_en_la_publicada` |
+| R46.1 y R46.2 Control optimista y el 409 | Cumplido | DI-143 | `test_r46_dos_editores_no_se_pisan` |
+| R46.3 Aviso de presencia | Pendiente (P1) | DI-143 | — |
+| R47.1 a R47.3 Armar desde Word | Cumplido, apagado hasta configurar el modelo | DI-144, DI-145, DI-146 | `test_r47_el_word_entra_como_borrador_y_deja_el_hecho`, `test_r47_sin_resultado_valido_no_guarda_pero_deja_el_costo`, `test_r47_apagado_sin_modelo_y_valida_el_archivo`, `test_r47_1_el_esquema_de_salida_acepta_los_cuestionarios_validos`, `test_r47_la_api_no_tiene_la_base_tomada_y_no_pisa_un_borrador_nuevo`. Con un cliente falso: la llamada real a la API se prueba al desplegar (guía, G9) |
+| R48.1 a R48.3 Buscador, cascada, pegar opciones | Cumplido | `preguntas.js`, `editor.js` | `preguntas.test.mjs` (R48.1, R48.2), `editor_modelo.test.mjs` (R48.3), batería («cascada…») |
+| R48.4 Listas de uso frecuente | Pendiente (P1) | — | Espera P-C48: qué listas y de qué fuente |
+| R49.1 a R49.5 Tablas | Cumplido | DI-137 | Batería («tabla con filas de una expresión…», «tabla con una celda fuera de rango»), `preguntas.test.mjs` (R49.4) |
+| R49.6 Total por columna | Pendiente (P1) | — | — |
+| C50 MaxDiff | Fuera, por decisión de Equipos (P-C50) | — | — |
+| R51.1 y R51.2 Texto con formato | Cumplido | `formato.py`, `formato.js` | `test_r51_formato` (batería `formato.json`), `test_r51_lo_que_trae_una_respuesta_no_se_vuelve_marca`, `preguntas.test.mjs` (R51.1) |
+| R52.1 y R52.2 Confirmar y descartar | Cumplido | DI-148 | Batería («el origen cambió a mitad: la vuelta vieja queda fuera»), `test_r52_la_completa_descarta_lo_que_quedo_fuera_del_recorrido` |
+| R52.3 Conservar | Cumplido | DI-148 | `test_r52_3_conservar_no_descarta_y_lo_marca_en_la_exportacion` |
+| R53.1 El arreglo | Cumplido | DI-147 | `test_r53_1_el_trabajo_cierra_el_zip_contra_el_escritor_de_cloud_storage` |
+| R53.2 El doble no miente | Cumplido | DI-147 | `test_r53_2_el_escritor_falso_rechaza_flush_como_el_de_cloud_storage`, y R53.1 falla con el código anterior |
+| R53.3 Los pedidos que ya fallaron | Cumplido | DI-147 | `test_r53_3_un_fallo_a_mitad_no_deja_partes_a_medias_y_se_reintenta`, y la guía, E3 |
+| R53.4 El error en castellano | Cumplido | DI-147 | `test_r53_4_sin_grabaciones_en_el_bucket_el_mensaje_lo_dice` |
+| R53.5 Emulador de Cloud Storage | Pendiente (P1) | DI-147 | — |
+
+Las decisiones DI-136 a DI-152 están en la tabla de decisiones de implementación. La guía de despliegue es `docs/DESPLIEGUE - C34 a C53 editor de cuestionarios y descarga de grabaciones.md`.
 
 ## Trazabilidad por fase
 
