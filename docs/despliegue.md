@@ -945,6 +945,37 @@ En este orden, **fuera del horario de campo**:
 
    Reiniciar corta las llamadas en curso y las patas de los puestos (los navegadores reconectan solos).
 
+### Qué guías están aplicadas
+
+Cada guía de `docs/` deja marcas que se pueden consultar. `scripts/verificar_despliegues.py` las mira todas y dice cuáles están aplicadas en el entorno y qué falta. No cambia nada: solo lee. Se corre en tu máquina, desde la raíz del repositorio con `main` al día, con la sesión de `gcloud` iniciada:
+
+```bash
+source ~/invoke-despliegue.env
+git checkout main && git pull
+python3 scripts/verificar_despliegues.py
+```
+
+Qué mira, por cada guía:
+
+| Dónde | Cómo sabe que está aplicada |
+| --- | --- |
+| Base | Las migraciones de la guía están en `invoke_meta.migracion`. La consulta corre en la VM `pbx` por IAP (la base solo se alcanza desde la VPC). La clave de `postgres` sale de Secret Manager y viaja por la entrada estándar: no queda en ningún comando ni archivo |
+| Cloud Run | La etiqueta de la imagen de cada servicio y del trabajo `descargas` es el commit con que se construyó, y ese commit contiene el cambio de la guía |
+| Functions | Una ruta propia de la guía responde 401 sin sesión (existe), no 404 |
+| Hosting | Un archivo de `web/js` publicado tiene una marca de esa versión |
+| Una sola vez | El bucket, el trabajo, el secreto o la variable de `functions/.env.$PROYECTO` que la guía crea |
+
+Las guías que cambian sobre todo la VM del PBX (`aplicar-correcciones-*`) dicen «a mano» y a qué **Comprobá** ir.
+
+**Comprobá:** termina con «Todas las guías que se pueden comprobar desde acá están aplicadas» y sale con 0. Cada guía tiene una línea:
+
+- **✔ aplicada.**
+- **✘ FALTA**, con el detalle debajo. Seguí esa guía. Si hay más de una, en el orden de la lista, que es el de aplicación.
+- **? no se pudo comprobar**: `gcloud` sin sesión o sin permiso, o una etiqueta que todavía no está en tu clon (corré `git fetch`). Arreglá eso y repetí. Sale con 2.
+- **· a mano.**
+
+Sin acceso a la VM, `--sin-base` saltea las migraciones y comprueba lo demás. Una guía nueva se suma a `GUIAS` en el script: `tests/test_verificar_despliegues.py` falla si falta, o si una marca deja de existir en el código.
+
 ### Una sola vez: PBX desplegado antes del proxy de Cloud SQL
 
 Los despliegues hechos con la versión de noviembre de 2026 conectan Asterisk directo a la base, con la instancia en `ALLOW_UNENCRYPTED_AND_ENCRYPTED` y `cargar_entorno.sh` parchado a mano en la VM. El paso a la versión con el proxy, con preparación sin cortar llamadas, comprobaciones y vuelta atrás, está en `docs/aplicar-correcciones-primer-despliegue.md`.
