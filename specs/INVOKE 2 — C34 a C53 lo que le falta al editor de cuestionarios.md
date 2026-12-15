@@ -1,8 +1,8 @@
-# INVOKE 2 — C34 a C52: lo que le falta al editor de cuestionarios
+# INVOKE 2 — C34 a C53: lo que le falta al editor de cuestionarios
 
 Dec 15, 2026 · @Equipos
 
-Encargo para Claude Code. Diecinueve mejoras del editor y del motor de cuestionarios, numeradas a continuación de C33, que salen de comparar INVOKE 2 con Alchemer. Verificado en `788a51f`: la última migración es la `0026` y el esquema del cuestionario está en `formato: 1`. **Queda afuera el multi-idioma**, por decisión de Equipos. Lo propio de encuestas web autoadministradas también queda afuera, porque supone un canal que INVOKE 2 no tiene. La tabla «Cobertura de Alchemer», al final, ubica cada tipo de pregunta, regla de lógica y acción de Alchemer: ya está, va en un punto de este encargo o queda afuera.
+Encargo para Claude Code. Diecinueve mejoras del editor y del motor de cuestionarios, numeradas a continuación de C33, que salen de comparar INVOKE 2 con Alchemer, y un defecto de las descargas de grabaciones que se suma como C53. Verificado en `788a51f`: la última migración es la `0026` y el esquema del cuestionario está en `formato: 1`. **Queda afuera el multi-idioma**, por decisión de Equipos. Lo propio de encuestas web autoadministradas también queda afuera, porque supone un canal que INVOKE 2 no tiene. La tabla «Cobertura de Alchemer», al final, ubica cada tipo de pregunta, regla de lógica y acción de Alchemer: ya está, va en un punto de este encargo o queda afuera.
 
 ## El pedido
 
@@ -675,6 +675,132 @@ Cambia datos de estudios en curso desde el despliegue en adelante. Las completas
 
 Cero.
 
+## C53 — La descarga de grabaciones falla siempre al cerrar el ZIP
+
+Defecto de C20 encontrado en el entorno desplegado. **Ninguna descarga de grabaciones pudo funcionar nunca**: todas fallan en el último paso del armado. No es del editor de cuestionarios, pero va en este encargo para que Claude Code lo tome junto con el resto.
+
+### Qué pasa
+
+El trabajo `descargas` toma el pedido de la cola, baja las grabaciones del bucket, las va metiendo en el ZIP, y al cerrarlo revienta:
+
+```
+io.UnsupportedOperation: Cannot flush without finalizing upload.
+Use close() instead, or set ignore_flush=True when constructing this class.
+```
+
+El pedido queda en **falló** y el supervisor no recibe nada. No depende del tamaño, de cuántas grabaciones tenga, del formato ni de los filtros: **falla siempre**, en el último paso.
+
+### La causa
+
+En `services/descargas/main.py`, el destino abre el objeto del bucket así:
+
+```python
+with blob.open("wb", content_type="application/zip", chunk_size=32 * 1024 * 1024) as fp:
+```
+
+Eso devuelve un `BlobWriter` de `google-cloud-storage`, que sube por partes y **no admite `flush()`**. Y es razonable que no lo admita: a mitad de una subida por partes no hay nada que vaciar a disco, porque el objeto no existe hasta que la subida se finaliza.
+
+`services/descargas/armado.py` le monta encima un `zipfile.ZipFile`:
+
+```python
+return _Parte(n, objeto, zipfile.ZipFile(fp, "w", compression=zipfile.ZIP_STORED, allowZip64=True), cm)
+```
+
+Y al cerrar la parte, `zipfile` escribe el registro final del archivo y llama a `fp.flush()`. Ahí muere. El ZIP quedó escrito salvo su último bloque, y nunca llega a subirse.
+
+El rastro completo, del entorno desplegado:
+
+```
+  File "/app/services/descargas/main.py", line 82, in procesar
+    partes, n = armado.armar(...)
+  File "/app/services/descargas/armado.py", line 154, in armar
+    cerrar(actual)
+  File "/app/services/descargas/armado.py", line 121, in cerrar
+    p.zf.close()
+  File "/usr/local/lib/python3.12/zipfile/__init__.py", line 2118, in _write_end_record
+    self.fp.flush()
+```
+
+### Por qué no lo agarraron los tests
+
+Los tests del armado usan un destino falso en memoria, construido sobre `BytesIO`, que **sí** acepta `flush()`. El doble es más permisivo que la cosa real, así que la prueba pasa y producción falla el 100 % de las veces.
+
+Es el modo clásico en que un doble de prueba tapa un defecto en lugar de encontrarlo: no alcanza con que el falso tenga los mismos métodos, tiene que tener también las mismas restricciones. Por eso el arreglo de R53.1 no es suficiente por sí solo, y R53.2 importa tanto como él.
+
+### Cómo apareció
+
+El defecto estaba desde el despliegue de C20, pero se vio recién ahora porque el paso **D3** de la guía de C17 a C20 — crear el trabajo de Cloud Run — había quedado sin hacer. Mientras el trabajo no existía, los pedidos se quedaban en cola y nunca llegaban a fallar: la API los encolaba, no podía lanzar el trabajo, y devolvía sin avisar.
+
+Así que hubo dos problemas encadenados, y el primero escondió al segundo.
+
+### Requisitos
+
+El arreglo de fondo es un argumento. El segundo requisito importa igual o más: sin él, el mismo defecto vuelve la próxima vez que alguien toque el armado, y los tests van a seguir dando verde.
+
+**P0**
+
+**R53.1 — El arreglo.** Abrir el blob con `ignore_flush=True`, que es lo que indica el propio mensaje de error y lo que `google-cloud-storage` documenta para este caso: el `flush()` de `zipfile` pasa a ser una operación vacía y la subida se finaliza al cerrar, que es lo correcto.
+
+- [ ] Un pedido de una sola grabación queda **lista**, y el ZIP se abre sin errores.
+- [ ] Un pedido que se parte en varios ZIP, por encima del límite por parte, deja **todas** las partes bien cerradas, no solo la primera.
+- [ ] El `indice.csv` está adentro de cada parte y se lee.
+- [ ] Un pedido con grabaciones que ya no están en el bucket sigue funcionando: las faltantes quedan anotadas en el índice, como ya estaba previsto.
+
+**R53.2 — Que el doble de los tests no mienta.** El destino falso tiene que rechazar `flush()` igual que lo rechaza `BlobWriter`, o la prueba del armado tiene que correr contra un emulador de Cloud Storage.
+
+- [ ] Con el doble corregido, el test del armado **falla** sobre el código de hoy y **pasa** con el arreglo de R53.1. Esa es la prueba de que el test sirve para algo: un test que pasa en los dos casos no está probando nada.
+
+**R53.3 — Los pedidos que ya fallaron.** No hay que migrar ni reparar nada en la base: quedan en **falló** y el botón **Reintentar** los rearma con el mismo filtro una vez desplegado el arreglo.
+
+- [ ] Si el armado dejó partes a medio subir en `gs://<proyecto>-descargas`, se borran. El código ya contempla borrar al fallar, pero este error cae en un punto poco habitual: hay que verificar que ese borrado efectivamente ocurrió y, si no, limpiarlas.
+
+**P1**
+
+**R53.4 — Que el error se entienda.** Hoy el supervisor ve el texto crudo de la excepción de Python. Un pedido que falla debería mostrar una línea en castellano — «no se pudo armar el archivo» y qué hacer — y dejar el detalle técnico para los logs, que es donde sirve.
+
+**R53.5 — Una prueba de punta a punta.** Un test que arme un ZIP contra un emulador de Cloud Storage y lo vuelva a abrir para verificar que es un archivo válido. Es lo único que hubiera agarrado esto antes de desplegarlo.
+
+### Qué toca
+
+|  |  |
+| --- | --- |
+| **Cloud Run** | El trabajo `descargas`: una imagen nueva y actualizar el trabajo |
+| **Base** | Nada. Ninguna migración |
+| **Functions** | Nada |
+| **Hosting** | Nada, salvo que se haga R53.4 |
+
+### Despliegue
+
+Construir la imagen de `descargas` y actualizar el trabajo de Cloud Run con la etiqueta nueva. **No corta llamadas** y no toca la telefonía: el trabajo solo corre cuando hay algo en la cola. Se puede desplegar en horario de sala.
+
+Va con su guía `docs/DESPLIEGUE - C53 la descarga de grabaciones falla al cerrar el ZIP.md` (regla 14), que es corta: construir, actualizar el trabajo, pedir una descarga de prueba y comprobar que queda lista.
+
+### Cómo verificarlo
+
+No alcanza con que el trabajo corra y diga «cola vacía». Hay que pedir una descarga de verdad:
+
+1. En la sala, elegir un estudio con grabaciones ya subidas al bucket.
+2. Pedir una descarga de **una sola** grabación, con un rango de fechas angosto.
+3. **Comprobá:** en **Mis descargas** el pedido pasa a **lista** en menos de un minuto.
+4. Bajar el ZIP, abrirlo, y confirmar que adentro están el audio y el `indice.csv`.
+5. Repetir con un pedido grande, de los que se parten en varias partes, y abrir **la última** parte: es la que tenía más chance de quedar mal cerrada.
+
+### La lección para la guía de C20
+
+La comprobación del paso D3 en la guía de C17 a C20 dice:
+
+> Los logs muestran `cola vacía: 0 pedidos armados`: el trabajo llega a la base y no había nada para armar.
+
+Eso verifica que el trabajo arranca, alcanza la base y termina bien. Es exactamente lo que **no** detecta este defecto, porque con la cola vacía nunca se abre un ZIP.
+
+La corrección de la guía vale para todas: **cuando un paso construye algo que produce un archivo, la comprobación tiene que producir un archivo.** Un camino feliz que no ejercita el trabajo real da una sensación de seguridad que no corresponde.
+
+Hay un segundo apunte, más chico. En este despliegue el paso D3 quedó sin hacer y nadie se enteró hasta que un supervisor pidió una descarga: la API encolaba, no podía lanzar el trabajo y devolvía sin avisar. La guía ya tiene ese caso en su tabla de fallas (F20), pero conviene que el último paso de la Parte D sea pedir una descarga de prueba, que habría detectado las dos cosas de una.
+
+### Costo
+
+**Cero.** No agrega infraestructura ni cambia el costo de nada.
+
 ## Métricas, preguntas abiertas y orden
 
 ### Cómo se sabe que funcionó
@@ -717,7 +843,7 @@ Cero.
 
 ### Orden sugerido
 
-1. **C34**, solo y primero: es un defecto, es chico y protege todo lo que sigue.
+1. **C34** y C53, primeros y en paralelo: los dos son defectos chicos. C34 protege todo lo que sigue y C53 hace que vuelvan a funcionar las descargas de grabaciones, que hoy fallan siempre.
 2. **R52.1**: el test que dice si C52 es un defecto real. Si lo es, R52.2 va enseguida, porque cada completa nueva suma datos para limpiar.
 3. **C46 y C35**: el editor deja de perder trabajo y se puede mantener sin JSON. R46.2 puede salir con «recargar» y «descargar mi JSON» y sumar «ver diferencia» cuando esté C45.
 4. **C36 y C44**: agregados chicos al motor, buenos para ejercitar el circuito esquema, dos motores y batería antes de lo grande.
@@ -731,11 +857,13 @@ Cero.
 
 Cada punto que cambia lo desplegado trae su guía en `docs/DESPLIEGUE - <nombre del pedido>.md` (regla 14). Los que tocan los motores (C36 a C38, C42 a C44, C48 a C50 y C52) cambian cómo se ejecutan las entrevistas de estudios en curso aunque su versión publicada no cambie, así que se despliegan fuera del horario de sala y con una condición: **todos los cuestionarios existentes de `tests/compartidos/` dan exactamente el mismo recorrido que antes del cambio**. Las migraciones nuevas (C41, C45, C46 y C52) siguen la regla 4 y suman sus GRANT a `db/accesos_esperados.txt` (regla 5).
 
+C53 es la excepción: cambia solo la imagen del trabajo `descargas` de Cloud Run, no toca los motores ni la base y se puede desplegar en horario de sala.
+
 Al terminar cada punto, `docs/manual.md` suma lo nuevo en la sección del editor de cuestionario, y la suite entera sigue verde: `pytest -q`, `node --test tests/js/*.test.mjs` y `tsc -p .`.
 
 ### Costo total
 
-De C34 a C46 y de C48 a C52, **cero de infraestructura nueva**: todo corre en las Cloud Functions y la base que ya se pagan, y las simulaciones de C40 corren en el navegador. El único costo por uso es C47: del orden de US$2,50 a US$5 al mes con diez importaciones, según el modelo.
+De C34 a C46 y de C48 a C53, **cero de infraestructura nueva**: todo corre en las Cloud Functions y la base que ya se pagan, y las simulaciones de C40 corren en el navegador. El único costo por uso es C47: del orden de US$2,50 a US$5 al mes con diez importaciones, según el modelo.
 
 ## Cobertura de Alchemer
 
