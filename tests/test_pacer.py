@@ -63,3 +63,57 @@ def test_telefonia():
     assert tel.disposicion_por_fin(atendida=True, conectada=False, amd="HUMAN", causa=16, abandonada=True) == tel.ABANDONADA
     assert tel.disposicion_por_fin(atendida=True, conectada=True, amd="HUMAN", causa=16, abandonada=False) is None
     assert tel.disposicion_por_fin(atendida=False, conectada=False, amd=None, causa=None, abandonada=False) == tel.NO_CONTESTA
+
+
+# ─────────────── DI-135: el cambio de N se compara en centésimas, no en coma flotante ───────────────
+
+def _como_la_base(n: float) -> float:
+    """Lo que vuelve de `estudio.n_vigente` (numeric(4,2)) leído como float."""
+    from decimal import Decimal
+    return float(Decimal(repr(n)).quantize(Decimal("0.01")))
+
+
+def test_cada_escalon_de_subida_se_escribe():
+    """Antes, `abs(d.n - n_actual) >= 0.05` daba False en 108 de los 180 valores de la grilla de
+    0,05 entre 1 y 10 (1,15 − 1,10 = 0,0499…): el lazo calculaba la subida y no la guardaba."""
+    assert pc.SUBIDA >= pc.UMBRAL_CAMBIO
+    p = pc.ParametrosEstudio("predictivo", n_inicial=1.0, n_maximo=10.0, abandono_objetivo=0.03, ajuste_automatico=True)
+    for c in range(100, 995):
+        n = _como_la_base(c / 100)
+        nuevo, _ = pc.ajustar_predictivo(n, p, obs())
+        assert nuevo == round(n + pc.SUBIDA, 2)
+        assert pc.cambio_significativo(nuevo, n, p), n
+
+
+def _lazo(p, n, observacion, vueltas=200):
+    """El pacer de punta a punta, sin base: decide, y guarda N solo si el cambio es significativo."""
+    for _ in range(vueltas):
+        d = pc.decidir(p, observacion, n)
+        if pc.cambio_significativo(d.n, n, p):
+            n = _como_la_base(d.n)
+    return n
+
+
+def test_el_predictivo_sube_hasta_n_maximo_desde_cualquier_n():
+    p = pc.ParametrosEstudio("predictivo", n_inicial=1.0, n_maximo=3.0, abandono_objetivo=0.03,
+                             ajuste_automatico=True, min_agentes_predictivo=8)
+    for c in range(100, 300):
+        assert _lazo(p, _como_la_base(c / 100), obs()) == 3.0, c / 100
+
+
+def test_el_predictivo_baja_hasta_n_minimo():
+    p = pc.ParametrosEstudio("predictivo", n_inicial=1.0, n_maximo=3.0, abandono_objetivo=0.03,
+                             ajuste_automatico=True, min_agentes_predictivo=8)
+    alto = obs(abandonadas_ventana=8, conectadas_ventana=92)
+    for c in range(100, 301):
+        assert _lazo(p, _como_la_base(c / 100), alto) == 1.0, c / 100
+
+
+def test_un_cambio_chico_no_se_escribe():
+    """El umbral sigue: el N de power, que sale de la tasa de contacto, no se reescribe por centésimas."""
+    assert not pc.cambio_significativo(2.43, 2.41, POWER)
+    assert not pc.cambio_significativo(2.41, _como_la_base(2.41), POWER)
+    assert pc.cambio_significativo(2.46, 2.41, POWER)
+    assert pc.cambio_significativo(1.5, None, POWER)
+    # En un extremo, aunque sea chico: si no, 2,98 nunca llegaría a 3.
+    assert pc.cambio_significativo(3.0, 2.98, POWER) and pc.cambio_significativo(1.0, 1.02, POWER)

@@ -979,6 +979,10 @@ La migración no cambia nada hasta que alguien toque los parámetros nuevos, y c
 
 C33 no se despliega. Es el documento que explica cómo el sistema elige el próximo caso y qué hace cada modo de discado: `docs/Selección de casos y modos de discado — INVOKE 2.md`. `tests/test_doc_seleccion.py` falla si nombra una función que ya no está en las migraciones.
 
+### Una sola vez: el predictivo trabado al subir N
+
+Hasta DI-135, el `pacer` comparaba el cambio de N en coma flotante y descartaba la mayoría de las subidas de 0,05. Por ejemplo, después de un episodio de abandono alto, el predictivo no pasaba de 1,10. La corrección cambia solo la imagen del `pacer`: no hay migración ni cambian Functions ni Hosting, y se puede hacer en horario de sala. El paso desde un entorno ya desplegado, con la consulta para ver los estudios afectados y cómo comprobar que N vuelve a subir, está en `docs/DESPLIEGUE - pacer predictivo trabado al subir N.md`.
+
 ## Operar
 
 ### Qué mirar todos los días

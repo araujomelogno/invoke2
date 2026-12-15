@@ -6,13 +6,13 @@ Dec 14, 2026 · @Equipos
 
 | | |
 | --- | --- |
-| **Escrito contra** | commit `788a51f` |
-| **Última migración leída** | migración `0026` (`0026_cuota_guia_y_agendas_hard_soft.sql`), más la `0027` en curso (C25 y C26) |
+| **Escrito contra** | commit `788a51f`, releído contra el commit `b59f285` (C24 a C33) y la corrección del pacer (DI-135) |
+| **Última migración leída** | migración `0027` (`0027_puesto_disparo_notas_y_detalle.sql`) |
 | **Cadena del asignador** | `0006` → `0010` → `0012` → `0013` → `0019` → `0021` → `0023` → `0024` → `0026` |
 | **Discador** | `invoke/dominio/pacer.py` (las cuentas) y `services/pacer/main.py` (el ciclo) |
-| **Decisiones** | `docs/decisiones.md`: DI-09, DI-18, DI-24, DI-25, DI-96 a DI-122, P-23 |
+| **Decisiones** | `docs/decisiones.md`: DI-09, DI-18, DI-24, DI-25, DI-96 a DI-135, P-23 |
 
-Lo que está marcado **«desde la migración `0027`»** se está implementando en paralelo (C25 y C26) y todavía no está en `db/migrations/`. Cuando la `0027` exista, hay que releer esas partes contra ella.
+Lo que está marcado **«desde la migración `0027`»** es de C25 y C26. Se escribió mientras la `0027` se implementaba y se releyó contra la migración ya escrita.
 
 ## Propósito
 
@@ -268,13 +268,13 @@ En cada ciclo:
 
 Siempre acotado entre 1 y `n_maximo`. La asimetría es deliberada: un abandono quema un caso para siempre; un encuestador esperando es tiempo que se recupera.
 
-**El ritmo.** El lazo parte del `n` vigente guardado (si no hay ninguno, del `n` de power). Cada ajuste se guarda como `n` vigente, con un hecho `pacer_ajuste`, **como mucho uno por minuto** y solo si cambia al menos 0,05. Entre un ajuste guardado y el siguiente, el discador ya trabaja con el escalón siguiente al guardado: lo que origina va un paso adelante de lo que muestra la consola.
+**El ritmo.** El lazo parte del `n` vigente guardado (si no hay ninguno, del `n` de power). Cada ajuste se guarda como `n` vigente, con un hecho `pacer_ajuste`, **como mucho uno por minuto** y solo si cambia al menos 0,05, o si llega a un extremo (1 o `n_maximo`). El cambio se cuenta en centésimas, como lo guarda la base. Entre un ajuste guardado y el siguiente, el discador ya trabaja con el escalón siguiente al guardado: lo que origina va un paso adelante de lo que muestra la consola.
 
 **Tres cosas del código que conviene saber**, porque cambian lo que se ve en la sala:
 
 - **Con `ajuste_automatico` apagado, el lazo no acumula.** El ajuste no se guarda, así que cada ciclo calcula un solo escalón desde el `n` fijo (fijo × 0,75 si hay abandono, fijo + 0,05 si hay ocio) y nunca baja más.
 - **Cuando cae a power, pisa la memoria del lazo.** El `n` de power (1 / contacto) se guarda como vigente, y al volver a predictivo el lazo arranca de ahí.
-- **Hoy la subida se traba.** El umbral de «cambia al menos 0,05» se compara con números de punto flotante, y para muchos valores (por ejemplo, de 1,10 a 1,15) la diferencia da 0,0499… y el ajuste no se guarda. El discador trabaja con el escalón calculado (1,15) pero el vigente queda en 1,10, y el lazo no sube más de ahí por sí solo. Bajar no tiene este problema. Hasta que se corrija, después de un episodio de abandono alto el supervisor tiene que subir `n` a mano con **Fijar N**.
+- **Hasta DI-135, la subida se trababa.** El umbral de «cambia al menos 0,05» se comparaba con números de punto flotante. Para dos de cada tres valores (por ejemplo, de 1,10 a 1,15) la diferencia daba 0,0499… y el ajuste no se guardaba. El vigente quedaba en 1,10 y el lazo no subía más de ahí. Desde DI-135 la comparación es en centésimas enteras (`cambio_significativo`), y cada escalón se guarda. Bajar nunca tuvo este problema.
 
 ```mermaid
 flowchart TD
@@ -292,7 +292,7 @@ flowchart TD
   M --> AC
   PW --> AC
   AC --> O["a_originar = piso(disponibles × n) − en_curso"]
-  O --> G{"¿Pasó un minuto desde el último ajuste y cambió 0,05 o más?"}
+  O --> G{"¿Pasó un minuto desde el último ajuste y cambió 0,05 o más, o llegó a un extremo?"}
   G -->|sí| GU["Guarda n vigente y pacer_ajuste"]
   G -->|no| FIN["Sigue con el n guardado"]
 ```
@@ -334,8 +334,8 @@ sequenceDiagram
 
 - Manual y preview: `invoke/servicios/estacion.py::llamar` inserta `llamada_originada` con el participante y encola `originar` en `invoke.comando_telefonia`; `services/ari` es el único que habla con Asterisk.
 - Disparo automático y salteo (desde la migración `0027`): columnas `disparo_automatico` y `permite_devolver` de `invoke.estudio`; el teléfono, `invoke.telefono_a_discar(caso)` (`0021`); el caso no discable, `invoke.liberar_no_discable(caso, participante)`.
-- Power y predictivo: `invoke/dominio/pacer.py` — `decidir` (la cuenta, con `math.floor(disponibles × n + 1e-9)` y `max(0, ...)`), `n_power`, `ajustar_predictivo`, `acotar` (entre `N_MINIMO = 1.0` y `n_maximo`, redondeo a 2 decimales), `BAJADA = 0.25`, `SUBIDA = 0.05`, `MUESTRA_MINIMA_CONTACTO = 30`, `CONEXIONES_MINIMAS_LAZO = 20`, umbral de ocio de 15 s.
-- El ciclo: `services/pacer/main.py` — `observar` (disponibles con `invoke.participante_vivo`, en curso, `invoke.tasa_contacto_observada` de 14 días y `invoke.tasa_abandono` de la ventana), `parametros` (con ajuste apagado, `n_vigente` o `n_inicial`), `ciclo_estudio` (guarda `n_vigente` y `pacer_ajuste` si cambió 0,05 o más y pasaron 60 s; el umbral `abs(d.n - n_actual) >= 0.05` es el de la subida trabada). Intervalo: `PACER_INTERVALO_S`, 2 s por defecto.
+- Power y predictivo: `invoke/dominio/pacer.py` — `decidir` (la cuenta, con `math.floor(disponibles × n + 1e-9)` y `max(0, ...)`), `n_power`, `ajustar_predictivo`, `acotar` (entre `N_MINIMO = 1.0` y `n_maximo`, redondeo a 2 decimales), `cambio_significativo` (en centésimas, con `UMBRAL_CAMBIO = 0.05`), `BAJADA = 0.25`, `SUBIDA = 0.05`, `MUESTRA_MINIMA_CONTACTO = 30`, `CONEXIONES_MINIMAS_LAZO = 20`, umbral de ocio de 15 s.
+- El ciclo: `services/pacer/main.py` — `observar` (disponibles con `invoke.participante_vivo`, en curso, `invoke.tasa_contacto_observada` de 14 días y `invoke.tasa_abandono` de la ventana), `parametros` (con ajuste apagado, `n_vigente` o `n_inicial`), `ciclo_estudio` (guarda `n_vigente` y `pacer_ajuste` si `cambio_significativo` y pasaron 60 s). Intervalo: `PACER_INTERVALO_S`, 2 s por defecto.
 - Reserva de casos del discador: `invoke.reservar_casos_pacer(estudio, cantidad)` (`0022`, que reemplaza a las de `0010`, `0013` y `0021`): un `invoke.pedir_al_pool` por llamada, sin abandonadas previas y solo con tipos que el pacer disca, y `invoke.telefono_a_discar(caso, true)`.
 - Entrega de la atendida: `invoke.tomar_participante_para(llamada, sin_latido)` (`0020`): el disponible con audio, sin caso y con latido que espera hace más, con `SKIP LOCKED`.
 - Parámetros y valores por defecto: `invoke.estudio` en `0003` (`n_inicial` 1,5; `n_maximo` 3,0; `abandono_objetivo` 0,03; `ajuste_automatico` encendido; `ventana_abandono_min` 30; `min_agentes_predictivo` 8) y `proporcion_frescos` 0,5 en `0010`.
@@ -398,7 +398,7 @@ Si el contacto de la franja fuera 30 %, `1 / 0,30 = 3,33` y ahí sí actúa el t
 
 **Cuatro escalones.** En la consola se ven a razón de uno por minuto (minutos 0, 1, 2 y 3, cada uno con su `pacer_ajuste`); lo que origina el discador va un escalón adelante, así que a los dos minutos ya trabaja con 1,00. Como la ventana es de 30 minutos, los abandonos de antes siguen adentro un buen rato: en la práctica el lazo llega al piso de 1,00 antes de que el abandono de la ventana baje del 3 %. Con `n` = 1,00 hay una llamada por encuestador libre.
 
-Cuando el abandono de la ventana vuelve a estar por debajo del objetivo y los encuestadores esperan más de 15 segundos, `n` sube de a 0,05: 1,00 → 1,05 → 1,10, y ahí se traba (sección 5, «Hoy la subida se traba»). Sin ese defecto, volver de 1,00 a 2,86 tomaría 38 escalones, al menos 38 minutos.
+Cuando el abandono de la ventana vuelve a estar por debajo del objetivo y los encuestadores esperan más de 15 segundos, `n` sube de a 0,05: 1,00 → 1,05 → 1,10 → … Volver de 1,00 a donde estaba (2,86) toma 38 escalones, hasta 2,90, y al menos 38 minutos, porque se guarda como mucho un ajuste por minuto. El lazo no se detiene ahí: mientras haya ocio y el abandono no pase el objetivo, sigue hasta `n_maximo` (3,0). Antes de DI-135 la subida se trababa en 1,10 (sección 5).
 
 ### Ejemplo 5 — Un caso cuya cuota se llenó mientras estaba agendado
 
@@ -435,7 +435,7 @@ No es una liberación: la agenda (o la reserva, si la tuviera) se conserva. Si l
 ## Cómo se mantiene este documento
 
 - **El encabezado** dice contra qué commit y qué migración se escribió. Quien cambie una de las funciones de abajo actualiza la sección que corresponde y el encabezado, en el mismo PR.
-- **`tests/test_doc_seleccion.py`** extrae cada función y tabla `invoke.…` que nombra el documento y falla si no está definida en `db/migrations/*.sql` o si la última migración que la toca la borra o la renombra; también falla si cita una migración que no existe. La única excepción es lo que trae la `0027` en curso (`invoke.liberar_no_discable`), y se quita de la lista del test cuando la `0027` exista.
+- **`tests/test_doc_seleccion.py`** extrae cada función y tabla `invoke.…` que nombra el documento y falla si no está definida en `db/migrations/*.sql` o si la última migración que la toca la borra o la renombra; también falla si cita una migración que no existe.
 - El test no prueba que lo que se dice sea verdad. Si el documento y el código discrepan, **manda el código**.
 
 ### Funciones que define cada sección
@@ -443,7 +443,7 @@ No es una liberación: la agenda (o la reserva, si la tuviera) se conserva. Si l
 | Sección | Funciones | Migración vigente |
 | --- | --- | --- |
 | 1. Orden | `invoke.asignar_caso`, `invoke.vencer_reservas`, `invoke.estudio_completo`, `invoke.cuotas_pool_llenas` | `0026`, `0023`, `0006`, `0019` |
-| 2. Filtros | `invoke.tomar_del_pool`, `invoke.pool_elegible`, `invoke.caso_tiene_telefono`, `invoke.caso_excluido_por_cuota`, `invoke.cuota_que_excluye`, `invoke.espera_no_discable`, `invoke.liberar_no_discable` | `0023`, `0023`, `0021`, `0019`, `0026`, `0017`, `0027` (en curso) |
+| 2. Filtros | `invoke.tomar_del_pool`, `invoke.pool_elegible`, `invoke.caso_tiene_telefono`, `invoke.caso_excluido_por_cuota`, `invoke.cuota_que_excluye`, `invoke.espera_no_discable`, `invoke.liberar_no_discable` | `0023`, `0023`, `0021`, `0019`, `0026`, `0017`, `0027` |
 | 3. Azar | `invoke.orden_determinista`, `invoke.tg_caso_orden`, `invoke.tg_caso_orden_fijo`, `invoke.pedir_al_pool`, `invoke.reparto_frescos` | `0010`, `0010`, `0010`, `0021`, `0010` |
 | 4. Guías | `invoke.tomar_del_pool`, `invoke.pedir_al_pool` | `0023`, `0021` |
 | 5. Modos | `invoke.reservar_casos_pacer`, `invoke.telefono_a_discar`, `invoke.tomar_participante_para`, `invoke.participante_vivo`, `invoke.tasa_contacto_observada`, `invoke.tasa_abandono`; `invoke/dominio/pacer.py`, `services/pacer/main.py` | `0022`, `0021`, `0020`, `0020`, `0011`, `0011` |

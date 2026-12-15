@@ -23,6 +23,7 @@ SUBIDA = 0.05      # escalón absoluto que se suma si hay agentes ociosos
 N_MINIMO = 1.0
 MUESTRA_MINIMA_CONTACTO = 30   # intentos mínimos para confiar en la tasa observada
 CONEXIONES_MINIMAS_LAZO = 20   # llamadas atendidas mínimas para que el lazo actúe
+UMBRAL_CAMBIO = 0.05           # cambio mínimo de N para escribirlo en el estudio (y dejar `pacer_ajuste`)
 
 
 @dataclass(frozen=True)
@@ -53,6 +54,29 @@ class Decision:
     n: float
     a_originar: int
     motivo: str
+
+
+def centesimas(n: float) -> int:
+    """N en centésimas enteras: lo que guarda la base (`estudio.n_vigente`, numeric(4,2))."""
+    return round(n * 100)
+
+
+def cambio_significativo(n_nuevo: float, n_actual: float | None, p: ParametrosEstudio) -> bool:
+    """Si el N nuevo se escribe en el estudio.
+
+    Se compara en centésimas enteras y no en coma flotante: 1,15 − 1,10 da 0,0499…, y con
+    `>= 0.05` el escalón de SUBIDA se descartaba en dos de cada tres valores y el predictivo
+    quedaba trabado (DI-135). Un cambio menor al umbral también se escribe si N llega a un
+    extremo (N mínimo o N máximo): si no, un N que no está en la grilla de 0,05 nunca llegaría.
+    """
+    if n_actual is None:
+        return True
+    nuevo, actual = centesimas(n_nuevo), centesimas(n_actual)
+    if nuevo == actual:
+        return False
+    if abs(nuevo - actual) >= centesimas(UMBRAL_CAMBIO):
+        return True
+    return nuevo in (centesimas(N_MINIMO), centesimas(p.n_maximo))
 
 
 def tasa_abandono_real(o: Observacion) -> float | None:
