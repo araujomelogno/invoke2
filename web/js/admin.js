@@ -802,7 +802,8 @@ async function operandosCuota() {
   ]);
   const v = versiones.find((/** @type {any} */ x) => x.publicado_en) ?? versiones[0];
   const def = v ? (await api('GET', `/api/cuestionarios/${v.id}`).catch(() => null))?.definicion : null;
-  return operandos(def, catalogo);
+  // C43, C49: una cuota no usa ranking, suma, tabla ni grilla múltiple (la base también lo rechaza).
+  return operandos(def, catalogo, { cuota: true });
 }
 
 /** Alta o edición de una cuota: nombre, objetivo y la condición armada, con su vista previa (P1). @param {any} q @param {any[]} ops */

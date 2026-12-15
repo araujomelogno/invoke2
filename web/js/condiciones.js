@@ -17,6 +17,8 @@
  */
 
 /** Los operadores del lenguaje que el armador produce. */
+import { filasEstaticas, opcionesEstaticas, preguntasEnOrden, vueltasEstaticas } from './estructura.js';
+
 export const OPERADORES_ARMADOR = ['!=', '<', '<=', '==', '>', '>=', 'and', 'cantidad', 'contiene', 'entre', 'in', 'not', 'or', 'vacio'];
 
 /** Las columnas reservadas de la guía, que están en el caso y no en el catálogo. */
@@ -46,12 +48,24 @@ export const OPERADORES_POR_TIPO = {
     { op: 'contiene', etiqueta: 'contiene' }, { op: 'ncontiene', etiqueta: 'no contiene' },
     { op: 'cantidad', etiqueta: 'cantidad elegida' }, { op: 'vacio', etiqueta: 'está vacía' },
   ],
+  // C43, R43.2: solo en el cuestionario; una cuota no usa un ranking.
+  ranking: [
+    { op: 'en_posicion', etiqueta: 'tiene en la posición' }, { op: 'entre_primeras', etiqueta: 'tiene entre las primeras' },
+    { op: 'vacio', etiqueta: 'está vacía' },
+  ],
+  // C42, R42.4: la rama A/B del caso.
+  rama: [{ op: 'rama', etiqueta: 'es' }],
 };
+
+/** Los que el armador escribe solo en el cuestionario: no están en el subconjunto de las cuotas. */
+export const OPERADORES_SOLO_CUESTIONARIO = ['en_posicion', 'entre_primeras'];
+/** Los operadores con dos valores: la opción y la posición. */
+const DE_POSICION = ['en_posicion', 'entre_primeras'];
 
 export const COMPARADORES = [['==', '='], ['!=', '≠'], ['<', '<'], ['<=', '≤'], ['>', '>'], ['>=', '≥']];
 
 /**
- * @typedef {{var: string} | {guia: string}} Ref
+ * @typedef {{var: string} | {guia: string} | {iter: string} | {rama: true}} Ref
  * @typedef {{valor: string, etiqueta: string}} Opcion
  * @typedef {{ref: Ref, clave: string, etiqueta: string, tipo: string, opciones: Opcion[], origen: string}} Operando
  * @typedef {{tipo: 'cond', operando: Ref, op: string, valores: any[], cmp?: string}} Cond
@@ -59,32 +73,91 @@ export const COMPARADORES = [['==', '='], ['!=', '≠'], ['<', '<'], ['<=', '≤
  */
 
 /** @param {Ref} r */
-export const claveRef = (r) => ('var' in r ? `var:${r.var}` : `guia:${r.guia}`);
+export const claveRef = (r) => ('var' in r ? `var:${r.var}` : 'guia' in r ? `guia:${r.guia}` : 'iter' in r ? `iter:${r.iter}` : 'rama');
+
+/** Cómo se nombra una referencia que no está entre los operandos. @param {Ref} r */
+export const nombreRef = (r) => ('var' in r ? r.var : 'guia' in r ? r.guia : 'iter' in r ? `vuelta (${r.iter})` : 'rama');
+
+/** El tipo del armador para una celda o una pregunta. @param {string} t */
+const tipoDe = (t) => (t === 'simple' ? 'categorica' : t === 'multiple' ? 'multiple' : ['numero', 'codigo', 'formula'].includes(t) ? 'numerica' : 'texto');
+
+/**
+ * Las variables de una pregunta, con su tipo para el armador y si una cuota las puede usar.
+ * @param {any} def @param {any} q
+ * @returns {{sufijo: string, detalle: string, tipo: string, opciones: Opcion[], cuota: boolean}[]}
+ */
+function variablesDe(def, q) {
+  /** @param {any[]} xs */
+  const ops = (xs) => xs.map((o) => ({ valor: String(o.codigo), etiqueta: o.texto || String(o.codigo) }));
+  const propias = ops(['simple', 'multiple', 'ranking'].includes(q.tipo) ? opcionesEstaticas(def, q.id) : q.opciones ?? []);
+  /** @type {{sufijo: string, detalle: string, tipo: string, opciones: Opcion[], cuota: boolean}[]} */ const r = [];
+  const filas = ['grilla', 'suma', 'tabla'].includes(q.tipo) ? filasEstaticas(def, q) ?? [] : [];
+  if (q.tipo === 'grilla') {
+    const celda = q.tipo_celda ?? 'simple';
+    for (const f of filas) {
+      r.push({ sufijo: `.${f.codigo}`, detalle: f.texto || f.codigo, tipo: celda === 'multiple' ? 'multiple' : celda === 'simple' ? 'categorica' : tipoDe(celda),
+        opciones: ['simple', 'multiple'].includes(celda) ? propias : [], cuota: celda !== 'multiple' });
+    }
+  } else if (q.tipo === 'suma') {
+    for (const f of filas) r.push({ sufijo: `.${f.codigo}`, detalle: f.texto || f.codigo, tipo: 'numerica', opciones: [], cuota: false });
+  } else if (q.tipo === 'tabla') {
+    for (const f of filas) for (const c of q.columnas ?? []) {
+      r.push({ sufijo: `.${f.codigo}.${c.id}`, detalle: `fila ${f.texto || f.codigo}, ${c.texto || c.id}`, tipo: tipoDe(c.tipo), opciones: ops(c.opciones ?? []), cuota: false });
+    }
+  } else if (q.tipo === 'ranking') {
+    r.push({ sufijo: '', detalle: '', tipo: 'ranking', opciones: propias, cuota: false });
+  } else {
+    r.push({ sufijo: '', detalle: '', tipo: tipoDe(q.tipo), opciones: ['simple', 'multiple'].includes(q.tipo) ? propias : [], cuota: true });
+  }
+  if (q.tipo !== 'tabla' && opcionesEstaticas(def, q.id).some((/** @type {any} */ o) => o.otro)) {
+    r.push({ sufijo: '.otro', detalle: 'especificar', tipo: 'texto', opciones: [], cuota: true });
+  }
+  return r;
+}
 
 /**
  * Los operandos que se pueden elegir: las preguntas del cuestionario, las propiedades activas del
- * catálogo y las reservadas.
- * @param {any} definicion @param {any[]} catalogo
+ * catálogo y las reservadas. Con `cuota`, solo lo que una cuota puede contar (C43, C49: ni ranking,
+ * ni suma, ni tabla, ni grilla múltiple; C38: las vueltas con su código, P6[3]).
+ * @param {any} definicion @param {any[]} catalogo @param {{cuota?: boolean, bloque?: string}} [o]
  * @returns {Operando[]}
  */
-export function operandos(definicion, catalogo) {
+export function operandos(definicion, catalogo, o = {}) {
   /** @type {Operando[]} */
   const r = [];
-  for (const b of definicion?.bloques ?? []) for (const p of b.pantallas ?? []) for (const q of p.preguntas ?? []) {
-    const ops = (q.opciones ?? []).map((/** @type {any} */ o) => ({ valor: String(o.codigo), etiqueta: o.texto || String(o.codigo) }));
-    const base = { origen: 'pregunta', opciones: [] };
-    if (q.tipo === 'simple') r.push({ ...base, ref: { var: q.id }, clave: q.id, etiqueta: q.id, tipo: 'categorica', opciones: ops });
-    else if (q.tipo === 'multiple') r.push({ ...base, ref: { var: q.id }, clave: q.id, etiqueta: q.id, tipo: 'multiple', opciones: ops });
-    else if (q.tipo === 'grilla') {
-      for (const f of q.filas ?? []) {
-        const id = `${q.id}.${f.codigo}`;
-        r.push({ ...base, ref: { var: id }, clave: id, etiqueta: `${id} (${f.texto || f.codigo})`, tipo: 'categorica', opciones: ops });
+  const base = { origen: 'pregunta' };
+  for (const { q, b } of preguntasEnOrden(definicion)) {
+    const vueltas = b.repetir ? vueltasEstaticas(definicion, b) ?? [] : null;
+    for (const v of variablesDe(definicion, q)) {
+      if (o.cuota && !v.cuota) continue;
+      const det = (/** @type {string} */ x) => (x ? ` (${x})` : '');
+      if (!vueltas) {
+        const id = q.id + v.sufijo;
+        r.push({ ...base, ref: { var: id }, clave: id, etiqueta: id + det(v.detalle), tipo: v.tipo, opciones: v.opciones });
+        continue;
       }
-    } else if (['numero', 'codigo', 'formula'].includes(q.tipo)) r.push({ ...base, ref: { var: q.id }, clave: q.id, etiqueta: q.id, tipo: 'numerica' });
-    else r.push({ ...base, ref: { var: q.id }, clave: q.id, etiqueta: q.id, tipo: 'texto' });
-    if ((q.opciones ?? []).some((/** @type {any} */ o) => o.otro)) {
-      const id = `${q.id}.otro`;
-      r.push({ ...base, ref: { var: id }, clave: id, etiqueta: `${id} (especificar)`, tipo: 'texto' });
+      // Dentro del bloque, P6 es la vuelta en curso; afuera, cada vuelta tiene su variable.
+      if (!o.cuota) {
+        const id = q.id + v.sufijo;
+        r.push({ ...base, ref: { var: id }, clave: id, etiqueta: `${id}${det(v.detalle)} — en la vuelta en curso`, tipo: v.tipo, opciones: v.opciones });
+      }
+      for (const x of vueltas) {
+        const id = `${q.id}[${x.codigo}]${v.sufijo}`;
+        r.push({ ...base, ref: { var: id }, clave: id, etiqueta: `${id}${det([v.detalle, x.texto].filter(Boolean).join(', '))}`, tipo: v.tipo, opciones: v.opciones });
+      }
+    }
+  }
+  if (!o.cuota) {
+    const repetido = (definicion?.bloques ?? []).find((/** @type {any} */ b) => b.id === o.bloque && b.repetir);
+    const hayRepetidos = (definicion?.bloques ?? []).some((/** @type {any} */ b) => b.repetir);
+    if (repetido || (!o.bloque && hayRepetidos)) {
+      const vs = repetido ? vueltasEstaticas(definicion, repetido) ?? [] : [];
+      r.push({ ...base, ref: { iter: 'codigo' }, clave: 'iter.codigo', etiqueta: 'Vuelta en curso (solo dentro de un bloque que se repite)', tipo: 'categorica',
+        opciones: vs.map((x) => ({ valor: x.codigo, etiqueta: x.texto })) });
+    }
+    if (definicion?.ramas?.length) {
+      r.push({ ...base, ref: { rama: true }, clave: 'rama', etiqueta: 'Rama', tipo: 'rama',
+        opciones: definicion.ramas.map((/** @type {any} */ x) => ({ valor: x.id, etiqueta: x.id })) });
     }
   }
   for (const p of catalogo ?? []) {
@@ -133,6 +206,8 @@ export function valoresIniciales(o, op) {
   if (op === 'entre') return [null, null];
   if (['in', 'nin', 'contiene', 'ncontiene'].includes(op)) return [];
   if (op === 'cantidad') return [1];
+  if (DE_POSICION.includes(op)) return [o?.opciones?.[0]?.valor ?? null, 1];
+  if (op === 'rama') return [o?.opciones?.[0]?.valor ?? null];
   if (o?.opciones?.length && ['==', '!='].includes(op)) return [o.opciones[0].valor];
   return [o?.tipo === 'numerica' ? null : ''];
 }
@@ -141,7 +216,7 @@ export function valoresIniciales(o, op) {
 const esLiteral = (v) => v === null || ['string', 'number', 'boolean'].includes(typeof v);
 /** @param {any} v @returns {v is Ref} */
 const esRef = (v) => v && typeof v === 'object' && !Array.isArray(v) && Object.keys(v).length === 1
-  && (typeof v.var === 'string' || typeof v.guia === 'string');
+  && (typeof v.var === 'string' || typeof v.guia === 'string' || typeof v.iter === 'string');
 /** @param {any} e @param {string} op */
 const es = (e, op) => e && typeof e === 'object' && !Array.isArray(e) && e.op === op && Array.isArray(e.args ?? []);
 /** @param {any} e */
@@ -150,7 +225,7 @@ const args = (e) => e.args ?? [];
 // ───────────────────────────── modelo → árbol ─────────────────────────────
 
 /** @param {Ref} r */
-const copiaRef = (r) => ('var' in r ? { var: r.var } : { guia: r.guia });
+const copiaRef = (r) => /** @type {Ref} */ ({ ...r });
 
 /** @param {Cond} c @returns {any} */
 function condAArbol(c) {
@@ -168,6 +243,8 @@ function condAArbol(c) {
       return c.op === 'contiene' ? una : { op: 'not', args: [una] };
     }
     case 'cantidad': return { op: c.cmp ?? '>=', args: [{ op: 'cantidad', args: [r] }, v[0] ?? null] };
+    case 'en_posicion': case 'entre_primeras': return { op: c.op, args: [r, v[0] ?? null, v[1] ?? null] };
+    case 'rama': return { rama: v[0] ?? null };
     default: throw new Error(`operador del armador desconocido: ${c.op}`);
   }
 }
@@ -233,6 +310,9 @@ function arbolACond(e) {
   if (es(e, 'in') && a.length >= 2 && esRef(a[0]) && a.slice(1).every(esLiteral)) {
     return { tipo: 'cond', operando: copiaRef(a[0]), op: 'in', valores: a.slice(1) };
   }
+  if (DE_POSICION.includes(e.op) && a.length === 3 && esRef(a[0]) && esLiteral(a[1]) && esLiteral(a[2])) {
+    return { tipo: 'cond', operando: copiaRef(a[0]), op: e.op, valores: [a[1], a[2]] };
+  }
   if (es(e, 'vacio') && a.length === 1 && esRef(a[0])) return { tipo: 'cond', operando: copiaRef(a[0]), op: 'vacio', valores: [] };
   if (es(e, 'contiene') && a.length === 2 && esRef(a[0]) && esLiteral(a[1])) {
     return { tipo: 'cond', operando: copiaRef(a[0]), op: 'contiene', valores: [a[1]] };
@@ -245,6 +325,9 @@ const limpio = (e) => Object.keys(e).every((k) => k === 'op' || k === 'args');
 
 /** @param {any} e @returns {Grupo|Cond|null} */
 function arbolANodo(e) {
+  if (e && typeof e === 'object' && !Array.isArray(e) && Object.keys(e).length === 1 && typeof e.rama === 'string') {
+    return { tipo: 'cond', operando: { rama: true }, op: 'rama', valores: [e.rama] };
+  }
   if (!e || typeof e !== 'object' || Array.isArray(e) || !limpio(e)) return null;
   const c = arbolACond(e);
   if (c) return c;
@@ -289,7 +372,7 @@ export function leer(raiz, ops, o = {}) {
   /** @param {Cond} c */
   const cond = (c) => {
     const opd = buscarOperando(ops, c.operando);
-    const nombre = opd ? opd.etiqueta : ('var' in c.operando ? c.operando.var : c.operando.guia);
+    const nombre = opd ? opd.etiqueta : nombreRef(c.operando);
     /** @param {any} v */
     const val = (v) => {
       if (v === null || v === undefined || v === '') return '…';
@@ -310,6 +393,9 @@ export function leer(raiz, ops, o = {}) {
       case 'contiene': return h(v.length > 1 ? `${nombre} contiene alguna de ${lista(v)}` : `${nombre} contiene ${lista(v)}`);
       case 'ncontiene': return h(v.length > 1 ? `${nombre} no contiene ninguna de ${lista(v)}` : `${nombre} no contiene ${lista(v)}`);
       case 'cantidad': return h(`cantidad elegida en ${nombre} ${simbolo[c.cmp ?? '>=']} ${val(v[0])}`);
+      case 'en_posicion': return h(`${nombre} tiene ${val(v[0])} en la posición ${v[1] ?? '…'}`);
+      case 'entre_primeras': return h(`${nombre} tiene ${val(v[0])} entre las primeras ${v[1] ?? '…'}`);
+      case 'rama': return h(`la rama es ${val(v[0])}`);
       default: return h(`${nombre} ?`);
     }
   };
@@ -353,8 +439,12 @@ export function incompletas(raiz) {
   const rec = (n) => {
     if (n.tipo === 'grupo') { if (!n.hijos.length && n !== raiz) r.push('hay un grupo vacío'); n.hijos.forEach(rec); return; }
     const v = n.valores ?? [];
-    const nombre = 'var' in n.operando ? n.operando.var : n.operando.guia;
+    const nombre = nombreRef(n.operando);
     if (n.op === 'vacio') return;
+    if (DE_POSICION.includes(n.op)) {
+      if (v[0] === null || v[0] === undefined || v[0] === '' || !Number.isInteger(v[1]) || v[1] < 1) r.push(`${nombre}: elegí la opción y la posición`);
+      return;
+    }
     if (['in', 'nin', 'contiene', 'ncontiene'].includes(n.op) && !v.length) r.push(`${nombre}: elegí al menos un valor`);
     else if (n.op === 'entre' && (v[0] === null || v[0] === '' || v[1] === null || v[1] === '')) r.push(`${nombre}: el rango necesita sus dos extremos`);
     else if (!['in', 'nin', 'contiene', 'ncontiene', 'entre'].includes(n.op) && (v[0] === null || v[0] === undefined || v[0] === '')) r.push(`${nombre}: falta el valor`);

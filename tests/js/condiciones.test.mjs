@@ -116,11 +116,18 @@ test('cada operador del armador va y vuelve', () => {
   assert.deepEqual([...usados].sort(), [...OPERADORES_ARMADOR].sort(), 'el armador produce exactamente OPERADORES_ARMADOR');
 });
 
+// C42 y C43: un cuestionario con ramas y un ranking, para los tipos de operando nuevos.
+const DEF2 = { ...DEF, ramas: [{ id: 'A', peso: 1 }, { id: 'B', peso: 1 }], bloques: [...DEF.bloques, { id: 'B2', pantallas: [{ id: 'S2', preguntas: [
+  { id: 'RK', tipo: 'ranking', posiciones: 2, opciones: [{ codigo: '1', texto: 'Web' }, { codigo: '2', texto: 'App' }] }] }] }] };
+const OPS2 = operandos(DEF2, CATALOGO);
+
 test('cada operador ofrecido por tipo se puede escribir', () => {
   for (const [tipo, lista] of Object.entries(OPERADORES_POR_TIPO)) {
-    const o = OPS.find((x) => x.tipo === tipo);
+    const o = OPS2.find((x) => x.tipo === tipo);
+    assert.ok(o, tipo);
     for (const { op: k } of lista) {
-      const c = { ...condicionNueva(o), op: k, valores: k === 'entre' ? [1, 2] : k === 'vacio' ? [] : ['1'], ...(k === 'cantidad' ? { cmp: '==' } : {}) };
+      const valores = k === 'entre' ? [1, 2] : k === 'vacio' ? [] : ['en_posicion', 'entre_primeras'].includes(k) ? ['1', 2] : ['1'];
+      const c = { ...condicionNueva(o), op: k, valores, ...(k === 'cantidad' ? { cmp: '==' } : {}) };
       const m = { ...grupoVacio(true), hijos: [c] };
       assert.deepEqual(desdeArbol(aArbol(m)), m, `${tipo} ${k}`);
     }
