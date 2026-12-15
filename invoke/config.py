@@ -48,6 +48,10 @@ class Config:
     sesion_inactividad_s: float = 1200
     no_atendio_s: float = 15
     cierres_intervalo_s: float = 30
+    # C47: armar un borrador desde un Word con la API de Claude. Sin modelo, la función está apagada.
+    # La clave no va acá: el SDK la lee de ANTHROPIC_API_KEY, que en el despliegue sale de Secret Manager.
+    claude_modelo: str = ""
+    claude_esfuerzo: str = "high"
 
 
 def config() -> Config:
@@ -76,4 +80,6 @@ def config() -> Config:
         sesion_inactividad_s=float(_env("INVOKE_SESION_INACTIVIDAD_S", "1200")),
         no_atendio_s=float(_env("INVOKE_NO_ATENDIO_S", "15")),
         cierres_intervalo_s=float(_env("INVOKE_CIERRES_INTERVALO_S", "30")),
+        claude_modelo=_env("INVOKE_CLAUDE_MODELO").strip(),
+        claude_esfuerzo=_env("INVOKE_CLAUDE_ESFUERZO", "high").strip() or "high",
     )

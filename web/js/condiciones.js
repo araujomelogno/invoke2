@@ -297,7 +297,9 @@ function arbolACond(e) {
     }
     return null;
   }
-  if (['==', '!=', '<', '<=', '>', '>='].includes(e.op) && a.length === 2 && esLiteral(a[1])) {
+  // Comparar contra null no lo escribe el armador (un valor vacío no se guarda): queda como expresión
+  // avanzada y se conserva tal cual (R34.1), en vez de abrirse como una condición incompleta.
+  if (['==', '!=', '<', '<=', '>', '>='].includes(e.op) && a.length === 2 && esLiteral(a[1]) && a[1] !== null) {
     if (esRef(a[0])) return { tipo: 'cond', operando: copiaRef(a[0]), op: e.op, valores: [a[1]] };
     if (es(a[0], 'cantidad') && args(a[0]).length === 1 && esRef(args(a[0])[0]) && Object.keys(a[0]).every((k) => k === 'op' || k === 'args')) {
       return { tipo: 'cond', operando: copiaRef(args(a[0])[0]), op: 'cantidad', cmp: e.op, valores: [a[1]] };
@@ -392,7 +394,7 @@ export function leer(raiz, ops, o = {}) {
       case 'vacio': return h(`${nombre} está vacía`);
       case 'contiene': return h(v.length > 1 ? `${nombre} contiene alguna de ${lista(v)}` : `${nombre} contiene ${lista(v)}`);
       case 'ncontiene': return h(v.length > 1 ? `${nombre} no contiene ninguna de ${lista(v)}` : `${nombre} no contiene ${lista(v)}`);
-      case 'cantidad': return h(`cantidad elegida en ${nombre} ${simbolo[c.cmp ?? '>=']} ${val(v[0])}`);
+      case 'cantidad': return h(`cantidad elegida en ${nombre} ${simbolo[c.cmp ?? '>=']} ${v[0] ?? '…'}`); // un número, no una opción
       case 'en_posicion': return h(`${nombre} tiene ${val(v[0])} en la posición ${v[1] ?? '…'}`);
       case 'entre_primeras': return h(`${nombre} tiene ${val(v[0])} entre las primeras ${v[1] ?? '…'}`);
       case 'rama': return h(`la rama es ${val(v[0])}`);

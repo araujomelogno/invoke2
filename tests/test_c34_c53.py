@@ -318,3 +318,267 @@ def test_r43_r49_una_cuota_no_usa_ranking_suma_tabla_ni_grilla_multiple(cur, esc
     with pytest.raises((psycopg.errors.RaiseException, psycopg.errors.CheckViolation, ErrorHttp)):
         with cur.connection.transaction():
             cuotas.crear(cur, e["id"], {"nombre": "q", "objetivo": 1, "condicion": cond})
+
+
+# ─────────────────────────── C41: la librería ───────────────────────────
+
+@pytest.mark.usefixtures("dsn_base")
+def test_r41_la_libreria_lista_busca_sin_tildes_y_desactiva(cur, esc):
+    from invoke.servicios import libreria
+
+    adm = esc.usuario("Admin", ("administrador",))
+    fabrica = libreria.listar(cur)
+    assert fabrica and all(x["autor"] == "sistema" for x in fabrica[:9])  # R41.5: las piezas de fábrica, primero
+    q = {"id": "NSE", "tipo": "simple", "texto": "¿Nivel socioeconómico?", "opciones": [{"codigo": "1", "texto": "Alto"}]}
+    x = libreria.guardar(cur, {"nombre": "Nivel socioeconómico", "tipo": "pregunta", "definicion": q,
+                               "etiquetas": ["demografía"]}, adm.uid)
+    assert [e["id"] for e in libreria.listar(cur, buscar="SOCIOECONOMICO")] == [x["id"]]
+    assert [e["id"] for e in libreria.listar(cur, etiqueta="demografía")] == [x["id"]]
+    assert all(e["tipo"] == "pregunta" for e in libreria.listar(cur, tipo="pregunta"))
+    with pytest.raises(ErrorHttp) as err:
+        libreria.guardar(cur, {"nombre": "x", "tipo": "encuesta", "definicion": q}, adm.uid)
+    assert err.value.estado == 400
+    libreria.editar(cur, x["id"], {"activo": False})
+    assert libreria.listar(cur, buscar="socioeconómico") == []
+
+
+# ─────────────────────────── C45: comentarios ───────────────────────────
+
+@pytest.mark.usefixtures("dsn_base")
+def test_r45_2_comentarios_en_el_borrador_y_solo_lectura_en_la_publicada(cur, esc):
+    from invoke.servicios import libreria
+
+    e = esc.estudio()
+    adm = esc.usuario("Admin", ("administrador",))
+    publicada = cuestionarios.vigente(cur, e["id"])
+    with pytest.raises(ErrorHttp) as err:
+        libreria.comentar(cur, publicada["id"], {"elemento": "P1", "texto": "hola"}, adm.uid)
+    assert err.value.estado == 409
+    b = cuestionarios.guardar(cur, e["id"], copy.deepcopy(DEFS["azar"]), adm.uid)
+    k = libreria.comentar(cur, b["id"], {"elemento": "P4", "texto": "¿Falta «No sabe»?"}, adm.uid)
+    assert [c["elemento"] for c in libreria.comentarios(cur, b["id"])] == ["P4"]
+    assert libreria.comentarios(cur, publicada["id"]) == []  # la versión anterior no ve los del borrador nuevo
+    r = libreria.resolver(cur, k["id"], adm.uid)
+    assert r["resuelto"] and r["resuelto_por"] == adm.uid
+    cuestionarios.publicar(cur, b["id"])
+    assert libreria.comentarios(cur, b["id"])[0]["resuelto"]  # siguen visibles en la versión publicada
+
+
+# ─────────────────────────── C39: el documento ───────────────────────────
+
+@pytest.mark.usefixtures("dsn_base")
+def test_r39_el_documento_lleva_las_preguntas_en_orden_y_las_condiciones_leidas(cur, esc):
+    from docx import Document
+
+    from invoke.dominio import lectura
+    from invoke.servicios import documento, propiedades
+
+    e = esc.estudio()
+    adm = esc.usuario("Admin", ("administrador",))
+    d = copy.deepcopy(DEFS["avanzado"])
+    b = cuestionarios.guardar(cur, e["id"], d, adm.uid)
+    html, tipo, nombre = documento.documento(cur, b["id"], "html")
+    texto = html.decode()
+    assert tipo.startswith("text/html") and "BORRADOR" in texto and nombre.endswith(".html")
+    # R39.1: cada pregunta, en el orden del cuestionario
+    ids = [q["id"] for bl in d["bloques"] for p in bl["pantallas"] for q in p["preguntas"]]
+    posiciones = [texto.index(f">{i} ") if f">{i} " in texto else texto.index(i) for i in ids]
+    assert posiciones == sorted(posiciones)
+    # R39.2: las condiciones se leen con las mismas palabras que el armador (batería lectura.json)
+    ops = lectura.operandos(d, [p for p in propiedades.listar(cur, solo_activas=False) if p.get("activa", True)])
+    for bl in d["bloques"]:
+        for p in bl["pantallas"]:
+            if p.get("mostrar_si") is not None:
+                frase = formato_escapado(lectura.leer(p["mostrar_si"], ops))
+                assert f"Mostrar solo si {frase}." in texto
+    docx_, tipo, nombre = documento.documento(cur, b["id"], "docx")
+    assert nombre.endswith(".docx")
+    w = Document(io.BytesIO(docx_))
+    cuerpo = "\n".join(p.text for p in w.paragraphs)
+    assert "BORRADOR" in "\n".join(p.text for s in w.sections for p in s.footer.paragraphs) + cuerpo
+    with pytest.raises(ErrorHttp):
+        documento.documento(cur, b["id"], "pdf")
+    publicada = cuestionarios.vigente(cur, esc.estudio(cuestionario=d)["id"])
+    assert "BORRADOR" not in documento.documento(cur, publicada["id"], "html")[0].decode()
+
+
+def formato_escapado(s):
+    from invoke.dominio import formato
+
+    return formato.escapar(s)
+
+
+# ─────────────────────────── C40: la exportación simulada ───────────────────────────
+
+@pytest.mark.usefixtures("dsn_base")
+def test_r40_3_la_simulacion_exporta_sin_escribir_y_es_reproducible(cur, esc):
+    from invoke.servicios import simulacion
+
+    e = esc.estudio(cuestionario=DEFS["avanzado"])
+    c = cuestionarios.vigente(cur, e["id"])
+    antes = db.uno(cur, "SELECT count(*) AS n FROM invoke.evento")["n"]
+    a, tipo, nombre = simulacion.exportar(cur, c["id"], {"n": 30, "semilla": 4, "formato": "csv"})
+    b, _, _ = simulacion.exportar(cur, c["id"], {"n": 30, "semilla": 4, "formato": "csv"})
+    assert a == b and nombre == f"{e['codigo']}-v1-SIMULADO-30x4.csv"
+    assert db.uno(cur, "SELECT count(*) AS n FROM invoke.evento")["n"] == antes
+    assert db.uno(cur, "SELECT count(*) AS n FROM invoke.respuesta")["n"] == 0
+    cabecera = a.decode("utf-8-sig").splitlines()[0].split(",")
+    assert cabecera[:len(exportacion.COLUMNAS_FIJAS)] == exportacion.COLUMNAS_FIJAS and cabecera[-1] == "simulado"
+    assert set(exportacion._variables(DEFS["avanzado"])[0]) <= set(cabecera)
+    assert simulacion.exportar(cur, c["id"], {"n": 30, "semilla": 5, "formato": "csv"})[0] != a
+    xlsx = simulacion.exportar(cur, c["id"], {"n": 10, "semilla": 4, "formato": "xlsx"})
+    assert xlsx[2].endswith("SIMULADO-10x4.xlsx")
+    for malo in ({"n": 5}, {"n": 6000}, {"n": "x"}, {"formato": "pdf"}):
+        with pytest.raises(ErrorHttp):
+            simulacion.exportar(cur, c["id"], malo)
+
+
+# ─────────────────────────── C47: armar desde un Word ───────────────────────────
+
+class _Flujo:
+    def __init__(self, mensaje):
+        self.mensaje = mensaje
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *_):
+        return False
+
+    def get_final_message(self):
+        return self.mensaje
+
+
+class ClienteClaude:
+    """Lo mínimo del SDK de Anthropic que usa desde_word: beta.messages.stream(...).get_final_message()."""
+
+    def __init__(self, *respuestas):
+        self.respuestas, self.pedidos = list(respuestas), []
+        self.beta = self
+        self.messages = self
+
+    def stream(self, **kw):
+        self.pedidos.append(copy.deepcopy({k: v for k, v in kw.items() if k != "messages"}) | {"messages": list(kw["messages"])})
+        r = self.respuestas.pop(0)
+        if isinstance(r, Exception):
+            raise r
+        return _Flujo(r)
+
+
+def _mensaje(datos, entrada=1000, salida=2000, stop="end_turn"):
+    from types import SimpleNamespace as N
+
+    return N(stop_reason=stop, model="modelo-de-prueba",
+             content=[N(type="thinking", thinking=""), N(type="text", text=json.dumps(datos, ensure_ascii=False))],
+             usage=N(input_tokens=entrada, output_tokens=salida, cache_creation_input_tokens=0, cache_read_input_tokens=0))
+
+
+def _word(*parrafos):
+    import base64
+
+    from docx import Document
+
+    d = Document()
+    d.add_heading("Encuesta de prueba", 1)
+    for p in parrafos:
+        d.add_paragraph(p)
+    t = d.add_table(rows=2, cols=2)
+    t.cell(0, 0).text, t.cell(0, 1).text, t.cell(1, 0).text, t.cell(1, 1).text = "1", "Sí", "2", "No"
+    b = io.BytesIO()
+    d.save(b)
+    return base64.b64encode(b.getvalue()).decode()
+
+
+@pytest.mark.usefixtures("dsn_base")
+def test_r47_el_word_entra_como_borrador_y_deja_el_hecho(cur, esc, monkeypatch):
+    from invoke.servicios import desde_word
+
+    monkeypatch.setenv("INVOKE_CLAUDE_MODELO", "modelo-de-prueba")
+    e = esc.estudio()
+    adm = esc.usuario("Admin", ("administrador",))
+    malo = copy.deepcopy(DEFS["avanzado"])
+    malo["bloques"][0]["pantallas"][0]["preguntas"][0]["tipo"] = "inventado"
+    nota = [{"donde": "P9", "texto": "si no contestó P3 saltar", "motivo": "no hay P3"}]
+    cliente = ClienteClaude(_mensaje({"definicion": malo, "no_interpretado": []}),
+                            _mensaje({"definicion": DEFS["avanzado"], "no_interpretado": nota}, 500, 700))
+    r = desde_word.importar(cur, e["id"], {"nombre": "cuestionario.docx", "contenido": _word("P1. ¿Usted vive en Montevideo?")},
+                            adm.uid, cliente=cliente)
+    # R47.2: si no valida, se le devuelven los errores una vez; el segundo sirve y queda como borrador
+    assert r["intentos"] == 2 and r["errores"] == [] and r["no_interpretado"] == nota
+    c = cuestionarios.obtener(cur, r["cuestionario"]["id"])
+    assert c["publicado_en"] is None and c["version"] == 2 and c["definicion"] == DEFS["avanzado"]
+    primero, segundo = cliente.pedidos
+    assert "¿Usted vive en Montevideo?" in primero["messages"][0]["content"] and "| 1 | Sí |" in primero["messages"][0]["content"]
+    assert primero["model"] == "modelo-de-prueba" and primero["thinking"] == {"type": "adaptive"}
+    assert primero["output_config"]["format"]["type"] == "json_schema"
+    assert "definicion" in primero["output_config"]["format"]["schema"]["properties"]
+    assert segundo["messages"][1]["role"] == "assistant" and "inventado" in segundo["messages"][2]["content"]
+    # R47.3: el hecho, con el tamaño y los tokens de los dos intentos
+    h = db.uno(cur, "SELECT autor, datos FROM invoke.evento WHERE tipo = 'cuestionario_importado' AND estudio_id = %s", (e["id"],))
+    assert h["autor"] == adm.uid and h["datos"]["tokens_entrada"] == 1500 and h["datos"]["tokens_salida"] == 2700
+    assert h["datos"]["bytes"] > 0 and h["datos"]["cuestionario_id"] == c["id"] and h["datos"]["no_interpretado"] == 1
+    # Ya hay borrador: sin `reemplazar`, no se pisa
+    with pytest.raises(ErrorHttp) as err:
+        desde_word.importar(cur, e["id"], {"nombre": "otro.docx", "contenido": _word("x")}, adm.uid, cliente=ClienteClaude())
+    assert err.value.estado == 409
+
+
+@pytest.mark.usefixtures("dsn_base")
+def test_r47_sin_resultado_valido_no_guarda_pero_deja_el_costo(cur, esc, monkeypatch):
+    import anthropic
+    import httpx2
+
+    from invoke.servicios import desde_word
+
+    monkeypatch.setenv("INVOKE_CLAUDE_MODELO", "modelo-de-prueba")
+    e = esc.estudio()
+    adm = esc.usuario("Admin", ("administrador",))
+    malo = {"formato": 1, "id": "x", "nombre": "x", "bloques": []}
+    rechazo = anthropic.BadRequestError("output_config.format.schema: not supported",
+                                        response=httpx2.Response(400, request=httpx2.Request("POST", "https://api.invalid")), body=None)
+    # La API rechaza el esquema adaptado: se vuelve a pedir con el cuestionario como texto (R47.1)
+    cliente = ClienteClaude(rechazo, _mensaje({"definicion_json": json.dumps(malo), "no_interpretado": []}),
+                            _mensaje({"definicion_json": json.dumps(malo), "no_interpretado": []}))
+    r = desde_word.importar(cur, e["id"], {"nombre": "q.docx", "contenido": _word("hola")}, adm.uid, cliente=cliente)
+    assert r["cuestionario"] is None and r["errores"] and r["intentos"] == 2
+    assert "definicion_json" in cliente.pedidos[1]["output_config"]["format"]["schema"]["properties"]
+    assert cuestionarios.vigente(cur, e["id"])["version"] == 1
+    assert db.uno(cur, "SELECT count(*) AS n FROM invoke.cuestionario WHERE estudio_id = %s", (e["id"],))["n"] == 1
+    h = db.uno(cur, "SELECT datos FROM invoke.evento WHERE tipo = 'cuestionario_importado' AND estudio_id = %s", (e["id"],))
+    assert h["datos"]["cuestionario_id"] is None and h["datos"]["tokens_salida"] == 4000
+    # Truncado por largo: no se reintenta
+    corto = ClienteClaude(_mensaje({}, stop="max_tokens"))
+    r = desde_word.importar(cur, e["id"], {"nombre": "q.docx", "contenido": _word("hola")}, adm.uid, cliente=corto)
+    assert r["intentos"] == 1 and "largo" in r["errores"][0]
+
+
+@pytest.mark.usefixtures("dsn_base")
+def test_r47_apagado_sin_modelo_y_valida_el_archivo(cur, esc, monkeypatch):
+    from invoke.servicios import desde_word
+
+    e = esc.estudio()
+    adm = esc.usuario("Admin", ("administrador",))
+    monkeypatch.delenv("INVOKE_CLAUDE_MODELO", raising=False)
+    with pytest.raises(ErrorHttp) as err:
+        desde_word.importar(cur, e["id"], {"nombre": "q.docx", "contenido": _word("x")}, adm.uid, cliente=ClienteClaude())
+    assert err.value.estado == 503
+    monkeypatch.setenv("INVOKE_CLAUDE_MODELO", "modelo-de-prueba")
+    for datos, estado in (({"nombre": "q.doc", "contenido": _word("x")}, 422), ({"nombre": "q.docx", "contenido": "%%%"}, 400),
+                          ({"nombre": "q.docx", "contenido": "aG9sYQ=="}, 422)):
+        with pytest.raises(ErrorHttp) as err:
+            desde_word.importar(cur, e["id"], datos, adm.uid, cliente=ClienteClaude())
+        assert err.value.estado == estado
+
+
+def test_r47_1_el_esquema_de_salida_acepta_los_cuestionarios_validos():
+    import jsonschema
+
+    from invoke.servicios import desde_word
+
+    s = desde_word.esquema_de_salida()
+    for d in DEFS.values():
+        assert cq.validar_definicion(d) == []
+        jsonschema.validate({"definicion": d, "no_interpretado": []}, s)
+    texto = json.dumps(s)
+    for fuera in ('"if":', '"not":', '"oneOf":', '"minimum":', '"pattern":'):
+        assert fuera not in texto

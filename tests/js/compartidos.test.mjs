@@ -89,3 +89,27 @@ for (const c of leer('tests/compartidos/formato.json').casos) {
     assert.equal(sinMarcas(c.texto), c.plano);
   });
 }
+
+// C40: el simulador gemelo da exactamente la misma salida que Python (respuestas incluidas).
+import { simular } from '../../web/js/simulador.js';
+const sim = leer('tests/compartidos/simulacion.json');
+const defsAvanzadas = leer('tests/compartidos/definiciones_c34_c53.json');
+for (const c of sim.casos) {
+  test(`simulación: ${c.nombre}`, () => {
+    const d = c.definicion.endsWith('.json') ? leer(c.definicion) : defsAvanzadas[c.definicion];
+    const r = simular(d, { n: c.n, semilla: c.semilla, fijadas: c.fijadas });
+    assert.deepEqual(JSON.parse(JSON.stringify(r)), c.esperado);
+  });
+}
+
+// R39.2: la lectura en castellano del armador es la misma que la del documento (invoke/dominio/lectura.py).
+import { desdeArbol, leer as leerCondicion, operandos as operandosDe } from '../../web/js/condiciones.js';
+const lect = leer('tests/compartidos/lectura.json');
+const defsLectura = { satisfaccion: leer('schemas/ejemplos/satisfaccion_clientes.json'), ...defsAvanzadas };
+for (const [i, c] of lect.casos.entries()) {
+  test(`lectura #${i} (${c.definicion}): ${c.esperado.slice(0, 60)}`, () => {
+    const ops = operandosDe(defsLectura[c.definicion], lect.catalogo);
+    const t = desdeArbol(c.expr);
+    assert.equal(t ? leerCondicion(t, ops) : JSON.stringify(c.expr), c.esperado);
+  });
+}

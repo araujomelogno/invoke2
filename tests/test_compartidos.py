@@ -188,3 +188,35 @@ def test_r37_7_dos_origenes_con_textos_distintos_avisa():
     assert "código 2 es «B» en P4 y «Be» en P3" in aviso
     m = Motor(d)
     assert [o["texto"] for o in m.opciones(d["bloques"][0]["pantallas"][1]["preguntas"][0], {"P4": ["2"]})] == ["B", "Be", "C"][0:1] + ["C"]
+
+
+# ── C40: el simulador gemelo (la batería la genera tests/compartidos/generar_simulacion.py) ──
+SIM = json.loads((RAIZ / "tests/compartidos/simulacion.json").read_text())
+
+
+@pytest.mark.parametrize("caso", SIM["casos"], ids=lambda c: c["nombre"])
+def test_simulacion(caso):
+    from invoke.dominio.simulador import simular
+    from tests.compartidos.generar_simulacion import definicion
+    r = simular(definicion(caso["definicion"]), caso["n"], caso["semilla"], caso.get("fijadas"))
+    assert json.loads(json.dumps(r)) == caso["esperado"]
+
+
+def test_r42_4_ramas_50_50_en_mil_casos_simulados():
+    from invoke.dominio.simulador import simular
+    from tests.compartidos.generar_simulacion import definicion
+    r = simular(definicion("avanzado"), 1000, 2026)
+    assert set(r["ramas"]) == {"A", "B"}
+    for x in r["ramas"].values():
+        assert 450 <= x <= 550
+
+
+# ── R39.2: la lectura en castellano (la batería la genera tests/compartidos/generar_lectura.py) ──
+LECTURA = json.loads((RAIZ / "tests/compartidos/lectura.json").read_text())
+
+
+@pytest.mark.parametrize("caso", LECTURA["casos"], ids=lambda c: f"{c['definicion']}: {c['esperado'][:40]}")
+def test_lectura(caso):
+    from invoke.dominio.lectura import leer, operandos
+    from tests.compartidos.generar_lectura import definiciones
+    assert leer(caso["expr"], operandos(definiciones()[caso["definicion"]], LECTURA["catalogo"])) == caso["esperado"]
