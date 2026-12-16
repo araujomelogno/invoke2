@@ -584,3 +584,7 @@ button.chip:hover, .chip.activa { border-color: var(--orange); color: var(--oran
 .girando { width: 1.1rem; height: 1.1rem; border-radius: 50%; border: 2px solid var(--gray-light); border-top-color: var(--orange); animation: girar 0.9s linear infinite; flex: none; }
 @keyframes girar { to { transform: rotate(360deg); } }
 .modal-body h4 { margin: 1.1rem 0 0.35rem; font-size: 0.9rem; }
+
+/* C54: un acceso que existe pero ahora no se puede usar (dice por qué en el título). */
+.btn-apagado { opacity: .45; cursor: not-allowed; }
+.fila-total td { border-top: 2px solid var(--gris-200, #ddd); }

@@ -142,3 +142,56 @@ ALTER FUNCTION invoke.asignar_caso(bigint, bigint) SECURITY DEFINER SET search_p
 
 GRANT EXECUTE ON FUNCTION invoke.participante_habilitado(bigint, bigint),
   invoke.consecuencias_quitar_encuestadores(bigint, text[]) TO invoke_app;
+
+-- ═══════════════════════════ C54 ═══════════════════════════
+
+-- Los estudios en los que el participante trabajó (sesión o llamada) entre dos días de campo, cada
+-- estudio en su zona horaria. Con p_estudio, solo ese.
+CREATE FUNCTION invoke.mis_estudios(p_participante bigint, p_desde date, p_hasta date, p_estudio bigint)
+RETURNS TABLE (estudio_id bigint, t0 timestamptz, t1 timestamptz)
+LANGUAGE sql STABLE AS $$
+  SELECT e.id, (p_desde::timestamp AT TIME ZONE e.zona_horaria), ((p_hasta + 1)::timestamp AT TIME ZONE e.zona_horaria)
+  FROM invoke.estudio e
+  WHERE (p_estudio IS NULL OR e.id = p_estudio)
+    AND (EXISTS (SELECT 1 FROM invoke.sesion s
+                 WHERE s.participante_id = p_participante AND s.estudio_id = e.id
+                   AND s.fin > (p_desde::timestamp AT TIME ZONE e.zona_horaria)
+                   AND s.inicio < ((p_hasta + 1)::timestamp AT TIME ZONE e.zona_horaria))
+      OR EXISTS (SELECT 1 FROM invoke.llamada l
+                 WHERE l.participante_id = p_participante AND l.estudio_id = e.id
+                   AND l.originada_en >= (p_desde::timestamp AT TIME ZONE e.zona_horaria)
+                   AND l.originada_en < ((p_hasta + 1)::timestamp AT TIME ZONE e.zona_horaria)))
+$$;
+
+-- R54.3: la fila de cada estudio sale de `invoke.productividad`, la misma función que el tablero y
+-- «Productividad», filtrada por el participante.
+CREATE FUNCTION invoke.mis_numeros(p_participante bigint, p_desde date, p_hasta date, p_estudio bigint)
+RETURNS TABLE (estudio_id bigint, codigo text, nombre text, zona_horaria text, completas integer,
+               horas_sesion numeric, horas_en_llamada numeric)
+LANGUAGE sql STABLE AS $$
+  SELECT e.id, e.codigo, e.nombre, e.zona_horaria, p.completas, p.horas_sesion, p.horas_en_llamada
+  FROM invoke.mis_estudios(p_participante, p_desde, p_hasta, p_estudio) m
+  JOIN invoke.estudio e ON e.id = m.estudio_id
+  CROSS JOIN LATERAL invoke.productividad(m.estudio_id, m.t0, m.t1) p
+  WHERE p.participante_id = p_participante
+  ORDER BY e.nombre, e.id
+$$;
+
+-- R54.4: las llamadas del participante, del detalle de C32 de cada estudio (mismas etiquetas, de la
+-- versión del diccionario que fijó el estudio).
+CREATE FUNCTION invoke.mis_llamadas(p_participante bigint, p_desde date, p_hasta date, p_estudio bigint)
+RETURNS TABLE (estudio_id bigint, version_diccionario integer, tipo text, disp_tel smallint, disp_tel_etiqueta text,
+               disp_tel_automatica boolean, disp_enc smallint, disp_enc_etiqueta text)
+LANGUAGE sql STABLE AS $$
+  SELECT e.id, e.version_diccionario, d.tipo, d.disp_tel, d.disp_tel_etiqueta, d.disp_tel_automatica,
+         d.disp_enc, d.disp_enc_etiqueta
+  FROM invoke.mis_estudios(p_participante, p_desde, p_hasta, p_estudio) m
+  JOIN invoke.estudio e ON e.id = m.estudio_id
+  JOIN invoke.participante pa ON pa.id = p_participante
+  CROSS JOIN LATERAL invoke.detalle_llamadas(m.estudio_id,
+      jsonb_build_object('desde', p_desde, 'hasta', p_hasta)) d
+  WHERE d.encuestador_uid IS NOT DISTINCT FROM pa.usuario_uid
+$$;
+
+GRANT EXECUTE ON FUNCTION invoke.mis_estudios(bigint, date, date, bigint), invoke.mis_numeros(bigint, date, date, bigint),
+  invoke.mis_llamadas(bigint, date, date, bigint) TO invoke_app;

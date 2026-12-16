@@ -12,7 +12,7 @@ from .auth import autenticar
 from .config import config
 from .enrutador import Enrutador, ErrorHttp, Peticion, Respuesta
 from .servicios import (agendas, cuestionarios, cuotas, descargas, desde_word, detalle_llamadas, documento, estacion, estudios, exportacion, grabaciones, libreria,
-                        muestra, propiedades, simulacion,
+                        mis_numeros, muestra, propiedades, simulacion,
                         reportes, sesiones, supervision, tablero, tablero_excel, telefonia, usuarios)
 
 log = logging.getLogger("invoke.api")
@@ -689,6 +689,16 @@ def detalle_pedir(p):
 def est_estudios(p):
     with db.transaccion() as cur:
         return estacion.estudios_disponibles(cur, p.usuario)
+
+
+@app.ruta("GET", "/api/estacion/mis-numeros", *ENC)
+def est_mis_numeros(p):
+    """C54: lo del propio encuestador. El participante sale de la sesión, nunca de la consulta (R54.5).
+    Con ?formato=xlsx, el mismo cuadro en Excel (R54.6)."""
+    excel = _tablero_formato(p)
+    with db.transaccion() as cur:
+        d = mis_numeros.de_usuario(cur, p.usuario, p.query.get("desde"), p.query.get("hasta"), p.query.get("estudio"))
+        return _xlsx(tablero_excel.mis_numeros(d, p.usuario.nombre, _ahora(cur), config().zona_horaria)) if excel else d
 
 
 @app.ruta("POST", "/api/estacion/sesion", *ENC)

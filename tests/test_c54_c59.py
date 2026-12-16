@@ -147,3 +147,117 @@ def test_r56_3_la_ruta_es_de_administracion(monkeypatch, cur, esc):
     assert estado == 200 and cuerpo["quitados"][0]["nombre"] == a.nombre
     estado, cuerpo = _pedir(admin.uid, "POST", "/api/estudios/999999999/encuestadores/consecuencias", {"uids": []})
     assert estado == 404
+
+
+# ═══════════════════════════ C54 ═══════════════════════════
+
+from invoke.servicios import mis_numeros, reportes  # noqa: E402
+
+
+def _hoy(cur, e) -> str:
+    return db.uno(cur, "SELECT (clock_timestamp() AT TIME ZONE %s)::date AS d", (e["zona_horaria"],))["d"].isoformat()
+
+
+def _completa(esc, u, e) -> dict:
+    caso = esc.caso(e)
+    esc.sesion(u, e) if esc.estado(u).get("estudio_id") != e["id"] else None
+    db.evento(esc.cur, "caso_asignado", caso_id=caso["id"], participante_id=u.participante_id)
+    estacion.guardar_respuestas(esc.cur, u, caso["id"], {"SEXO": "2", "NOTA": 8}, None)
+    esc.intento(u, caso, 4, 3)
+    return caso
+
+
+def test_r54_3_cada_estudio_es_identico_a_productividad(cur, esc):
+    e1, e2 = esc.estudio(), esc.estudio()
+    a, b = esc.usuario("Ana"), esc.usuario("Bruno")
+    for _ in range(2):
+        _completa(esc, a, e1)
+    _completa(esc, a, e2)
+    _completa(esc, b, e1)
+    hoy = _hoy(cur, e1)
+    d = mis_numeros.calcular(cur, a.participante_id, hoy, hoy)
+    assert {f["estudio_id"] for f in d["estudios"]} == {e1["id"], e2["id"]}
+    for f in d["estudios"]:
+        b0 = db.uno(cur, "SELECT t0, t1 FROM invoke.mis_estudios(%s, %s, %s, %s)", (a.participante_id, hoy, hoy, f["estudio_id"]))
+        prod = [x for x in reportes.productividad(cur, f["estudio_id"], b0["t0"].isoformat(), b0["t1"].isoformat())
+                if x["participante_id"] == a.participante_id]
+        assert len(prod) == 1
+        for k in ("completas", "horas_sesion", "horas_en_llamada", "completas_por_hora"):
+            assert f[k] == prod[0][k], k
+    assert d["total"]["completas"] == 3
+    # El total calcula la tasa sobre las sumas, no promedia.
+    hs = sum(float(f["horas_sesion"]) for f in d["estudios"])
+    assert d["total"]["completas_por_hora"] == (None if hs <= 0 else round(3 / hs, 2))
+
+
+def test_r54_3_sin_horas_la_tasa_es_nula(cur, esc):
+    t = mis_numeros._con_tasa({"completas": 0, "horas_sesion": 0, "horas_en_llamada": 0})
+    assert t["completas_por_hora"] is None
+
+
+def test_r54_2_cada_estudio_cuenta_sus_dias_en_su_zona(cur, esc):
+    # Kiritimati está en UTC+14 y Pago Pago en UTC−11: el mismo instante cae en días distintos.
+    este, oeste = esc.estudio(zona_horaria="Pacific/Kiritimati"), esc.estudio(zona_horaria="Pacific/Pago_Pago")
+    a = esc.usuario("Ana")
+    _completa(esc, a, este)
+    _completa(esc, a, oeste)
+    dia_este, dia_oeste = _hoy(cur, este), _hoy(cur, oeste)
+    assert dia_este != dia_oeste
+    d = mis_numeros.calcular(cur, a.participante_id, dia_este, dia_este)
+    assert [f["estudio_id"] for f in d["estudios"]] == [este["id"]]
+    d = mis_numeros.calcular(cur, a.participante_id, dia_oeste, dia_oeste)
+    assert [f["estudio_id"] for f in d["estudios"]] == [oeste["id"]]
+
+
+def test_r54_2_el_rango_tiene_tope(cur, esc):
+    with pytest.raises(ErrorHttp, match="92"):
+        mis_numeros.rango("2027-01-01", "2027-04-30")
+    with pytest.raises(ErrorHttp, match="anterior"):
+        mis_numeros.rango("2027-01-02", "2027-01-01")
+
+
+def test_r54_4_llamadas_por_mi_disposicion_y_administrativas_aparte(cur, esc):
+    e = esc.estudio(modo_discado="manual")
+    a = esc.usuario("Ana")
+    _completa(esc, a, e)
+    caso = esc.caso(e)
+    db.evento(cur, "caso_asignado", caso_id=caso["id"], participante_id=a.participante_id)
+    esc.intento(a, caso, 6)  # no contesta
+    r = estacion.llamar(cur, a, {"administrativa": True, "numero": "099123456"})
+    db.evento(cur, "llamada_finalizada", llamada_id=r["llamada_id"], participante_id=a.participante_id, datos={"causa": 16})
+    hoy = _hoy(cur, e)
+    d = mis_numeros.calcular(cur, a.participante_id, hoy, hoy)
+    tel = {f["codigo"]: f for f in d["telefono"]}
+    assert set(tel) == {4, 6} and tel[4]["encuestador"] == 1 and tel[6]["total"] == 1
+    assert not ({1, 2} & set(tel)), "1 y 2 son estados, no disposiciones"
+    assert [(f["codigo"], f["total"]) for f in d["encuesta"]] == [(3, 1)]
+    assert d["administrativas"] == 1
+
+
+def test_r54_4_etiqueta_de_la_version_mas_nueva():
+    ll = [{"tipo": "encuesta", "disp_tel": 6, "disp_tel_etiqueta": "Vieja", "disp_tel_automatica": False,
+           "version_diccionario": 1, "disp_enc": None, "disp_enc_etiqueta": None},
+          {"tipo": "encuesta", "disp_tel": 6, "disp_tel_etiqueta": "Nueva", "disp_tel_automatica": True,
+           "version_diccionario": 2, "disp_enc": None, "disp_enc_etiqueta": None},
+          {"tipo": "encuesta", "disp_tel": 2, "disp_tel_etiqueta": "En curso", "disp_tel_automatica": False,
+           "version_diccionario": 2, "disp_enc": None, "disp_enc_etiqueta": None}]
+    g = mis_numeros.agrupar(ll)
+    assert g["telefono"] == [{"codigo": 6, "etiqueta": "Nueva", "encuestador": 1, "sistema": 1, "total": 2}]
+
+
+def test_r54_5_solo_lo_propio_aunque_se_mande_otro_uid(monkeypatch, cur, esc):
+    monkeypatch.setenv("INVOKE_AUTH_DEV", "1")
+    e = esc.estudio()
+    a, b = esc.usuario("Ana"), esc.usuario("Bruno")
+    _completa(esc, a, e)
+    _completa(esc, b, e)
+    _completa(esc, b, e)
+    hoy = _hoy(cur, e)
+    estado, d = _pedir(a.uid, "GET", "/api/estacion/mis-numeros",
+                       query={"desde": hoy, "hasta": hoy, "uid": b.uid, "participante": str(b.participante_id)})
+    assert estado == 200
+    assert d["total"]["completas"] == 1 and [f["completas"] for f in d["estudios"]] == [1]
+    estado, x = _pedir(a.uid, "GET", "/api/estacion/mis-numeros", query={"desde": hoy, "hasta": hoy, "formato": "xlsx"})
+    assert estado == 200 and x[:2] == b"PK"
+    admin = _admin(esc)
+    assert _pedir(admin.uid, "GET", "/api/estacion/mis-numeros", query={"desde": hoy, "hasta": hoy})[0] == 403

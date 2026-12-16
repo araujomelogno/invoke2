@@ -46,3 +46,41 @@ test('R56.4: el puesto dice «Te quitaron de este estudio» y vuelve a la elecci
   assert.equal(textoCierre({ motivo: 'quitado_del_estudio' }, '15:42'),
     'Tu sesión se cerró a las 15:42 porque te quitaron de este estudio.');
 });
+
+// ─────────────────────────── C54 ───────────────────────────
+
+import { hoyEn, htmlNumeros, porQueApagado, problemaRango, rangoAtajo, sumarDias, tasa } from '../../web/js/mis-numeros-reglas.js';
+
+test('R54.2: los atajos y el día de hoy en la zona', () => {
+  assert.deepEqual(rangoAtajo('hoy', '2027-03-10'), { desde: '2027-03-10', hasta: '2027-03-10' });
+  assert.deepEqual(rangoAtajo('ayer', '2027-03-01'), { desde: '2027-02-28', hasta: '2027-02-28' });
+  assert.deepEqual(rangoAtajo('semana', '2027-03-03'), { desde: '2027-02-25', hasta: '2027-03-03' });
+  assert.deepEqual(rangoAtajo('mes', '2027-03-17'), { desde: '2027-03-01', hasta: '2027-03-17' });
+  assert.equal(sumarDias('2027-12-31', 1), '2028-01-01');
+  // 02:30 UTC del 11 son las 23:30 del 10 en Montevideo.
+  assert.equal(hoyEn(new Date('2027-03-11T02:30:00Z'), 'America/Montevideo'), '2027-03-10');
+});
+
+test('R54.2: rango libre de hasta 92 días', () => {
+  assert.equal(problemaRango('2027-01-01', '2027-04-02'), '');
+  assert.match(problemaRango('2027-01-01', '2027-04-03'), /92/);
+  assert.match(problemaRango('2027-01-02', '2027-01-01'), /anterior/);
+});
+
+test('R54.1: con llamada o caso abierto el acceso dice por qué', () => {
+  assert.equal(porQueApagado({ caso: null, llamada: null }), '');
+  assert.match(porQueApagado({ caso: { id: 1 }, llamada: null }), /caso/);
+  assert.match(porQueApagado({ caso: { id: 1 }, llamada: 'x' }), /llamada/);
+});
+
+test('R54.3 y R54.4: la tabla, «—» sin horas y las administrativas aparte', () => {
+  assert.equal(tasa(null), '—');
+  assert.equal(tasa(1.5), '1,5');
+  const h = htmlNumeros({ estudios: [{ nombre: 'A <b>', codigo: 'A1', completas: 2, horas_sesion: '1.50', completas_por_hora: 1.33 }],
+    total: { completas: 2, horas_sesion: 1.5, completas_por_hora: 1.33 },
+    telefono: [{ codigo: 6, etiqueta: 'No contesta', encuestador: 2, sistema: 1, total: 3 }], encuesta: [], administrativas: 2 });
+  assert.match(h, /A &lt;b&gt;/);
+  assert.match(h, /No contesta<\/td><td class="num">2<\/td><td class="num">1<\/td><td class="num">3/);
+  assert.match(h, /Además, 2 llamadas administrativas/);
+  assert.match(htmlNumeros({ estudios: [], total: {}, telefono: [], encuesta: [], administrativas: 0 }), /No trabajaste/);
+});
