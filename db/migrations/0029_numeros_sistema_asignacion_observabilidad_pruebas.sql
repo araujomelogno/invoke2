@@ -195,3 +195,152 @@ $$;
 
 GRANT EXECUTE ON FUNCTION invoke.mis_estudios(bigint, date, date, bigint), invoke.mis_numeros(bigint, date, date, bigint),
   invoke.mis_llamadas(bigint, date, date, bigint) TO invoke_app;
+
+-- ═══════════════════════════ C55 ═══════════════════════════
+
+CREATE FUNCTION invoke.es_administrador(p_uid text) RETURNS boolean
+LANGUAGE sql STABLE AS $$
+  SELECT EXISTS (SELECT 1 FROM invoke.usuario u WHERE u.uid = p_uid AND u.activo AND 'administrador' = ANY (u.roles))
+$$;
+
+-- R55.3: todas las llamadas de todos los estudios, encuestas y administrativas, con las columnas de
+-- `invoke.detalle_llamadas`. Cada fila sale del detalle de su estudio (C32), así que es la misma
+-- columna por columna; solo cambian la fecha y la hora, que van en una sola zona para todo el
+-- archivo (`zona` en el filtro; la del sistema). Desde y hasta son días de esa zona.
+-- Filtro: los de C32 más `estudios` (ids; vacío = todos) y `tipos` (encuesta, administrativa;
+-- vacío = las dos). Solo administración: la base lo mira antes de devolver nada (regla 3).
+CREATE FUNCTION invoke.detalle_llamadas_sistema(p_uid text, p_filtro jsonb)
+RETURNS TABLE (llamada_id uuid, originada_en timestamptz, fecha date, hora time, estudio text, caso_id bigint,
+               identificador text, muestra text, encuestador text, encuestador_uid text, modo text, disparo text,
+               tipo text, numero text, atendida boolean, conectada boolean, segundos_total integer,
+               segundos_conectada integer, amd text, causa_fin text, disp_tel smallint, disp_tel_etiqueta text,
+               disp_tel_automatica boolean, disp_enc smallint, disp_enc_etiqueta text, motivo text)
+LANGUAGE plpgsql STABLE AS $$
+DECLARE
+  v_zona  text := COALESCE(nullif(p_filtro ->> 'zona', ''), 'America/Montevideo');
+  v_desde date;
+  v_hasta date;
+  v_ancho jsonb;
+BEGIN
+  IF NOT invoke.es_administrador(p_uid) THEN
+    RAISE EXCEPTION 'solo la administración descarga el detalle de llamadas de todo el sistema';
+  END IF;
+  IF NOT EXISTS (SELECT 1 FROM pg_timezone_names WHERE name = v_zona) THEN
+    RAISE EXCEPTION 'zona horaria desconocida: %', v_zona;
+  END IF;
+  BEGIN
+    v_desde := (p_filtro ->> 'desde')::date;
+    v_hasta := (p_filtro ->> 'hasta')::date;
+  EXCEPTION WHEN others THEN
+    RAISE EXCEPTION 'las fechas del pedido no son válidas';
+  END;
+  IF v_desde IS NULL OR v_hasta IS NULL THEN
+    RAISE EXCEPTION 'el rango de fechas es obligatorio';
+  END IF;
+  IF v_hasta < v_desde THEN
+    RAISE EXCEPTION 'la fecha final es anterior a la inicial';
+  END IF;
+  -- Cada estudio cuenta sus días en su zona: se le pide un día más de cada lado y se recorta acá.
+  v_ancho := p_filtro || jsonb_build_object('desde', v_desde - 1, 'hasta', v_hasta + 1);
+  RETURN QUERY
+  SELECT d.llamada_id, d.originada_en,
+         (d.originada_en AT TIME ZONE v_zona)::date,
+         date_trunc('second', (d.originada_en AT TIME ZONE v_zona))::time,
+         d.estudio, d.caso_id, d.identificador, d.muestra, d.encuestador, d.encuestador_uid, d.modo, d.disparo,
+         d.tipo, d.numero, d.atendida, d.conectada, d.segundos_total, d.segundos_conectada, d.amd, d.causa_fin,
+         d.disp_tel, d.disp_tel_etiqueta, d.disp_tel_automatica, d.disp_enc, d.disp_enc_etiqueta, d.motivo
+  FROM invoke.estudio e
+  CROSS JOIN LATERAL invoke.detalle_llamadas(e.id, v_ancho) d
+  WHERE (jsonb_array_length(COALESCE(p_filtro -> 'estudios', '[]')) = 0
+         OR e.id IN (SELECT jsonb_array_elements_text(p_filtro -> 'estudios')::bigint))
+    AND (jsonb_array_length(COALESCE(p_filtro -> 'tipos', '[]')) = 0
+         OR d.tipo IN (SELECT jsonb_array_elements_text(p_filtro -> 'tipos')))
+    AND d.originada_en >= (v_desde::timestamp AT TIME ZONE v_zona)
+    AND d.originada_en <  ((v_hasta + 1)::timestamp AT TIME ZONE v_zona)
+  ORDER BY d.originada_en, d.llamada_id;
+END $$;
+
+-- R55.4: un pedido de todo el sistema no es de un estudio.
+ALTER TABLE invoke.descarga ALTER COLUMN estudio_id DROP NOT NULL;
+ALTER TABLE invoke.descarga ADD CONSTRAINT descarga_estudio_check
+  CHECK (estudio_id IS NOT NULL OR tipo = 'detalle_llamadas');
+
+CREATE FUNCTION invoke.pedir_detalle_sistema(p_uid text, p_filtro jsonb, p_bytes bigint) RETURNS bigint
+LANGUAGE plpgsql AS $$
+DECLARE
+  v_filas integer;
+  v_id    bigint;
+BEGIN
+  IF NOT invoke.es_administrador(p_uid) THEN
+    RAISE EXCEPTION 'solo la administración descarga el detalle de llamadas de todo el sistema';
+  END IF;
+  SELECT count(*) INTO v_filas FROM invoke.detalle_llamadas_sistema(p_uid, p_filtro);
+  IF v_filas = 0 THEN
+    RAISE EXCEPTION 'el pedido no tiene llamadas: no hay nada que descargar';
+  END IF;
+  INSERT INTO invoke.descarga (estudio_id, pedido_por, filtro, formato, grabaciones, bytes_estimados, tipo)
+  VALUES (NULL, p_uid, p_filtro, 'invoke', v_filas, COALESCE(p_bytes, 0), 'detalle_llamadas')
+  RETURNING id INTO v_id;
+  INSERT INTO invoke.evento (tipo, estudio_id, autor, datos)
+  VALUES ('descarga_pedida', NULL, p_uid,
+          jsonb_build_object('descarga_id', v_id, 'tipo', 'detalle_llamadas', 'alcance', 'sistema', 'filtro', p_filtro,
+                             'formato', 'invoke', 'llamadas', v_filas, 'bytes_estimados', p_bytes));
+  RETURN v_id;
+END $$;
+
+-- R55.5: la descarga directa también queda, con estudio nulo.
+CREATE FUNCTION invoke.registrar_detalle_sistema(p_uid text, p_filtro jsonb, p_filas integer) RETURNS void
+LANGUAGE plpgsql AS $$
+BEGIN
+  IF NOT invoke.es_administrador(p_uid) THEN
+    RAISE EXCEPTION 'solo la administración descarga el detalle de llamadas de todo el sistema';
+  END IF;
+  INSERT INTO invoke.evento (tipo, estudio_id, autor, datos)
+  VALUES ('detalle_llamadas_descargado', NULL, p_uid,
+          jsonb_build_object('alcance', 'sistema', 'filtro', p_filtro, 'formato', 'invoke', 'llamadas', p_filas));
+END $$;
+
+-- El enlace de un pedido de todo el sistema, solo para la administración. Lo demás, igual que en la 0027.
+CREATE OR REPLACE FUNCTION invoke.enlace_descarga(p_id bigint, p_uid text, p_parte integer) RETURNS timestamptz
+LANGUAGE plpgsql AS $$
+DECLARE
+  d invoke.descarga;
+BEGIN
+  SELECT * INTO d FROM invoke.descarga WHERE id = p_id;
+  IF NOT FOUND THEN
+    RAISE EXCEPTION 'pedido de descarga inexistente: %', p_id;
+  END IF;
+  IF d.pedido_por <> p_uid THEN
+    RAISE EXCEPTION 'el enlace es para quien pidió la descarga';
+  END IF;
+  IF d.tipo = 'grabaciones' AND NOT invoke.puede_descargar(p_uid, d.estudio_id) THEN
+    RAISE EXCEPTION 'solo la supervisión y la administración descargan grabaciones';
+  END IF;
+  IF d.tipo = 'detalle_llamadas' AND d.estudio_id IS NULL AND NOT invoke.es_administrador(p_uid) THEN
+    RAISE EXCEPTION 'solo la administración descarga el detalle de llamadas de todo el sistema';
+  END IF;
+  IF d.tipo = 'detalle_llamadas' AND d.estudio_id IS NOT NULL AND NOT invoke.puede_descargar_detalle(p_uid, d.estudio_id) THEN
+    RAISE EXCEPTION 'solo la supervisión, la administración y la investigación descargan el detalle de llamadas';
+  END IF;
+  IF d.estado <> 'lista' THEN
+    RAISE EXCEPTION 'el pedido todavía no está listo';
+  END IF;
+  IF d.vence_en <= clock_timestamp() THEN
+    RAISE EXCEPTION 'vencido, pedilo de nuevo';
+  END IF;
+  IF p_parte < 1 OR p_parte > jsonb_array_length(d.partes) THEN
+    RAISE EXCEPTION 'el pedido no tiene la parte %', p_parte;
+  END IF;
+  INSERT INTO invoke.evento (tipo, estudio_id, autor, datos)
+  VALUES ('descarga_enlace', d.estudio_id, p_uid,
+          jsonb_build_object('descarga_id', p_id, 'parte', p_parte, 'objeto', d.partes -> (p_parte - 1) ->> 'objeto',
+                             'vence_en', d.vence_en));
+  RETURN d.vence_en;
+END $$;
+
+ALTER FUNCTION invoke.es_administrador(text) SECURITY DEFINER SET search_path = invoke, pg_temp;
+ALTER FUNCTION invoke.pedir_detalle_sistema(text, jsonb, bigint) SECURITY DEFINER SET search_path = invoke, pg_temp;
+ALTER FUNCTION invoke.registrar_detalle_sistema(text, jsonb, integer) SECURITY DEFINER SET search_path = invoke, pg_temp;
+ALTER FUNCTION invoke.enlace_descarga(bigint, text, integer) SECURITY DEFINER SET search_path = invoke, pg_temp;
+GRANT EXECUTE ON FUNCTION invoke.es_administrador(text), invoke.detalle_llamadas_sistema(text, jsonb),
+  invoke.pedir_detalle_sistema(text, jsonb, bigint), invoke.registrar_detalle_sistema(text, jsonb, integer) TO invoke_app;

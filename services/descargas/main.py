@@ -73,7 +73,9 @@ def tomar() -> dict | None:
     with db.transaccion() as cur:
         d = db.uno(cur, "SELECT * FROM invoke.tomar_descarga()")
         if d:
-            d["estudio"] = db.uno(cur, "SELECT codigo FROM invoke.estudio WHERE id = %s", (d["estudio_id"],))["codigo"]
+            # C55: un detalle de todo el sistema no tiene estudio.
+            d["estudio"] = "sistema" if d["estudio_id"] is None else db.uno(
+                cur, "SELECT codigo FROM invoke.estudio WHERE id = %s", (d["estudio_id"],))["codigo"]
         return d
 
 
@@ -89,19 +91,29 @@ def armar_detalle(d: dict, destino) -> tuple[list[dict], int]:
 
     from invoke.servicios import detalle_llamadas as dl
 
+    sistema = d["estudio_id"] is None
     with db.transaccion() as cur:
-        e = db.uno(cur, "SELECT codigo, zona_horaria FROM invoke.estudio WHERE id = %s", (d["estudio_id"],))
-        cur.execute(dl._consulta(d["formato"]), (d["estudio_id"], db.Jsonb(d["filtro"])))
-        nombre = dl.nombre_archivo(e["codigo"], d["filtro"], d["formato"])
+        if sistema:
+            # C55, R55.4: todo el sistema, con la función que vuelve a mirar que lo pidió administración.
+            cur.execute(dl.CONSULTA_SISTEMA, (d["pedido_por"], db.Jsonb(d["filtro"])))
+            nombre, cabeza = dl.nombre_sistema(d["filtro"]), dl.encabezados_sistema()
+            fila = dl.fila_sistema
+        else:
+            e = db.uno(cur, "SELECT codigo, zona_horaria FROM invoke.estudio WHERE id = %s", (d["estudio_id"],))
+            cur.execute(dl._consulta(d["formato"]), (d["estudio_id"], db.Jsonb(d["filtro"])))
+            nombre, cabeza = dl.nombre_archivo(e["codigo"], d["filtro"], d["formato"]), dl.encabezados(d["formato"])
+
+            def fila(f: dict) -> list[str]:
+                return dl.fila_texto(f, d["formato"], e["zona_horaria"])
         objeto = f"{d['estudio']}/{d['id']}-{secrets.token_hex(4)}.csv"
         n = total = 0
         with destino.escribir(objeto, dl.TIPO_CSV) as fp:
             buf = io.StringIO()
             w = csv.writer(buf, delimiter=";", lineterminator="\r\n")
             buf.write("\ufeff")
-            w.writerow(dl.encabezados(d["formato"]))
+            w.writerow(cabeza)
             for f in cur:
-                w.writerow(dl.fila_texto(f, d["formato"], e["zona_horaria"]))
+                w.writerow(fila(f))
                 n += 1
                 if buf.tell() > 1 << 20:
                     datos = buf.getvalue().encode("utf-8")

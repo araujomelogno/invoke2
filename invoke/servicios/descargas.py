@@ -132,10 +132,11 @@ def _fila(f: dict) -> dict:
     return {**f, "partes": partes, "vencida": vencida}
 
 
-_SELECT = """SELECT d.id, d.estudio_id, e.codigo AS estudio, d.tipo, d.pedido_por, d.pedido_en, d.filtro, d.formato, d.grabaciones,
+# C55: un detalle de todo el sistema no tiene estudio («sistema» en la lista).
+_SELECT = """SELECT d.id, d.estudio_id, COALESCE(e.codigo, 'sistema') AS estudio, d.tipo, d.pedido_por, d.pedido_en, d.filtro, d.formato, d.grabaciones,
                     d.bytes_estimados, d.estado, d.progreso, d.lista_en, d.vence_en, d.partes, d.error, d.intentos,
                     d.tomado_en, d.avanzado_en
-             FROM invoke.descarga d JOIN invoke.estudio e ON e.id = d.estudio_id"""
+             FROM invoke.descarga d LEFT JOIN invoke.estudio e ON e.id = d.estudio_id"""
 
 
 def de(cur, u: Usuario, did: int) -> dict:

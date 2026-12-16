@@ -261,3 +261,125 @@ def test_r54_5_solo_lo_propio_aunque_se_mande_otro_uid(monkeypatch, cur, esc):
     assert estado == 200 and x[:2] == b"PK"
     admin = _admin(esc)
     assert _pedir(admin.uid, "GET", "/api/estacion/mis-numeros", query={"desde": hoy, "hasta": hoy})[0] == 403
+
+
+# ═══════════════════════════ C55 ═══════════════════════════
+
+import io  # noqa: E402
+
+from invoke.servicios import detalle_llamadas  # noqa: E402
+
+
+def _sistema(cur, esc):
+    """Dos estudios con llamadas y una administrativa."""
+    e1, e2 = esc.estudio(modo_discado="manual"), esc.estudio()
+    a, b = esc.usuario("Ana"), esc.usuario("Bruno")
+    _completa(esc, a, e1)
+    c = esc.caso(e2)
+    esc.sesion(b, e2)
+    db.evento(cur, "caso_asignado", caso_id=c["id"], participante_id=b.participante_id)
+    esc.intento(b, c, 6)
+    esc.sesion(a, e1)
+    r = estacion.llamar(cur, a, {"administrativa": True, "numero": "099123456"})
+    db.evento(cur, "llamada_finalizada", llamada_id=r["llamada_id"], participante_id=a.participante_id, datos={"causa": 16})
+    return e1, e2, a, b
+
+
+def test_r55_3_las_filas_de_un_estudio_son_las_de_su_detalle(cur, esc):
+    e1, e2, a, b = _sistema(cur, esc)
+    admin = _admin(esc)
+    hoy = _hoy(cur, e1)
+    f = detalle_llamadas.filtro_sistema({"desde": hoy, "hasta": hoy})
+    todas = db.todos(cur, detalle_llamadas.CONSULTA_SISTEMA, (admin.uid, db.Jsonb(f)))
+    for e in (e1, e2):
+        propias = db.todos(cur, "SELECT * FROM invoke.detalle_llamadas(%s, %s)", (e["id"], db.Jsonb({"desde": hoy, "hasta": hoy})))
+        del_sistema = [x for x in todas if x["estudio"] == e["codigo"]]
+        assert propias and len(propias) == len(del_sistema)
+        for x, y in zip(propias, del_sistema):
+            assert {k: v for k, v in x.items() if k not in ("fecha", "hora")} == \
+                   {k: v for k, v in y.items() if k not in ("fecha", "hora")}
+    assert {x["tipo"] for x in todas} == {"encuesta", "administrativa"}
+    solo_adm = db.todos(cur, detalle_llamadas.CONSULTA_SISTEMA,
+                        (admin.uid, db.Jsonb({**f, "tipos": ["administrativa"]})))
+    assert len(solo_adm) == 1 and solo_adm[0]["caso_id"] is None and solo_adm[0]["disp_enc"] is None
+    uno = db.todos(cur, detalle_llamadas.CONSULTA_SISTEMA, (admin.uid, db.Jsonb({**f, "estudios": [e2["id"]]})))
+    assert {x["estudio"] for x in uno} == {e2["codigo"]}
+
+
+def test_r55_3_solo_administracion_y_la_base_lo_mira(monkeypatch, cur, esc):
+    monkeypatch.setenv("INVOKE_AUTH_DEV", "1")
+    e1, *_ = _sistema(cur, esc)
+    hoy = _hoy(cur, e1)
+    sup, inv = esc.usuario("Sup", roles=("supervisor",)), esc.usuario("Inv", roles=("investigador",))
+    for u in (sup, inv):
+        assert _pedir(u.uid, "POST", "/api/detalle-llamadas-sistema/resumen", {"desde": hoy, "hasta": hoy})[0] == 403
+    cur.execute("SAVEPOINT s")
+    with pytest.raises(Exception, match="solo la administración"):
+        db.todos(cur, "SELECT * FROM invoke.detalle_llamadas_sistema(%s, %s)", (sup.uid, db.Jsonb({"desde": hoy, "hasta": hoy})))
+    cur.execute("ROLLBACK TO SAVEPOINT s")
+    with pytest.raises(Exception, match="solo la administración"):
+        db.uno(cur, "SELECT invoke.pedir_detalle_sistema(%s, %s, 1)", (inv.uid, db.Jsonb({"desde": hoy, "hasta": hoy})))
+    cur.execute("ROLLBACK TO SAVEPOINT s")
+
+
+def test_r55_1_resumen_descarga_y_hecho(monkeypatch, cur, esc):
+    monkeypatch.setenv("INVOKE_AUTH_DEV", "1")
+    e1, *_ = _sistema(cur, esc)
+    admin = _admin(esc)
+    hoy = _hoy(cur, e1)
+    estado, r = _pedir(admin.uid, "POST", "/api/detalle-llamadas-sistema/resumen", {"desde": hoy, "hasta": hoy})
+    assert estado == 200 and r["llamadas"] == 3 and r["directa"] and len(r["primeras"]) == 3
+    assert r["columnas"][10] == "tipo" and r["zona"] == "America/Montevideo"
+    d = hoy.replace("-", "")
+    assert r["nombre"] == f"detalle-sistema-{d}-{d}-America_Montevideo.csv"
+    contenido, tipo, nombre = detalle_llamadas.descargar_sistema(cur, admin, {"desde": hoy, "hasta": hoy})
+    assert contenido.startswith(b"\xef\xbb\xbf") and contenido.decode("utf-8-sig").count("\r\n") == 4
+    ev = db.uno(cur, "SELECT * FROM invoke.evento WHERE tipo = 'detalle_llamadas_descargado' ORDER BY id DESC LIMIT 1")
+    assert ev["estudio_id"] is None and ev["autor"] == admin.uid and ev["datos"]["llamadas"] == 3
+    assert ev["datos"]["alcance"] == "sistema"
+    estado, o = _pedir(admin.uid, "GET", "/api/detalle-llamadas-sistema/opciones")
+    assert estado == 200 and {"encuesta", "administrativa"} == set(o["tipos"])
+    assert not ({1, 2} & {x["codigo"] for x in o["telefono"]})
+
+
+def test_r55_4_grande_va_por_la_cola_y_el_trabajo_lo_arma(cur, esc, monkeypatch):
+    from services.descargas import main as trabajo
+
+    e1, *_ = _sistema(cur, esc)
+    admin = _admin(esc)
+    hoy = _hoy(cur, e1)
+    monkeypatch.setattr(detalle_llamadas, "UMBRAL_DIRECTA", 1)
+    with pytest.raises(ErrorHttp, match="Pedilo"):
+        detalle_llamadas.descargar_sistema(cur, admin, {"desde": hoy, "hasta": hoy})
+    d = detalle_llamadas.pedir_sistema(cur, admin, {"desde": hoy, "hasta": hoy})
+    assert d["estudio"] == "sistema"
+    fila = db.uno(cur, "SELECT * FROM invoke.descarga WHERE id = %s", (d["id"],))
+    assert fila["estudio_id"] is None and fila["grabaciones"] == 3
+
+    class Destino:
+        bucket = "b"
+        guardado: dict = {}
+
+        def escribir(self, objeto, tipo="application/zip"):
+            import contextlib
+
+            @contextlib.contextmanager
+            def _w():
+                buf = io.BytesIO()
+                yield buf
+                Destino.guardado[objeto] = (buf.getvalue(), tipo)
+            return _w()
+
+        def borrar(self, objeto):
+            Destino.guardado.pop(objeto, None)
+
+    t = trabajo.tomar()
+    assert t["id"] == d["id"]
+    trabajo.procesar(t, lector=None, destino=Destino())
+    fila = db.uno(cur, "SELECT * FROM invoke.descarga WHERE id = %s", (d["id"],))
+    assert fila["estado"] == "lista", fila["error"]
+    (objeto, (contenido, _)), = Destino.guardado.items()
+    assert objeto.startswith("sistema/") and contenido.decode("utf-8-sig").count("\r\n") == 4
+    assert fila["partes"][0]["nombre"].startswith("detalle-sistema-")
+    vence = db.uno(cur, "SELECT invoke.enlace_descarga(%s, %s, 1) AS v", (d["id"], admin.uid))["v"]
+    assert vence is not None

@@ -656,6 +656,34 @@ def sup_descargas_enlace(p):
 
 
 # C32: detalle de llamadas. Supervisión, administración e investigación (R32.4); la base lo vuelve a mirar.
+# C55: el detalle de todo el sistema, solo administración (la base lo vuelve a mirar).
+@app.ruta("GET", "/api/detalle-llamadas-sistema/opciones", *ADMIN)
+def detalle_sistema_opciones(p):
+    with db.transaccion() as cur:
+        return detalle_llamadas.opciones_sistema(cur, p.usuario)
+
+
+@app.ruta("POST", "/api/detalle-llamadas-sistema/resumen", *ADMIN)
+def detalle_sistema_resumen(p):
+    with db.transaccion() as cur:
+        return detalle_llamadas.resumen_sistema(cur, p.usuario, p.json() or {})
+
+
+@app.ruta("POST", "/api/detalle-llamadas-sistema/descargar", *ADMIN)
+def detalle_sistema_descargar(p):
+    with db.transaccion() as cur:
+        contenido, tipo, nombre = detalle_llamadas.descargar_sistema(cur, p.usuario, p.json() or {})
+    return Respuesta(200, contenido, tipo, {"Content-Disposition": f'attachment; filename="{nombre}"'})
+
+
+@app.ruta("POST", "/api/detalle-llamadas-sistema/pedir", *ADMIN)
+def detalle_sistema_pedir(p):
+    with db.transaccion() as cur:
+        r = detalle_llamadas.pedir_sistema(cur, p.usuario, p.json() or {})
+    descargas.lanzar_trabajo()
+    return r
+
+
 @app.ruta("GET", "/api/detalle-llamadas/{id}/opciones", *GESTION)
 def detalle_opciones(p):
     with db.transaccion() as cur:

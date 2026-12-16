@@ -165,3 +165,126 @@ def opciones(cur, u: Usuario, estudio_id: int) -> dict:
     _estudio(cur, u, estudio_id)
     o = descargas.opciones(cur, estudio_id)
     return {**o, "modos": list(MODOS), "umbral": UMBRAL_DIRECTA, "aviso_cdr": AVISO_CDR}
+
+
+# ─────────────────────────── C55: todo el sistema ───────────────────────────
+# Solo administración (la base lo vuelve a mirar en cada función). Una sola zona para todo el
+# archivo: la del sistema (INVOKE_TZ), escrita en el nombre y en la pantalla. Solo el formato propio.
+
+TIPOS = ("encuesta", "administrativa")
+COLUMNAS_SISTEMA = COLUMNAS_INVOKE[:10] + [("tipo", "tipo")] + [c for c in COLUMNAS_INVOKE[10:] if c[0] != "tipo"]
+
+
+def _zona() -> str:
+    from ..config import config
+
+    return config().zona_horaria
+
+
+def _admin(u: Usuario) -> None:
+    if not u.tiene("administrador"):
+        raise ErrorHttp(403, "solo la administración descarga el detalle de llamadas de todo el sistema")
+
+
+def filtro_sistema(d: dict) -> dict:
+    """El filtro de C32 más los estudios (varios a la vez; vacío es todos), el tipo y la zona."""
+    f = filtro_de(d)
+    est = d.get("estudios") or []
+    if not isinstance(est, list):
+        est = [est]
+    try:
+        est = sorted({int(x) for x in est if str(x).strip()})
+    except (TypeError, ValueError):
+        raise ErrorHttp(400, "estudio inválido en el filtro") from None
+    if est:
+        f["estudios"] = est
+    tipos = d.get("tipos") or []
+    if not isinstance(tipos, list):
+        tipos = [tipos]
+    tipos = sorted({str(t) for t in tipos if str(t).strip()})
+    if any(t not in TIPOS for t in tipos):
+        raise ErrorHttp(400, "tipo: encuesta o administrativa")
+    if tipos and len(tipos) < len(TIPOS):
+        f["tipos"] = tipos
+    f["zona"] = _zona()
+    return f
+
+
+def nombre_sistema(f: dict) -> str:
+    """R55.6: detalle-sistema-AAAAMMDD-AAAAMMDD-America_Montevideo.csv"""
+    return f"detalle-sistema-{f['desde'].replace('-', '')}-{f['hasta'].replace('-', '')}-{f['zona'].replace('/', '_')}.csv"
+
+
+CONSULTA_SISTEMA = "SELECT * FROM invoke.detalle_llamadas_sistema(%s, %s)"
+
+
+def encabezados_sistema() -> list[str]:
+    return [h for _, h in COLUMNAS_SISTEMA]
+
+
+def fila_sistema(f: dict) -> list[str]:
+    return [_texto(f.get(k)) for k, _ in COLUMNAS_SISTEMA]
+
+
+def csv_sistema(filas: Iterable[dict]) -> str:
+    buf = io.StringIO()
+    w = csv.writer(buf, delimiter=";", lineterminator="\r\n")
+    w.writerow(encabezados_sistema())
+    for f in filas:
+        w.writerow(fila_sistema(f))
+    return buf.getvalue()
+
+
+def _contar_sistema(cur, u: Usuario, f: dict) -> int:
+    return db.uno(cur, "SELECT count(*)::int AS n FROM invoke.detalle_llamadas_sistema(%s, %s)", (u.uid, db.Jsonb(f)))["n"]
+
+
+def resumen_sistema(cur, u: Usuario, d: dict) -> dict:
+    """R55.1: el total y las primeras 10 filas antes de bajar, como en C32."""
+    _admin(u)
+    f = filtro_sistema(d)
+    n = _contar_sistema(cur, u, f)
+    muestra = db.todos(cur, CONSULTA_SISTEMA + " LIMIT 200", (u.uid, db.Jsonb(f)))
+    por_fila = (len(csv_sistema(muestra).encode()) / len(muestra)) if muestra else 0
+    return {"llamadas": n, "bytes": int(por_fila * n) + 3, "directa": n <= UMBRAL_DIRECTA, "umbral": UMBRAL_DIRECTA,
+            "formato": "invoke", "filtro": f, "zona": f["zona"], "nombre": nombre_sistema(f),
+            "columnas": encabezados_sistema(), "primeras": [fila_sistema(x) for x in muestra[:PRIMERAS]]}
+
+
+def descargar_sistema(cur, u: Usuario, d: dict) -> tuple[bytes, str, str]:
+    _admin(u)
+    f = filtro_sistema(d)
+    n = _contar_sistema(cur, u, f)
+    if n == 0:
+        raise ErrorHttp(409, "el pedido no tiene llamadas: no hay nada que descargar")
+    if n > UMBRAL_DIRECTA:
+        raise ErrorHttp(409, f"son {n} llamadas: más de {UMBRAL_DIRECTA} se arman aparte. Pedilo y bajalo desde «Mis descargas».")
+    filas = db.todos(cur, CONSULTA_SISTEMA, (u.uid, db.Jsonb(f)))
+    cur.execute("SELECT invoke.registrar_detalle_sistema(%s, %s, %s)", (u.uid, db.Jsonb(f), n))
+    return ("﻿" + csv_sistema(filas)).encode("utf-8"), TIPO_CSV, nombre_sistema(f)
+
+
+def pedir_sistema(cur, u: Usuario, d: dict) -> dict:
+    """R55.4: más de 50 000 llamadas, por la cola de C20, con estudio nulo."""
+    r = resumen_sistema(cur, u, d)
+    if not r["llamadas"]:
+        raise ErrorHttp(409, "el pedido no tiene llamadas: no hay nada que descargar")
+    did = db.uno(cur, "SELECT invoke.pedir_detalle_sistema(%s, %s, %s) AS id",
+                 (u.uid, db.Jsonb(r["filtro"]), r["bytes"]))["id"]
+    return descargas.de(cur, u, did)
+
+
+def opciones_sistema(cur, u: Usuario) -> dict:
+    """Lo que la pantalla ofrece para filtrar: estudios, encuestadores, modos y las disposiciones."""
+    _admin(u)
+    estudios = db.todos(cur, """SELECT id, codigo, nombre, estado FROM invoke.estudio
+                               ORDER BY estado = 'activo' DESC, nombre""")
+    encuestadores = db.todos(cur, """SELECT u.uid, u.nombre, u.activo FROM invoke.usuario u
+                                    WHERE 'encuestador' = ANY (u.roles) ORDER BY u.activo DESC, u.nombre""")
+    ver = db.uno(cur, "SELECT max(version) AS v FROM invoke.version_diccionario")["v"]
+    tel = db.todos(cur, """SELECT codigo, etiqueta FROM invoke.disposicion_telefono
+                          WHERE version_diccionario = %s AND codigo NOT IN (1, 2) ORDER BY codigo""", (ver,))
+    enc = db.todos(cur, """SELECT codigo, etiqueta FROM invoke.disposicion_encuesta
+                          WHERE version_diccionario = %s AND NOT es_estado_interno ORDER BY codigo""", (ver,))
+    return {"estudios": estudios, "encuestadores": encuestadores, "modos": list(MODOS), "tipos": list(TIPOS),
+            "telefono": tel, "encuesta": enc, "zona": _zona(), "umbral": UMBRAL_DIRECTA}
