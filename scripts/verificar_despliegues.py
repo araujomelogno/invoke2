@@ -103,8 +103,8 @@ class Web:
 
 @dataclasses.dataclass(frozen=True)
 class Recurso:
-    """Algo que se crea una sola vez: bucket, trabajo, secreto o variable de Functions."""
-    tipo: str      # bucket | trabajo | secreto | variable
+    """Algo que se crea una sola vez: bucket, trabajo, secreto, variable de Functions o métrica de logs."""
+    tipo: str      # bucket | trabajo | secreto | variable | metrica (de logs, en Cloud Logging)
     nombre: str    # {proyecto} se reemplaza
 
     def describir(self) -> str:
@@ -199,6 +199,19 @@ GUIAS: tuple[Guia, ...] = (
         Ruta("/api/libreria"),
         Funcion("armar_desde_word"),
         Web("editor_herramientas.js", "urlArmarDesdeWord"),
+    )),
+    Guia("DESPLIEGUE - C54 a C59 mis números, CDR general, asignación, observabilidad y pruebas del cuestionario.md", (
+        _migraciones("0029"),
+        Imagen("ari", "0230a82d75a0430720e2081ef171aafc7ff4491f"),
+        Imagen("pacer", "0230a82d75a0430720e2081ef171aafc7ff4491f"),
+        Imagen("sala", "0230a82d75a0430720e2081ef171aafc7ff4491f"),
+        Imagen("descargas", "0230a82d75a0430720e2081ef171aafc7ff4491f", trabajo=True),
+        Recurso("variable", "INVOKE_PANEL_MONITOREO_URL"),
+        Recurso("metrica", "ari_websocket_caido"),
+        Ruta("/api/observabilidad"),
+        Ruta("/api/estacion/mis-numeros"),
+        Web("observabilidad.js", "htmlObservabilidad"),
+        Web("prueba-reglas.js", "tokenDeHash"),
     )),
 )
 
@@ -295,6 +308,7 @@ class Entorno:
             "bucket": ("gcloud", "storage", "buckets", "describe", f"gs://{nombre}"),
             "trabajo": ("gcloud", "run", "jobs", "describe", nombre, f"--region={self.region}"),
             "secreto": ("gcloud", "secrets", "describe", nombre),
+            "metrica": ("gcloud", "logging", "metrics", "describe", nombre),
         }[tipo]
         return self.describir(*args, "--format=value(name)") is not None
 

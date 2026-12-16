@@ -7,8 +7,8 @@
 --   * C55: `invoke.detalle_llamadas_sistema`, solo para administración; `invoke.descarga.estudio_id`
 --     admite nulo para los pedidos de todo el sistema.
 --   * C59: `invoke.link_prueba` y `invoke.entrevista_prueba`, aparte de los hechos del estudio.
---   * C57: `invoke.latido_servicio`, `invoke.calidad_tronco`, `invoke.salud_sistema` y
---     `invoke.observabilidad`.
+--   * C57: `invoke.latido_servicio` y `invoke.latir_servicio`, `invoke.salud_sistema`,
+--     `invoke.calidad_tronco`, `invoke.medicion_base`, `invoke.estado_base` y `invoke.medir_base`.
 
 -- ═══════════════════════════ C56 ═══════════════════════════
 

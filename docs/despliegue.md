@@ -867,7 +867,7 @@ DESCARGAS_JOB=projects/$PROYECTO/locations/$REGION/jobs/descargas
 EOF
 ```
 
-`INVOKE_DB_POOL` coincide con la concurrencia de `functions/main.py`. `DESCARGAS_JOB` es el trabajo que la API lanza cuando la supervisión pide una descarga de grabaciones (C20). **`INVOKE_AUTH_DEV` no se define nunca en un despliegue**: deja entrar sin contraseña. Los secretos (`DATABASE_URL`, `TURN_SECRETO`, `ANTHROPIC_API_KEY`) no van en este archivo: la función los toma de Secret Manager. Armar desde Word (C47) queda apagado: se prende sumando `INVOKE_CLAUDE_MODELO` a este archivo, como dice la parte F de `docs/DESPLIEGUE - C34 a C53 editor de cuestionarios y descarga de grabaciones.md`.
+`INVOKE_DB_POOL` coincide con la concurrencia de `functions/main.py`. `DESCARGAS_JOB` es el trabajo que la API lanza cuando la supervisión pide una descarga de grabaciones (C20). **`INVOKE_AUTH_DEV` no se define nunca en un despliegue**: deja entrar sin contraseña. Los secretos (`DATABASE_URL`, `TURN_SECRETO`, `ANTHROPIC_API_KEY`) no van en este archivo: la función los toma de Secret Manager. Armar desde Word (C47) queda apagado: se prende sumando `INVOKE_CLAUDE_MODELO` a este archivo, como dice la parte F de `docs/DESPLIEGUE - C34 a C53 editor de cuestionarios y descarga de grabaciones.md`. `INVOKE_PANEL_MONITOREO_URL` (el enlace del panel de Cloud Monitoring) e `INVOKE_DISCO_DB_GB` (el disco de Cloud SQL, para la pantalla de Observabilidad) se suman con la parte D de `docs/DESPLIEGUE - C54 a C59 mis números, CDR general, asignación, observabilidad y pruebas del cuestionario.md`.
 
 ### 12.3 Desplegar
 
@@ -1025,6 +1025,12 @@ Hasta DI-135, el `pacer` comparaba el cambio de N en coma flotante y descartaba 
 El editor deja de perder lo que no muestra y suma mover, duplicar, deshacer, renombrar, la librería, comparar, comentar, simular y el documento en Word y PDF. Los motores suman vueltas, opciones heredadas, aleatorización, ranking, suma, tablas, precarga, buscador, cascada, avisos y formato, y al completar descartan lo que quedó fuera del recorrido. La descarga de grabaciones deja de fallar al cerrar el ZIP (C53). Trae la migración `0028`, un secreto nuevo (`ANTHROPIC_API_KEY`, con relleno) y una función nueva, `armar_desde_word`. Armar un borrador desde un Word (C47) queda apagado hasta que Equipos lo decida.
 
 El paso desde un entorno ya desplegado está en `docs/DESPLIEGUE - C34 a C53 editor de cuestionarios y descarga de grabaciones.md`. Incluye la revisión de los cuestionarios antes de migrar, una descarga de grabaciones de prueba y cómo prender C47.
+
+### Una sola vez: C54 a C59, mis números, CDR general, asignación, observabilidad y pruebas del cuestionario
+
+El encuestador ve sus números en el puesto (C54); administración baja el detalle de llamadas de todo el sistema (C55); marcar y desmarcar todos los encuestadores de un estudio, con aviso antes de quitar, y quitar saca del estudio (C56); el editor simula y previsualiza con propiedades de guía (C58) y comparte el borrador con un link de prueba que se recorre sin usuario (C59). C57 suma el latido de `ari`, `pacer`, `sala` y `descargas`, la ruta pública `/api/salud/sistema`, Administración → **Observabilidad**, la calidad del tronco, y en Cloud Monitoring las alertas por correo y el panel de infraestructura (`infra/monitoreo/`). Trae la migración `0029`, las cuatro imágenes de Cloud Run, Functions y Hosting, y dos variables de Functions (`INVOKE_PANEL_MONITOREO_URL` e `INVOKE_DISCO_DB_GB`). Va fuera del horario de sala: `ari` y `sala` se reinician y la `0029` cambia `asignar_caso`.
+
+El paso desde un entorno ya desplegado está en `docs/DESPLIEGUE - C54 a C59 mis números, CDR general, asignación, observabilidad y pruebas del cuestionario.md`. Sus partes D, F y G (crear el monitoreo y probar cada alerta) también van en un despliegue de cero, después de 12.3: el monitoreo no se crea en esta guía.
 
 ## Operar
 
