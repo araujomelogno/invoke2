@@ -1,8 +1,8 @@
-# INVOKE 2 — C54 a C57: mis números, CDR general, asignación y observabilidad
+# INVOKE 2 — C54 a C59: mis números, CDR general, asignación, observabilidad y pruebas del cuestionario
 
 Dec 16, 2026 · @Equipos
 
-Encargo para Claude Code. Cuatro pedidos de Equipos, numerados a continuación de C53, evaluados en una sesión de brainstorming antes de especificarlos. Verificado en `816e145` (`main`): la última migración es la `0028`. Tres son chicos y salen solos (C54 a C56). El cuarto, la observabilidad (C57), es el más grande y tiene su alcance como pregunta abierta: lo que sigue es la recomendación, no una decisión de Equipos.
+Encargo para Claude Code. Seis pedidos de Equipos, numerados a continuación de C53, evaluados en sesiones de brainstorming antes de especificarlos. Verificado en `816e145` (`main`): la última migración es la `0028`. Tres son chicos y salen solos (C54 a C56). La observabilidad (C57) es el más grande y tiene su alcance como pregunta abierta: lo que sigue es la recomendación, no una decisión de Equipos. C58 y C59 son para probar un cuestionario antes del campo: simular con la guía y compartir un link de prueba.
 
 ## El pedido
 
@@ -11,13 +11,17 @@ Encargo para Claude Code. Cuatro pedidos de Equipos, numerados a continuación d
 - **C56. Asignar encuestadores a un estudio es tildar uno por uno.** Con 40 encuestadores es lento, y quitar a alguien no avisa de lo que provoca.
 - **C56 bis.** Al revisarlo apareció un hueco: quitar a un encuestador que está trabajando no lo saca del estudio. Se corrige en el mismo punto (R56.4).
 - **C57. No hay dónde ver si el sistema está sano.** Si se cae el PBX, se llena la base o el audio del tronco viene mal, nadie se entera hasta que lo dice la sala.
+- **C58. La simulación y la vista previa ignoran la guía.** Corren con las propiedades de guía vacías, así que un cuestionario con condiciones sobre la guía se simula mal.
+- **C59. El cliente no puede probar el cuestionario.** No hay forma de recorrerlo sin un usuario de INVOKE y una llamada, ni de guardar lo que se contestó en una prueba.
 
 ### Objetivos
 
 1. Que el encuestador **conozca su propio rendimiento** con las mismas cuentas que usa supervisión, sin pedírselo a nadie.
 2. Que administración pueda **mirar todas las llamadas del sistema en un solo archivo**, incluidas las administrativas.
 3. Que asignar o quitar a toda la sala de un estudio sea **un clic, y quitar nunca sea sin aviso**.
-4. Que una caída se sepa **en minutos y por correo**, sin que nadie esté mirando una pantalla, y que ante «se escucha mal» se pueda decir **de qué tramo es el problema**: del puesto o del tronco.
+4. Que una simulación de un cuestionario con condiciones sobre la guía **recorra las mismas ramas que el campo**.
+5. Que el cliente pruebe el borrador **sin usuario y sin tocar los datos del estudio**, y que sus pruebas queden guardadas para revisarlas.
+6. Que una caída se sepa **en minutos y por correo**, sin que nadie esté mirando una pantalla, y que ante «se escucha mal» se pueda decir **de qué tramo es el problema**: del puesto o del tronco.
 
 ### No-objetivos
 
@@ -26,6 +30,8 @@ Encargo para Claude Code. Cuatro pedidos de Equipos, numerados a continuación d
 - **Reemplazar Cloud Monitoring.** CPU, memoria e instancias se ven en un panel de Google Cloud enlazado, no se copian a la aplicación (si P-C57 no dice otra cosa).
 - **Alertas por SMS, WhatsApp o guardias.** Correo alcanza para la primera versión.
 - **Visor de logs, trazas o historia larga de la infraestructura.** Para eso está la consola de Google Cloud.
+- **Entrevistas de prueba dentro del estudio real.** Decisión de Equipos: van aparte, sin caso ni eventos.
+- **Combinaciones de propiedades de guía en la simulación.** Decisión de Equipos: se cargan independientes; con muchas entrevistas el sorteo cubre las combinaciones.
 
 ### Historias de usuario
 
@@ -43,6 +49,19 @@ Encargo para Claude Code. Cuatro pedidos de Equipos, numerados a continuación d
 - Como administradora, quiero recibir un correo si se cae un servicio, para enterarme antes que la sala.
 - Como administradora, quiero ver en una pantalla si los servicios están vivos, cuánto ocupa la base y cómo viene la telefonía y la calidad del audio.
 - Como administradora, ante «se escucha mal», quiero saber si el problema es la red del puesto o el tronco del proveedor.
+
+**Investigación**
+
+- Como investigador, quiero simular 1.000 entrevistas con 60 % de Montevideo y 40 % del Interior, para ver que las preguntas del Interior se alcanzan.
+- Como investigador, quiero copiar la distribución de la guía real del estudio, para simular con la población que voy a llamar.
+- Como investigador, quiero ver en la vista previa cómo queda el cuestionario para un caso del Interior.
+- Como investigador, quiero mandarle al cliente un link para que pruebe el borrador las veces que quiera, sin crearle un usuario.
+- Como investigador, quiero un link con la zona ya fijada para el cliente de Montevideo.
+- Como investigador, quiero ver y exportar lo que contestó el cliente en sus pruebas.
+
+**Cliente**
+
+- Como cliente, quiero abrir el link, elegir el perfil del entrevistado y recorrer el cuestionario como lo haría el encuestador, sabiendo qué versión estoy viendo.
 
 ## C54 — Mis números, en el puesto
 
@@ -279,6 +298,143 @@ Un enlace **Infraestructura en Google Cloud** abre el panel de R57.6.
 - Cloud Monitoring: verificaciones de disponibilidad, una métrica basada en logs y cuatro políticas de alerta. Es un costo bajo pero no nulo: se confirma con la tabla de precios vigente al desplegar.
 - `ari` suma una consulta a ARI cada 10 s por llamada conectada; con una sala de 40 puestos son 4 por segundo, nada para Asterisk.
 
+## C58 — Simular y previsualizar con propiedades de guía
+
+### Qué pasa hoy
+
+- La simulación de C40 arranca cada entrevista **con la guía vacía**: `new Motor(definicion, {}, semilla)` en `web/js/simulador.js`, y lo mismo su gemelo `invoke/dominio/simulador.py`, que usa la exportación de la simulación (R40.3).
+- La vista previa del editor también: `motorPrevia()` en `web/js/editor.js` pasa una guía vacía y solo muestra cada `{guia.clave}` como `[Etiqueta]`.
+- Resultado: toda condición que mira una propiedad de guía (`{"guia": "zona"}`, C14) se evalúa contra un valor vacío. Las ramas que dependen de la guía nunca se recorren, o se recorren siempre, y el informe de la simulación dice «pantalla nunca alcanzada» de pantallas que con casos reales sí se alcanzan. **En un cuestionario que usa la guía, la simulación hoy da un resultado falso.**
+- Lo que ya existe y se reusa: `claves_guia(definicion)` (`invoke/dominio/cuestionario.py`) lista las propiedades que el cuestionario cita en textos, condiciones y precargas; el catálogo de C12 dice el tipo de cada una (categórica, numérica o texto) y sus categorías; `invoke.caso_propiedad` tiene los valores de la guía cargada en el estudio.
+
+### Decisión
+
+Decisiones de Equipos:
+
+- Los valores se cargan **por propiedad, independientes**: cantidades por valor de cada una, sorteadas por separado. Con una cantidad alta de entrevistas, el sorteo termina cubriendo las combinaciones.
+- **Copiar la guía real** del estudio llena el cuadro con las proporciones reales.
+- **La vista previa también elige la guía**, de un caso.
+
+### Requisitos
+
+**P0**
+
+**R58.1 — El cuadro de la guía simulada.** Al abrir **Simular entrevistas**, antes de correr, un cuadro con **solo las propiedades que el cuestionario usa** (`claves_guia`, con su gemelo en `web/js`), cada una según su tipo:
+
+- **Categórica:** una fila por categoría activa del catálogo, más «sin valor», con cuántas entrevistas. La suma tiene que dar N.
+- **Numérica:** tramos `desde–hasta` con su cantidad, más «sin valor». El valor de cada entrevista se sortea entero y uniforme dentro de su tramo.
+- **Texto:** valores escritos a mano con su cantidad, más «sin valor».
+
+Al cambiar N, las cantidades se reescalan manteniendo las proporciones, redondeando al entero que haga sumar N.
+
+- [ ] Con una propiedad cuyas cantidades no suman N, **Simular** está apagado y la fila dice cuánto falta o sobra.
+- [ ] Un cuestionario que no usa la guía no muestra el cuadro, y simula como hoy.
+- [ ] Una propiedad citada que ya no está en el catálogo (o una categoría desactivada) se muestra con aviso, como en la validación de C13.
+
+**R58.2 — Copiar la guía real.** Un botón **Copiar de la guía del estudio** llena el cuadro con la proporción real de cada valor en los casos del marco del estudio, escalada a N. En las numéricas arma los tramos con los cuartiles. Si el estudio no tiene guía cargada, el botón está apagado y dice por qué.
+
+**R58.3 — Reparto reproducible y gemelo.** Para cada propiedad, la lista de N valores (cada valor repetido según su cantidad, en el orden del cuadro) se baraja con `mulberry32(fnv1a(«semilla:guia:clave»))`, y la entrevista k toma el k-ésimo. Los sorteos dentro de un tramo numérico salen del mismo generador. Las dos implementaciones (`simulador.js` y `simulador.py`) lo hacen igual (regla 9).
+
+- [ ] `tests/compartidos/simulacion.json` suma casos con guía: categórica, numérica con tramos, texto, «sin valor» y una condición que combina dos propiedades. Los dos simuladores dan **las mismas entrevistas** con la misma semilla.
+- [ ] Con la misma semilla y el mismo cuadro, el informe es idéntico entre corridas.
+
+**R58.4 — El informe y la exportación muestran la guía.** El informe de la simulación suma, para cada propiedad, cuántas entrevistas tuvo cada valor y cuántas llegaron al final por valor. La exportación de R40.3 agrega una columna `guia.clave` por propiedad, con el valor de cada entrevista.
+
+**R58.5 — Vista previa con la guía elegida.** En la vista previa, un selector **Guía del caso** con las mismas propiedades: un valor por propiedad (categoría, número o texto, o «sin valor»). La vista previa corre con esos valores: las condiciones de guía se evalúan y los `{guia.clave}` muestran el valor elegido (la etiqueta, en una categórica). Sin elegir nada, se ve como hoy.
+
+- [ ] Con zona = Interior, la vista previa recorre la rama del Interior.
+
+**P1**
+
+**R58.6 — Guardar el cuadro.** El último cuadro usado queda guardado con el borrador, para no cargarlo de nuevo en cada simulación.
+
+### Costo
+
+Cero: corre en el navegador, y la exportación en las Functions que ya existen.
+
+## C59 — Link de prueba del cuestionario
+
+### Qué pasa hoy
+
+- Un cuestionario solo se contesta desde el puesto, con un caso real y una llamada (C11: sin llamada no se clasifica; solo «Contesta» habilita la encuesta).
+- Para probarlo sin llamar están la vista previa (no guarda nada) y la simulación de C40 (no escribe nada, por decisión de C34 a C53).
+- No hay forma de que alguien sin usuario de INVOKE, como el cliente, recorra el cuestionario.
+- Todas las rutas que escriben exigen sesión de Firebase.
+
+### Decisión
+
+Decisiones de Equipos:
+
+- **Las entrevistas de prueba se guardan aparte** del estudio real. No son casos ni eventos: no suman a cuotas, reportes, tasas ni exportaciones reales.
+- El link abre **una foto del borrador tomada al crearlo**, y el cuestionario **dice qué versión es** al abrirse.
+- **Entra cualquiera con el link**, sin usuario de INVOKE, con un token, vencimiento, tope de entrevistas y revocación.
+- Cada acceso es **una entrevista nueva**. Antes de empezar, la persona elige los valores de las propiedades de guía que usa el cuestionario. Quien crea el link puede **fijar algunas**, que no se muestran.
+- **Comentar desde el link queda para después** (P2), pero el diseño lo deja entrar.
+
+Esto cambia lo dicho en C34 a C53 («las pruebas no escriben en la base»), solo para los links y siempre en tablas propias.
+
+### Requisitos
+
+**P0**
+
+**R59.1 — Crear un link.** En el editor, **Links de prueba → Nuevo link**, para investigación y administración. Pide:
+
+- un nombre (por ejemplo, «Cliente: revisión 1»);
+- vencimiento: por defecto 14 días, máximo 90;
+- tope de entrevistas: por defecto 200, máximo 1000;
+- las propiedades de guía fijadas, con su valor, usando el mismo selector de R58.5. Las demás se eligen al entrar.
+
+Al crearlo se guarda una **foto del borrador**: la definición tal como está, su revisión (C46) y la fecha. El link se muestra **una sola vez** para copiar: `https://PROYECTO.web.app/prueba.html#TOKEN`. El token va después del `#`, así no queda en los logs de Hosting.
+
+- [ ] Un borrador que no pasa la validación de publicar (`validar_definicion`, referencias de C13) no se puede compartir: el botón dice qué falla.
+
+**R59.2 — Lo que se guarda.** Tablas nuevas, ninguna dentro del modelo de casos:
+
+- `invoke.link_prueba`: estudio, nombre, hash del token (SHA-256; el token no se guarda), foto de la definición, revisión y fecha del borrador, guía fijada, vencimiento, tope, quién lo creó, y cuándo y quién lo revocó.
+- `invoke.entrevista_prueba`: link, valores de guía usados, respuestas, estado (`en_curso`, `completa`, `abandonada`), pantalla actual, inicio, fin y la rama de aleatorización.
+
+No escriben en `invoke.evento` ni en `invoke.respuesta`, y no tienen `caso_id`. Los GRANT van a `db/accesos_esperados.txt` (regla 5).
+
+- [ ] Un test verifica que crear y completar entrevistas de prueba no cambia ningún conteo de cuotas, ningún reporte ni la exportación real del estudio.
+
+**R59.3 — Entrar por el link.** `web/prueba.html` es una página pública, sin inicio de sesión:
+
+1. Valida el token: si es inválido, vencido, revocado o ya llegó al tope, dice cuál de las cuatro y no muestra nada del cuestionario.
+2. Arriba, siempre: **«Prueba del cuestionario de [estudio] · borrador del [fecha], revisión [N]. Las respuestas no son datos de campo.»**
+3. Un formulario con las propiedades de guía del cuestionario que el link no fijó, con su tipo (lista de categorías, número o texto) y la opción «sin valor».
+4. **Empezar** crea una entrevista de prueba nueva y corre el cuestionario con el mismo motor del puesto (`motor.js`), con esa guía y una semilla nueva: aleatorizaciones y rama A/B como un caso real.
+
+Cada vez que se abre el link o se pulsa **Empezar otra**, es una entrevista nueva. Recargar la página en medio de una entrevista la retoma: el identificador de la entrevista queda en la pestaña.
+
+**R59.4 — El servidor no confía en el navegador.** Las rutas públicas (`/api/prueba/…`, `publica=True`) reciben el token en cada pedido y lo validan en la base. Una función SQL hace cumplir el vencimiento, la revocación y el tope en la misma transacción que crea la entrevista (regla 3). Las respuestas de cada pantalla se validan en el servidor con el motor gemelo (`cuestionario.py`), igual que las del puesto: una respuesta que el motor no aceptaría se rechaza.
+
+- [ ] Un token de otro estudio, uno revocado o uno vencido no lee ni escribe nada.
+- [ ] El tope cuenta las entrevistas creadas, no solo las completas: con 200 creadas, la 201 se rechaza aunque 50 hayan quedado a medias.
+- [ ] Ninguna ruta pública devuelve algo que no sea del link: ni otros cuestionarios, ni casos, ni la guía real.
+
+**R59.5 — Ver y exportar las pruebas.** En el editor, **Links de prueba** lista cada link con su estado, vencimiento y cuántas entrevistas tiene, en curso, completas y abandonadas. Para cada link se puede:
+
+- **Ver las entrevistas**, cada una con sus valores de guía y sus respuestas.
+- **Exportar** en CSV, Excel o SPSS con las mismas columnas que la exportación real de esa versión, más `link`, `estado` y una columna `guia.clave` por propiedad. Todas las filas van marcadas `origen = prueba`, como la simulación va marcada `simulado`.
+- **Revocar** el link: deja de abrir enseguida.
+- **Borrar las entrevistas** de prueba. Se pueden borrar porque no son hechos del estudio.
+
+Una entrevista en curso sin actividad por 24 horas pasa a `abandonada`.
+
+**R59.6 — Nada de datos personales.** La página no pide nombre ni correo de quien prueba, y la guía que se elige no sale de casos reales. Si el cuestionario precarga un dato de la guía (C44), en la prueba se precarga el valor elegido.
+
+**P1**
+
+**R59.7 — Un link para cada combinación.** Desde la lista, **Duplicar** crea un link nuevo con la misma foto y otra guía fijada (por ejemplo, uno para Montevideo y otro para el Interior).
+
+**P2**
+
+**R59.8 — Comentar desde el link.** Quien prueba deja un comentario en una pregunta, que aparece en los comentarios del borrador de C45 con el nombre del link como autor. Para que entre sin rehacer nada: `invoke.comentario_cuestionario` ya identifica el elemento comentado; habría que sumarle el link de origen y la revisión del borrador.
+
+### Costo
+
+Cero de infraestructura nueva: una página más en Hosting, rutas en las Functions que ya existen y dos tablas. El volumen está acotado por el tope de cada link.
+
 ## Métricas, preguntas abiertas y orden
 
 ### Cómo se sabe que funcionó
@@ -289,11 +445,14 @@ Un enlace **Infraestructura en Google Cloud** abre el panel de R57.6.
 - Diferencias entre «Mis números» y el tablero: **cero**. Es un test (R54.3), no una métrica.
 - Asignaciones que quitan encuestadores sin pasar por el aviso de R56.2: **cero**.
 - Alertas de prueba de R57.3 que llegan al correo en menos de **5 minutos**: todas.
+- Simulaciones de cuestionarios que usan la guía corridas con el cuadro de R58.1 cargado: **todas**. Si alguien simula con «sin valor» en todo, el cuadro no se entiende.
+- Borradores compartidos por link antes de publicar: **≥ 1 por estudio** en los primeros tres estudios.
 
 **Indicadores tardíos** (primer trimestre)
 
 - Caídas de un servicio de las que Equipos se enteró por la sala antes que por una alerta: **ninguna**.
 - Quejas de audio con el tramo identificado (puesto o tronco): **todas** las que tengan una llamada asociada.
+- Versiones publicadas por estudio después de salir a campo: tiene que bajar, porque el cliente aprueba con el link antes de publicar.
 
 ### Preguntas abiertas
 
@@ -306,6 +465,7 @@ Un enlace **Infraestructura en Google Cloud** abre el panel de R57.6.
 | **P-C56** | Quitar de un estudio a un encuestador que está trabajando en él, ¿lo saca del estudio como pausar (R56.4), o lo deja terminar su sesión? | Equipos. Por defecto: lo saca | No; sí para R56.4 |
 | **P-C55** | ¿La zona horaria del detalle de todo el sistema es `America/Montevideo`? | Equipos. Por defecto: sí | No |
 | **P-C54** | ¿92 días de rango máximo en «Mis números» alcanzan? | Equipos. Por defecto: sí | No |
+| **P-C59** | ¿Alcanzan 14 días de vencimiento y 200 entrevistas por link como valores por defecto? | Equipos. Por defecto: sí | No |
 
 ### Dependencias
 
@@ -313,6 +473,8 @@ Un enlace **Infraestructura en Google Cloud** abre el panel de R57.6.
 - **C55 reusa la cola de C20** y el formato de C32.
 - **R57.1 antes que R57.2, R57.3 y R57.4.** Sin latidos no hay estado ni alerta.
 - **R57.5a antes que R57.5.** La prueba en laboratorio define qué se guarda del tronco.
+- **R58.5 antes que C59.** El selector de la guía de un caso de la vista previa es el mismo que el formulario del link y el de la guía fijada.
+- **C58 reusa C40 y C59 reusa C46 y C44:** la simulación y su batería compartida, la revisión del borrador y la precarga.
 - **El bloque Telefonía de R57.4 cubre el «para monitorear» de C55.** Lo que se mira todos los días va en la pantalla; el archivo es para el detalle.
 
 ### Orden sugerido
@@ -320,7 +482,9 @@ Un enlace **Infraestructura en Google Cloud** abre el panel de R57.6.
 1. **C56**: es el más chico y quita dos riesgos reales: quitar a la sala sin aviso, y que alguien quitado siga recibiendo casos.
 2. **C54**: todo es lectura sobre lo que existe.
 3. **C55**: una función, una migración chica y el mismo trabajo de descargas.
-4. **C57**, si P-C57 se contesta: R57.1 y R57.2, después R57.3 (las alertas, lo que más vale), después R57.4 sin el tronco, R57.5a en laboratorio y por último R57.5 y R57.6.
+4. **C58**: corrige un resultado falso de la simulación y arma el selector de guía que usa C59.
+5. **C59.**
+6. **C57**, si P-C57 se contesta: R57.1 y R57.2, después R57.3 (las alertas, lo que más vale), después R57.4 sin el tronco, R57.5a en laboratorio y por último R57.5 y R57.6.
 
 ### Despliegue
 
@@ -329,13 +493,15 @@ Cada punto trae su guía en `docs/DESPLIEGUE - <nombre del pedido>.md` (regla 14
 - **C54** cambia Functions y Hosting. Se puede desplegar en horario de sala.
 - **C56** suma una migración (la función de consecuencias y el control en `asignar_caso`) y cambia Functions y Hosting. Como cambia `asignar_caso`, va fuera del horario de sala.
 - **C55** suma una migración y cambia Functions, Hosting y la imagen del trabajo `descargas`. Se puede desplegar en horario de sala.
+- **C58** cambia Hosting (simulador y vista previa) y Functions (la exportación de la simulación). No hay migración salvo R58.6. Se puede desplegar en horario de sala.
+- **C59** suma una migración (las dos tablas y la función que hace cumplir vencimiento, revocación y tope), rutas públicas en Functions y una página en Hosting. Se puede desplegar en horario de sala: no toca nada del puesto.
 - **C57** suma migraciones, cambia las imágenes de `ari`, `pacer`, `sala` y `descargas`, Functions y Hosting, y crea recursos de Cloud Monitoring. Cambiar `ari` reinicia la conexión con Asterisk: va **fuera del horario de sala**.
 
 Las migraciones nuevas siguen la regla 4 y suman sus GRANT a `db/accesos_esperados.txt` (regla 5). Al terminar cada punto, `docs/manual.md` suma lo nuevo (puesto, administración) y la suite entera sigue verde: `pytest -q`, `node --test tests/js/*.test.mjs` y `tsc -p .`.
 
 ### Costo total
 
-C54 a C56: **cero de infraestructura nueva**. C57: el de Cloud Monitoring de R57.3 y R57.6, bajo, a confirmar con los precios vigentes al desplegar.
+C54 a C56, C58 y C59: **cero de infraestructura nueva**. C57: el de Cloud Monitoring de R57.3 y R57.6, bajo, a confirmar con los precios vigentes al desplegar.
 
 ## Fuera de alcance
 
@@ -345,3 +511,6 @@ C54 a C56: **cero de infraestructura nueva**. C57: el de Cloud Monitoring de R57
 - **Copiar Cloud Monitoring en la aplicación**, salvo que P-C57 lo pida.
 - **Alertas por SMS, WhatsApp o un servicio de guardias.**
 - **Visor de logs y trazas** dentro de la aplicación.
+- **Entrevistas de prueba como casos del estudio**: van aparte (C59).
+- **Comentar desde el link de prueba** en esta versión: queda como P2 (R59.8).
+- **Links de prueba de una versión publicada o del borrador vivo**: el link es siempre una foto del borrador.
