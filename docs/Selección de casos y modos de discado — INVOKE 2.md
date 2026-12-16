@@ -8,7 +8,7 @@ Dec 14, 2026 · @Equipos
 | --- | --- |
 | **Escrito contra** | commit `788a51f`, releído contra el commit `b59f285` (C24 a C33) y la corrección del pacer (DI-135) |
 | **Última migración leída** | migración `0027` (`0027_puesto_disparo_notas_y_detalle.sql`) |
-| **Cadena del asignador** | `0006` → `0010` → `0012` → `0013` → `0019` → `0021` → `0023` → `0024` → `0026` |
+| **Cadena del asignador** | `0006` → `0010` → `0012` → `0013` → `0019` → `0021` → `0023` → `0024` → `0026` → `0029` |
 | **Discador** | `invoke/dominio/pacer.py` (las cuentas) y `services/pacer/main.py` (el ciclo) |
 | **Decisiones** | `docs/decisiones.md`: DI-09, DI-18, DI-24, DI-25, DI-96 a DI-135, P-23 |
 
@@ -112,7 +112,7 @@ En esos modos el pool lo disca el discador, no el encuestador. Por eso el paso 7
 
 ### Referencia técnica
 
-- **Función:** `invoke.asignar_caso(participante, estudio)`, versión vigente en la migración `0026` (reemplaza a las de `0006`, `0010`, `0012`, `0023` y `0024`, que no se editan).
+- **Función:** `invoke.asignar_caso(participante, estudio)`, versión vigente en la migración `0029` (reemplaza a las de `0006`, `0010`, `0012`, `0023`, `0024` y `0026`, que no se editan). La `0029` (C56) solo agrega una condición antes de elegir: el participante tiene que estar asignado al estudio (`invoke.participante_habilitado`; el supervisor, el administrador y un participante que no es un usuario no lo necesitan). Los pasos son los de la `0026`.
 - Los pasos 1 a 6 son **una sola consulta** que calcula el número de paso con un `CASE` (`reserva_clase`, `agenda_clase` y si la ventana está abierta) y ordena por `paso, agenda_desde NULLS LAST, caso_id`, con `LIMIT 1 FOR UPDATE OF ce SKIP LOCKED`. El paso 7 es `invoke.pedir_al_pool` (sección 3).
 - El hecho `caso_asignado` lleva en `datos` el `paso` (1 a 7), el `modo`, la `clase` y `reserva`; los del paso 7 llevan además `poblacion` y `sorteo`.
 - Antes de elegir: `invoke.vencer_reservas(estudio)` (`0023`), `invoke.estudio_completo(estudio)` (`0006`) e `invoke.cuotas_pool_llenas(estudio)` (`0019`).
@@ -442,7 +442,7 @@ No es una liberación: la agenda (o la reserva, si la tuviera) se conserva. Si l
 
 | Sección | Funciones | Migración vigente |
 | --- | --- | --- |
-| 1. Orden | `invoke.asignar_caso`, `invoke.vencer_reservas`, `invoke.estudio_completo`, `invoke.cuotas_pool_llenas` | `0026`, `0023`, `0006`, `0019` |
+| 1. Orden | `invoke.asignar_caso`, `invoke.vencer_reservas`, `invoke.estudio_completo`, `invoke.cuotas_pool_llenas` | `0029`, `0023`, `0006`, `0019` |
 | 2. Filtros | `invoke.tomar_del_pool`, `invoke.pool_elegible`, `invoke.caso_tiene_telefono`, `invoke.caso_excluido_por_cuota`, `invoke.cuota_que_excluye`, `invoke.espera_no_discable`, `invoke.liberar_no_discable` | `0023`, `0023`, `0021`, `0019`, `0026`, `0017`, `0027` |
 | 3. Azar | `invoke.orden_determinista`, `invoke.tg_caso_orden`, `invoke.tg_caso_orden_fijo`, `invoke.pedir_al_pool`, `invoke.reparto_frescos` | `0010`, `0010`, `0010`, `0021`, `0010` |
 | 4. Guías | `invoke.tomar_del_pool`, `invoke.pedir_al_pool` | `0023`, `0021` |

@@ -128,6 +128,9 @@ class Escenario:
         from invoke.servicios import estacion
 
         estacion.cerrar_sesion(self.cur, usuario) if self.estado(usuario)["estado"] != "desconectado" else None
+        # C56: solo trabaja en un estudio quien está asignado a él (la administración lo asigna antes).
+        self.cur.execute("INSERT INTO invoke.estudio_usuario VALUES (%s, %s) ON CONFLICT DO NOTHING",
+                         (estudio["id"], usuario.uid))
         db.evento(self.cur, "sesion_iniciada", estudio_id=estudio["id"], participante_id=usuario.participante_id,
                   datos={"sesion_id": str(uuid.uuid4())})
         if audio:

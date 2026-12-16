@@ -6,6 +6,7 @@
  * catálogo de propiedades de guía y la telefonía (tipos de número, C17).
  */
 import { $, $$, api, barraLateral, crearFiltro, descargar, encabezado, esc, exigir, fechaHora, modal, salir, toast } from './comun.js';
+import { contador, cuentasMarcar, quitados, textoQuitar } from './asignacion.js';
 import { CLAVE_VALIDA, claveSugerida, destinoDe, hayProblemas, mapeoInicial, opcionDe, valoresPropuestos } from './guia-mapeo.js';
 import { montarArmador } from './armador.js';
 import { ESCALONES, escalonDe, guardarEscalon, textoModo } from './escalera.js';
@@ -117,7 +118,21 @@ async function parametros() {
       const vis = new Set(fEnc.aplicar(encuestadores).map((/** @type {any} */ u) => u.uid));
       $$('[data-pick]').forEach((l) => { l.hidden = !vis.has(l.dataset.pick); });
       $('#enc-vacio').innerHTML = encuestadores.length && !vis.size ? fEnc.vacio() : '';
+      botonesMarcar();
     } });
+  // C56: las casillas como las ve el filtro ahora, para los dos botones y el contador.
+  const casillas = () => encuestadores.map((/** @type {any} */ u) => ({ uid: u.uid, activo: !!u.activo, tildado: tildado(u),
+    visible: !$(`[data-pick="${CSS.escape(u.uid)}"]`)?.hidden }));
+  const botonesMarcar = () => {
+    if (!$('#enc-marcar')) return;
+    const c = casillas();
+    const { marcar, desmarcar } = cuentasMarcar(c);
+    $('#enc-marcar').textContent = `Marcar todos (${marcar.length})`;
+    $('#enc-marcar').disabled = !marcar.length;
+    $('#enc-desmarcar').textContent = `Desmarcar todos (${desmarcar.length})`;
+    $('#enc-desmarcar').disabled = !desmarcar.length;
+    $('#enc-contador').textContent = contador(c);
+  };
   $('#main').innerHTML = encabezado(e.nombre, '', `${e.codigo} · creado ${fechaHora(e.creado_en)} · diccionario v${e.version_diccionario} · fórmulas v${e.version_formulas}`) +
     `<div class="grid-2">
       <div class="card"><div class="card-header"><span class="card-header-title">Discado</span></div><div class="card-body">
@@ -162,6 +177,9 @@ async function parametros() {
     </div>
     ${ADMIN ? `<div class="card mt"><div class="card-header"><span class="card-header-title">Encuestadores asignados</span></div><div class="card-body">
       ${encuestadores.length ? fEnc.barra() : ''}<div id="enc-vacio"></div>
+      ${encuestadores.length ? `<div class="row mb"><span class="small muted" id="enc-contador"></span>
+        <button class="btn btn-ghost btn-sm" id="enc-marcar" title="Tilda a los que el filtro deja ver, salvo los desactivados"></button>
+        <button class="btn btn-ghost btn-sm" id="enc-desmarcar" title="Destilda a los que el filtro deja ver"></button></div>` : ''}
       <div class="pick-list">${encuestadores.map((/** @type {any} */ u) => `<label class="pick${u.activo ? '' : ' pick-inactivo'}" data-pick="${esc(u.uid)}"${u.activo ? '' : ' title="Usuario desactivado: no se puede asignar. Si ya estaba asignado, sigue asignado para cuando lo reactiven."'}>
         <input type="checkbox" data-uid="${esc(u.uid)}" ${asignados.has(u.uid) ? 'checked' : ''} ${u.activo ? '' : 'disabled'} /><div class="pick-avatar">${esc(u.nombre[0])}</div>
         <div><div class="pick-name">${esc(u.nombre)}${u.activo ? '' : ' <span class="badge badge-off">inactivo</span>'}</div><div class="pick-email">${esc(u.email)}</div></div></label>`).join('') || '<div class="empty-state">No hay encuestadores dados de alta.</div>'}</div>
@@ -185,9 +203,32 @@ async function parametros() {
     // El filtro que quedó de antes se aplica al abrir; al tildar no se vuelve a filtrar, para que
     // la casilla no desaparezca bajo el cursor.
     fEnc.refrescar();
+    // C56, R56.1: los dos botones cambian solo las casillas; guarda «Guardar asignación».
+    /** @param {string[]} uids @param {boolean} valor */
+    const poner = (uids, valor) => {
+      for (const uid of uids) { const x = $(`[data-uid="${CSS.escape(uid)}"]`); if (x) x.checked = valor; }
+      botonesMarcar();
+    };
+    if ($('#enc-marcar')) {
+      $('#enc-marcar').onclick = () => poner(cuentasMarcar(casillas()).marcar, true);
+      $('#enc-desmarcar').onclick = () => poner(cuentasMarcar(casillas()).desmarcar, false);
+      $$('[data-uid]').forEach((x) => { x.addEventListener('change', botonesMarcar); });
+      botonesMarcar();
+    }
     $('#guardar-enc').onclick = async () => {
-      await api('PUT', `/api/estudios/${e.id}/encuestadores`, { uids: $$('[data-uid]').filter((x) => x.checked).map((x) => x.dataset.uid) });
+      const uids = $$('[data-uid]').filter((x) => x.checked).map((x) => x.dataset.uid);
+      // R56.2: si se quita a alguien, primero el aviso con las cuentas de la base.
+      const fuera = quitados(asignados, uids);
+      if (fuera.length) {
+        const c = await api('POST', `/api/estudios/${e.id}/encuestadores/consecuencias`, { uids: fuera });
+        if (c.quitados.length && !(await confirmarQuitar(c, e.nombre))) return;
+      }
+      const r = await api('PUT', `/api/estudios/${e.id}/encuestadores`, { uids });
       toast('Asignación guardada.', 'ok');
+      if (r.sesiones_cerradas?.en_llamada?.length) {
+        toast(`${r.sesiones_cerradas.en_llamada.length} en llamada: salen del estudio al clasificarla.`, '');
+      }
+      parametros();
     };
   }
 }
@@ -214,6 +255,14 @@ function leerParametros() {
   d.franjas = $$('[data-franja]').map((r) => ({ nombre: $('[data-k=nombre]', r).value.trim(), desde: $('[data-k=desde]', r).value, hasta: $('[data-k=hasta]', r).value }))
     .filter((/** @type {any} */ f) => f.nombre && f.desde && f.hasta);
   return d;
+}
+
+/** C56, R56.2: el aviso antes de quitar encuestadores. @param {any} c @param {string} estudio */
+function confirmarQuitar(c, estudio) {
+  const nombres = c.quitados.map((/** @type {any} */ q) => `<li>${esc(q.nombre)}${q.en_sesion ? ' <span class="badge">trabajando ahora</span>' : ''}${q.reservas ? ` <span class="small muted">· ${q.reservas} reserva${q.reservas === 1 ? '' : 's'}</span>` : ''}</li>`).join('');
+  return modal({ titulo: 'Quitar encuestadores', cuerpo: `<p>${esc(textoQuitar(c, estudio))}</p><ul class="small">${nombres}</ul>`,
+    pie: '<button class="btn btn-ghost" data-no>Volver</button><button class="btn btn-orange btn-del" data-si>Quitar y guardar</button>' },
+  (caja, fin) => { $('[data-no]', caja).onclick = () => fin(false); $('[data-si]', caja).onclick = () => fin(true); }).then(Boolean);
 }
 
 /** @param {any} d */

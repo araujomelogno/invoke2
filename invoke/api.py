@@ -92,8 +92,15 @@ def estudios_actualizar(p):
 @app.ruta("PUT", "/api/estudios/{id}/encuestadores", *ADMIN)
 def estudios_encuestadores(p):
     with db.transaccion() as cur:
-        estudios.asignar_encuestadores(cur, p.entero("id"), p.json().get("uids", []), p.usuario.uid)
-        return estudios.obtener(cur, p.entero("id"))
+        salida = estudios.asignar_encuestadores(cur, p.entero("id"), p.json().get("uids", []), p.usuario.uid)
+        return {**estudios.obtener(cur, p.entero("id")), "sesiones_cerradas": salida}
+
+
+@app.ruta("POST", "/api/estudios/{id}/encuestadores/consecuencias", *ADMIN)
+def estudios_encuestadores_consecuencias(p):
+    """C56, R56.3: el aviso antes de quitar. `uids` son los que se quitarían."""
+    with db.transaccion() as cur:
+        return estudios.consecuencias_quitar(cur, p.entero("id"), p.json().get("uids", []))
 
 
 @app.ruta("GET", "/api/estudios/{id}/catalogo")

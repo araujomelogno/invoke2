@@ -34,6 +34,7 @@ export function textoCierre(cierre, hora) {
     supervisor: `porque la cerró la supervisión${cierre.cerrada_por ? ` (${cierre.cerrada_por})` : ''}`,
     estudio_pausado: 'porque el estudio se pausó',
     estudio_cerrado: 'porque el estudio se cerró',
+    quitado_del_estudio: 'porque te quitaron de este estudio',
     desactivado: 'porque tu usuario fue desactivado',
   }[cierre.motivo];
   return porque ? `Tu sesión se cerró a las ${hora} ${porque}.` : `Tu sesión se cerró a las ${hora}.`;
@@ -43,7 +44,8 @@ export function textoCierre(cierre, hora) {
  * Qué hace el puesto con un `sesion_finalizada` que le llega por la sala.
  *   propio     lo cerró esta misma pestaña («Salir»): nada
  *   otra       se abrió una sesión en otra pestaña o dispositivo: esta deja de trabajar
- *   ajeno      la supervisión, la conexión, la inactividad, o el estudio se pausó o se cerró (C19):
+ *   ajeno      la supervisión, la conexión, la inactividad, el estudio se pausó o se cerró (C19), o
+ *              te quitaron del estudio (C56):
  *              se avisa y se vuelve a elegir estudio
  *   desactivado el usuario fue desactivado (C19): se avisa y el puesto no sigue, porque la API ya
  *              no le contesta
@@ -53,7 +55,7 @@ export function textoCierre(cierre, hora) {
 export function tipoDeCierre(motivo) {
   if (motivo === 'nueva_sesion') return 'otra';
   if (motivo === 'desactivado') return 'desactivado';
-  if (['supervisor', 'sin_latido', 'inactividad', 'estudio_pausado', 'estudio_cerrado'].includes(motivo ?? '')) return 'ajeno';
+  if (['supervisor', 'sin_latido', 'inactividad', 'estudio_pausado', 'estudio_cerrado', 'quitado_del_estudio'].includes(motivo ?? '')) return 'ajeno';
   return 'propio';
 }
 
@@ -63,6 +65,7 @@ export function avisoCierre(motivo) {
     supervisor: 'La supervisión cerró tu sesión.',
     estudio_pausado: 'El estudio se pausó.',
     estudio_cerrado: 'El estudio se cerró.',
+    quitado_del_estudio: 'Te quitaron de este estudio.',
   })[motivo ?? ''] ?? '';
 }
 

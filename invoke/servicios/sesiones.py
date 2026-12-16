@@ -20,7 +20,9 @@ AJENOS = {"supervisor": "cierre_supervisor", "sin_latido": "sin_latido", "inacti
           # C19: desactivar al usuario, y pausar o cerrar el estudio. Al pausar o cerrar no se corta una
           # llamada en curso: esa sesión se cierra recién cuando el encuestador clasifica.
           "desactivado": "usuario_desactivado", "estudio_pausado": "estudio_pausado",
-          "estudio_cerrado": "estudio_cerrado"}
+          "estudio_cerrado": "estudio_cerrado",
+          # C56: quitarlo de la lista de encuestadores del estudio en el que está trabajando.
+          "quitado_del_estudio": "encuestador_fuera_del_estudio"}
 
 # El motivo del cierre según el estado al que pasó el estudio.
 POR_ESTADO = {"pausado": "estudio_pausado", "cerrado": "estudio_cerrado"}
@@ -165,5 +167,26 @@ def cerrar_por_estudio(cur, estudio_id: int, estado: str, autor: str) -> dict:
         if tiene_llamada(cur, pid):
             en_llamada.append(pid)
         elif cerrar(cur, pid, motivo, autor=autor) is not None:
+            cerradas.append(pid)
+    return {"cerradas": cerradas, "en_llamada": en_llamada}
+
+
+def cerrar_quitados(cur, estudio_id: int, uids: list[str], autor: str) -> dict:
+    """C56, R56.4: quitar a un encuestador del estudio en el que trabaja lo saca como pausar el
+    estudio, pero solo a él. Quien tiene una llamada la termina y la clasifica, y se cierra entonces
+    (estacion.cerrar_si_no_activo). El supervisor y el administrador no necesitan estar asignados:
+    no se tocan."""
+    cerradas, en_llamada = [], []
+    for f in db.todos(cur, """
+            SELECT pe.participante_id FROM invoke.participante_estado pe
+            JOIN invoke.participante p ON p.id = pe.participante_id
+            JOIN invoke.usuario u ON u.uid = p.usuario_uid
+            WHERE pe.estudio_id = %s AND pe.estado <> 'desconectado' AND u.uid = ANY(%s)
+              AND NOT invoke.participante_habilitado(pe.participante_id, %s)
+            ORDER BY pe.participante_id""", (estudio_id, list(uids), estudio_id)):
+        pid = f["participante_id"]
+        if tiene_llamada(cur, pid):
+            en_llamada.append(pid)
+        elif cerrar(cur, pid, "quitado_del_estudio", autor=autor) is not None:
             cerradas.append(pid)
     return {"cerradas": cerradas, "en_llamada": en_llamada}
