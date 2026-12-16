@@ -584,3 +584,27 @@ button.chip:hover, .chip.activa { border-color: var(--orange); color: var(--oran
 .girando { width: 1.1rem; height: 1.1rem; border-radius: 50%; border: 2px solid var(--gray-light); border-top-color: var(--orange); animation: girar 0.9s linear infinite; flex: none; }
 @keyframes girar { to { transform: rotate(360deg); } }
 .modal-body h4 { margin: 1.1rem 0 0.35rem; font-size: 0.9rem; }
+
+/* C54: un acceso que existe pero ahora no se puede usar (dice por qué en el título). */
+.btn-apagado { opacity: .45; cursor: not-allowed; }
+.fila-total td { border-top: 2px solid var(--gris-200, #ddd); }
+
+/* C58: la guía simulada */
+.text-error { color: var(--red); font-weight: 700; }
+.mb-0 { margin-bottom: 0; }
+
+/* C59: la página del link de prueba */
+.prueba { min-height: 100vh; background: var(--gray-light, #f4f4f4); }
+.prueba-marco { max-width: 760px; margin: 0 auto; padding: 1.5rem 1rem 3rem; }
+.prueba-cabecera { margin-bottom: 1rem; font-weight: 600; }
+.cuadro-guia .tabla-sim td { padding: 0.15rem 0.6rem; }
+.cuadro-guia input { padding: 0.3rem 0.5rem; font-size: 0.85rem; }
+
+/* ══ OBSERVABILIDAD (C57) ══ */
+.obs-bloque { margin-bottom: 1.25rem; }
+.obs-bloque .card-header { display: flex; align-items: center; justify-content: space-between; gap: 1rem; }
+.obs-bloque h4 { font-size: 0.78rem; font-weight: 700; text-transform: uppercase; letter-spacing: 0.06em; color: var(--gray); margin-bottom: 0.5rem; }
+.obs-motivos { margin: 0 0 1rem 1.1rem; font-size: 0.84rem; font-weight: 600; color: var(--dark); }
+.obs-dos { display: grid; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); gap: 1.25rem; }
+.obs-espacio { flex: 1; }
+#obs-general { flex-wrap: wrap; }

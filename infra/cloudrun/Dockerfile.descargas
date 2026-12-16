@@ -11,4 +11,6 @@ COPY schemas/ schemas/
 COPY services/__init__.py services/__init__.py
 COPY services/descargas/ services/descargas/
 USER nobody
+# C57: el application_name de sus conexiones a la base (invoke-descargas)
+ENV INVOKE_SERVICIO=descargas
 CMD ["python", "services/descargas/main.py"]

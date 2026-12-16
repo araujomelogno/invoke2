@@ -109,7 +109,7 @@ def cambiar_estado(cur, u: Usuario, estado: str) -> dict:
 
 
 def cerrar_si_no_activo(cur, u: Usuario) -> dict | None:
-    """C19, R19.3: si el estudio de la sesión se pausó o se cerró mientras el encuestador tenía una
+    """C19, R19.3 y C56, R56.4: si el estudio de la sesión se pausó o se cerró (o lo quitaron de él) mientras el encuestador tenía una
     llamada, al terminar con ella (clasificar, devolver el caso o pedir otro) sale del estudio.
     Devuelve el cierre ({motivo, sesion_id}) para que el puesto vuelva a la elección de estudio sin
     esperar el aviso de la sala; None si sigue trabajando."""
@@ -117,8 +117,10 @@ def cerrar_si_no_activo(cur, u: Usuario) -> dict | None:
     pe = _estado(cur, pid)
     if pe["estado"] == "desconectado" or not pe.get("estudio_id"):
         return None
-    est = db.uno(cur, "SELECT estado FROM invoke.estudio WHERE id = %s", (pe["estudio_id"],))
-    motivo = sesiones.POR_ESTADO.get(est["estado"]) if est else None
+    est = db.uno(cur, """SELECT estado, invoke.participante_habilitado(%s, id) AS habilitado
+                         FROM invoke.estudio WHERE id = %s""", (pid, pe["estudio_id"]))
+    # C56: o lo quitaron de la lista de encuestadores del estudio.
+    motivo = (sesiones.POR_ESTADO.get(est["estado"]) or (None if est["habilitado"] else "quitado_del_estudio")) if est else None
     if not motivo or sesiones.tiene_llamada(cur, pid):
         return None
     datos = sesiones.cerrar(cur, pid, motivo, autor="sistema")

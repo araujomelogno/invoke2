@@ -40,7 +40,7 @@ from invoke import db  # noqa: E402
 from invoke.auth import uid_de_token, usuario_por_uid  # noqa: E402
 from invoke.config import config  # noqa: E402
 from invoke.enrutador import ErrorHttp, _serializar  # noqa: E402
-from invoke.servicios import muestra, sesiones, supervision  # noqa: E402
+from invoke.servicios import latidos, muestra, sesiones, supervision  # noqa: E402
 
 log = logging.getLogger("invoke.sala")
 
@@ -141,7 +141,8 @@ async def escuchar_base() -> None:
     cfg = config()
     while True:
         try:
-            async with await psycopg.AsyncConnection.connect(cfg.database_url, autocommit=True) as conn:
+            async with await psycopg.AsyncConnection.connect(cfg.database_url, autocommit=True,
+                                                             application_name=db.nombre_aplicacion()) as conn:
                 await conn.execute("LISTEN invoke_eventos")
                 log.info("escuchando invoke_eventos")
                 async for n in conn.notifies():
@@ -216,9 +217,19 @@ async def salud(_request):
     return PlainTextResponse("ok")
 
 
+async def latir() -> None:
+    """C57, R57.1: cada 30 s, por instancia, con cuántos puestos y supervisores tiene conectados."""
+    while True:
+        datos = {"puestos": sum(1 for v in sala.encuestadores.values() if v), "supervisores": len(sala.supervisores)}
+        await asyncio.to_thread(latidos.latir, "sala", datos)
+        await asyncio.sleep(30)
+
+
 @contextlib.asynccontextmanager
 async def ciclo_de_vida(_app):
     tareas = [asyncio.create_task(escuchar_base()), asyncio.create_task(sala.difundir_fotos())]
+    if os.environ.get("INVOKE_SERVICIO") == "sala":   # en el servidor local de desarrollo no late
+        tareas.append(asyncio.create_task(latir()))
     yield
     for t in tareas:
         t.cancel()

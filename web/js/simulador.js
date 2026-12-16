@@ -19,7 +19,57 @@ const MAX_PANTALLAS = 2000;
 /** Lo que se prueba, en orden, en una pregunta abierta con patrón: el primero que valida queda. */
 export const TEXTOS = ['respuesta simulada', 'simulado@ejemplo.com', '099123456', '12345678', 'ABC123', 'S'];
 
-/** @typedef {{n: number, semilla: number, fijadas?: Record<string, unknown>}} Opciones */
+/** @typedef {{n: number, semilla: number, fijadas?: Record<string, unknown>, guia?: Record<string, any> | null}} Opciones */
+
+/**
+ * C58, R58.3: la guía de cada entrevista, a partir del cuadro. Gemelo de repartir_guia en
+ * invoke/dominio/simulador.py: por propiedad (en orden de clave), la lista de N filas (cada una
+ * repetida según su cantidad, en el orden del cuadro) se baraja con mulberry32(fnv1a(«semilla:guia:clave»))
+ * (Fisher–Yates, de atrás para adelante) y la entrevista k toma la k-ésima; después, en orden de k,
+ * cada tramo numérico sortea su entero con el mismo generador.
+ * @param {Record<string, any>} cuadro @param {number} n @param {number} semilla
+ * @returns {[Record<string, any>, Record<string, string>, Record<string, number>][]}
+ */
+export function repartirGuia(cuadro, n, semilla) {
+  /** @type {[Record<string, any>, Record<string, string>, Record<string, number>][]} */
+  const salida = Array.from({ length: n }, () => [{}, {}, {}]);
+  for (const clave of Object.keys(cuadro).sort(porTexto)) {
+    const prop = cuadro[clave];
+    const filas = prop.filas ?? [];
+    /** @type {number[]} */ const lista = [];
+    filas.forEach((/** @type {any} */ f, /** @type {number} */ i) => { for (let x = 0; x < Math.trunc(Number(f.n) || 0); x++) lista.push(i); });
+    if (lista.length !== n) throw new Error(`las cantidades de «${clave}» suman ${lista.length} y no ${n}`);
+    const azar = mulberry32(fnv1a(`${semilla}:guia:${clave}`));
+    for (let i = n - 1; i > 0; i--) {
+      const j = entero(azar, i + 1);
+      [lista[i], lista[j]] = [lista[j], lista[i]];
+    }
+    lista.forEach((i, k) => {
+      const f = filas[i];
+      const [valores, textos, filasK] = salida[k];
+      filasK[clave] = i;
+      if (f.sin_valor) return;
+      if (prop.tipo === 'numerica') {
+        const lo = Math.trunc(Number(f.desde)), hi = Math.trunc(Number(f.hasta));
+        const v = hi >= lo ? lo + entero(azar, hi - lo + 1) : lo;
+        valores[clave] = v; textos[clave] = String(v);
+      } else {
+        valores[clave] = f.valor; textos[clave] = String(f.texto || f.valor);
+      }
+    });
+  }
+  return salida;
+}
+
+/** Cómo se nombra una fila del cuadro en el informe. @param {any} prop @param {any} f */
+export function etiquetaFila(prop, f) {
+  if (f.sin_valor) return '(sin valor)';
+  if (prop.tipo === 'numerica') return `${Math.trunc(Number(f.desde))}–${Math.trunc(Number(f.hasta))}`;
+  return String(f.texto || f.valor);
+}
+
+/** El orden de Python (por punto de código) para claves ASCII. @param {string} a @param {string} b */
+const porTexto = (a, b) => (a < b ? -1 : a > b ? 1 : 0);
 
 /**
  * @param {any} definicion @param {Opciones} o
@@ -29,6 +79,14 @@ export function simular(definicion, o) {
   const n = Math.max(MIN_ENTREVISTAS, Math.min(MAX_ENTREVISTAS, Math.trunc(o.n)));
   const semilla = Math.trunc(o.semilla) >>> 0;
   const fijadas = o.fijadas ?? {};
+  // C58: sin cuadro, la guía queda vacía, como en C40.
+  const guia = o.guia && Object.keys(o.guia).length ? o.guia : null;
+  const guias = guia ? repartirGuia(guia, n, semilla) : null;
+  /** @type {Record<string, {valor: string, entrevistas: number, con_fin: number}[]>} */
+  const porValor = {};
+  for (const clave of Object.keys(guia ?? {}).sort(porTexto)) {
+    porValor[clave] = (guia?.[clave].filas ?? []).map((/** @type {any} */ f) => ({ valor: etiquetaFila(guia?.[clave], f), entrevistas: 0, con_fin: 0 }));
+  }
   /** @type {Record<string, number>} */ const alcanzadas = {};
   /** @type {Record<string, number>} */ const fines = {};
   /** @type {Record<string, number>} */ const ramas = {};
@@ -40,7 +98,8 @@ export function simular(definicion, o) {
   let sinFin = 0;
   for (let k = 0; k < n; k++) {
     const semillaCaso = fnv1a(`${semilla}:${k}`);
-    const m = new Motor(definicion, {}, semillaCaso);
+    const [valores, textosGuia, filasGuia] = guias ? guias[k] : [{}, {}, {}];
+    const m = new Motor(definicion, valores, semillaCaso, textosGuia);
     const azar = mulberry32(fnv1a(`${semilla}:${k}:respuestas`));
     if (m.rama !== null) ramas[m.rama] = (ramas[m.rama] ?? 0) + 1;
     /** @type {Record<string, any>} */ let r = { ...fijadas };
@@ -87,12 +146,22 @@ export function simular(definicion, o) {
     if (fin === null) sinFin++;
     else fines[String(fin)] = (fines[String(fin)] ?? 0) + 1;
     largos.push(largo);
-    entrevistas.push({ numero: k + 1, semilla: semillaCaso, rama: m.rama, fin, visitadas, respuestas: r });
+    /** @type {any} */
+    const ek = { numero: k + 1, semilla: semillaCaso, rama: m.rama, fin, visitadas, respuestas: r };
+    if (guia) {
+      ek.guia = Object.fromEntries(Object.keys(guia).sort(porTexto).map((c) => [c, valores[c] ?? null]));
+      for (const [clave, i] of Object.entries(filasGuia)) {
+        porValor[clave][i].entrevistas++;
+        if (fin !== null) porValor[clave][i].con_fin++;
+      }
+    }
+    entrevistas.push(ek);
   }
   const todas = [];
   for (const b of definicion.bloques) for (const p of b.pantallas) todas.push(p.id);
   const suma = largos.reduce((a, b) => a + b, 0);
-  return {
+  /** @type {any} */
+  const informe = {
     n, semilla,
     fines: ordenar(fines), sin_fin: sinFin,
     alcanzadas: Object.fromEntries(todas.map((p) => [p, alcanzadas[p] ?? 0])),
@@ -104,6 +173,8 @@ export function simular(definicion, o) {
     errores,
     entrevistas,
   };
+  if (guia) informe.guia = porValor;
+  return informe;
 }
 
 /** @param {Record<string, number>} x */

@@ -1,0 +1,32 @@
+{
+ "casos": [
+  {
+   "definicion": "schemas/ejemplos/satisfaccion_clientes.json",
+   "esperado": [
+    "saludo",
+    "empresa",
+    "segmento",
+    "nombre"
+   ]
+  },
+  {
+   "definicion": "avanzado",
+   "esperado": [
+    "ciudad",
+    "nombre"
+   ]
+  },
+  {
+   "definicion": "azar",
+   "esperado": []
+  },
+  {
+   "definicion": "guia",
+   "esperado": [
+    "zona",
+    "nombre",
+    "edad"
+   ]
+  }
+ ]
+}

@@ -245,3 +245,21 @@ def resumen(filas: list[dict], ahora: dt.datetime, zona: str) -> tuple[bytes, st
                  f["avance"], f["tasa_respuesta"], f["abandono_real"], f["fecha_estimada"], f["proyeccion"]] for f in filas])
     hoy = ahora.astimezone(ZoneInfo(zona)).date()
     return libro.bytes(), f"tablero-resumen-{hoy}.xlsx"
+
+
+def mis_numeros(d: dict, nombre: str, ahora: dt.datetime, zona: str) -> tuple[bytes, str]:
+    """C54, R54.6: «Mis números» del encuestador, con el mismo patrón que las vistas del tablero."""
+    libro = _Libro(zona)
+    libro.ficha("Mis números", None, _periodo(d), ahora,
+                [f"Encuestador: {nombre}", "Cada estudio cuenta sus días en su zona horaria.",
+                 "Completas, horas de sesión y completas por hora van juntas: ninguna sola evalúa a un encuestador."])
+    filas = [[f["codigo"], f["nombre"], f["completas"], f["horas_sesion"], f["completas_por_hora"]] for f in d["estudios"]]
+    t = d["total"]
+    filas.append(["", "Total", t["completas"], t["horas_sesion"], t["completas_por_hora"]])
+    libro.hoja("Rendimiento", ["Código", "Estudio", "Completas", "Horas de sesión", "Completas por hora"], filas)
+    libro.hoja("Resultado de la línea", ["Código", "Disposición", "Las puse yo", "Las puso el sistema", "Total"],
+               [[f["codigo"], f["etiqueta"], f["encuestador"], f["sistema"], f["total"]] for f in d["telefono"]])
+    libro.hoja("Resultado de la encuesta", ["Código", "Disposición", "Llamadas"],
+               [[f["codigo"], f["etiqueta"], f["total"]] for f in d["encuesta"]])
+    sufijo = d["desde"] if d["desde"] == d["hasta"] else f"{d['desde']}_{d['hasta']}"
+    return libro.bytes(), f"mis-numeros-{sufijo}.xlsx"

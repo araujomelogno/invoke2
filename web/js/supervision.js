@@ -17,6 +17,9 @@ const S = { yo: null, estudios: [], estudio: null, foto: null, vista: 'sala', te
 // C32, R32.5: el investigador entra a la consola solo para el detalle de llamadas.
 S.yo = await exigir(['supervisor', 'administrador', 'investigador']);
 S.superv = S.yo.roles.some((/** @type {string} */ r) => r === 'supervisor' || r === 'administrador');
+// C55: «Todo el sistema» en el detalle de llamadas, solo para administración.
+S.admin = S.yo.roles.includes('administrador');
+S.detalleSistema = false;
 if (!S.superv) S.vista = 'detalle';
 S.todosEstudios = await api('GET', '/api/estudios');
 S.estudios = S.todosEstudios.filter((/** @type {any} */ e) => e.estado === 'activo');
@@ -605,7 +608,7 @@ function tablaPedidos() {
     b.onclick = () => {
       const d = todos.find((/** @type {any} */ x) => x.id === Number(b.dataset.repetir));
       if (d.estudio_id !== S.estudio) { S.estudio = d.estudio_id; S.sala?.enviar({ tipo: 'estudio', estudio: S.estudio }); }
-      if (d.tipo === 'detalle_llamadas') { S.pedidoInicial = { ...d.filtro, formato: d.formato }; S.vista = 'detalle'; pintar(); return; }
+      if (d.tipo === 'detalle_llamadas') { S.pedidoInicial = { ...d.filtro, formato: d.formato }; S.detalleSistema = d.estudio_id === null; S.vista = 'detalle'; pintar(); return; }
       irADescargas({ ...d.filtro, formato: d.formato });
     };
   });
@@ -807,17 +810,21 @@ S.fotoEn = Date.now();
  * Lo chico baja en el momento; lo grande se arma aparte, como las grabaciones (C20).
  */
 async function pintarDetalle() {
-  $('#main').innerHTML = encabezado('Detalle', 'de llamadas',
-    'Una fila por llamada del estudio, en CSV (separado por punto y coma, abre en Excel). Las horas, en la zona del estudio.') +
+  const sistema = S.admin && S.detalleSistema;
+  $('#main').innerHTML = encabezado('Detalle', 'de llamadas', sistema
+    ? 'Una fila por llamada de todos los estudios, encuestas y administrativas, en CSV. Las horas, todas en la zona del sistema.'
+    : 'Una fila por llamada del estudio, en CSV (separado por punto y coma, abre en Excel). Las horas, en la zona del estudio.') +
     `<div class="card mb"><div class="card-header"><span class="card-header-title">Qué llamadas</span></div><div class="card-body" id="form-detalle">
       <div class="empty-state">Cargando…</div></div></div>
     <div class="card"><div class="card-header"><span class="card-header-title">Mis descargas</span></div><div id="barra-pedidos"></div>
       <div class="card-body tight" id="tabla-pedidos"></div></div>`;
-  $('#ph-acciones').innerHTML = selectorEstudio(S.todosEstudios);
+  $('#ph-acciones').innerHTML = (sistema ? '' : selectorEstudio(S.todosEstudios)) +
+    (S.admin ? `<label class="check-inline"><input type="checkbox" id="l-sistema" ${sistema ? 'checked' : ''} /> Todo el sistema</label>` : '');
   enlazarSelector(() => { S.pedidoInicial = null; pintarDetalle(); });
+  if (S.admin) $('#l-sistema').onchange = () => { S.detalleSistema = $('#l-sistema').checked; S.pedidoInicial = null; pintarDetalle(); };
   const inicial = S.pedidoInicial;
   S.pedidoInicial = null;
-  try { S.opcionesDescarga = await api('GET', `/api/detalle-llamadas/${S.estudio}/opciones`); }
+  try { S.opcionesDescarga = await api('GET', sistema ? '/api/detalle-llamadas-sistema/opciones' : `/api/detalle-llamadas/${S.estudio}/opciones`); }
   catch (e) { $('#form-detalle').innerHTML = `<div class="alert alert-error">${esc(/** @type {any} */ (e).message)}</div>`; return; }
   formularioDetalle({ ...rangoPorDefecto(new Date()), formato: 'invoke', ...(inicial || {}) });
   $('#barra-pedidos').innerHTML = `<div class="card-header">${filtroPedidos().barra()}</div>`;
@@ -827,35 +834,51 @@ async function pintarDetalle() {
 /** @param {any} f */
 function formularioDetalle(f) {
   const op = S.opcionesDescarga;
+  const sistema = S.admin && S.detalleSistema;
+  // C55: en todo el sistema, solo el formato propio, y se eligen estudios (vacío es todos) y tipo.
+  const formato = sistema
+    ? `<div class="form-group"><label>Zona horaria</label><div class="field-hint" style="padding-top:.5rem">Todas las horas del archivo, en <b>${esc(op.zona)}</b>.</div></div>`
+    : `<div class="form-group"><label>Formato</label><div class="column" style="padding-top:.3rem">
+        <label class="check-inline"><input type="radio" name="l-formato" value="invoke" ${f.formato !== 'cdr' ? 'checked' : ''} /> INVOKE 2</label>
+        <label class="check-inline"><input type="radio" name="l-formato" value="cdr" ${f.formato === 'cdr' ? 'checked' : ''} /> Compatible con el CDR anterior</label></div>
+        <div class="field-hint ${f.formato === 'cdr' ? '' : 'hidden'}" id="l-aviso-cdr">${esc(op.aviso_cdr)}</div></div>`;
+  const extra = sistema
+    ? `${multiple('l-estudios', 'Estudios', op.estudios.map((/** @type {any} */ e) => [e.id, `${e.codigo} · ${e.nombre}`]), f.estudios, 'todos')}
+      ${multiple('l-tipos', 'Tipo de llamada', [['encuesta', 'encuesta'], ['administrativa', 'administrativa']], f.tipos, 'los dos')}`
+    : '';
   $('#form-detalle').innerHTML = `<div class="grid-3">
       <div class="form-group"><label>Desde</label><input type="date" class="finput" id="l-desde" value="${esc(f.desde)}" required /></div>
       <div class="form-group"><label>Hasta</label><input type="date" class="finput" id="l-hasta" value="${esc(f.hasta)}" required />
         <div class="field-hint">Fecha de la llamada, inclusive. Obligatoria.</div></div>
-      <div class="form-group"><label>Formato</label><div class="column" style="padding-top:.3rem">
-        <label class="check-inline"><input type="radio" name="l-formato" value="invoke" ${f.formato !== 'cdr' ? 'checked' : ''} /> INVOKE 2</label>
-        <label class="check-inline"><input type="radio" name="l-formato" value="cdr" ${f.formato === 'cdr' ? 'checked' : ''} /> Compatible con el CDR anterior</label></div>
-        <div class="field-hint ${f.formato === 'cdr' ? '' : 'hidden'}" id="l-aviso-cdr">${esc(op.aviso_cdr)}</div></div>
+      ${formato}${extra}
       ${multiple('l-quien', 'Encuestador', op.encuestadores.map((/** @type {any} */ u) => [u.uid, `${u.nombre}${u.activo ? '' : ' (inactivo)'}`]), f.encuestadores, 'todos')}
       ${multiple('l-tel', 'Disposición de teléfono', op.telefono.map((/** @type {any} */ x) => [x.codigo, `${x.codigo} · ${x.etiqueta}`]), f.disp_tel)}
       ${multiple('l-enc', 'Disposición de encuesta', op.encuesta.map((/** @type {any} */ x) => [x.codigo, `${x.codigo} · ${x.etiqueta}`]), f.disp_enc)}
       ${multiple('l-modo', 'Modo de discado', op.modos.map((/** @type {string} */ m) => [m, m]), f.modos, 'todos')}
     </div>
     <div id="l-resumen" aria-live="polite"></div>`;
-  const leer = () => ({ desde: $('#l-desde').value, hasta: $('#l-hasta').value, formato: $('[name=l-formato]:checked').value,
-    encuestadores: marcadasDe('l-quien'), disp_tel: marcadasDe('l-tel').map(Number), disp_enc: marcadasDe('l-enc').map(Number), modos: marcadasDe('l-modo') });
+  const multiples = ['l-quien', 'l-tel', 'l-enc', 'l-modo', ...(sistema ? ['l-estudios', 'l-tipos'] : [])];
+  const leer = () => ({ desde: $('#l-desde').value, hasta: $('#l-hasta').value, formato: sistema ? 'invoke' : $('[name=l-formato]:checked').value,
+    encuestadores: marcadasDe('l-quien'), disp_tel: marcadasDe('l-tel').map(Number), disp_enc: marcadasDe('l-enc').map(Number), modos: marcadasDe('l-modo'),
+    ...(sistema ? { estudios: marcadasDe('l-estudios').map(Number), tipos: marcadasDe('l-tipos') } : {}) });
   /** @type {any} */
   let espera = null;
   const cambio = () => {
-    ['l-quien', 'l-tel', 'l-enc', 'l-modo'].forEach(resumirMultiple);
+    multiples.forEach(resumirMultiple);
     S.pedidoDetalle = leer();
-    $('#l-aviso-cdr').classList.toggle('hidden', S.pedidoDetalle.formato !== 'cdr');
+    $('#l-aviso-cdr')?.classList.toggle('hidden', S.pedidoDetalle.formato !== 'cdr');
     clearTimeout(espera);
     espera = setTimeout(resumenDetalle, 350);
   };
   $$('#form-detalle input').forEach((/** @type {any} */ i) => { i.addEventListener('change', cambio); });
-  ['l-quien', 'l-tel', 'l-enc', 'l-modo'].forEach(resumirMultiple);
+  multiples.forEach(resumirMultiple);
   S.pedidoDetalle = leer();
   resumenDetalle();
+}
+
+/** C55: el detalle de un estudio, o el de todo el sistema (solo administración). */
+function baseDetalle() {
+  return S.admin && S.detalleSistema ? '/api/detalle-llamadas-sistema' : `/api/detalle-llamadas/${S.estudio}`;
 }
 
 /** R32.1: cuántas llamadas y cuánto pesa, antes de confirmar; con cero no se confirma. R32.6: las primeras filas. */
@@ -869,7 +892,7 @@ async function resumenDetalle() {
   }
   /** @type {any} */
   let r;
-  try { r = await api('POST', `/api/detalle-llamadas/${S.estudio}/resumen`, pedido); }
+  try { r = await api('POST', `${baseDetalle()}/resumen`, pedido); }
   catch (e) { caja.innerHTML = `<div class="alert alert-error">${esc(/** @type {any} */ (e).message)}</div>`; return; }
   if (S.pedidoDetalle !== pedido) return;      // el filtro cambió mientras tanto
   const n = r.llamadas;
@@ -893,7 +916,7 @@ async function bajarDetalle(pedido, r) {
   const b = $('#l-bajar');
   b.disabled = true;
   try {
-    const blob = await api('POST', `/api/detalle-llamadas/${S.estudio}/descargar`, pedido);
+    const blob = await api('POST', `${baseDetalle()}/descargar`, pedido);
     const a = document.createElement('a');
     a.href = URL.createObjectURL(blob);
     a.download = r.nombre;
@@ -909,7 +932,7 @@ async function pedirDetalle(pedido, r) {
   const b = $('#l-bajar');
   b.disabled = true;
   try {
-    await api('POST', `/api/detalle-llamadas/${S.estudio}/pedir`, pedido);
+    await api('POST', `${baseDetalle()}/pedir`, pedido);
     toast(`Pedido en cola: ${r.llamadas} llamadas. Te avisa acá abajo cuando esté listo.`, 'ok');
     await cargarPedidos();
   } catch (e) { toast(/** @type {any} */ (e).message, 'err'); }

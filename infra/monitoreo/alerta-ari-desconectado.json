@@ -1,0 +1,24 @@
+{
+  "displayName": "INVOKE: ari se desconecta de Asterisk",
+  "documentation": {
+    "content": "`ari` escribió más de 5 veces «WebSocket ARI caído» en 5 minutos: perdió la conexión con Asterisk (VM `pbx`) y no la recupera. Sin ella no se disca ni se conectan llamadas.\n\nQué pasa: __URL_OBS__ (Administración → Observabilidad).",
+    "mimeType": "text/markdown"
+  },
+  "combiner": "OR",
+  "conditions": [{
+    "displayName": "Más de 5 «WebSocket ARI caído» en 5 minutos",
+    "conditionThreshold": {
+      "filter": "metric.type=\"logging.googleapis.com/user/ari_websocket_caido\" AND resource.type=\"cloud_run_revision\"",
+      "aggregations": [{
+        "alignmentPeriod": "300s",
+        "perSeriesAligner": "ALIGN_DELTA",
+        "crossSeriesReducer": "REDUCE_SUM"
+      }],
+      "comparison": "COMPARISON_GT",
+      "thresholdValue": 5,
+      "duration": "0s",
+      "trigger": {"count": 1}
+    }
+  }],
+  "alertStrategy": {"autoClose": "1800s"}
+}

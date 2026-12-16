@@ -20,6 +20,7 @@ import { AVISO_DISPARO, CALIFICAR_LLAMADA, CASO_CERRADO, ERROR_INESPERADO, MOMEN
   atajo, contadorNota, cuerpoInterrupcion, despuesDeCerrar, fila, momento, pideMotivo, textoDisparo, textoLiberados,
   tituloNotas } from './acciones.js';
 import { textoAgendasHoy } from './agendas-reglas.js';
+import { abrirMisNumeros, porQueApagado } from './mis-numeros.js';
 
 /** @type {any} */
 const S = {
@@ -68,11 +69,19 @@ S.yo = await exigir(['encuestador', 'supervisor']);
 $('#tb-nombre').textContent = S.yo.nombre;
 $('#tb-avatar').textContent = (S.yo.nombre || '?')[0];
 $('#tb-salir').onclick = async () => { await terminarTurno(); salir(); };
+// C54, R54.1: «Mis números», desde la barra (sin llamada ni caso abierto) y desde la elección de estudio.
+S.misEstudios = [];
+$('#tb-numeros').onclick = () => {
+  const no = porQueApagado(S);
+  if (no) { toast(no, ''); return; }
+  abrirMisNumeros({ zona: /** @type {any} */ (window).INVOKE_CONFIG?.zonaHoraria, estudios: S.misEstudios });
+};
 pintarEstado();
 await elegirEstudio();
 
 async function elegirEstudio() {
   const [estudios, { cierre }] = await Promise.all([api('GET', '/api/estacion/estudios'), api('GET', '/api/estacion/ultimo-cierre')]);
+  S.misEstudios = estudios.map((/** @type {any} */ e) => ({ id: e.id, nombre: e.nombre }));
   // C16: si la sesión anterior la cerró otro (la supervisión, la conexión, la inactividad), se dice por qué y cuándo.
   const aviso = cierre ? `<div class="alert alert-warn" id="aviso-cierre">${esc(textoCierre(cierre, hora(cierre.cerrada_en)))}</div>` : '';
   main().innerHTML = `<div class="ficha-wrap" style="max-width:720px">${aviso}
@@ -80,8 +89,10 @@ async function elegirEstudio() {
       <div class="greet">Hola, ${esc(S.yo.nombre.split(' ')[0])}</div>
       <div class="today-date">¿En qué estudio trabajás hoy?</div>
       <p class="ficha-note">Antes de empezar se hace una prueba de audio de unos segundos.</p>
+      <button class="btn btn-ghost btn-sm" id="ver-numeros">Mis números</button>
       <div class="mt" id="barra-estudios"></div><div class="mt" id="lista-estudios"></div>
     </div></div>`;
+  $('#ver-numeros').onclick = () => $('#tb-numeros').click();
   const lista = $('#lista-estudios');
   if (!estudios.length) {
     lista.innerHTML = '<div class="empty-state"><span class="ei">📭</span>No tenés estudios activos asignados. Avisale a la coordinación.</div>';
@@ -222,6 +233,10 @@ function pintarEstado() {
   const textos = /** @type {Record<string,string>} */ ({ desconectado: 'Sin turno', pausa: 'En pausa', disponible: 'Disponible',
     preview: 'Con caso', en_llamada: 'En llamada', clasificando: 'Clasificando' });
   $('#tb-estado').innerHTML = `<span class="est est-${S.estado}">${textos[S.estado] || S.estado}</span>`;
+  // C54, R54.1: con una llamada o un caso abierto, el acceso a «Mis números» se apaga y dice por qué.
+  const no = porQueApagado(S);
+  const b = $('#tb-numeros');
+  if (b) { b.classList.toggle('btn-apagado', !!no); b.title = no || 'Tus completas, horas y llamadas'; }
 }
 
 async function terminarTurno() {

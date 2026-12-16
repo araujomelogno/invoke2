@@ -164,13 +164,16 @@ def _reintentos(cur, estudio_id: int, reglas: list[dict]) -> None:
             (estudio_id, r["codigo_telefono"], r["espera_min"], r.get("tope"), r["ventana"]))
 
 
-def asignar_encuestadores(cur, estudio_id: int, uids: list[str], autor: str | None = None) -> None:
+def asignar_encuestadores(cur, estudio_id: int, uids: list[str], autor: str | None = None) -> dict:
     """Deja asignados exactamente estos. Solo se tocan los que cambian: sacar a alguien libera sus
     reservas en el estudio, y a un usuario desactivado no se lo puede sumar (los dos en la base,
-    0022); uno desactivado que ya estaba asignado se queda, para cuando lo reactiven."""
+    0022); uno desactivado que ya estaba asignado se queda, para cuando lo reactiven. Sacar a alguien
+    que está trabajando en el estudio lo saca de él (C56): devuelve qué sesiones se cerraron y cuáles
+    se cierran al clasificar la llamada que tienen."""
     cur.execute("SELECT set_config('invoke.autor', %s, true)", (autor or "sistema",))
-    cur.execute("DELETE FROM invoke.estudio_usuario WHERE estudio_id = %s AND NOT (usuario_uid = ANY(%s))",
-                (estudio_id, list(uids)))
+    quitados = [f["usuario_uid"] for f in db.todos(cur, """
+        DELETE FROM invoke.estudio_usuario WHERE estudio_id = %s AND NOT (usuario_uid = ANY(%s))
+        RETURNING usuario_uid""", (estudio_id, list(uids)))]
     nuevos = db.todos(cur, """SELECT u.uid, u.nombre, u.activo FROM unnest(%s::text[]) AS x(uid)
                               JOIN invoke.usuario u ON u.uid = x.uid
                               WHERE NOT EXISTS (SELECT 1 FROM invoke.estudio_usuario eu
@@ -181,6 +184,17 @@ def asignar_encuestadores(cur, estudio_id: int, uids: list[str], autor: str | No
         raise ErrorHttp(409, f"un usuario desactivado no se puede asignar a un estudio: {', '.join(inactivos)}")
     for n in nuevos:
         cur.execute("INSERT INTO invoke.estudio_usuario (estudio_id, usuario_uid) VALUES (%s, %s)", (estudio_id, n["uid"]))
+    # C56, R56.4: quien estaba trabajando en el estudio sale de él.
+    if not quitados:
+        return {"cerradas": [], "en_llamada": []}
+    return sesiones.cerrar_quitados(cur, estudio_id, quitados, autor or "sistema")
+
+
+def consecuencias_quitar(cur, estudio_id: int, uids: list[str]) -> dict:
+    """C56, R56.3: lo que pasa si se quita a estos del estudio. Las cuentas las hace la base."""
+    if not db.uno(cur, "SELECT 1 FROM invoke.estudio WHERE id = %s", (estudio_id,)):
+        raise ErrorHttp(404, "estudio inexistente")
+    return db.uno(cur, "SELECT invoke.consecuencias_quitar_encuestadores(%s, %s) AS c", (estudio_id, list(uids)))["c"]
 
 
 def catalogo(cur, estudio_id: int) -> dict:

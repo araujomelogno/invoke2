@@ -10,6 +10,7 @@ INVOKE_CALLER_ID. Expone /salud en PORT para el health check de Cloud Run.
 from __future__ import annotations
 
 import asyncio
+import datetime
 import json
 import logging
 import os
@@ -21,14 +22,21 @@ import httpx
 import websockets
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))))
+os.environ.setdefault("INVOKE_SERVICIO", "ari")  # C57: application_name de sus conexiones
 
 from invoke import db  # noqa: E402
 from invoke.config import config  # noqa: E402
+from invoke.servicios import latidos  # noqa: E402
 
 from services.ari.grabaciones import BucketGcs, PbxAri, Pendiente, subir_pendientes  # noqa: E402
 from services.ari.traductor import Traductor  # noqa: E402
+from services.ari.tronco import VARIABLE as VARIABLE_RTCP  # noqa: E402
+from services.ari.tronco import Medidor  # noqa: E402
 
 log = logging.getLogger("invoke.ari")
+
+# C57, R57.1: lo que el latido de ari cuenta del WebSocket con Asterisk.
+CONEXION: dict = {"asterisk": False, "desde": None}
 
 
 def es_llamada(canal: str | None) -> bool:
@@ -233,7 +241,8 @@ async def bucle_comandos(puerto: PuertoReal, traductor: Traductor) -> None:
     cfg = config()
     while True:
         try:
-            async with await psycopg.AsyncConnection.connect(cfg.database_url, autocommit=True) as conn:
+            async with await psycopg.AsyncConnection.connect(cfg.database_url, autocommit=True,
+                                                             application_name=db.nombre_aplicacion()) as conn:
                 if cfg.rol_db:
                     await conn.execute(f'SET ROLE "{cfg.rol_db}"')
                 await conn.execute("LISTEN invoke_comandos")
@@ -303,6 +312,7 @@ async def bucle_eventos(traductor: Traductor) -> None:
         try:
             async with websockets.connect(url, ping_interval=20) as ws:
                 log.info("conectado a ARI")
+                CONEXION.update(asterisk=True, desde=datetime.datetime.now(datetime.timezone.utc).isoformat())
                 async for mensaje in ws:
                     ev = json.loads(mensaje)
                     try:
@@ -310,8 +320,76 @@ async def bucle_eventos(traductor: Traductor) -> None:
                     except Exception:  # noqa: BLE001
                         log.exception("evento ARI no procesado: %s", ev.get("type"))
         except Exception:  # noqa: BLE001
+            # La alerta «Asterisk se desconecta» (R57.3) cuenta esta línea en el log: no cambiar el texto.
             log.exception("WebSocket ARI caído; reintento en 2 s")
-            await asyncio.sleep(2)
+        if CONEXION["asterisk"]:
+            CONEXION.update(asterisk=False, desde=datetime.datetime.now(datetime.timezone.utc).isoformat())
+        await asyncio.sleep(2)
+
+
+def endpoint_tronco(cfg) -> tuple[str, str] | None:
+    """El endpoint del tronco para preguntarle a ARI su estado: INVOKE_TRUNK_ENDPOINT («PJSIP/trunk»)
+    o, si no está, lo que va después de la @ en la plantilla de INVOKE_TRUNK."""
+    texto = os.environ.get("INVOKE_TRUNK_ENDPOINT", "")
+    if not texto:
+        tech, _, resto = cfg.trunk.partition("/")
+        recurso = resto.rpartition("@")[2] if "@" in resto else ""
+        texto = f"{tech}/{recurso}" if recurso and tech.upper() == "PJSIP" else ""
+    tech, _, recurso = texto.partition("/")
+    return (tech, recurso) if tech and recurso else None
+
+
+def latido_ari(puerto: PuertoReal) -> dict:
+    datos = dict(CONEXION)
+    ep = endpoint_tronco(config())
+    if ep and CONEXION["asterisk"]:
+        try:
+            r = puerto.http.get(f"/endpoints/{urllib.parse.quote(ep[0])}/{urllib.parse.quote(ep[1])}")
+            datos["tronco"] = r.json().get("state") if r.status_code == 200 else None
+        except Exception:  # noqa: BLE001
+            datos["tronco"] = None
+    return datos
+
+
+async def bucle_latido(puerto: PuertoReal, traductor: Traductor) -> None:
+    """C57, R57.1: cada 30 s, si el WebSocket con Asterisk está arriba, desde cuándo y el estado del
+    endpoint del tronco según ARI."""
+    while True:
+        datos = await asyncio.to_thread(latido_ari, puerto)
+        datos["llamadas"] = sum(1 for e in list(traductor.llamadas.values()) if e.conectada)
+        await asyncio.to_thread(latidos.latir, "ari", datos)
+        await asyncio.sleep(30)
+
+
+def leer_rtcp_canal(puerto: PuertoReal, llamada_id: str) -> str | None:
+    try:
+        r = puerto.http.get(f"/channels/{llamada_id}/variable", params={"variable": VARIABLE_RTCP})
+    except Exception:  # noqa: BLE001
+        return None
+    return r.json().get("value") if r.status_code == 200 else None
+
+
+def guardar_tronco(resumenes: dict[str, dict]) -> None:
+    with db.transaccion() as cur:
+        for lid, r in resumenes.items():
+            cur.execute("""INSERT INTO invoke.calidad_tronco (llamada_id, muestras, rx_jitter_ms, rx_perdida_pct, rtt_ms,
+                                                              tx_jitter_ms, tx_perdida_pct)
+                           VALUES (%s, %s, %s, %s, %s, %s, %s) ON CONFLICT (llamada_id) DO NOTHING""",
+                        (lid, r["muestras"], r["rx_jitter_ms"], r["rx_perdida_pct"], r["rtt_ms"], r["tx_jitter_ms"], r["tx_perdida_pct"]))
+
+
+async def bucle_tronco(puerto: PuertoReal, traductor: Traductor) -> None:
+    """C57, R57.5: cada 10 s, las estadísticas RTCP de cada llamada conectada; al terminar, el resumen."""
+    medidor = Medidor()
+    while True:
+        try:
+            conectadas = {lid for lid, e in list(traductor.llamadas.items()) if e.conectada}
+            terminadas = await asyncio.to_thread(medidor.tomar, conectadas, lambda lid: leer_rtcp_canal(puerto, lid))
+            if terminadas:
+                await asyncio.to_thread(guardar_tronco, terminadas)
+        except Exception:  # noqa: BLE001
+            log.exception("medición del tronco falló")
+        await asyncio.sleep(10)
 
 
 async def salud(puerto_http: int) -> None:
@@ -340,7 +418,8 @@ async def main() -> None:
     puerto = PuertoReal(cliente)
     traductor = Traductor(puerto)
     reconstruir_puestos(traductor)
-    await asyncio.gather(bucle_eventos(traductor), bucle_comandos(puerto, traductor), bucle_grabaciones(puerto), salud(int(os.environ.get("PORT", "8080"))))
+    await asyncio.gather(bucle_eventos(traductor), bucle_comandos(puerto, traductor), bucle_grabaciones(puerto),
+                         bucle_latido(puerto, traductor), bucle_tronco(puerto, traductor), salud(int(os.environ.get("PORT", "8080"))))
 
 
 if __name__ == "__main__":

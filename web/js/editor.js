@@ -22,6 +22,7 @@ import {
 } from './editor_modelo.js';
 import { htmlPregunta, htmlResultados, leerPregunta, limpiarCascadas, paraGuardar, precargar, rico, rotuloVuelta, totalSuma } from './preguntas.js';
 import * as H from './editor_herramientas.js';
+import { clavesGuia, guiaElegida, htmlSelectorGuia } from './guia-simulada.js';
 
 /** @typedef {import('./editor_modelo.js').Campo} Campo */
 /** @typedef {{tipo: 'cuestionario'} | {tipo: 'bloque', bloque: string} | {tipo: 'pantalla', pantalla: string} | {tipo: 'pregunta', pregunta: string}} Seleccion */
@@ -32,7 +33,7 @@ const S = {
   /** el borrador que se está editando, o null si todavía no hay (se partió de una publicada) */ cuestionarioId: null,
   /** C46: la revisión cargada; 0 si se partió de una versión publicada o de nada */ revision: 0,
   hist: new Historial(), sucio: false, comentarios: [], publicadas: new Map(),
-  previa: { r: {}, pantalla: null, pila: [], fin: null, semilla: 1, avisos: new Set() },
+  previa: { r: {}, pantalla: null, pila: [], fin: null, semilla: 1, avisos: new Set(), /** @type {Record<string, string>} */ guia: {} },
   /** @type {Record<string, any>} los armadores del formulario abierto (C14) */ arm: {},
   /** el último campo de texto enfocado, para B/I/U y las referencias de C13 */ foco: null,
 };
@@ -117,7 +118,7 @@ function pintarMarco() {
         <span class="ed-sep"></span>${b('traer', 'Traer de otro estudio', 'C41: copiar bloques, pantallas o preguntas de una versión publicada')}
         ${b('libreria', 'Librería', 'C41: insertar piezas guardadas')}${b('word', 'Armar desde Word', 'C47: un borrador nuevo a partir de un .docx')}
         <span class="ed-sep"></span>${b('comparar', 'Comparar con…', 'C45: qué cambió entre dos versiones')}${b('comentarios', 'Comentarios', 'C45: observaciones de revisión')}
-        ${b('simular', 'Simular', 'C40: entrevistas al azar antes de publicar')}${b('docx', 'Documento Word', 'C39')}${b('pdf', 'Descargar PDF', 'C39: se abre para imprimir')}
+        ${b('simular', 'Simular', 'C40: entrevistas al azar antes de publicar')}${b('links', 'Links de prueba', 'C59: compartir el borrador para que lo recorran sin usuario')}${b('docx', 'Documento Word', 'C39')}${b('pdf', 'Descargar PDF', 'C39: se abre para imprimir')}
       </div></div></div>
     <div id="errores"></div><div class="editor" id="editor"></div>`;
   $('#estudio').onchange = () => cargar(Number($('#estudio').value));
@@ -140,6 +141,7 @@ function pintarMarco() {
   $('#comparar').onclick = () => H.compararCon(ctx);
   $('#comentarios').onclick = () => H.verComentarios(ctx);
   $('#simular').onclick = () => H.simular(ctx);
+  $('#links').onclick = () => H.linksPrueba(ctx);
   $('#docx').onclick = () => H.documento(ctx, 'docx');
   $('#pdf').onclick = () => H.documento(ctx, 'html');
 }
@@ -156,7 +158,7 @@ function contexto() {
 
 function botones() {
   const hay = !!S.def;
-  for (const id of ['guardar', 'publicar', 'importar', 'exportar', 'json', 'traer', 'libreria', 'word', 'comparar', 'comentarios', 'simular', 'docx', 'pdf']) $(`#${id}`).disabled = !hay;
+  for (const id of ['guardar', 'publicar', 'importar', 'exportar', 'json', 'traer', 'libreria', 'word', 'comparar', 'comentarios', 'simular', 'links', 'docx', 'pdf']) $(`#${id}`).disabled = !hay;
   $('#deshacer').disabled = !S.hist.puedeDeshacer;
   $('#rehacer').disabled = !S.hist.puedeRehacer;
   const n = S.comentarios.filter((/** @type {any} */ c) => !c.resuelto).length;
@@ -180,7 +182,8 @@ async function cargar(estudioId) {
   S.hist = new Historial();
   S.sucio = false;
   S.sel = { tipo: 'cuestionario' };
-  S.previa = { r: {}, pantalla: null, pila: [], fin: null, semilla: 1, avisos: new Set() };
+  S.previa = { r: {}, pantalla: null, pila: [], fin: null, semilla: 1, avisos: new Set(), guia: {} };
+  S.cuadroGuia = null;
   pintarVersion();
   await cargarComentarios();
   pintarEditor();
@@ -1329,20 +1332,23 @@ function validarLocal() {
 // ───────────────────────────── vista previa ─────────────────────────────
 
 function reiniciarPrevia() {
-  const semilla = S.previa.semilla;
-  S.previa = { r: {}, pantalla: null, pila: [], fin: null, semilla, avisos: new Set() };
+  const { semilla, guia, guiaAbierta } = S.previa;
+  S.previa = { r: {}, pantalla: null, pila: [], fin: null, semilla, avisos: new Set(), guia, guiaAbierta };
 }
 
 function motorPrevia() {
-  // Sin un caso real, cada {guia.clave} se muestra con la etiqueta de la propiedad entre corchetes.
+  // Sin un caso real, cada {guia.clave} se muestra con la etiqueta de la propiedad entre corchetes;
+  // C58, R58.5: con la guía elegida, las condiciones la evalúan y el texto muestra el valor elegido.
   /** @type {Record<string, string>} */ const ejemplo = {};
   for (const x of S.catalogo) ejemplo[x.clave] = `[${x.etiqueta}]`;
-  return new Motor(S.def, {}, S.previa.semilla, ejemplo);
+  const { guia, textos } = guiaElegida(S.previa.guia ?? {}, S.catalogo);
+  return new Motor(S.def, guia, S.previa.semilla, { ...ejemplo, ...textos });
 }
 
 /** C42: la primera semilla que cae en la rama pedida. @param {string} rama */
 function semillaDeRama(rama) {
-  for (let s = 1; s < 10000; s++) if (new Motor(S.def, {}, s).rama === rama) return s;
+  const { guia } = guiaElegida(S.previa.guia ?? {}, S.catalogo);
+  for (let s = 1; s < 10000; s++) if (new Motor(S.def, guia, s).rama === rama) return s;
   return 1;
 }
 
@@ -1355,12 +1361,16 @@ function pintarPrevia() {
   const pr = S.previa;
   const ramas = S.def.ramas?.length ? `<div class="row mb small"><span class="muted">Rama</span><select class="fselect" id="pv-rama" style="width:auto">${S.def.ramas.map((/** @type {any} */ x) =>
     `<option ${x.id === m.rama ? 'selected' : ''}>${esc(x.id)}</option>`).join('')}</select><span class="muted">semilla ${pr.semilla}</span></div>` : '';
+  const claves = clavesGuia(S.def);
+  const elegidos = Object.values(pr.guia ?? {}).filter((v) => v !== '').length;
+  const selector = claves.length ? `<details class="mb small" id="pv-guia" ${pr.guiaAbierta ? 'open' : ''}><summary>Guía del caso <span class="muted">· ${elegidos ? `${elegidos} de ${claves.length} con valor` : 'sin valores, como sin caso'}</span></summary>
+    <div class="form-row form-row-auto">${htmlSelectorGuia(claves, S.catalogo, pr.guia ?? {})}</div></details>` : '';
   try {
     if (!pr.pantalla && pr.fin == null) { const r = m.primera(pr.r); pr.pantalla = r.pantalla ?? null; pr.fin = r.fin ?? null; }
     if (pr.pantalla && !m.pantalla(pr.pantalla)) { reiniciarPrevia(); const r = m.primera(pr.r); pr.pantalla = r.pantalla ?? null; pr.fin = r.fin ?? null; }
-  } catch (e) { caja.innerHTML = `${ramas}<div class="alert alert-error">${esc(/** @type {any} */ (e).message)}</div>`; return; }
+  } catch (e) { caja.innerHTML = `${selector}${ramas}<div class="alert alert-error">${esc(/** @type {any} */ (e).message)}</div>`; return; }
   if (!pr.pantalla) {
-    caja.innerHTML = `${ramas}<div class="alert alert-success">Fin con disposición ${esc(pr.fin)}.</div>${pr.pila.length ? '<button class="btn btn-outline btn-sm" id="pv-atras">Atrás</button>' : ''}`;
+    caja.innerHTML = `${selector}${ramas}<div class="alert alert-success">Fin con disposición ${esc(pr.fin)}.</div>${pr.pila.length ? '<button class="btn btn-outline btn-sm" id="pv-atras">Atrás</button>' : ''}`;
     enlazarPrevia(caja, m);
     return;
   }
@@ -1369,7 +1379,7 @@ function pintarPrevia() {
   pr.r = precargar(m, m.preguntas(pid, pr.r), pr.r);
   const p = m.pantalla(pid);
   const vuelta = rotuloVuelta(it);
-  caja.innerHTML = `${ramas}<div class="small muted mb">${esc(pid)}</div>${vuelta ? `<div class="vuelta">${esc(vuelta)}</div>` : ''}
+  caja.innerHTML = `${selector}${ramas}<div class="small muted mb">${esc(pid)}</div>${vuelta ? `<div class="vuelta">${esc(vuelta)}</div>` : ''}
     ${p.texto ? `<div class="speech">${rico(m, p.texto, pr.r, it)}</div>` : ''}${p.ayuda ? `<div class="ayuda">${rico(m, p.ayuda, pr.r, it)}</div>` : ''}
     <div id="pv-preguntas">${m.preguntas(pid, pr.r).map((/** @type {any} */ q) => htmlPregunta(m, q, pr.r)).join('')}</div>
     <div id="pv-err"></div><div class="row between mt"><button class="btn btn-outline btn-sm" id="pv-atras" ${pr.pila.length ? '' : 'disabled'}>Atrás</button>
@@ -1382,6 +1392,19 @@ function enlazarPrevia(caja, m) {
   const pr = S.previa;
   const rama = /** @type {HTMLSelectElement|null} */ ($('#pv-rama', caja));
   if (rama) rama.onchange = () => { pr.semilla = semillaDeRama(rama.value); reiniciarPrevia(); pintarPrevia(); };
+  // R58.5: cambiar la guía del caso vuelve a empezar la vista previa con esos valores.
+  const guia = /** @type {HTMLDetailsElement|null} */ ($('#pv-guia', caja));
+  if (guia) {
+    guia.ontoggle = () => { pr.guiaAbierta = guia.open; };
+    guia.onchange = (e) => {
+      const t = /** @type {HTMLInputElement} */ (e.target);
+      if (!t.dataset.guia) return;
+      S.previa.guia = { ...S.previa.guia, [t.dataset.guia]: t.value };
+      pr.guiaAbierta = true;
+      reiniciarPrevia();
+      pintarPrevia();
+    };
+  }
   const atras = $('#pv-atras', caja);
   if (atras) atras.onclick = () => { const x = pr.pila.pop(); if (x) { pr.pantalla = x; pr.fin = null; pr.avisos = new Set(); pintarPrevia(); } };
   const sig = $('#pv-sig', caja);

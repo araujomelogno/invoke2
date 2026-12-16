@@ -12,7 +12,7 @@ from .auth import autenticar
 from .config import config
 from .enrutador import Enrutador, ErrorHttp, Peticion, Respuesta
 from .servicios import (agendas, cuestionarios, cuotas, descargas, desde_word, detalle_llamadas, documento, estacion, estudios, exportacion, grabaciones, libreria,
-                        muestra, propiedades, simulacion,
+                        mis_numeros, muestra, observabilidad, propiedades, pruebas, simulacion,
                         reportes, sesiones, supervision, tablero, tablero_excel, telefonia, usuarios)
 
 log = logging.getLogger("invoke.api")
@@ -32,6 +32,27 @@ def salud(p: Peticion):
     with db.transaccion() as cur:
         cur.execute("SELECT 1")
     return {"ok": True}
+
+
+# C57, R57.2: la consulta Cloud Monitoring cada minuto, sin sesión. El cuerpo es solo «ok» o
+# «degradado»: no nombra servicios, versiones ni direcciones.
+@app.ruta("GET", "/api/salud/sistema", publica=True)
+def salud_sistema(p: Peticion):
+    try:
+        with db.transaccion() as cur:
+            ok = observabilidad.salud(cur)
+    except Exception:  # noqa: BLE001 — sin base, el sistema está degradado; el detalle va al log
+        log.exception("salud del sistema")
+        ok = False
+    return Respuesta(200 if ok else 503, b"ok" if ok else b"degradado", "text/plain; charset=utf-8",
+                     {"Cache-Control": "no-store"})
+
+
+# C57, R57.4: la pantalla de Observabilidad, solo administrador.
+@app.ruta("GET", "/api/observabilidad", *ADMIN)
+def ver_observabilidad(p: Peticion):
+    with db.transaccion() as cur:
+        return observabilidad.estado(cur)
 
 
 @app.ruta("GET", "/api/yo")
@@ -92,8 +113,15 @@ def estudios_actualizar(p):
 @app.ruta("PUT", "/api/estudios/{id}/encuestadores", *ADMIN)
 def estudios_encuestadores(p):
     with db.transaccion() as cur:
-        estudios.asignar_encuestadores(cur, p.entero("id"), p.json().get("uids", []), p.usuario.uid)
-        return estudios.obtener(cur, p.entero("id"))
+        salida = estudios.asignar_encuestadores(cur, p.entero("id"), p.json().get("uids", []), p.usuario.uid)
+        return {**estudios.obtener(cur, p.entero("id")), "sesiones_cerradas": salida}
+
+
+@app.ruta("POST", "/api/estudios/{id}/encuestadores/consecuencias", *ADMIN)
+def estudios_encuestadores_consecuencias(p):
+    """C56, R56.3: el aviso antes de quitar. `uids` son los que se quitarían."""
+    with db.transaccion() as cur:
+        return estudios.consecuencias_quitar(cur, p.entero("id"), p.json().get("uids", []))
 
 
 @app.ruta("GET", "/api/estudios/{id}/catalogo")
@@ -323,6 +351,88 @@ def cq_simulacion(p):
     with db.transaccion() as cur:
         contenido, tipo, nombre = simulacion.exportar(cur, p.entero("id"), p.json())
     return Respuesta(200, contenido, tipo, {"Content-Disposition": f'attachment; filename="{nombre}"'})
+
+
+# C58, R58.2: la distribución real de la guía del estudio, para copiarla al cuadro de la simulación.
+@app.ruta("GET", "/api/cuestionarios/{id}/guia-real", *INVEST)
+def cq_guia_real(p):
+    with db.transaccion() as cur:
+        return simulacion.guia_real(cur, p.entero("id"))
+
+
+# C59: links de prueba del cuestionario. La investigación los crea y los mira; las rutas públicas
+# (/api/prueba/…) las usa la página prueba.html con el token, sin sesión.
+@app.ruta("POST", "/api/cuestionarios/{id}/links-prueba", *INVEST)
+def cq_link_prueba_crear(p):
+    with db.transaccion() as cur:
+        return pruebas.crear(cur, p.usuario, p.entero("id"), p.json())
+
+
+@app.ruta("GET", "/api/estudios/{id}/links-prueba", *INVEST)
+def links_prueba_listar(p):
+    with db.transaccion() as cur:
+        return pruebas.listar(cur, p.entero("id"))
+
+
+@app.ruta("GET", "/api/links-prueba/{id}/entrevistas", *INVEST)
+def link_prueba_entrevistas(p):
+    with db.transaccion() as cur:
+        return pruebas.entrevistas(cur, p.entero("id"))
+
+
+@app.ruta("DELETE", "/api/links-prueba/{id}/entrevistas", *INVEST)
+def link_prueba_borrar_entrevistas(p):
+    with db.transaccion() as cur:
+        return pruebas.borrar_entrevistas(cur, p.entero("id"))
+
+
+@app.ruta("POST", "/api/links-prueba/{id}/revocar", *INVEST)
+def link_prueba_revocar(p):
+    with db.transaccion() as cur:
+        return pruebas.revocar(cur, p.usuario, p.entero("id"))
+
+
+@app.ruta("POST", "/api/links-prueba/{id}/duplicar", *INVEST)
+def link_prueba_duplicar(p):
+    with db.transaccion() as cur:
+        return pruebas.duplicar(cur, p.usuario, p.entero("id"), p.json())
+
+
+@app.ruta("GET", "/api/links-prueba/{id}/exportar", *INVEST)
+def link_prueba_exportar(p):
+    with db.transaccion() as cur:
+        contenido, tipo, nombre = pruebas.exportar(cur, p.entero("id"), p.query.get("formato", "xlsx"))
+    return Respuesta(200, contenido, tipo, {"Content-Disposition": f'attachment; filename="{nombre}"'})
+
+
+@app.ruta("POST", "/api/prueba/abrir", publica=True)
+def prueba_abrir(p):
+    with db.transaccion() as cur:
+        return pruebas.abrir(cur, p.json())
+
+
+@app.ruta("POST", "/api/prueba/empezar", publica=True)
+def prueba_empezar(p):
+    with db.transaccion() as cur:
+        return pruebas.empezar(cur, p.json())
+
+
+@app.ruta("POST", "/api/prueba/retomar", publica=True)
+def prueba_retomar(p):
+    with db.transaccion() as cur:
+        return pruebas.retomar(cur, p.json())
+
+
+@app.ruta("POST", "/api/prueba/pantalla", publica=True)
+def prueba_pantalla(p):
+    with db.transaccion() as cur:
+        return pruebas.pantalla(cur, p.json())
+
+
+@app.ruta("POST", "/api/prueba/atras", publica=True)
+def prueba_atras(p):
+    with db.transaccion() as cur:
+        return pruebas.atras(cur, p.json())
 
 
 # C41: la librería; insertar es copiar, lo hace el editor.
@@ -649,6 +759,34 @@ def sup_descargas_enlace(p):
 
 
 # C32: detalle de llamadas. Supervisión, administración e investigación (R32.4); la base lo vuelve a mirar.
+# C55: el detalle de todo el sistema, solo administración (la base lo vuelve a mirar).
+@app.ruta("GET", "/api/detalle-llamadas-sistema/opciones", *ADMIN)
+def detalle_sistema_opciones(p):
+    with db.transaccion() as cur:
+        return detalle_llamadas.opciones_sistema(cur, p.usuario)
+
+
+@app.ruta("POST", "/api/detalle-llamadas-sistema/resumen", *ADMIN)
+def detalle_sistema_resumen(p):
+    with db.transaccion() as cur:
+        return detalle_llamadas.resumen_sistema(cur, p.usuario, p.json() or {})
+
+
+@app.ruta("POST", "/api/detalle-llamadas-sistema/descargar", *ADMIN)
+def detalle_sistema_descargar(p):
+    with db.transaccion() as cur:
+        contenido, tipo, nombre = detalle_llamadas.descargar_sistema(cur, p.usuario, p.json() or {})
+    return Respuesta(200, contenido, tipo, {"Content-Disposition": f'attachment; filename="{nombre}"'})
+
+
+@app.ruta("POST", "/api/detalle-llamadas-sistema/pedir", *ADMIN)
+def detalle_sistema_pedir(p):
+    with db.transaccion() as cur:
+        r = detalle_llamadas.pedir_sistema(cur, p.usuario, p.json() or {})
+    descargas.lanzar_trabajo()
+    return r
+
+
 @app.ruta("GET", "/api/detalle-llamadas/{id}/opciones", *GESTION)
 def detalle_opciones(p):
     with db.transaccion() as cur:
@@ -682,6 +820,16 @@ def detalle_pedir(p):
 def est_estudios(p):
     with db.transaccion() as cur:
         return estacion.estudios_disponibles(cur, p.usuario)
+
+
+@app.ruta("GET", "/api/estacion/mis-numeros", *ENC)
+def est_mis_numeros(p):
+    """C54: lo del propio encuestador. El participante sale de la sesión, nunca de la consulta (R54.5).
+    Con ?formato=xlsx, el mismo cuadro en Excel (R54.6)."""
+    excel = _tablero_formato(p)
+    with db.transaccion() as cur:
+        d = mis_numeros.de_usuario(cur, p.usuario, p.query.get("desde"), p.query.get("hasta"), p.query.get("estudio"))
+        return _xlsx(tablero_excel.mis_numeros(d, p.usuario.nombre, _ahora(cur), config().zona_horaria)) if excel else d
 
 
 @app.ruta("POST", "/api/estacion/sesion", *ENC)

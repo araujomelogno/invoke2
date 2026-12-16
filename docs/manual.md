@@ -241,6 +241,17 @@ Toda llamada pertenece a un caso. Si marcás un número que no está en la muest
 
 **Qué números se pueden marcar.** Además de fijos y celulares (con o sin 0 o +598), el teclado disca un **0800**, un **0900** y un **número corto** de 3 o 4 dígitos (por ejemplo un interno o el 1930). Si el número no es de ningún tipo, el puesto te dice cuáles se aceptan con un ejemplo de cada uno. Los números de emergencia (911 y los que agregue el administrador) **nunca se discan**: el puesto dice «Este número no se puede discar.» y queda registrado que se intentó. El discador automático (power y predictivo) solo disca los tipos que el administrador habilitó para él; por defecto, fijos y celulares: un caso que solo tiene un 0800 o un corto no sale en power ni en predictivo, se llama desde un puesto en modo manual.
 
+### Mis números
+
+**Mis números** muestra tu rendimiento y cómo clasificaste tus llamadas. Se abre desde la elección de estudio, o desde la barra del puesto cuando no tenés una llamada ni un caso abierto; si los tenés, el botón está apagado y dice por qué. Mirarlos no te saca de la cola: el discador te sigue viendo en pausa o disponible, como estabas.
+
+- **El rango.** Por defecto, **Hoy**. Hay atajos (**Ayer**, **Últimos 7 días**, **Este mes**) y un rango libre de hasta 92 días. Cada estudio cuenta sus días en su propia zona horaria.
+- **Rendimiento.** Una fila por estudio en el que trabajaste: completas, horas de sesión y completas por hora, y una fila de total. Son los mismos números que ve la supervisión en el tablero y en Productividad. Sin horas de sesión, la tasa dice «—».
+- **Mis llamadas.** Dos tablas, de todos los estudios o de uno: el **resultado de la línea** (lo que clasificó el sistema solo va en su propia columna) y el **resultado de la encuesta** de las que contestaron. Las llamadas administrativas se cuentan aparte, en una línea.
+- **Excel.** El botón baja el mismo cuadro.
+
+Solo ves lo tuyo: el servidor toma tu usuario de la sesión, no de lo que pide la pantalla.
+
 ## Supervisor
 
 ### Sala en vivo
@@ -377,6 +388,8 @@ En **Supervisión → Detalle de llamadas** se baja una fila por cada llamada de
 **Pedidos grandes.** Hasta 50 000 llamadas, el archivo se baja en el momento. Con más, el pedido se arma aparte, como las grabaciones, y se baja desde **Mis descargas** durante 24 horas.
 
 **Queda registrado.** Cada descarga (quién, cuándo, con qué filtro y cuántas llamadas) queda en el log. En **Mis descargas** se ve como «N llamadas · CSV INVOKE 2» (o «CDR anterior»), y **Pedir de nuevo** vuelve al filtro.
+
+**Todo el sistema (solo administración).** El administrador ve además la casilla **Todo el sistema**. Con ella el detalle trae las llamadas de todos los estudios (o de los que elijas) y las administrativas, con una columna `tipo` (`encuesta` o `administrativa`). El rango es obligatorio y las horas van todas en la zona del sistema (`America/Montevideo`), que el nombre del archivo dice: `detalle-sistema-AAAAMMDD-AAAAMMDD-America_Montevideo.csv`. En una administrativa, caso, identificador, muestra y disposición de encuesta van vacíos. Las filas de cada estudio son las mismas que en el detalle de ese estudio. La base rechaza el pedido si no lo hace un administrador.
 
 ### Parciales, AMD y casos derivados
 
@@ -589,6 +602,28 @@ La tabla de cuotas muestra cada condición en castellano, dónde se controla y e
 
 **Historial.** Cada cambio en tipos o en la lista queda con quién, cuándo y cómo estaba antes y después.
 
+### Encuestadores del estudio: marcar todos y quitar
+
+En **Parámetros → Encuestadores asignados**, arriba de la lista dice cuántos hay asignados («18 de 40 asignados»). **Marcar todos (N)** y **Desmarcar todos (N)** cambian solo a los que el filtro deja ver, y N dice cuántos cambian. Marcar saltea a los desactivados; desmarcar sí los quita. Ninguno guarda: lo hace **Guardar**.
+
+Si al guardar vas a quitar a alguien, primero aparece un aviso con las cuentas de la base: cuántos están trabajando en el estudio ahora y cuántas reservas se liberan (vuelven al pool como agendas generales). Quitar a alguien que está trabajando lo saca del estudio, como pausarlo solo para él:
+
+- el caso que tenía en pantalla sin llamar vuelve a la cola sin contar intento;
+- una llamada en curso no se corta, y al clasificarla el puesto dice «Te quitaron de este estudio» y vuelve a la elección de estudio.
+
+Los supervisores y administradores no necesitan estar asignados: su escucha no se toca.
+
+### Observabilidad
+
+**Administración → Observabilidad** (solo administrador) dice si el sistema está sano. Se refresca sola cada 30 segundos mientras está a la vista. Arriba, un semáforo general con lo que lo pinta; abajo, cuatro bloques, cada uno con su semáforo y la regla que lo pinta escrita al pie:
+
+1. **Servicios.** `ari`, `pacer`, `sala` (por instancia) y `descargas`, con hace cuánto latieron y su revisión. De `ari`, si Asterisk está conectado, el estado del tronco y cuántas llamadas hay en curso. Verde con un latido de menos de 60 segundos, amarillo hasta 3 minutos, rojo más que eso. Una instancia vieja que Cloud Run ya reemplazó aparece en gris. `descargas` corre a pedido: no late si nadie pidió nada.
+2. **Base.** Tamaño, las 10 tablas más grandes, conexiones por servicio contra el máximo, las consultas de más de 30 segundos y el crecimiento de los últimos 30 días.
+3. **Telefonía, todo el sistema.** De la última hora y de hoy: originadas, atendidas, contestador, fallas del tronco (congestión o no disponible, con su causa), administrativas, llamadas en curso, abandono del predictivo y las 5 causas de fin más frecuentes.
+4. **Calidad del audio, por tramo.** Del puesto (lo que mide el navegador) y del tronco (lo que mide `ari` con RTCP): muestras degradadas, jitter, pérdida y RTT. Del puesto, los 5 peores del día y cuántos van por TURN. Un dato que no llegó dice «sin dato», nunca 0.
+
+**Infraestructura en Google Cloud** abre el panel de Cloud Monitoring (CPU, memoria, disco e instancias). Las alertas llegan por correo aunque nadie mire la pantalla: sistema degradado, `ari` desconectado de Asterisk, base casi llena y VM `pbx` o `turn` caída.
+
 ### Tablero: Operativo y Resumen
 
 El administrador ve las cuatro vistas del **Tablero**. Las de supervisión y de investigación están descritas en sus capítulos; estas dos son propias.
@@ -725,6 +760,21 @@ Si al insertar un código ya existe, la copia queda con `_2`, y sus condiciones 
 - **Ver la diferencia**;
 - **Descargar mi JSON**, para no perder lo tuyo;
 - **Recargar y perder lo mío**.
+
+### Probar el cuestionario antes del campo
+
+**Simular con la guía.** En **Simular**, el cuadro **Guía simulada** tiene una fila por cada propiedad de guía que el cuestionario usa (solo esas), con sus valores y «sin valor». Cada propiedad se reparte por separado; si una no suma N, **Simular** se apaga y dice cuál. Al cambiar N, las cantidades se reescalan. **Copiar de la guía del estudio** trae las proporciones de la guía real (categorías, tramos para las numéricas, los textos más frecuentes), nunca un caso. El informe muestra la guía usada, y la exportación lleva una columna `guia.clave` por propiedad. El cuadro vuelve igual mientras no cierres el editor.
+
+**La vista previa con una guía.** En la vista previa, **Guía del caso** elige un valor para cada propiedad, y el recorrido, las condiciones y los textos se calculan con esos valores.
+
+**Links de prueba.** **Links de prueba → Nuevo link** comparte el borrador para que lo recorra alguien sin usuario (el cliente, un colega):
+
+- El link es una **foto del borrador** en ese momento: seguir editando no lo cambia. La página dice el estudio, la fecha y la revisión del borrador.
+- Se elige si la guía queda fija o si quien prueba la elige, el vencimiento (14 días por defecto, hasta 90) y el tope de entrevistas (200 por defecto).
+- El link completo se muestra **una sola vez**, al crearlo. Copialo en ese momento: después solo se puede revocar o duplicar.
+- Quien prueba no da nombre ni correo. Si recarga la página, sigue donde estaba.
+- Las entrevistas de prueba van aparte: no son casos, no cuentan para cuotas ni reportes y no salen en la exportación del estudio.
+- En la lista se ven las entrevistas de cada link, se exportan (con origen «prueba»), se borran (libera lugar en el tope) y se revoca el link. **Duplicar** crea otro con la misma foto y otra guía fija. Una entrevista sin tocar en 24 horas queda como abandonada.
 
 ### Reportes
 
