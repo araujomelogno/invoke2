@@ -198,7 +198,7 @@ SIM = json.loads((RAIZ / "tests/compartidos/simulacion.json").read_text())
 def test_simulacion(caso):
     from invoke.dominio.simulador import simular
     from tests.compartidos.generar_simulacion import definicion
-    r = simular(definicion(caso["definicion"]), caso["n"], caso["semilla"], caso.get("fijadas"))
+    r = simular(definicion(caso["definicion"]), caso["n"], caso["semilla"], caso.get("fijadas"), caso.get("guia"))
     assert json.loads(json.dumps(r)) == caso["esperado"]
 
 
@@ -220,3 +220,46 @@ def test_lectura(caso):
     from invoke.dominio.lectura import leer, operandos
     from tests.compartidos.generar_lectura import definiciones
     assert leer(caso["expr"], operandos(definiciones()[caso["definicion"]], LECTURA["catalogo"])) == caso["esperado"]
+
+
+# ── C58: las propiedades de guía que usa un cuestionario (gemelo de clavesGuia en web/js) ──
+CLAVES = json.loads((RAIZ / "tests/compartidos/claves_guia.json").read_text())
+
+
+@pytest.mark.parametrize("caso", CLAVES["casos"], ids=lambda c: c["definicion"])
+def test_claves_guia(caso):
+    from invoke.dominio.cuestionario import claves_guia
+    from tests.compartidos.generar_simulacion import definicion
+    assert claves_guia(definicion(caso["definicion"])) == caso["esperado"]
+
+
+def test_c58_el_cuadro_tiene_que_sumar_n():
+    from invoke.dominio.simulador import simular
+    from tests.compartidos.generar_simulacion import definicion
+    with pytest.raises(ValueError, match="suman 9 y no 10"):
+        simular(definicion("guia"), 10, 1, None, {"zona": {"tipo": "categorica", "filas": [{"valor": "int", "n": 9}]}})
+
+
+def test_c58_misma_semilla_mismo_informe():
+    from invoke.dominio.simulador import simular
+    from tests.compartidos.generar_simulacion import CORRIDAS, definicion
+    c = next(x for x in CORRIDAS if x.get("guia"))
+    a = simular(definicion(c["definicion"]), c["n"], c["semilla"], None, c["guia"])
+    b = simular(definicion(c["definicion"]), c["n"], c["semilla"], None, c["guia"])
+    assert a == b
+    # La rama del Interior se recorre con la guía (con la guía vacía, nunca).
+    assert a["alcanzadas"]["P3"] == 10 and a["alcanzadas"]["P4"] > 0
+    assert simular(definicion(c["definicion"]), c["n"], c["semilla"])["alcanzadas"]["P3"] == 0
+
+
+def test_r58_4_la_exportacion_lleva_una_columna_por_propiedad():
+    from invoke.dominio.simulador import simular
+    from invoke.servicios.simulacion import tabla
+    from tests.compartidos.generar_simulacion import CORRIDAS, definicion
+    c = next(x for x in CORRIDAS if x.get("guia"))
+    res = simular(definicion(c["definicion"]), c["n"], c["semilla"], None, c["guia"])
+    columnas, filas, meta = tabla(definicion(c["definicion"]), 1, res)
+    guia = [k for k in columnas if k.startswith("guia.")]
+    assert guia == [f"guia.{k}" for k in sorted(c["guia"])] and columnas[-1] == "simulado"
+    assert [f["guia.zona"] for f in filas] == [e["guia"]["zona"] for e in res["entrevistas"]]
+    assert all(k in meta for k in guia)

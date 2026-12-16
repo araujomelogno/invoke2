@@ -1,0 +1,148 @@
+{
+ "guia": {
+  "formato": 1,
+  "id": "guia",
+  "nombre": "Guía simulada C58",
+  "bloques": [
+   {
+    "id": "G1",
+    "pantallas": [
+     {
+      "id": "P1",
+      "texto": "Hola, le llamamos de {guia.zona} ({guia.nombre})",
+      "preguntas": [
+       {
+        "id": "EDAD",
+        "tipo": "numero",
+        "texto": "Edad",
+        "minimo": 18,
+        "maximo": 99,
+        "precargar": {
+         "guia": "edad"
+        }
+       }
+      ],
+      "siguiente": [
+       {
+        "si": {
+         "op": "==",
+         "args": [
+          {
+           "guia": "zona"
+          },
+          "int"
+         ]
+        },
+        "ir_a": "P3"
+       }
+      ]
+     },
+     {
+      "id": "P2",
+      "texto": "Rama Montevideo",
+      "preguntas": [
+       {
+        "id": "BARRIO",
+        "tipo": "simple",
+        "texto": "Barrio",
+        "opciones": [
+         {
+          "codigo": "1",
+          "texto": "Centro"
+         },
+         {
+          "codigo": "2",
+          "texto": "Otro"
+         }
+        ]
+       }
+      ],
+      "siguiente": [
+       {
+        "fin": 3
+       }
+      ]
+     },
+     {
+      "id": "P3",
+      "texto": "Rama Interior",
+      "preguntas": [
+       {
+        "id": "CIUDAD",
+        "tipo": "simple",
+        "texto": "Ciudad",
+        "opciones": [
+         {
+          "codigo": "1",
+          "texto": "Salto"
+         },
+         {
+          "codigo": "2",
+          "texto": "Otra"
+         }
+        ]
+       }
+      ],
+      "siguiente": [
+       {
+        "si": {
+         "op": "and",
+         "args": [
+          {
+           "op": "==",
+           "args": [
+            {
+             "guia": "zona"
+            },
+            "int"
+           ]
+          },
+          {
+           "op": ">",
+           "args": [
+            {
+             "guia": "edad"
+            },
+            60
+           ]
+          }
+         ]
+        },
+        "ir_a": "P4"
+       },
+       {
+        "fin": 3
+       }
+      ]
+     },
+     {
+      "id": "P4",
+      "texto": "Interior y mayor de 60",
+      "preguntas": [
+       {
+        "id": "JUB",
+        "tipo": "simple",
+        "texto": "¿Jubilado?",
+        "opciones": [
+         {
+          "codigo": "1",
+          "texto": "Sí"
+         },
+         {
+          "codigo": "2",
+          "texto": "No"
+         }
+        ]
+       }
+      ],
+      "siguiente": [
+       {
+        "fin": 3
+       }
+      ]
+     }
+    ]
+   }
+  ]
+ }
+}

@@ -20,10 +20,62 @@ MAX_PANTALLAS = 2000
 TEXTOS = ["respuesta simulada", "simulado@ejemplo.com", "099123456", "12345678", "ABC123", "S"]
 
 
-def simular(definicion: Mapping[str, Any], n: int, semilla: int, fijadas: Mapping[str, Any] | None = None) -> dict:
+def repartir_guia(cuadro: Mapping[str, Any], n: int, semilla: int) -> list[tuple[dict, dict, dict]]:
+    """C58, R58.3: la guía de cada entrevista, a partir del cuadro.
+
+    `cuadro` es clave → {"tipo", "filas"}; cada fila es {"valor", "texto"?, "n"} (categórica o texto),
+    {"desde", "hasta", "n"} (numérica) o {"sin_valor": true, "n"}. Por propiedad (en orden de clave), la
+    lista de N filas (cada una repetida según su cantidad, en el orden del cuadro) se baraja con
+    mulberry32(fnv1a(«semilla:guia:clave»)) (Fisher–Yates, de atrás para adelante) y la entrevista k
+    toma la k-ésima; después, en orden de k, cada tramo numérico sortea su entero con el mismo generador.
+    Devuelve, por entrevista, (valores para el motor, textos para {guia.clave}, índice de fila por clave).
+    """
+    salida: list[tuple[dict, dict, dict]] = [({}, {}, {}) for _ in range(n)]
+    for clave in sorted(cuadro):
+        prop = cuadro[clave]
+        filas = list(prop.get("filas") or [])
+        lista = [i for i, f in enumerate(filas) for _ in range(int(f.get("n") or 0))]
+        if len(lista) != n:
+            raise ValueError(f"las cantidades de «{clave}» suman {len(lista)} y no {n}")
+        azar = mulberry32(fnv1a(f"{semilla}:guia:{clave}"))
+        for i in range(n - 1, 0, -1):
+            j = _entero(azar, i + 1)
+            lista[i], lista[j] = lista[j], lista[i]
+        for k, i in enumerate(lista):
+            f = filas[i]
+            valores, textos, filas_k = salida[k]
+            filas_k[clave] = i
+            if f.get("sin_valor"):
+                continue
+            if prop.get("tipo") == "numerica":
+                lo, hi = int(f["desde"]), int(f["hasta"])
+                v = lo + _entero(azar, hi - lo + 1) if hi >= lo else lo
+                valores[clave], textos[clave] = v, str(v)
+            else:
+                valores[clave] = f["valor"]
+                textos[clave] = str(f.get("texto") or f["valor"])
+    return salida
+
+
+def etiqueta_fila(prop: Mapping[str, Any], f: Mapping[str, Any]) -> str:
+    """Cómo se nombra una fila del cuadro en el informe."""
+    if f.get("sin_valor"):
+        return "(sin valor)"
+    if prop.get("tipo") == "numerica":
+        return f"{int(f['desde'])}–{int(f['hasta'])}"
+    return str(f.get("texto") or f["valor"])
+
+
+def simular(definicion: Mapping[str, Any], n: int, semilla: int, fijadas: Mapping[str, Any] | None = None,
+            guia: Mapping[str, Any] | None = None) -> dict:
     n = max(MIN_ENTREVISTAS, min(MAX_ENTREVISTAS, int(n)))
     semilla = int(semilla) & 0xFFFFFFFF
     fijadas = dict(fijadas or {})
+    # C58: sin cuadro, la guía queda vacía, como en C40.
+    guias = repartir_guia(guia, n, semilla) if guia else None
+    por_valor: dict[str, list[dict]] = {
+        clave: [{"valor": etiqueta_fila(guia[clave], f), "entrevistas": 0, "con_fin": 0} for f in guia[clave].get("filas") or []]
+        for clave in sorted(guia or {})}
     alcanzadas: dict[str, int] = {}
     fines: dict[str, int] = {}
     ramas: dict[str, int] = {}
@@ -35,7 +87,8 @@ def simular(definicion: Mapping[str, Any], n: int, semilla: int, fijadas: Mappin
     sin_fin = 0
     for k in range(n):
         semilla_caso = fnv1a(f"{semilla}:{k}")
-        m = Motor(definicion, {}, semilla_caso)
+        valores, textos_guia, filas_guia = guias[k] if guias else ({}, {}, {})
+        m = Motor(definicion, valores, semilla_caso, textos_guia)
         azar = mulberry32(fnv1a(f"{semilla}:{k}:respuestas"))
         if m.rama is not None:
             ramas[m.rama] = ramas.get(m.rama, 0) + 1
@@ -82,10 +135,17 @@ def simular(definicion: Mapping[str, Any], n: int, semilla: int, fijadas: Mappin
         else:
             fines[str(fin)] = fines.get(str(fin), 0) + 1
         largos.append(largo)
-        entrevistas.append({"numero": k + 1, "semilla": semilla_caso, "rama": m.rama, "fin": fin, "visitadas": visitadas, "respuestas": r})
+        e_k = {"numero": k + 1, "semilla": semilla_caso, "rama": m.rama, "fin": fin, "visitadas": visitadas, "respuestas": r}
+        if guias:
+            e_k["guia"] = {clave: valores.get(clave) for clave in sorted(guia)}
+            for clave, i in filas_guia.items():
+                por_valor[clave][i]["entrevistas"] += 1
+                if fin is not None:
+                    por_valor[clave][i]["con_fin"] += 1
+        entrevistas.append(e_k)
     todas = [p["id"] for b in definicion["bloques"] for p in b["pantallas"]]
     orden = lambda x: (-x["veces"], x["pantalla"], x["mensaje"])  # noqa: E731
-    return {
+    informe = {
         "n": n, "semilla": semilla,
         "fines": dict(sorted(fines.items())), "sin_fin": sin_fin,
         "alcanzadas": {p: alcanzadas.get(p, 0) for p in todas},
@@ -97,6 +157,9 @@ def simular(definicion: Mapping[str, Any], n: int, semilla: int, fijadas: Mappin
         "errores": errores,
         "entrevistas": entrevistas,
     }
+    if guias:
+        informe["guia"] = por_valor
+    return informe
 
 
 def _entero(azar: Callable[[], float], n: int) -> int:

@@ -94,10 +94,11 @@ for (const c of leer('tests/compartidos/formato.json').casos) {
 import { simular } from '../../web/js/simulador.js';
 const sim = leer('tests/compartidos/simulacion.json');
 const defsAvanzadas = leer('tests/compartidos/definiciones_c34_c53.json');
+const defsSim = { ...defsAvanzadas, ...leer('tests/compartidos/definiciones_c58.json') };
 for (const c of sim.casos) {
   test(`simulación: ${c.nombre}`, () => {
-    const d = c.definicion.endsWith('.json') ? leer(c.definicion) : defsAvanzadas[c.definicion];
-    const r = simular(d, { n: c.n, semilla: c.semilla, fijadas: c.fijadas });
+    const d = c.definicion.endsWith('.json') ? leer(c.definicion) : defsSim[c.definicion];
+    const r = simular(d, { n: c.n, semilla: c.semilla, fijadas: c.fijadas, guia: c.guia });
     assert.deepEqual(JSON.parse(JSON.stringify(r)), c.esperado);
   });
 }
@@ -111,5 +112,15 @@ for (const [i, c] of lect.casos.entries()) {
     const ops = operandosDe(defsLectura[c.definicion], lect.catalogo);
     const t = desdeArbol(c.expr);
     assert.equal(t ? leerCondicion(t, ops) : JSON.stringify(c.expr), c.esperado);
+  });
+}
+
+// C58: las propiedades de guía que usa un cuestionario, igual que claves_guia (Python).
+import { clavesGuia } from '../../web/js/guia-simulada.js';
+const claves = leer('tests/compartidos/claves_guia.json');
+for (const c of claves.casos) {
+  test(`claves de guía: ${c.definicion}`, () => {
+    const d = c.definicion.endsWith('.json') ? leer(c.definicion) : defsSim[c.definicion];
+    assert.deepEqual(clavesGuia(d), c.esperado);
   });
 }

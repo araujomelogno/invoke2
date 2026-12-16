@@ -5,6 +5,7 @@
 import { $, $$, ErrorApi, api, descargar, esc, fechaHora, modal, toast } from './comun.js';
 import { comparar, propiedadesUsadas, traer, ubicarPantalla, ubicarPregunta } from './editor_modelo.js';
 import { MAX_ENTREVISTAS, MIN_ENTREVISTAS, simular as correrSimulacion } from './simulador.js';
+import { clavesGuia, cuadroInicial, desdeReal, paraSimular, problemaPropiedad, reescalar } from './guia-simulada.js';
 
 /**
  * @typedef {{
@@ -431,6 +432,8 @@ export function htmlInforme(res) {
     <h4>Pantallas nunca alcanzadas</h4>${res.nunca.length ? `<p>${res.nunca.map((p) => `<span class="mono">${esc(p)}</span>`).join(', ')}</p><p class="small muted">Saltos o filtros mal armados, o una rama que nadie toma.</p>` : '<p class="muted">Todas se alcanzaron al menos una vez.</p>'}
     <h4>Fin por disposición</h4>${tabla(['Disposición', 'Entrevistas', '%'], [...fines.map(([d, n]) => [esc(d === '3' ? '3 · completa' : d), String(n), pct(n)]),
       ...(res.sin_fin ? [['sin terminar (bloqueo o error)', String(res.sin_fin), pct(res.sin_fin)]] : [])])}
+    ${res.guia ? `<h4>Guía simulada</h4>${Object.entries(res.guia).map(([clave, filas]) => `<p class="small mb-0"><span class="mono">guia.${esc(clave)}</span></p>${tabla(['Valor', 'Entrevistas', '%', 'Llegaron al final'],
+      /** @type {any[]} */ (filas).map((f) => [esc(f.valor), String(f.entrevistas), pct(f.entrevistas), String(f.con_fin)]))}`).join('')}` : ''}
     ${Object.keys(res.ramas).length ? `<h4>Ramas</h4>${tabla(['Rama', 'Entrevistas', '%'], Object.entries(res.ramas).map(([r, n]) => [esc(r), String(n), pct(n)]))}` : ''}
     <h4>Validaciones que más bloquean</h4>${res.bloqueos.length ? tabla(['Pantalla', 'Variable', 'Mensaje', 'Veces'],
       res.bloqueos.slice(0, 15).map((b) => [`<span class="mono">${esc(b.pantalla)}</span>`, `<span class="mono">${esc(b.variable)}</span>`, esc(b.mensaje), String(b.veces)]))
@@ -439,36 +442,155 @@ export function htmlInforme(res) {
     <h4>Errores del motor</h4>${res.errores.length ? tabla(['Entrevista', 'Error'], res.errores.map((e) => [String(e.entrevista), esc(e.mensaje)])) : '<p class="muted">Ninguno.</p>'}`;
 }
 
-/** R40.1, R40.2, R40.4 en el navegador y R40.3 en el servidor. @param {Ctx} ctx */
+/**
+ * C58, R58.1: el cuadro de la guía simulada, en HTML. Una tabla por propiedad que el cuestionario usa,
+ * cada fila con su cantidad; abajo, lo que falta o sobra para llegar a N.
+ * @param {Record<string, import('./guia-simulada.js').Propiedad>} cuadro @param {number} n @param {any[]} catalogo
+ */
+export function htmlCuadroGuia(cuadro, n, catalogo) {
+  const num = (/** @type {string} */ k, /** @type {number} */ i, /** @type {string} */ campo, /** @type {any} */ v, ancho = 5) =>
+    `<input type="number" class="finput" style="width:${ancho}rem" data-g="${esc(k)}" data-i="${i}" data-c="${campo}" value="${esc(String(v ?? ''))}">`;
+  return Object.entries(cuadro).map(([k, p]) => {
+    const etiqueta = catalogo.find((x) => x.clave === k)?.etiqueta ?? k;
+    const problema = problemaPropiedad(p, n);
+    const filas = p.filas.map((f, i) => {
+      let valor;
+      if (f.sin_valor) valor = '<span class="muted">(sin valor)</span>';
+      else if (p.tipo === 'categorica') valor = `${esc(f.texto ?? f.valor ?? '')} <span class="mono small muted">${esc(f.valor ?? '')}</span>`;
+      else if (p.tipo === 'numerica') valor = `${num(k, i, 'desde', f.desde)} – ${num(k, i, 'hasta', f.hasta)}`;
+      else valor = `<input class="finput" style="width:12rem" data-g="${esc(k)}" data-i="${i}" data-c="valor" value="${esc(f.valor ?? '')}">`;
+      const quitar = !f.sin_valor && p.tipo !== 'categorica' ? `<button class="btn btn-ghost btn-sm" data-quitar="${esc(k)}" data-i="${i}" title="Quitar">✕</button>` : '';
+      return `<tr><td>${valor}</td><td>${num(k, i, 'n', f.n)}</td><td>${quitar}</td></tr>`;
+    }).join('');
+    const agregar = p.tipo === 'numerica' ? 'Agregar tramo' : p.tipo === 'texto' ? 'Agregar valor' : '';
+    return `<div class="mb"><p class="mb-0"><b>${esc(etiqueta)}</b> <span class="mono small muted">guia.${esc(k)} · ${esc(p.tipo)}</span></p>
+      ${p.aviso ? `<div class="alert alert-warn small">${esc(p.aviso)}</div>` : ''}
+      <table class="tabla-sim"><tr><th>${p.tipo === 'numerica' ? 'Tramo' : 'Valor'}</th><th>Entrevistas</th><th></th></tr>${filas}</table>
+      <div class="row small">${agregar ? `<button class="btn btn-outline btn-sm" data-agregar="${esc(k)}">${agregar}</button>` : ''}
+        <span class="${problema ? 'text-error' : 'muted'}" data-problema="${esc(k)}">${problema ? esc(problema) : `Suma ${n}.`}</span></div></div>`;
+  }).join('');
+}
+
+/** R40.1, R40.2, R40.4 en el navegador y R40.3 en el servidor; C58: con la guía simulada. @param {Ctx} ctx */
 export async function simular(ctx) {
   const { S } = ctx;
+  const claves = clavesGuia(S.def);
+  const idGuardado = S.cuestionarioId ?? S.versionVista?.id;
   await modal({ titulo: 'Simular entrevistas', ancho: 980,
-    cuerpo: `<div class="form-row form-row-auto"><div class="form-group"><label>Entrevistas</label><input type="number" id="s-n" min="${MIN_ENTREVISTAS}" max="${MAX_ENTREVISTAS}" value="500"></div>
+    cuerpo: `<div class="form-row form-row-auto"><div class="form-group"><label>Entrevistas</label><input type="number" id="s-n" min="${MIN_ENTREVISTAS}" max="${MAX_ENTREVISTAS}" value="${S.simulacionN ?? 500}"></div>
       <div class="form-group"><label>Semilla</label><input type="number" id="s-semilla" value="${1 + Math.floor(Math.random() * 9999)}"><div class="field-hint">La misma semilla repite la misma corrida.</div></div>
       <div class="form-group"><label>Respuestas fijadas</label><textarea class="finput" id="s-fijadas" placeholder="P1=1&#10;P4=1,3"></textarea>
         <div class="field-hint">Una por línea, para probar una rama. En una múltiple, los códigos separados por coma.</div></div></div>
+      ${claves.length ? `<details open class="mb"><summary><b>Guía simulada</b> <span class="small muted">· ${claves.length} ${claves.length === 1 ? 'propiedad' : 'propiedades'} que el cuestionario usa</span></summary>
+        <div class="field-hint">Cuántas entrevistas tienen cada valor; en cada propiedad tienen que sumar las entrevistas. Cada propiedad se sortea por separado.</div>
+        <div class="row mb"><button class="btn btn-outline btn-sm" id="s-copiar" disabled>Copiar de la guía del estudio</button><span id="s-copiar-motivo" class="small muted"></span></div>
+        <div id="s-guia"></div></details>` : ''}
       <div class="row"><button class="btn btn-orange" id="s-correr">Simular</button><span id="s-estado" class="small muted"></span></div>
       <div id="s-informe" class="mt"></div>
       <div id="s-exportar" class="row mt" hidden><span class="small muted">Exportar la misma corrida con las columnas de la exportación real (SIMULADO):</span>
         <button class="btn btn-outline btn-sm" data-f="xlsx">Excel</button><button class="btn btn-outline btn-sm" data-f="csv">CSV</button><button class="btn btn-outline btn-sm" data-f="sav">SPSS</button></div>
       <div class="field-hint mt">No escribe nada en la base: corre en el navegador con el mismo motor que el puesto.</div>` },
   (caja) => {
-    /** @type {{n: number, semilla: number, fijadas: Record<string, any>} | null} */ let ultima = null;
+    /** @type {{n: number, semilla: number, fijadas: Record<string, any>, guia?: Record<string, any>} | null} */ let ultima = null;
+    const leerN = () => Number(/** @type {HTMLInputElement} */ ($('#s-n', caja)).value);
+    // R58.6 (en la sesión del editor): el último cuadro usado vuelve al abrir de nuevo, con las mismas claves.
+    const previo = S.cuadroGuia && claves.every((k) => k in S.cuadroGuia) ? S.cuadroGuia : null;
+    let n0 = leerN();
+    /** @type {Record<string, import('./guia-simulada.js').Propiedad>} */
+    let cuadro = claves.length ? (previo ? reescalar(Object.fromEntries(claves.map((k) => [k, previo[k]])), n0) : cuadroInicial(claves, S.catalogo, n0)) : {};
+    const problemas = () => Object.values(cuadro).map((p) => problemaPropiedad(p, leerN())).filter(Boolean);
+    const habilitar = () => {
+      const b = /** @type {HTMLButtonElement} */ ($('#s-correr', caja));
+      const hay = problemas();
+      b.disabled = hay.length > 0;
+      b.title = hay.length ? 'Las cantidades de la guía simulada no suman las entrevistas.' : '';
+    };
+    const pintarGuia = () => {
+      const zona = $('#s-guia', caja);
+      if (!zona) return;
+      zona.innerHTML = htmlCuadroGuia(cuadro, leerN(), S.catalogo);
+      habilitar();
+    };
+    const avisarProblemas = () => {
+      for (const [k, p] of Object.entries(cuadro)) {
+        const el = $(`[data-problema="${CSS.escape(k)}"]`, caja);
+        if (!el) continue;
+        const pr = problemaPropiedad(p, leerN());
+        el.textContent = pr || `Suma ${leerN()}.`;
+        el.className = pr ? 'text-error' : 'muted';
+      }
+      habilitar();
+    };
+    if (claves.length) {
+      pintarGuia();
+      const zona = /** @type {HTMLElement} */ ($('#s-guia', caja));
+      zona.addEventListener('input', (ev) => {
+        const t = /** @type {HTMLInputElement} */ (ev.target);
+        const k = t.dataset.g, campo = t.dataset.c;
+        if (!k || !campo) return;
+        const f = /** @type {any} */ (cuadro[k].filas[Number(t.dataset.i)]);
+        f[campo] = campo === 'valor' ? t.value : t.value === '' ? '' : Number(t.value);
+        avisarProblemas();
+      });
+      zona.addEventListener('click', (ev) => {
+        const t = /** @type {HTMLElement} */ (ev.target);
+        const k = t.dataset.agregar ?? t.dataset.quitar;
+        if (!k) return;
+        const filas = cuadro[k].filas;
+        if (t.dataset.agregar) {
+          const ult = [...filas].reverse().find((f) => !f.sin_valor);
+          const nueva = cuadro[k].tipo === 'numerica' ? { desde: ult ? Number(ult.hasta) + 1 : 0, hasta: ult ? Number(ult.hasta) + 10 : 10, n: 0 } : { valor: '', n: 0 };
+          filas.splice(filas.findIndex((f) => f.sin_valor), 0, nueva);
+        } else {
+          filas.splice(Number(t.dataset.i), 1);
+        }
+        pintarGuia();
+      });
+      // N cambia: las cantidades se reescalan manteniendo las proporciones.
+      $('#s-n', caja).addEventListener('change', () => {
+        const n = leerN();
+        if (!Number.isInteger(n) || n < MIN_ENTREVISTAS || n > MAX_ENTREVISTAS || n === n0) return;
+        cuadro = reescalar(cuadro, n);
+        n0 = n;
+        pintarGuia();
+      });
+      // R58.2: copiar la guía real. Lee la versión guardada (su estudio); sin guía cargada, apagado con el motivo.
+      const copiar = /** @type {HTMLButtonElement} */ ($('#s-copiar', caja));
+      const motivo = $('#s-copiar-motivo', caja);
+      if (!idGuardado) motivo.textContent = 'Guardá el cuestionario para copiar la guía de su estudio.';
+      else {
+        api('GET', `/api/cuestionarios/${idGuardado}/guia-real`).then((/** @type {any} */ real) => {
+          if (!real.disponible) { motivo.textContent = real.motivo; copiar.title = real.motivo; return; }
+          copiar.disabled = false;
+          motivo.textContent = `${real.casos} casos en el estudio.`;
+          copiar.onclick = () => {
+            cuadro = desdeReal(real.propiedades, cuadro, leerN());
+            pintarGuia();
+            const otros = Object.entries(real.propiedades).filter(([, p]) => /** @type {any} */ (p).otros > 0).map(([k]) => k);
+            if (otros.length) toast(`En ${otros.join(', ')} se copiaron los valores más frecuentes; el resto se reparte entre ellos.`);
+          };
+        }).catch((e) => { motivo.textContent = /** @type {Error} */ (e).message; });
+      }
+    }
     $('#s-correr', caja).onclick = () => {
-      const n = Number(/** @type {HTMLInputElement} */ ($('#s-n', caja)).value);
+      const n = leerN();
       const semilla = Number(/** @type {HTMLInputElement} */ ($('#s-semilla', caja)).value);
       if (!Number.isInteger(n) || n < MIN_ENTREVISTAS || n > MAX_ENTREVISTAS) { toast(`Entre ${MIN_ENTREVISTAS} y ${MAX_ENTREVISTAS} entrevistas.`, 'err'); return; }
       if (!Number.isInteger(semilla)) { toast('La semilla es un número entero.', 'err'); return; }
+      if (problemas().length) { toast(problemas()[0], 'err'); return; }
       let fijadas;
       try { fijadas = leerFijadas(/** @type {HTMLTextAreaElement} */ ($('#s-fijadas', caja)).value, S.def); } catch (e) { toast(/** @type {Error} */ (e).message, 'err'); return; }
+      const guia = claves.length ? paraSimular(cuadro) : undefined;
       $('#s-estado', caja).textContent = 'Simulando…';
       setTimeout(() => {
         const t0 = performance.now();
         try {
-          const res = correrSimulacion(S.def, { n, semilla, fijadas });
+          const res = correrSimulacion(S.def, { n, semilla, fijadas, guia });
           $('#s-informe', caja).innerHTML = htmlInforme(res);
           $('#s-estado', caja).textContent = `${n} entrevistas en ${Math.round(performance.now() - t0)} ms.`;
-          ultima = { n, semilla, fijadas };
+          ultima = guia ? { n, semilla, fijadas, guia } : { n, semilla, fijadas };
+          if (claves.length) S.cuadroGuia = cuadro;
+          S.simulacionN = n;
           $('#s-exportar', caja).hidden = false;
         } catch (e) { $('#s-estado', caja).textContent = ''; toast(/** @type {Error} */ (e).message, 'err'); }
       }, 20);

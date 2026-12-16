@@ -84,3 +84,73 @@ test('R54.3 y R54.4: la tabla, «—» sin horas y las administrativas aparte', 
   assert.match(h, /Además, 2 llamadas administrativas/);
   assert.match(htmlNumeros({ estudios: [], total: {}, telefono: [], encuesta: [], administrativas: 0 }), /No trabajaste/);
 });
+
+// ─────────────────────────── C58 ───────────────────────────
+import { readFileSync } from 'node:fs';
+import { cuadroInicial, desdeReal, guiaElegida, htmlSelectorGuia, paraSimular, problemaPropiedad, proporcional, reescalar } from '../../web/js/guia-simulada.js';
+import { Motor } from '../../web/js/motor.js';
+import { simular } from '../../web/js/simulador.js';
+
+const DEF_GUIA = JSON.parse(readFileSync(new URL('../compartidos/definiciones_c58.json', import.meta.url), 'utf8')).guia;
+const CATALOGO = [
+  { clave: 'zona', etiqueta: 'Zona', tipo: 'categorica', categorias: [{ clave: 'mvd', etiqueta: 'Montevideo' }, { clave: 'int', etiqueta: 'Interior' }, { clave: 'vieja', etiqueta: 'Vieja', activa: false }] },
+  { clave: 'edad', etiqueta: 'Edad', tipo: 'numerica', categorias: [] },
+];
+
+test('R58.1: el reparto proporcional suma exactamente el total, por el resto mayor', () => {
+  assert.deepEqual(proporcional([1, 1, 1], 10), [4, 3, 3]);
+  assert.deepEqual(proporcional([3, 1], 7), [5, 2]);
+  assert.deepEqual(proporcional([0, 0], 5), [0, 5], 'sin pesos, todo a la última fila («sin valor»)');
+  assert.deepEqual(proporcional([], 5), []);
+});
+
+test('R58.1: al cambiar N se reescala manteniendo proporciones', () => {
+  const cuadro = { zona: { tipo: /** @type {const} */ ('categorica'), filas: [{ valor: 'mvd', n: 60 }, { valor: 'int', n: 40 }, { sin_valor: true, n: 0 }] } };
+  const r = reescalar(cuadro, 25);
+  assert.deepEqual(r.zona.filas.map((f) => f.n), [15, 10, 0]);
+  assert.equal(problemaPropiedad(r.zona, 25), '');
+});
+
+test('R58.1: el cuadro inicial sigue el catálogo y avisa lo que no está', () => {
+  const c = cuadroInicial(['zona', 'edad', 'nombre'], CATALOGO, 50);
+  assert.deepEqual(c.zona.filas.map((f) => f.valor ?? '(sin)'), ['mvd', 'int', '(sin)'], 'la categoría desactivada no aparece');
+  assert.equal(c.zona.filas.at(-1)?.n, 50, 'todo empieza en «sin valor»');
+  assert.equal(c.edad.tipo, 'numerica');
+  assert.match(c.nombre.aviso ?? '', /no existe en el catálogo/);
+});
+
+test('R58.1: la fila dice cuánto falta o sobra y Simular se apaga', () => {
+  const p = { tipo: /** @type {const} */ ('numerica'), filas: [{ desde: 18, hasta: 40, n: 30 }, { sin_valor: true, n: 10 }] };
+  assert.equal(problemaPropiedad(p, 50), 'Faltan 10 para llegar a 50.');
+  assert.equal(problemaPropiedad(p, 35), 'Sobran 5: tienen que sumar 35.');
+  assert.match(problemaPropiedad({ ...p, filas: [{ desde: 40, hasta: 18, n: 40 }] }, 40), /mayor o igual/);
+  assert.match(problemaPropiedad({ tipo: 'texto', filas: [{ valor: ' ', n: 40 }] }, 40), /Escribí el valor/);
+});
+
+test('R58.2: copiar la guía real la escala a N', () => {
+  const cuadro = cuadroInicial(['zona'], CATALOGO, 10);
+  const real = { zona: { tipo: 'categorica', filas: [{ valor: 'mvd', texto: 'Montevideo', n: 300 }, { valor: 'int', texto: 'Interior', n: 100 }, { sin_valor: true, n: 100 }] } };
+  assert.deepEqual(desdeReal(real, cuadro, 10).zona.filas.map((f) => f.n), [6, 2, 2]);
+});
+
+test('R58.3: el cuadro de la interfaz llega al simulador y la rama del Interior se recorre', () => {
+  const cuadro = { zona: { tipo: /** @type {const} */ ('categorica'), filas: [{ valor: 'mvd', texto: 'Montevideo', n: 0 }, { valor: 'int', texto: 'Interior', n: 20 }, { sin_valor: true, n: 0 }] },
+    edad: { tipo: /** @type {const} */ ('numerica'), filas: [{ desde: 61, hasta: 90, n: 20 }, { sin_valor: true, n: 0 }] } };
+  const res = simular(DEF_GUIA, { n: 20, semilla: 3, guia: paraSimular(cuadro) });
+  assert.equal(res.alcanzadas.P4, 20);
+  assert.deepEqual(res.guia.zona, [{ valor: 'Interior', entrevistas: 20, con_fin: 20 }]);
+});
+
+test('R58.5: con zona = Interior, la vista previa recorre la rama del Interior', () => {
+  const { guia, textos } = guiaElegida({ zona: 'int', edad: '' }, CATALOGO);
+  assert.deepEqual(guia, { zona: 'int' }, '«sin valor» no entra en la guía');
+  assert.equal(textos.zona, 'Interior', 'el texto muestra la etiqueta');
+  const m = new Motor(DEF_GUIA, guia, 1, textos);
+  const r = m.siguiente('P1', { EDAD: 40 });
+  assert.equal(r.pantalla, 'P3');
+  const sin = new Motor(DEF_GUIA, {}, 1, {});
+  assert.equal(sin.siguiente('P1', { EDAD: 40 }).pantalla, 'P2', 'sin elegir nada, como hoy');
+  const html = htmlSelectorGuia(['zona', 'edad'], CATALOGO, { zona: 'int' });
+  assert.match(html, /<option value="int" selected>Interior<\/option>/);
+  assert.doesNotMatch(html, /Vieja/);
+});

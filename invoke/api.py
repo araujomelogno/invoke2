@@ -332,6 +332,13 @@ def cq_simulacion(p):
     return Respuesta(200, contenido, tipo, {"Content-Disposition": f'attachment; filename="{nombre}"'})
 
 
+# C58, R58.2: la distribución real de la guía del estudio, para copiarla al cuadro de la simulación.
+@app.ruta("GET", "/api/cuestionarios/{id}/guia-real", *INVEST)
+def cq_guia_real(p):
+    with db.transaccion() as cur:
+        return simulacion.guia_real(cur, p.entero("id"))
+
+
 # C41: la librería; insertar es copiar, lo hace el editor.
 @app.ruta("GET", "/api/libreria", *INVEST)
 def libreria_listar(p):

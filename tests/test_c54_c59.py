@@ -383,3 +383,50 @@ def test_r55_4_grande_va_por_la_cola_y_el_trabajo_lo_arma(cur, esc, monkeypatch)
     assert fila["partes"][0]["nombre"].startswith("detalle-sistema-")
     vence = db.uno(cur, "SELECT invoke.enlace_descarga(%s, %s, 1) AS v", (d["id"], admin.uid))["v"]
     assert vence is not None
+
+
+# ═══════════════════════════ C58 ═══════════════════════════
+
+def test_r58_2_copiar_la_guia_real(monkeypatch, cur, esc):
+    from invoke.servicios import propiedades, simulacion
+    monkeypatch.setenv("INVOKE_AUTH_DEV", "1")
+    u = _admin(esc)
+    sufijo = uuid.uuid4().hex[:5]
+    zona = propiedades.crear(cur, u, {"clave": f"zona_{sufijo}", "etiqueta": "Zona", "tipo": "categorica", "categorias": [
+        {"clave": "mvd", "etiqueta": "Montevideo"}, {"clave": "int", "etiqueta": "Interior"}]})
+    edad = propiedades.crear(cur, u, {"clave": f"edad_{sufijo}", "etiqueta": "Edad", "tipo": "numerica"})
+    nombre = propiedades.crear(cur, u, {"clave": f"nombre_{sufijo}", "etiqueta": "Nombre", "tipo": "texto"})
+    definicion = {"formato": 1, "id": "g", "nombre": "g", "bloques": [{"id": "B", "pantallas": [
+        {"id": "P1", "texto": f"Hola {{guia.{nombre['clave']}}}", "preguntas": [{"id": "X", "tipo": "numero", "texto": "x"}],
+         "siguiente": [{"si": {"op": "and", "args": [{"op": "==", "args": [{"guia": zona["clave"]}, "int"]},
+                                                     {"op": ">", "args": [{"guia": edad["clave"]}, 60]}]}, "fin": 3}]}]}]}
+    e = esc.estudio(cuestionario=definicion)
+    cq = db.uno(cur, "SELECT id FROM invoke.cuestionario WHERE estudio_id = %s", (e["id"],))["id"]
+    # Sin guía cargada, el botón se apaga con su motivo.
+    vacio = simulacion.guia_real(cur, cq)
+    assert vacio["disponible"] is False and "no tiene guía" in vacio["motivo"]
+
+    cat = {c["clave"]: c["id"] for c in zona["categorias"]}
+    datos = [("mvd", 20, "Ana"), ("mvd", 30, "Ana"), ("int", 40, "Beto"), ("int", 70, None), (None, 80, "Ana"), ("mvd", None, None)]
+    for z, ed, nom in datos:
+        caso = esc.caso(e)
+        if z:
+            cur.execute("INSERT INTO invoke.caso_propiedad (caso_id, propiedad_id, categoria_id, valor_crudo) VALUES (%s,%s,%s,%s)",
+                        (caso["id"], zona["id"], cat[z], z))
+        if ed is not None:
+            cur.execute("INSERT INTO invoke.caso_propiedad (caso_id, propiedad_id, valor_num, valor_crudo) VALUES (%s,%s,%s,%s)",
+                        (caso["id"], edad["id"], ed, str(ed)))
+        if nom:
+            cur.execute("INSERT INTO invoke.caso_propiedad (caso_id, propiedad_id, valor_texto, valor_crudo) VALUES (%s,%s,%s,%s)",
+                        (caso["id"], nombre["id"], nom, nom))
+    estado, r = _pedir(u.uid, "GET", f"/api/cuestionarios/{cq}/guia-real")
+    assert estado == 200 and r["disponible"] and r["casos"] == 6
+    pz, pe, pn = (r["propiedades"][p["clave"]] for p in (zona, edad, nombre))
+    assert pz["filas"] == [{"valor": "mvd", "texto": "Montevideo", "n": 3}, {"valor": "int", "texto": "Interior", "n": 2},
+                           {"sin_valor": True, "n": 1}]
+    assert pn["filas"] == [{"valor": "Ana", "n": 3}, {"valor": "Beto", "n": 1}, {"sin_valor": True, "n": 2}]
+    # Numérica: tramos por cuartiles, contiguos, del mínimo al máximo, que cubren todos los valores.
+    tramos = [f for f in pe["filas"] if not f.get("sin_valor")]
+    assert tramos[0]["desde"] == 20 and tramos[-1]["hasta"] == 80
+    assert all(a["hasta"] + 1 == b["desde"] for a, b in zip(tramos, tramos[1:]))
+    assert sum(f["n"] for f in tramos) == 5 and pe["filas"][-1] == {"sin_valor": True, "n": 1}

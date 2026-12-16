@@ -2495,6 +2495,808 @@
      }
     ]
    }
+  },
+  {
+   "nombre": "guía: categórica, numérica, texto y sin valor",
+   "definicion": "guia",
+   "n": 20,
+   "semilla": 7,
+   "guia": {
+    "zona": {
+     "tipo": "categorica",
+     "filas": [
+      {
+       "valor": "mvd",
+       "texto": "Montevideo",
+       "n": 8
+      },
+      {
+       "valor": "int",
+       "texto": "Interior",
+       "n": 10
+      },
+      {
+       "sin_valor": true,
+       "n": 2
+      }
+     ]
+    },
+    "edad": {
+     "tipo": "numerica",
+     "filas": [
+      {
+       "desde": 18,
+       "hasta": 39,
+       "n": 6
+      },
+      {
+       "desde": 40,
+       "hasta": 60,
+       "n": 7
+      },
+      {
+       "desde": 61,
+       "hasta": 90,
+       "n": 7
+      }
+     ]
+    },
+    "nombre": {
+     "tipo": "texto",
+     "filas": [
+      {
+       "valor": "Ana",
+       "n": 5
+      },
+      {
+       "valor": "Luis",
+       "n": 5
+      },
+      {
+       "sin_valor": true,
+       "n": 10
+      }
+     ]
+    }
+   },
+   "esperado": {
+    "n": 20,
+    "semilla": 7,
+    "fines": {
+     "3": 20
+    },
+    "sin_fin": 0,
+    "alcanzadas": {
+     "P1": 20,
+     "P2": 10,
+     "P3": 10,
+     "P4": 5
+    },
+    "nunca": [],
+    "bloqueos": [],
+    "avisos": [],
+    "largo": {
+     "media": 2.25,
+     "minimo": 2,
+     "maximo": 3
+    },
+    "ramas": {},
+    "errores": [],
+    "entrevistas": [
+     {
+      "numero": 1,
+      "semilla": 215371132,
+      "rama": null,
+      "fin": 3,
+      "visitadas": [
+       "P1",
+       "P2"
+      ],
+      "respuestas": {
+       "EDAD": "83",
+       "BARRIO": "2"
+      },
+      "guia": {
+       "edad": 35,
+       "nombre": "Luis",
+       "zona": null
+      }
+     },
+     {
+      "numero": 2,
+      "semilla": 232148751,
+      "rama": null,
+      "fin": 3,
+      "visitadas": [
+       "P1",
+       "P2"
+      ],
+      "respuestas": {
+       "EDAD": "45",
+       "BARRIO": "1"
+      },
+      "guia": {
+       "edad": 53,
+       "nombre": "Luis",
+       "zona": "mvd"
+      }
+     },
+     {
+      "numero": 3,
+      "semilla": 248926370,
+      "rama": null,
+      "fin": 3,
+      "visitadas": [
+       "P1",
+       "P2"
+      ],
+      "respuestas": {
+       "EDAD": "66",
+       "BARRIO": "1"
+      },
+      "guia": {
+       "edad": 47,
+       "nombre": "Ana",
+       "zona": "mvd"
+      }
+     },
+     {
+      "numero": 4,
+      "semilla": 265703989,
+      "rama": null,
+      "fin": 3,
+      "visitadas": [
+       "P1",
+       "P3"
+      ],
+      "respuestas": {
+       "EDAD": "81",
+       "CIUDAD": "2"
+      },
+      "guia": {
+       "edad": 23,
+       "nombre": "Luis",
+       "zona": "int"
+      }
+     },
+     {
+      "numero": 5,
+      "semilla": 148260656,
+      "rama": null,
+      "fin": 3,
+      "visitadas": [
+       "P1",
+       "P2"
+      ],
+      "respuestas": {
+       "EDAD": "23",
+       "BARRIO": "1"
+      },
+      "guia": {
+       "edad": 36,
+       "nombre": "Ana",
+       "zona": null
+      }
+     },
+     {
+      "numero": 6,
+      "semilla": 165038275,
+      "rama": null,
+      "fin": 3,
+      "visitadas": [
+       "P1",
+       "P2"
+      ],
+      "respuestas": {
+       "EDAD": "37",
+       "BARRIO": "1"
+      },
+      "guia": {
+       "edad": 50,
+       "nombre": "Luis",
+       "zona": "mvd"
+      }
+     },
+     {
+      "numero": 7,
+      "semilla": 181815894,
+      "rama": null,
+      "fin": 3,
+      "visitadas": [
+       "P1",
+       "P2"
+      ],
+      "respuestas": {
+       "EDAD": "19",
+       "BARRIO": "2"
+      },
+      "guia": {
+       "edad": 53,
+       "nombre": null,
+       "zona": "mvd"
+      }
+     },
+     {
+      "numero": 8,
+      "semilla": 198593513,
+      "rama": null,
+      "fin": 3,
+      "visitadas": [
+       "P1",
+       "P2"
+      ],
+      "respuestas": {
+       "EDAD": "24",
+       "BARRIO": "2"
+      },
+      "guia": {
+       "edad": 72,
+       "nombre": "Ana",
+       "zona": "mvd"
+      }
+     },
+     {
+      "numero": 9,
+      "semilla": 349592084,
+      "rama": null,
+      "fin": 3,
+      "visitadas": [
+       "P1",
+       "P3"
+      ],
+      "respuestas": {
+       "EDAD": "96",
+       "CIUDAD": "2"
+      },
+      "guia": {
+       "edad": 27,
+       "nombre": null,
+       "zona": "int"
+      }
+     },
+     {
+      "numero": 10,
+      "semilla": 366369703,
+      "rama": null,
+      "fin": 3,
+      "visitadas": [
+       "P1",
+       "P3"
+      ],
+      "respuestas": {
+       "EDAD": "40",
+       "CIUDAD": "2"
+      },
+      "guia": {
+       "edad": 54,
+       "nombre": "Ana",
+       "zona": "int"
+      }
+     },
+     {
+      "numero": 11,
+      "semilla": 123650093,
+      "rama": null,
+      "fin": 3,
+      "visitadas": [
+       "P1",
+       "P3"
+      ],
+      "respuestas": {
+       "EDAD": "85",
+       "CIUDAD": "2"
+      },
+      "guia": {
+       "edad": 35,
+       "nombre": "Ana",
+       "zona": "int"
+      }
+     },
+     {
+      "numero": 12,
+      "semilla": 106872474,
+      "rama": null,
+      "fin": 3,
+      "visitadas": [
+       "P1",
+       "P3",
+       "P4"
+      ],
+      "respuestas": {
+       "EDAD": "64",
+       "CIUDAD": "1",
+       "JUB": "1"
+      },
+      "guia": {
+       "edad": 73,
+       "nombre": null,
+       "zona": "int"
+      }
+     },
+     {
+      "numero": 13,
+      "semilla": 90094855,
+      "rama": null,
+      "fin": 3,
+      "visitadas": [
+       "P1",
+       "P3",
+       "P4"
+      ],
+      "respuestas": {
+       "EDAD": "74",
+       "CIUDAD": "1",
+       "JUB": "1"
+      },
+      "guia": {
+       "edad": 83,
+       "nombre": null,
+       "zona": "int"
+      }
+     },
+     {
+      "numero": 14,
+      "semilla": 73317236,
+      "rama": null,
+      "fin": 3,
+      "visitadas": [
+       "P1",
+       "P2"
+      ],
+      "respuestas": {
+       "EDAD": "49",
+       "BARRIO": "1"
+      },
+      "guia": {
+       "edad": 39,
+       "nombre": null,
+       "zona": "mvd"
+      }
+     },
+     {
+      "numero": 15,
+      "semilla": 56539617,
+      "rama": null,
+      "fin": 3,
+      "visitadas": [
+       "P1",
+       "P3",
+       "P4"
+      ],
+      "respuestas": {
+       "EDAD": "97",
+       "CIUDAD": "2",
+       "JUB": "1"
+      },
+      "guia": {
+       "edad": 69,
+       "nombre": null,
+       "zona": "int"
+      }
+     },
+     {
+      "numero": 16,
+      "semilla": 39761998,
+      "rama": null,
+      "fin": 3,
+      "visitadas": [
+       "P1",
+       "P2"
+      ],
+      "respuestas": {
+       "EDAD": "68",
+       "BARRIO": "1"
+      },
+      "guia": {
+       "edad": 52,
+       "nombre": null,
+       "zona": "mvd"
+      }
+     },
+     {
+      "numero": 17,
+      "semilla": 22984379,
+      "rama": null,
+      "fin": 3,
+      "visitadas": [
+       "P1",
+       "P2"
+      ],
+      "respuestas": {
+       "EDAD": "46",
+       "BARRIO": "2"
+      },
+      "guia": {
+       "edad": 72,
+       "nombre": null,
+       "zona": "mvd"
+      }
+     },
+     {
+      "numero": 18,
+      "semilla": 6206760,
+      "rama": null,
+      "fin": 3,
+      "visitadas": [
+       "P1",
+       "P3"
+      ],
+      "respuestas": {
+       "EDAD": "57",
+       "CIUDAD": "2"
+      },
+      "guia": {
+       "edad": 55,
+       "nombre": "Luis",
+       "zona": "int"
+      }
+     },
+     {
+      "numero": 19,
+      "semilla": 4284396437,
+      "rama": null,
+      "fin": 3,
+      "visitadas": [
+       "P1",
+       "P3",
+       "P4"
+      ],
+      "respuestas": {
+       "EDAD": "86",
+       "CIUDAD": "2",
+       "JUB": "2"
+      },
+      "guia": {
+       "edad": 81,
+       "nombre": null,
+       "zona": "int"
+      }
+     },
+     {
+      "numero": 20,
+      "semilla": 4267618818,
+      "rama": null,
+      "fin": 3,
+      "visitadas": [
+       "P1",
+       "P3",
+       "P4"
+      ],
+      "respuestas": {
+       "EDAD": "66",
+       "CIUDAD": "2",
+       "JUB": "2"
+      },
+      "guia": {
+       "edad": 84,
+       "nombre": null,
+       "zona": "int"
+      }
+     }
+    ],
+    "guia": {
+     "edad": [
+      {
+       "valor": "18–39",
+       "entrevistas": 6,
+       "con_fin": 6
+      },
+      {
+       "valor": "40–60",
+       "entrevistas": 7,
+       "con_fin": 7
+      },
+      {
+       "valor": "61–90",
+       "entrevistas": 7,
+       "con_fin": 7
+      }
+     ],
+     "nombre": [
+      {
+       "valor": "Ana",
+       "entrevistas": 5,
+       "con_fin": 5
+      },
+      {
+       "valor": "Luis",
+       "entrevistas": 5,
+       "con_fin": 5
+      },
+      {
+       "valor": "(sin valor)",
+       "entrevistas": 10,
+       "con_fin": 10
+      }
+     ],
+     "zona": [
+      {
+       "valor": "Montevideo",
+       "entrevistas": 8,
+       "con_fin": 8
+      },
+      {
+       "valor": "Interior",
+       "entrevistas": 10,
+       "con_fin": 10
+      },
+      {
+       "valor": "(sin valor)",
+       "entrevistas": 2,
+       "con_fin": 2
+      }
+     ]
+    }
+   }
+  },
+  {
+   "nombre": "guía: otra semilla, todo Interior",
+   "definicion": "guia",
+   "n": 10,
+   "semilla": 8,
+   "guia": {
+    "zona": {
+     "tipo": "categorica",
+     "filas": [
+      {
+       "valor": "int",
+       "texto": "Interior",
+       "n": 10
+      }
+     ]
+    },
+    "edad": {
+     "tipo": "numerica",
+     "filas": [
+      {
+       "desde": 70,
+       "hasta": 70,
+       "n": 4
+      },
+      {
+       "sin_valor": true,
+       "n": 6
+      }
+     ]
+    }
+   },
+   "esperado": {
+    "n": 10,
+    "semilla": 8,
+    "fines": {
+     "3": 10
+    },
+    "sin_fin": 0,
+    "alcanzadas": {
+     "P1": 10,
+     "P2": 0,
+     "P3": 10,
+     "P4": 4
+    },
+    "nunca": [
+     "P2"
+    ],
+    "bloqueos": [],
+    "avisos": [],
+    "largo": {
+     "media": 2.4,
+     "minimo": 2,
+     "maximo": 3
+    },
+    "ramas": {},
+    "errores": [],
+    "entrevistas": [
+     {
+      "numero": 1,
+      "semilla": 1101942229,
+      "rama": null,
+      "fin": 3,
+      "visitadas": [
+       "P1",
+       "P3",
+       "P4"
+      ],
+      "respuestas": {
+       "EDAD": "79",
+       "CIUDAD": "2",
+       "JUB": "2"
+      },
+      "guia": {
+       "edad": 70,
+       "zona": "int"
+      }
+     },
+     {
+      "numero": 2,
+      "semilla": 1085164610,
+      "rama": null,
+      "fin": 3,
+      "visitadas": [
+       "P1",
+       "P3"
+      ],
+      "respuestas": {
+       "EDAD": "25",
+       "CIUDAD": "2"
+      },
+      "guia": {
+       "edad": null,
+       "zona": "int"
+      }
+     },
+     {
+      "numero": 3,
+      "semilla": 1068386991,
+      "rama": null,
+      "fin": 3,
+      "visitadas": [
+       "P1",
+       "P3"
+      ],
+      "respuestas": {
+       "EDAD": "42",
+       "CIUDAD": "1"
+      },
+      "guia": {
+       "edad": null,
+       "zona": "int"
+      }
+     },
+     {
+      "numero": 4,
+      "semilla": 1051609372,
+      "rama": null,
+      "fin": 3,
+      "visitadas": [
+       "P1",
+       "P3"
+      ],
+      "respuestas": {
+       "EDAD": "25",
+       "CIUDAD": "2"
+      },
+      "guia": {
+       "edad": null,
+       "zona": "int"
+      }
+     },
+     {
+      "numero": 5,
+      "semilla": 1034831753,
+      "rama": null,
+      "fin": 3,
+      "visitadas": [
+       "P1",
+       "P3"
+      ],
+      "respuestas": {
+       "EDAD": "52",
+       "CIUDAD": "1"
+      },
+      "guia": {
+       "edad": null,
+       "zona": "int"
+      }
+     },
+     {
+      "numero": 6,
+      "semilla": 1018054134,
+      "rama": null,
+      "fin": 3,
+      "visitadas": [
+       "P1",
+       "P3"
+      ],
+      "respuestas": {
+       "EDAD": "37",
+       "CIUDAD": "1"
+      },
+      "guia": {
+       "edad": null,
+       "zona": "int"
+      }
+     },
+     {
+      "numero": 7,
+      "semilla": 1001276515,
+      "rama": null,
+      "fin": 3,
+      "visitadas": [
+       "P1",
+       "P3",
+       "P4"
+      ],
+      "respuestas": {
+       "EDAD": "95",
+       "CIUDAD": "2",
+       "JUB": "2"
+      },
+      "guia": {
+       "edad": 70,
+       "zona": "int"
+      }
+     },
+     {
+      "numero": 8,
+      "semilla": 984498896,
+      "rama": null,
+      "fin": 3,
+      "visitadas": [
+       "P1",
+       "P3",
+       "P4"
+      ],
+      "respuestas": {
+       "EDAD": "84",
+       "CIUDAD": "1",
+       "JUB": "2"
+      },
+      "guia": {
+       "edad": 70,
+       "zona": "int"
+      }
+     },
+     {
+      "numero": 9,
+      "semilla": 1236163181,
+      "rama": null,
+      "fin": 3,
+      "visitadas": [
+       "P1",
+       "P3",
+       "P4"
+      ],
+      "respuestas": {
+       "EDAD": "55",
+       "CIUDAD": "2",
+       "JUB": "2"
+      },
+      "guia": {
+       "edad": 70,
+       "zona": "int"
+      }
+     },
+     {
+      "numero": 10,
+      "semilla": 1219385562,
+      "rama": null,
+      "fin": 3,
+      "visitadas": [
+       "P1",
+       "P3"
+      ],
+      "respuestas": {
+       "EDAD": "82",
+       "CIUDAD": "1"
+      },
+      "guia": {
+       "edad": null,
+       "zona": "int"
+      }
+     }
+    ],
+    "guia": {
+     "edad": [
+      {
+       "valor": "70–70",
+       "entrevistas": 4,
+       "con_fin": 4
+      },
+      {
+       "valor": "(sin valor)",
+       "entrevistas": 6,
+       "con_fin": 6
+      }
+     ],
+     "zona": [
+      {
+       "valor": "Interior",
+       "entrevistas": 10,
+       "con_fin": 10
+      }
+     ]
+    }
+   }
   }
  ]
 }
