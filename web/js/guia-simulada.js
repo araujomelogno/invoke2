@@ -247,7 +247,7 @@ export function htmlSelectorGuia(claves, catalogo, elegido) {
     } else if (c?.tipo === 'numerica') {
       control = `<input type="number" class="finput" data-guia="${escHtml(clave)}" value="${escHtml(v)}" placeholder="(sin valor)">`;
     } else {
-      control = `<input class="finput" data-guia="${escHtml(clave)}" value="${escHtml(v)}" placeholder="(sin valor)">`;
+      control = `<input type="text" class="finput" data-guia="${escHtml(clave)}" value="${escHtml(v)}" placeholder="(sin valor)">`;
     }
     return `<div class="form-group"><label>${rotulo}</label>${control}${c ? '' : `<div class="field-hint field-error">No está en el catálogo activo.</div>`}</div>`;
   }).join('');

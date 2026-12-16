@@ -12,7 +12,7 @@ from .auth import autenticar
 from .config import config
 from .enrutador import Enrutador, ErrorHttp, Peticion, Respuesta
 from .servicios import (agendas, cuestionarios, cuotas, descargas, desde_word, detalle_llamadas, documento, estacion, estudios, exportacion, grabaciones, libreria,
-                        mis_numeros, muestra, propiedades, simulacion,
+                        mis_numeros, muestra, propiedades, pruebas, simulacion,
                         reportes, sesiones, supervision, tablero, tablero_excel, telefonia, usuarios)
 
 log = logging.getLogger("invoke.api")
@@ -337,6 +337,81 @@ def cq_simulacion(p):
 def cq_guia_real(p):
     with db.transaccion() as cur:
         return simulacion.guia_real(cur, p.entero("id"))
+
+
+# C59: links de prueba del cuestionario. La investigación los crea y los mira; las rutas públicas
+# (/api/prueba/…) las usa la página prueba.html con el token, sin sesión.
+@app.ruta("POST", "/api/cuestionarios/{id}/links-prueba", *INVEST)
+def cq_link_prueba_crear(p):
+    with db.transaccion() as cur:
+        return pruebas.crear(cur, p.usuario, p.entero("id"), p.json())
+
+
+@app.ruta("GET", "/api/estudios/{id}/links-prueba", *INVEST)
+def links_prueba_listar(p):
+    with db.transaccion() as cur:
+        return pruebas.listar(cur, p.entero("id"))
+
+
+@app.ruta("GET", "/api/links-prueba/{id}/entrevistas", *INVEST)
+def link_prueba_entrevistas(p):
+    with db.transaccion() as cur:
+        return pruebas.entrevistas(cur, p.entero("id"))
+
+
+@app.ruta("DELETE", "/api/links-prueba/{id}/entrevistas", *INVEST)
+def link_prueba_borrar_entrevistas(p):
+    with db.transaccion() as cur:
+        return pruebas.borrar_entrevistas(cur, p.entero("id"))
+
+
+@app.ruta("POST", "/api/links-prueba/{id}/revocar", *INVEST)
+def link_prueba_revocar(p):
+    with db.transaccion() as cur:
+        return pruebas.revocar(cur, p.usuario, p.entero("id"))
+
+
+@app.ruta("POST", "/api/links-prueba/{id}/duplicar", *INVEST)
+def link_prueba_duplicar(p):
+    with db.transaccion() as cur:
+        return pruebas.duplicar(cur, p.usuario, p.entero("id"), p.json())
+
+
+@app.ruta("GET", "/api/links-prueba/{id}/exportar", *INVEST)
+def link_prueba_exportar(p):
+    with db.transaccion() as cur:
+        contenido, tipo, nombre = pruebas.exportar(cur, p.entero("id"), p.query.get("formato", "xlsx"))
+    return Respuesta(200, contenido, tipo, {"Content-Disposition": f'attachment; filename="{nombre}"'})
+
+
+@app.ruta("POST", "/api/prueba/abrir", publica=True)
+def prueba_abrir(p):
+    with db.transaccion() as cur:
+        return pruebas.abrir(cur, p.json())
+
+
+@app.ruta("POST", "/api/prueba/empezar", publica=True)
+def prueba_empezar(p):
+    with db.transaccion() as cur:
+        return pruebas.empezar(cur, p.json())
+
+
+@app.ruta("POST", "/api/prueba/retomar", publica=True)
+def prueba_retomar(p):
+    with db.transaccion() as cur:
+        return pruebas.retomar(cur, p.json())
+
+
+@app.ruta("POST", "/api/prueba/pantalla", publica=True)
+def prueba_pantalla(p):
+    with db.transaccion() as cur:
+        return pruebas.pantalla(cur, p.json())
+
+
+@app.ruta("POST", "/api/prueba/atras", publica=True)
+def prueba_atras(p):
+    with db.transaccion() as cur:
+        return pruebas.atras(cur, p.json())
 
 
 # C41: la librería; insertar es copiar, lo hace el editor.

@@ -430,3 +430,212 @@ def test_r58_2_copiar_la_guia_real(monkeypatch, cur, esc):
     assert tramos[0]["desde"] == 20 and tramos[-1]["hasta"] == 80
     assert all(a["hasta"] + 1 == b["desde"] for a, b in zip(tramos, tramos[1:]))
     assert sum(f["n"] for f in tramos) == 5 and pe["filas"][-1] == {"sin_valor": True, "n": 1}
+
+
+# ═══════════════════════════ C59 ═══════════════════════════
+
+def _publico(ruta, cuerpo):
+    r = api.despachar(Peticion("POST", ruta, {}, json.dumps(cuerpo).encode(), {}))
+    return r.estado, json.loads(r.cuerpo or b"null")
+
+
+def _estudio_prueba(cur, esc):
+    """Un estudio cuyo borrador usa dos propiedades de guía: zona (categórica) y edad (numérica)."""
+    from invoke.servicios import propiedades
+    u = esc.usuario("Inv", roles=("investigador",))
+    sufijo = uuid.uuid4().hex[:5]
+    zona = propiedades.crear(cur, _admin(esc), {"clave": f"zona_{sufijo}", "etiqueta": "Zona", "tipo": "categorica", "categorias": [
+        {"clave": "mvd", "etiqueta": "Montevideo"}, {"clave": "int", "etiqueta": "Interior"}]})
+    edad = propiedades.crear(cur, _admin(esc), {"clave": f"edad_{sufijo}", "etiqueta": "Edad", "tipo": "numerica"})
+    z, ed = zona["clave"], edad["clave"]
+    definicion = {"formato": 1, "id": "p", "nombre": "Prueba", "bloques": [{"id": "B", "pantallas": [
+        {"id": "P1", "texto": f"Hola de {{guia.{z}}}", "preguntas": [
+            {"id": "EDAD", "tipo": "numero", "texto": "Edad", "minimo": 18, "maximo": 99, "precargar": {"guia": ed}}],
+         "siguiente": [{"si": {"op": "==", "args": [{"guia": z}, "int"]}, "ir_a": "P3"}]},
+        {"id": "P2", "texto": "Montevideo", "preguntas": [{"id": "BARRIO", "tipo": "simple", "texto": "Barrio", "opciones": [
+            {"codigo": "1", "texto": "Centro"}, {"codigo": "2", "texto": "Otro"}]}], "siguiente": [{"fin": 3}]},
+        {"id": "P3", "texto": "Interior", "preguntas": [{"id": "CIUDAD", "tipo": "simple", "texto": "Ciudad", "opciones": [
+            {"codigo": "1", "texto": "Salto"}, {"codigo": "2", "texto": "Otra"}]}], "siguiente": [{"fin": 3}]}]}]}
+    e = esc.estudio()
+    from invoke.servicios import cuestionarios
+    borrador = cuestionarios.guardar(cur, e["id"], definicion, u.uid)
+    return u, e, borrador, z, ed
+
+
+def _crear_link(u, cq, **datos):
+    estado, r = _pedir(u.uid, "POST", f"/api/cuestionarios/{cq}/links-prueba", {"nombre": "Cliente: revisión 1", **datos})
+    assert estado == 200, r
+    return r
+
+
+def test_r59_1_crear_link_foto_del_borrador_y_token_una_vez(monkeypatch, cur, esc):
+    monkeypatch.setenv("INVOKE_AUTH_DEV", "1")
+    u, e, b, z, _ = _estudio_prueba(cur, esc)
+    r = _crear_link(u, b["id"], guia_fija={z: "int"})
+    link, token = r["link"], r["token"]
+    assert r["ruta"] == f"/prueba.html#{token}" and len(token) >= 40
+    fila = db.uno(cur, "SELECT * FROM invoke.link_prueba WHERE id = %s", (link["id"],))
+    assert fila["token_hash"] == pruebas_hash(token) and token.encode() not in bytes(fila["token_hash"])
+    assert fila["revision"] == b["revision"] and fila["definicion"] == b["definicion"] and fila["tope"] == 200
+    assert 13.9 <= (fila["vence_en"] - fila["creado_en"]).total_seconds() / 86400 <= 14.1
+    assert link["estado"] == "activo" and link["entrevistas"] == 0
+    # Un cambio posterior del borrador no cambia la foto.
+    from invoke.servicios import cuestionarios
+    otra = {**b["definicion"], "nombre": "Otra"}
+    cuestionarios.guardar(cur, e["id"], otra, u.uid)
+    assert db.uno(cur, "SELECT definicion ->> 'nombre' AS n FROM invoke.link_prueba WHERE id = %s", (link["id"],))["n"] == "Prueba"
+    # Límites y validación.
+    assert _pedir(u.uid, "POST", f"/api/cuestionarios/{b['id']}/links-prueba", {"nombre": "x", "dias": 91})[0] == 400
+    assert _pedir(u.uid, "POST", f"/api/cuestionarios/{b['id']}/links-prueba", {"nombre": "x", "tope": 1001})[0] == 400
+    assert _pedir(u.uid, "POST", f"/api/cuestionarios/{b['id']}/links-prueba", {"nombre": ""})[0] == 400
+    assert _pedir(u.uid, "POST", f"/api/cuestionarios/{b['id']}/links-prueba", {"nombre": "x", "guia_fija": {z: "nada"}})[0] == 400
+    # Un borrador con una referencia rota no se comparte, y dice qué falla.
+    rota = {**b["definicion"], "bloques": [{**b["definicion"]["bloques"][0], "pantallas": [
+        {**b["definicion"]["bloques"][0]["pantallas"][0], "texto": "Hola {guia.no_existe}"}, *b["definicion"]["bloques"][0]["pantallas"][1:]]}]}
+    b2 = cuestionarios.guardar(cur, e["id"], rota, u.uid)
+    estado, err = _pedir(u.uid, "POST", f"/api/cuestionarios/{b2['id']}/links-prueba", {"nombre": "x"})
+    assert estado == 422 and "referencias rotas" in err["error"]
+    # Solo investigación y administración.
+    enc = esc.usuario("Enc")
+    assert _pedir(enc.uid, "POST", f"/api/cuestionarios/{b['id']}/links-prueba", {"nombre": "x"})[0] == 403
+
+
+def pruebas_hash(token):
+    from invoke.servicios import pruebas
+    return pruebas.hash_token(token)
+
+
+def test_r59_3_y_r59_4_recorrer_por_el_link_sin_sesion(monkeypatch, cur, esc):
+    monkeypatch.setenv("INVOKE_AUTH_DEV", "1")
+    u, e, b, z, ed = _estudio_prueba(cur, esc)
+    token = _crear_link(u, b["id"], guia_fija={z: "int"})["token"]
+    estado, a = _publico("/api/prueba/abrir", {"token": token})
+    assert estado == 200 and a["revision"] == b["revision"] and a["estudio"] == e["nombre"]
+    assert [x["clave"] for x in a["elegir"]] == [ed], "la fijada no se muestra"
+    assert set(a) == {"estudio", "borrador_en", "revision", "version", "nombre_cuestionario", "elegir"}, "nada que no sea del link"
+    # Empezar: la guía elegida más la fijada; con zona = Interior, el recorrido va a P3.
+    estado, s = _publico("/api/prueba/empezar", {"token": token, "guia": {ed: "70"}})
+    assert estado == 200 and s["guia"] == {z: "int", ed: 70} and s["textos"][z] == "Interior" and s["pantalla"] == "P1"
+    assert _publico("/api/prueba/empezar", {"token": token, "guia": {z: "mvd"}})[0] == 400, "la fijada no se elige"
+    clave = s["entrevista"]
+    # Una respuesta que el motor no aceptaría se rechaza en el servidor.
+    estado, err = _publico("/api/prueba/pantalla", {"token": token, "entrevista": clave, "pantalla": "P1", "respuestas": {"EDAD": 150}})
+    assert estado == 422 and "EDAD" in err["detalle"]["errores"]
+    # Otra pantalla que la actual, o variables de otra pantalla, no entran.
+    assert _publico("/api/prueba/pantalla", {"token": token, "entrevista": clave, "pantalla": "P3", "respuestas": {}})[0] == 409
+    estado, s = _publico("/api/prueba/pantalla", {"token": token, "entrevista": clave, "pantalla": "P1",
+                                                  "respuestas": {"EDAD": 70, "CIUDAD": "1"}})
+    assert estado == 200 and s["pantalla"] == "P3" and s["respuestas"] == {"EDAD": 70}
+    # Recargar la retoma; atrás vuelve.
+    assert _publico("/api/prueba/retomar", {"token": token, "entrevista": clave})[1]["pantalla"] == "P3"
+    assert _publico("/api/prueba/atras", {"token": token, "entrevista": clave})[1]["pantalla"] == "P1"
+    _publico("/api/prueba/pantalla", {"token": token, "entrevista": clave, "pantalla": "P1", "respuestas": {"EDAD": 70}})
+    estado, s = _publico("/api/prueba/pantalla", {"token": token, "entrevista": clave, "pantalla": "P3", "respuestas": {"CIUDAD": "1"}})
+    assert estado == 200 and s["estado"] == "completa" and s["fin"] == 3 and s["pantalla"] is None
+    assert _publico("/api/prueba/pantalla", {"token": token, "entrevista": clave, "pantalla": "P3", "respuestas": {}})[0] == 409
+
+
+def test_r59_4_token_invalido_revocado_vencido_y_de_otro_link(monkeypatch, cur, esc):
+    monkeypatch.setenv("INVOKE_AUTH_DEV", "1")
+    u, e, b, z, ed = _estudio_prueba(cur, esc)
+    r1, r2 = _crear_link(u, b["id"]), _crear_link(u, b["id"])
+    assert _publico("/api/prueba/abrir", {"token": "x" * 43}) == (404, {"error": "El link no es válido.", "detalle": {"motivo": "invalido"}})
+    s = _publico("/api/prueba/empezar", {"token": r1["token"], "guia": {}})[1]
+    # El token de otro link no lee ni escribe la entrevista.
+    assert _publico("/api/prueba/retomar", {"token": r2["token"], "entrevista": s["entrevista"]})[0] == 404
+    assert _publico("/api/prueba/pantalla", {"token": r2["token"], "entrevista": s["entrevista"], "pantalla": "P1",
+                                             "respuestas": {"EDAD": 30}})[0] == 404
+    # Revocado: deja de abrir enseguida, ni lee ni escribe.
+    assert _pedir(u.uid, "POST", f"/api/links-prueba/{r1['link']['id']}/revocar")[1]["estado"] == "revocado"
+    for ruta, cuerpo in (("abrir", {}), ("empezar", {"guia": {}}), ("retomar", {"entrevista": s["entrevista"]}),
+                         ("pantalla", {"entrevista": s["entrevista"], "pantalla": "P1", "respuestas": {"EDAD": 30}})):
+        estado, x = _publico(f"/api/prueba/{ruta}", {"token": r1["token"], **cuerpo})
+        assert (estado, x["detalle"]["motivo"]) == (410, "revocado"), ruta
+    # La base tampoco deja escribir la entrevista de un link revocado.
+    import psycopg
+    cur.execute("SAVEPOINT a")
+    with pytest.raises(psycopg.errors.RaiseException, match="revocado"):
+        cur.execute("UPDATE invoke.entrevista_prueba SET respuestas = '{\"EDAD\": 1}' WHERE clave = %s", (s["entrevista"],))
+    cur.execute("ROLLBACK TO SAVEPOINT a")
+    # Vencido.
+    cur.execute("UPDATE invoke.link_prueba SET creado_en = now() - interval '20 days', vence_en = now() - interval '1 day' WHERE id = %s",
+                (r2["link"]["id"],))
+    assert _publico("/api/prueba/abrir", {"token": r2["token"]})[1]["detalle"]["motivo"] == "vencido"
+    cur.execute("SAVEPOINT b")
+    with pytest.raises(psycopg.errors.RaiseException, match="vencido"):
+        cur.execute("SELECT invoke.crear_entrevista_prueba(%s, '{}', 1, NULL)", (pruebas_hash(r2["token"]),))
+    cur.execute("ROLLBACK TO SAVEPOINT b")
+
+
+def test_r59_4_el_tope_cuenta_las_creadas(monkeypatch, cur, esc):
+    monkeypatch.setenv("INVOKE_AUTH_DEV", "1")
+    u, e, b, z, ed = _estudio_prueba(cur, esc)
+    r = _crear_link(u, b["id"], tope=2)
+    for _ in range(2):
+        assert _publico("/api/prueba/empezar", {"token": r["token"], "guia": {}})[0] == 200
+    # Ninguna terminó: igual la tercera se rechaza, y abrir ya lo dice.
+    assert _publico("/api/prueba/empezar", {"token": r["token"], "guia": {}})[1]["detalle"]["motivo"] == "tope"
+    assert _publico("/api/prueba/abrir", {"token": r["token"]})[1]["detalle"]["motivo"] == "tope"
+    assert _pedir(u.uid, "GET", f"/api/estudios/{e['id']}/links-prueba")[1][0]["estado"] == "tope"
+    import psycopg
+    with pytest.raises(psycopg.errors.RaiseException, match="tope"):
+        cur.execute("SELECT invoke.crear_entrevista_prueba(%s, '{}', 1, NULL)", (pruebas_hash(r["token"]),))
+
+
+def test_r59_2_las_pruebas_no_tocan_hechos_cuotas_ni_exportacion(monkeypatch, cur, esc):
+    from invoke.servicios import exportacion
+    monkeypatch.setenv("INVOKE_AUTH_DEV", "1")
+    u, e, b, z, ed = _estudio_prueba(cur, esc)
+    cur.execute("INSERT INTO invoke.cuota (estudio_id, nombre, objetivo, condicion) VALUES (%s, 'mvd', 10, %s)",
+                (e["id"], db.Jsonb({"op": "==", "args": [{"var": "BARRIO"}, "1"]})))
+
+    def foto():
+        return (db.uno(cur, "SELECT count(*) AS n FROM invoke.evento WHERE estudio_id = %s", (e["id"],))["n"],
+                db.uno(cur, "SELECT count(*) AS n FROM invoke.respuesta r JOIN invoke.caso c ON c.id = r.caso_id WHERE c.estudio_id = %s",
+                       (e["id"],))["n"],
+                db.todos(cur, "SELECT * FROM invoke.cuota_avance WHERE estudio_id = %s ORDER BY 1", (e["id"],)),
+                exportacion.datos(cur, e["id"], solo_completas=False)[1])
+    antes = foto()
+    token = _crear_link(u, b["id"])["token"]
+    for zona in ("mvd", "mvd", "int"):
+        s = _publico("/api/prueba/empezar", {"token": token, "guia": {z: zona}})[1]
+        s = _publico("/api/prueba/pantalla", {"token": token, "entrevista": s["entrevista"], "pantalla": "P1", "respuestas": {"EDAD": 40}})[1]
+        resp = {"BARRIO": "1"} if s["pantalla"] == "P2" else {"CIUDAD": "2"}
+        assert _publico("/api/prueba/pantalla", {"token": token, "entrevista": s["entrevista"], "pantalla": s["pantalla"],
+                                                 "respuestas": resp})[1]["estado"] == "completa"
+    assert foto() == antes
+
+
+def test_r59_5_listar_exportar_abandonar_borrar_y_duplicar(monkeypatch, cur, esc):
+    monkeypatch.setenv("INVOKE_AUTH_DEV", "1")
+    u, e, b, z, ed = _estudio_prueba(cur, esc)
+    r = _crear_link(u, b["id"], guia_fija={z: "mvd"})
+    lid, token = r["link"]["id"], r["token"]
+    s1 = _publico("/api/prueba/empezar", {"token": token, "guia": {ed: 33}})[1]
+    s1 = _publico("/api/prueba/pantalla", {"token": token, "entrevista": s1["entrevista"], "pantalla": "P1", "respuestas": {"EDAD": 33}})[1]
+    _publico("/api/prueba/pantalla", {"token": token, "entrevista": s1["entrevista"], "pantalla": "P2", "respuestas": {"BARRIO": "2"}})
+    s2 = _publico("/api/prueba/empezar", {"token": token, "guia": {}})[1]
+    # 24 horas sin actividad: abandonada.
+    cur.execute("UPDATE invoke.entrevista_prueba SET actividad_en = now() - interval '25 hours' WHERE clave = %s", (s2["entrevista"],))
+    lista = _pedir(u.uid, "GET", f"/api/estudios/{e['id']}/links-prueba")[1]
+    assert [(x["entrevistas"], x["completas"], x["abandonadas"], x["en_curso"]) for x in lista] == [(2, 1, 1, 0)]
+    vistas = _pedir(u.uid, "GET", f"/api/links-prueba/{lid}/entrevistas")[1]["entrevistas"]
+    assert [x["estado"] for x in vistas] == ["completa", "abandonada"] and vistas[0]["respuestas"] == {"EDAD": 33, "BARRIO": "2"}
+    assert vistas[0]["guia"] == {z: "mvd", ed: 33}
+    # La exportación: las columnas de la real, más link, estado y guia.clave; origen = prueba.
+    from invoke.servicios import pruebas
+    link = db.uno(cur, "SELECT * FROM invoke.link_prueba WHERE id = %s", (lid,))
+    columnas, filas, meta = pruebas.tabla(link, db.todos(cur, "SELECT * FROM invoke.entrevista_prueba WHERE link_id = %s ORDER BY id", (lid,)))
+    from invoke.servicios import exportacion
+    assert columnas[:len(exportacion.COLUMNAS_FIJAS)] == exportacion.COLUMNAS_FIJAS
+    assert {"EDAD", "BARRIO", "CIUDAD", "link", "estado", f"guia.{z}", f"guia.{ed}"} <= set(columnas)
+    assert [f["origen"] for f in filas] == ["prueba", "prueba"] and filas[0][f"guia.{z}"] == "mvd" and filas[0]["estado"] == "completa"
+    for formato in ("csv", "xlsx", "sav"):
+        estado, contenido = _pedir(u.uid, "GET", f"/api/links-prueba/{lid}/exportar", query={"formato": formato})
+        assert estado == 200 and contenido
+    # Duplicar: la misma foto, otra guía fijada y otro token.
+    d = _pedir(u.uid, "POST", f"/api/links-prueba/{lid}/duplicar", {"nombre": "Interior", "guia_fija": {z: "int"}})[1]
+    assert d["token"] != token and d["link"]["revision"] == r["link"]["revision"] and d["link"]["duplicado_de"] == lid
+    assert _publico("/api/prueba/empezar", {"token": d["token"], "guia": {}})[1]["guia"] == {z: "int"}
+    # Borrar las entrevistas: no son hechos.
+    assert _pedir(u.uid, "DELETE", f"/api/links-prueba/{lid}/entrevistas")[1] == {"borradas": 2}

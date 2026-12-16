@@ -118,7 +118,7 @@ function pintarMarco() {
         <span class="ed-sep"></span>${b('traer', 'Traer de otro estudio', 'C41: copiar bloques, pantallas o preguntas de una versión publicada')}
         ${b('libreria', 'Librería', 'C41: insertar piezas guardadas')}${b('word', 'Armar desde Word', 'C47: un borrador nuevo a partir de un .docx')}
         <span class="ed-sep"></span>${b('comparar', 'Comparar con…', 'C45: qué cambió entre dos versiones')}${b('comentarios', 'Comentarios', 'C45: observaciones de revisión')}
-        ${b('simular', 'Simular', 'C40: entrevistas al azar antes de publicar')}${b('docx', 'Documento Word', 'C39')}${b('pdf', 'Descargar PDF', 'C39: se abre para imprimir')}
+        ${b('simular', 'Simular', 'C40: entrevistas al azar antes de publicar')}${b('links', 'Links de prueba', 'C59: compartir el borrador para que lo recorran sin usuario')}${b('docx', 'Documento Word', 'C39')}${b('pdf', 'Descargar PDF', 'C39: se abre para imprimir')}
       </div></div></div>
     <div id="errores"></div><div class="editor" id="editor"></div>`;
   $('#estudio').onchange = () => cargar(Number($('#estudio').value));
@@ -141,6 +141,7 @@ function pintarMarco() {
   $('#comparar').onclick = () => H.compararCon(ctx);
   $('#comentarios').onclick = () => H.verComentarios(ctx);
   $('#simular').onclick = () => H.simular(ctx);
+  $('#links').onclick = () => H.linksPrueba(ctx);
   $('#docx').onclick = () => H.documento(ctx, 'docx');
   $('#pdf').onclick = () => H.documento(ctx, 'html');
 }
@@ -157,7 +158,7 @@ function contexto() {
 
 function botones() {
   const hay = !!S.def;
-  for (const id of ['guardar', 'publicar', 'importar', 'exportar', 'json', 'traer', 'libreria', 'word', 'comparar', 'comentarios', 'simular', 'docx', 'pdf']) $(`#${id}`).disabled = !hay;
+  for (const id of ['guardar', 'publicar', 'importar', 'exportar', 'json', 'traer', 'libreria', 'word', 'comparar', 'comentarios', 'simular', 'links', 'docx', 'pdf']) $(`#${id}`).disabled = !hay;
   $('#deshacer').disabled = !S.hist.puedeDeshacer;
   $('#rehacer').disabled = !S.hist.puedeRehacer;
   const n = S.comentarios.filter((/** @type {any} */ c) => !c.resuelto).length;

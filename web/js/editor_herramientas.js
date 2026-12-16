@@ -5,7 +5,7 @@
 import { $, $$, ErrorApi, api, descargar, esc, fechaHora, modal, toast } from './comun.js';
 import { comparar, propiedadesUsadas, traer, ubicarPantalla, ubicarPregunta } from './editor_modelo.js';
 import { MAX_ENTREVISTAS, MIN_ENTREVISTAS, simular as correrSimulacion } from './simulador.js';
-import { clavesGuia, cuadroInicial, desdeReal, paraSimular, problemaPropiedad, reescalar } from './guia-simulada.js';
+import { clavesGuia, cuadroInicial, desdeReal, htmlSelectorGuia, paraSimular, problemaPropiedad, reescalar } from './guia-simulada.js';
 
 /**
  * @typedef {{
@@ -458,12 +458,12 @@ export function htmlCuadroGuia(cuadro, n, catalogo) {
       if (f.sin_valor) valor = '<span class="muted">(sin valor)</span>';
       else if (p.tipo === 'categorica') valor = `${esc(f.texto ?? f.valor ?? '')} <span class="mono small muted">${esc(f.valor ?? '')}</span>`;
       else if (p.tipo === 'numerica') valor = `${num(k, i, 'desde', f.desde)} – ${num(k, i, 'hasta', f.hasta)}`;
-      else valor = `<input class="finput" style="width:12rem" data-g="${esc(k)}" data-i="${i}" data-c="valor" value="${esc(f.valor ?? '')}">`;
+      else valor = `<input type="text" class="finput" style="width:12rem" data-g="${esc(k)}" data-i="${i}" data-c="valor" value="${esc(f.valor ?? '')}">`;
       const quitar = !f.sin_valor && p.tipo !== 'categorica' ? `<button class="btn btn-ghost btn-sm" data-quitar="${esc(k)}" data-i="${i}" title="Quitar">✕</button>` : '';
       return `<tr><td>${valor}</td><td>${num(k, i, 'n', f.n)}</td><td>${quitar}</td></tr>`;
     }).join('');
     const agregar = p.tipo === 'numerica' ? 'Agregar tramo' : p.tipo === 'texto' ? 'Agregar valor' : '';
-    return `<div class="mb"><p class="mb-0"><b>${esc(etiqueta)}</b> <span class="mono small muted">guia.${esc(k)} · ${esc(p.tipo)}</span></p>
+    return `<div class="mb cuadro-guia"><p class="mb-0"><b>${esc(etiqueta)}</b> <span class="mono small muted">guia.${esc(k)} · ${esc(p.tipo)}</span></p>
       ${p.aviso ? `<div class="alert alert-warn small">${esc(p.aviso)}</div>` : ''}
       <table class="tabla-sim"><tr><th>${p.tipo === 'numerica' ? 'Tramo' : 'Valor'}</th><th>Entrevistas</th><th></th></tr>${filas}</table>
       <div class="row small">${agregar ? `<button class="btn btn-outline btn-sm" data-agregar="${esc(k)}">${agregar}</button>` : ''}
@@ -621,6 +621,142 @@ function bajar(blob, nombre) {
   a.download = nombre;
   a.click();
   setTimeout(() => URL.revokeObjectURL(a.href), 2000);
+}
+
+// ───────────────────────────── C59: links de prueba ─────────────────────────────
+
+const ESTADO_LINK = { activo: 'Activo', vencido: 'Vencido', revocado: 'Revocado', tope: 'Llegó al tope' };
+
+/** Una línea con los valores de guía, «clave: valor». @param {Record<string, any>} g */
+const textoGuia = (g) => Object.entries(g ?? {}).map(([k, v]) => `${k}: ${v}`).join(' · ') || 'sin valores';
+
+/**
+ * R59.1, R59.5 y R59.7: crear links de prueba de la versión guardada, listarlos, ver y exportar sus
+ * entrevistas, revocarlos, borrar sus entrevistas y duplicarlos con otra guía fijada.
+ * @param {Ctx} ctx
+ */
+export async function linksPrueba(ctx) {
+  const { S } = ctx;
+  const claves = clavesGuia(S.def);
+  await modal({ titulo: 'Links de prueba', ancho: 1000,
+    cuerpo: `<p class="small muted">Cualquiera con el link recorre una <b>foto del borrador guardado</b>, sin usuario de INVOKE. Las entrevistas se guardan aparte: no son casos y no suman a cuotas, reportes ni exportaciones del estudio.</p>
+      <details class="mb" id="l-nuevo"><summary><b>Nuevo link</b></summary>
+        <div class="form-row form-row-auto mt"><div class="form-group"><label>Nombre</label><input type="text" class="finput" id="l-nombre" maxlength="120" placeholder="Cliente: revisión 1"></div>
+          <div class="form-group"><label>Vence en (días)</label><input type="number" class="finput" id="l-dias" min="1" max="90" value="14"></div>
+          <div class="form-group"><label>Tope de entrevistas</label><input type="number" class="finput" id="l-tope" min="1" max="1000" value="200"></div></div>
+        ${claves.length ? `<p class="small muted mb-0">Guía fijada: lo que elijas acá no se pregunta al entrar ni se muestra. Lo que quede en «sin valor» lo elige quien prueba.</p>
+          <div class="form-row form-row-auto" id="l-guia">${htmlSelectorGuia(claves, S.catalogo, {})}</div>` : ''}
+        <div id="l-err"></div><div class="row"><button class="btn btn-orange btn-sm" id="l-crear">Crear link</button></div>
+        <div id="l-nuevo-link"></div></details>
+      <div id="l-lista"></div><div id="l-entrevistas" class="mt"></div>` },
+  (caja) => {
+    const id = () => S.cuestionarioId ?? S.versionVista?.id;
+    /** @param {HTMLElement} donde */
+    const guiaDe = (donde) => {
+      /** @type {Record<string, string>} */ const g = {};
+      $$('[data-guia]', donde).forEach((x) => { const v = /** @type {HTMLInputElement} */ (x).value; if (v !== '') g[x.dataset.guia ?? ''] = v; });
+      return g;
+    };
+    /** @param {{token: string, ruta: string}} r */
+    const mostrarToken = (r) => {
+      const url = `${location.origin}${r.ruta}`;
+      $('#l-nuevo-link', caja).innerHTML = `<div class="alert alert-success mt"><b>Copiá el link ahora: no se vuelve a mostrar.</b>
+        <div class="row mt"><input type="text" class="finput mono" id="l-url" readonly value="${esc(url)}" style="flex:1"><button class="btn btn-dark btn-sm" id="l-copiar">Copiar</button></div></div>`;
+      const campo = /** @type {HTMLInputElement} */ ($('#l-url', caja));
+      campo.onfocus = () => campo.select();
+      $('#l-copiar', caja).onclick = async () => {
+        try { await navigator.clipboard.writeText(url); toast('Link copiado.', 'ok'); } catch { campo.select(); }
+      };
+    };
+    const pintar = async () => {
+      /** @type {any[]} */ let links;
+      try { links = await api('GET', `/api/estudios/${S.estudio}/links-prueba`); } catch (e) { toast(/** @type {Error} */ (e).message, 'err'); return; }
+      $('#l-lista', caja).innerHTML = links.length ? `<table class="tabla-sim"><tr><th>Link</th><th>Estado</th><th>Vence</th><th>Borrador</th><th>Entrevistas</th><th></th></tr>
+        ${links.map((l) => `<tr><td><b>${esc(l.nombre)}</b><div class="small muted">${esc(l.creado_por_nombre)} · ${esc(fechaHora(l.creado_en))}${l.guia_fija && Object.keys(l.guia_fija).length ? `<br>fijada: ${esc(textoGuia(l.guia_fija))}` : ''}</div></td>
+          <td>${esc(/** @type {any} */ (ESTADO_LINK)[l.estado] ?? l.estado)}${l.revocado_en ? `<div class="small muted">por ${esc(l.revocado_por_nombre)}</div>` : ''}</td>
+          <td class="small">${esc(fechaHora(l.vence_en))}</td><td class="small">v${l.version} · rev. ${l.revision}<br>${esc(fechaHora(l.borrador_en))}</td>
+          <td class="small">${l.entrevistas} de ${l.tope}<br>${l.en_curso} en curso · ${l.completas} completas · ${l.abandonadas} abandonadas</td>
+          <td><div class="row small"><button class="btn btn-outline btn-sm" data-ver="${l.id}">Ver</button>
+            <button class="btn btn-outline btn-sm" data-x="${l.id}" data-f="xlsx">Excel</button><button class="btn btn-outline btn-sm" data-x="${l.id}" data-f="csv">CSV</button><button class="btn btn-outline btn-sm" data-x="${l.id}" data-f="sav">SPSS</button>
+            <button class="btn btn-outline btn-sm" data-dup="${l.id}">Duplicar</button>
+            ${l.revocado_en ? '' : `<button class="btn btn-outline btn-sm btn-del" data-rev="${l.id}">Revocar</button>`}
+            ${l.entrevistas ? `<button class="btn btn-outline btn-sm btn-del" data-borrar="${l.id}">Borrar entrevistas</button>` : ''}</div></td></tr>`).join('')}</table>`
+        : '<div class="empty-state">Todavía no hay links de prueba para este estudio.</div>';
+      $$('[data-ver]', caja).forEach((x) => { x.onclick = () => verEntrevistas(Number(x.dataset.ver)); });
+      $$('[data-x]', caja).forEach((x) => {
+        x.onclick = async () => {
+          const l = links.find((y) => y.id === Number(x.dataset.x));
+          const codigo = S.estudios.find((/** @type {any} */ e) => e.id === S.estudio)?.codigo ?? 'estudio';
+          try { await descargar(`/api/links-prueba/${x.dataset.x}/exportar?formato=${x.dataset.f}`, `${codigo}-v${l.version}-PRUEBA-${l.id}.${x.dataset.f}`); }
+          catch (e) { toast(/** @type {Error} */ (e).message, 'err'); }
+        };
+      });
+      $$('[data-rev]', caja).forEach((x) => {
+        x.onclick = async () => {
+          if (!confirm('¿Revocar el link? Deja de abrir enseguida, también para quien está a mitad de una entrevista.')) return;
+          try { await api('POST', `/api/links-prueba/${x.dataset.rev}/revocar`); await pintar(); } catch (e) { toast(/** @type {Error} */ (e).message, 'err'); }
+        };
+      });
+      $$('[data-borrar]', caja).forEach((x) => {
+        x.onclick = async () => {
+          if (!confirm('¿Borrar todas las entrevistas de prueba de este link? No se pueden recuperar.')) return;
+          try { const r = await api('DELETE', `/api/links-prueba/${x.dataset.borrar}/entrevistas`); toast(`${r.borradas} entrevistas borradas.`, 'ok'); $('#l-entrevistas', caja).innerHTML = ''; await pintar(); }
+          catch (e) { toast(/** @type {Error} */ (e).message, 'err'); }
+        };
+      });
+      $$('[data-dup]', caja).forEach((x) => { x.onclick = () => duplicar(links.find((y) => y.id === Number(x.dataset.dup))); });
+    };
+    /** @param {number} linkId */
+    const verEntrevistas = async (linkId) => {
+      try {
+        const { link, entrevistas } = await api('GET', `/api/links-prueba/${linkId}/entrevistas`);
+        $('#l-entrevistas', caja).innerHTML = `<h4>Entrevistas de «${esc(link.nombre)}»</h4>${entrevistas.length ? `<table class="tabla-sim"><tr><th>#</th><th>Estado</th><th>Guía</th><th>Respuestas</th><th>Inicio</th></tr>
+          ${entrevistas.map((/** @type {any} */ e, /** @type {number} */ i) => `<tr><td>${i + 1}</td><td>${esc(e.estado)}${e.fin != null ? ` · fin ${esc(e.fin)}` : e.pantalla ? ` · en ${esc(e.pantalla)}` : ''}${e.rama ? `<br><span class="small muted">rama ${esc(e.rama)}</span>` : ''}</td>
+            <td class="small">${esc(textoGuia(e.guia))}</td><td class="small mono">${Object.entries(e.respuestas).map(([k, v]) => `${esc(k)}=${esc(JSON.stringify(v))}`).join('<br>') || '—'}</td>
+            <td class="small">${esc(fechaHora(e.iniciada_en))}</td></tr>`).join('')}</table>` : '<p class="muted">Sin entrevistas.</p>'}`;
+      } catch (e) { toast(/** @type {Error} */ (e).message, 'err'); }
+    };
+    /** R59.7: la misma foto con otra guía fijada. @param {any} l */
+    const duplicar = (l) => {
+      $('#l-entrevistas', caja).innerHTML = `<h4>Duplicar «${esc(l.nombre)}»</h4><p class="small muted">La misma foto del borrador (rev. ${l.revision}) con otra guía fijada y un link nuevo.</p>
+        <div class="form-row form-row-auto"><div class="form-group"><label>Nombre</label><input type="text" class="finput" id="d-nombre" maxlength="120" value="${esc(l.nombre)} (copia)"></div>
+          <div class="form-group"><label>Vence en (días)</label><input type="number" class="finput" id="d-dias" min="1" max="90" value="14"></div>
+          <div class="form-group"><label>Tope</label><input type="number" class="finput" id="d-tope" min="1" max="1000" value="${l.tope}"></div></div>
+        ${claves.length ? `<div class="form-row form-row-auto" id="d-guia">${htmlSelectorGuia(claves, S.catalogo, l.guia_fija ?? {})}</div>` : ''}
+        <div class="row"><button class="btn btn-orange btn-sm" id="d-crear">Crear el duplicado</button></div><div id="d-link"></div>`;
+      $('#d-crear', caja).onclick = async () => {
+        try {
+          const r = await api('POST', `/api/links-prueba/${l.id}/duplicar`, { nombre: /** @type {HTMLInputElement} */ ($('#d-nombre', caja)).value,
+            dias: Number(/** @type {HTMLInputElement} */ ($('#d-dias', caja)).value), tope: Number(/** @type {HTMLInputElement} */ ($('#d-tope', caja)).value),
+            guia_fija: claves.length ? guiaDe($('#d-guia', caja)) : {} });
+          /** @type {HTMLDetailsElement} */ ($('#l-nuevo', caja)).open = true;
+          mostrarToken(r);
+          $('#l-entrevistas', caja).innerHTML = '';
+          await pintar();
+        } catch (e) { toast(/** @type {Error} */ (e).message, 'err'); }
+      };
+    };
+    $('#l-crear', caja).onclick = async () => {
+      $('#l-err', caja).innerHTML = '';
+      // La foto es del borrador guardado: lo que está en pantalla tiene que estar guardado.
+      if (S.sucio || !id()) {
+        if (!confirm('El link lleva una foto del borrador guardado. ¿Guardás ahora?')) return;
+        if (!(await ctx.guardar())) return;
+      }
+      try {
+        const r = await api('POST', `/api/cuestionarios/${id()}/links-prueba`, {
+          nombre: /** @type {HTMLInputElement} */ ($('#l-nombre', caja)).value,
+          dias: Number(/** @type {HTMLInputElement} */ ($('#l-dias', caja)).value), tope: Number(/** @type {HTMLInputElement} */ ($('#l-tope', caja)).value),
+          guia_fija: claves.length ? guiaDe($('#l-guia', caja)) : {} });
+        mostrarToken(r);
+        await pintar();
+      } catch (e) {
+        // Un borrador que no se podría publicar no se comparte: se dice qué falla.
+        $('#l-err', caja).innerHTML = `<div class="alert alert-error">${esc(/** @type {Error} */ (e).message)}</div>`;
+      }
+    };
+    pintar();
+  });
 }
 
 // ───────────────────────────── C39: el documento ─────────────────────────────

@@ -154,3 +154,27 @@ test('R58.5: con zona = Interior, la vista previa recorre la rama del Interior',
   assert.match(html, /<option value="int" selected>Interior<\/option>/);
   assert.doesNotMatch(html, /Vieja/);
 });
+
+// ─────────────────────────── C59 ───────────────────────────
+import { MOTIVOS, cabecera, llaveEntrevista, motivoDe, tokenDeHash } from '../../web/js/prueba-reglas.js';
+
+test('R59.3: el token sale de lo que va después del #, y nada más', () => {
+  const t = 'FxTur8zBS89avtXEit7G3rQWXkFqp5Is8FfHpRqrEhM';
+  assert.equal(tokenDeHash(`#${t}`), t);
+  assert.equal(tokenDeHash(''), '');
+  assert.equal(tokenDeHash('#corto'), '');
+  assert.equal(tokenDeHash('#<script>alert(1)</script>xxxxxxxxxxxxxxxx'), '');
+  assert.equal(llaveEntrevista(t), `invoke-prueba:${t.slice(0, 16)}`);
+});
+
+test('R59.3: arriba dice de qué estudio, qué borrador y que no son datos de campo', () => {
+  const c = cabecera({ estudio: 'Satisfacción', borrador_en: '2026-12-16T15:00:00Z', revision: 7 }, 'America/Montevideo');
+  assert.equal(c, 'Prueba del cuestionario de Satisfacción · borrador del 16/12/2026, revisión 7. Las respuestas no son datos de campo.');
+});
+
+test('R59.3: dice cuál de los cuatro motivos, y solo esos', () => {
+  assert.deepEqual(Object.keys(MOTIVOS), ['invalido', 'vencido', 'revocado', 'tope']);
+  assert.equal(motivoDe({ detalle: { motivo: 'vencido' } }), 'vencido');
+  assert.equal(motivoDe({ detalle: { motivo: 'otro' } }), null);
+  assert.equal(motivoDe(new Error('x')), null);
+});

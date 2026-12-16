@@ -592,3 +592,10 @@ button.chip:hover, .chip.activa { border-color: var(--orange); color: var(--oran
 /* C58: la guía simulada */
 .text-error { color: var(--red); font-weight: 700; }
 .mb-0 { margin-bottom: 0; }
+
+/* C59: la página del link de prueba */
+.prueba { min-height: 100vh; background: var(--gray-light, #f4f4f4); }
+.prueba-marco { max-width: 760px; margin: 0 auto; padding: 1.5rem 1rem 3rem; }
+.prueba-cabecera { margin-bottom: 1rem; font-weight: 600; }
+.cuadro-guia .tabla-sim td { padding: 0.15rem 0.6rem; }
+.cuadro-guia input { padding: 0.3rem 0.5rem; font-size: 0.85rem; }

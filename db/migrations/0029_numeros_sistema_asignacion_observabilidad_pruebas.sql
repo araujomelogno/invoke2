@@ -344,3 +344,132 @@ ALTER FUNCTION invoke.registrar_detalle_sistema(text, jsonb, integer) SECURITY D
 ALTER FUNCTION invoke.enlace_descarga(bigint, text, integer) SECURITY DEFINER SET search_path = invoke, pg_temp;
 GRANT EXECUTE ON FUNCTION invoke.es_administrador(text), invoke.detalle_llamadas_sistema(text, jsonb),
   invoke.pedir_detalle_sistema(text, jsonb, bigint), invoke.registrar_detalle_sistema(text, jsonb, integer) TO invoke_app;
+
+-- ═══════════════════════════ C59 ═══════════════════════════
+
+-- R59.2: el link de prueba. Una foto del borrador (definición, revisión y fecha) que cualquiera con el
+-- token recorre sin usuario. El token no se guarda: solo su SHA-256. No es parte del modelo de casos:
+-- sus entrevistas no son casos, no tienen eventos ni respuestas, y ningún reporte las lee.
+CREATE TABLE invoke.link_prueba (
+  id               bigserial PRIMARY KEY,
+  estudio_id       bigint      NOT NULL REFERENCES invoke.estudio,
+  cuestionario_id  bigint      REFERENCES invoke.cuestionario ON DELETE SET NULL,
+  version          integer     NOT NULL,
+  nombre           text        NOT NULL CHECK (btrim(nombre) <> '' AND length(nombre) <= 120),
+  token_hash       bytea       NOT NULL UNIQUE CHECK (length(token_hash) = 32),
+  definicion       jsonb       NOT NULL CHECK (jsonb_typeof(definicion) = 'object'),
+  revision         integer     NOT NULL,
+  borrador_en      timestamptz NOT NULL,
+  -- Las propiedades de guía fijadas por quien creó el link (no se muestran al entrar) y, del
+  -- catálogo, lo que la página necesita de las propiedades que el cuestionario usa: la página
+  -- pública no lee el catálogo.
+  guia_fija        jsonb       NOT NULL DEFAULT '{}' CHECK (jsonb_typeof(guia_fija) = 'object'),
+  guia_catalogo    jsonb       NOT NULL DEFAULT '[]' CHECK (jsonb_typeof(guia_catalogo) = 'array'),
+  vence_en         timestamptz NOT NULL,
+  tope             integer     NOT NULL DEFAULT 200 CHECK (tope BETWEEN 1 AND 1000),
+  creado_por       text        NOT NULL REFERENCES invoke.usuario,
+  creado_en        timestamptz NOT NULL DEFAULT now(),
+  duplicado_de     bigint      REFERENCES invoke.link_prueba ON DELETE SET NULL,
+  revocado_en      timestamptz,
+  revocado_por     text        REFERENCES invoke.usuario,
+  CHECK (vence_en > creado_en AND vence_en <= creado_en + interval '90 days'),
+  CHECK ((revocado_en IS NULL) = (revocado_por IS NULL))
+);
+CREATE INDEX ON invoke.link_prueba (estudio_id, creado_en DESC);
+COMMENT ON TABLE invoke.link_prueba IS
+  'C59: link de prueba del cuestionario. Una foto del borrador; el token solo como SHA-256. No es un hecho del estudio.';
+
+-- R59.2: cada vez que alguien entra por el link. `recorrido` es la pila de pantallas (para «Atrás»).
+CREATE TABLE invoke.entrevista_prueba (
+  id            bigserial PRIMARY KEY,
+  link_id       bigint      NOT NULL REFERENCES invoke.link_prueba ON DELETE CASCADE,
+  clave         uuid        NOT NULL UNIQUE DEFAULT gen_random_uuid(),
+  semilla       integer     NOT NULL CHECK (semilla >= 0),
+  rama          text,
+  guia          jsonb       NOT NULL DEFAULT '{}' CHECK (jsonb_typeof(guia) = 'object'),
+  respuestas    jsonb       NOT NULL DEFAULT '{}' CHECK (jsonb_typeof(respuestas) = 'object'),
+  estado        text        NOT NULL DEFAULT 'en_curso' CHECK (estado IN ('en_curso', 'completa', 'abandonada')),
+  pantalla      text,
+  recorrido     jsonb       NOT NULL DEFAULT '[]' CHECK (jsonb_typeof(recorrido) = 'array'),
+  fin           integer,
+  iniciada_en   timestamptz NOT NULL DEFAULT now(),
+  actividad_en  timestamptz NOT NULL DEFAULT now(),
+  terminada_en  timestamptz,
+  CHECK ((estado = 'completa') = (fin IS NOT NULL))
+);
+CREATE INDEX ON invoke.entrevista_prueba (link_id, iniciada_en);
+COMMENT ON TABLE invoke.entrevista_prueba IS
+  'C59: una entrevista por el link de prueba. No es un caso: no tiene eventos ni respuestas del estudio. Se puede borrar.';
+
+-- R59.4: por qué un token no sirve, o NULL si sirve. Sin tope: el tope solo frena entrevistas nuevas.
+CREATE FUNCTION invoke.problema_link_prueba(l invoke.link_prueba) RETURNS text
+LANGUAGE sql STABLE AS $$
+  SELECT CASE WHEN l.id IS NULL THEN 'invalido'
+              WHEN l.revocado_en IS NOT NULL THEN 'revocado'
+              WHEN l.vence_en <= clock_timestamp() THEN 'vencido' END
+$$;
+
+-- R59.5: una entrevista en curso sin actividad por 24 horas pasa a abandonada. Se aplica al leer.
+CREATE FUNCTION invoke.abandonar_entrevistas_prueba(p_link bigint) RETURNS integer
+LANGUAGE sql AS $$
+  WITH x AS (UPDATE invoke.entrevista_prueba SET estado = 'abandonada'
+             WHERE link_id = p_link AND estado = 'en_curso' AND actividad_en < clock_timestamp() - interval '24 hours'
+             RETURNING 1)
+  SELECT count(*)::int FROM x
+$$;
+
+-- R59.4 (regla 3): crear una entrevista hace cumplir vencimiento, revocación y tope en la misma
+-- transacción. El tope cuenta las entrevistas creadas (en curso, completas y abandonadas), no solo las
+-- completas. La aplicación no inserta entrevistas de otra forma: no tiene INSERT sobre la tabla.
+CREATE FUNCTION invoke.crear_entrevista_prueba(p_token_hash bytea, p_guia jsonb, p_semilla integer, p_rama text)
+RETURNS invoke.entrevista_prueba LANGUAGE plpgsql AS $$
+DECLARE
+  l invoke.link_prueba;
+  n integer;
+  e invoke.entrevista_prueba;
+BEGIN
+  SELECT * INTO l FROM invoke.link_prueba WHERE token_hash = p_token_hash FOR UPDATE;
+  IF invoke.problema_link_prueba(l) IS NOT NULL THEN
+    RAISE EXCEPTION 'link de prueba %', invoke.problema_link_prueba(l);
+  END IF;
+  SELECT count(*) INTO n FROM invoke.entrevista_prueba WHERE link_id = l.id;
+  IF n >= l.tope THEN
+    RAISE EXCEPTION 'link de prueba tope';
+  END IF;
+  INSERT INTO invoke.entrevista_prueba (link_id, semilla, rama, guia)
+  VALUES (l.id, p_semilla, p_rama, COALESCE(p_guia, '{}')) RETURNING * INTO e;
+  RETURN e;
+END $$;
+
+-- R59.4: con el link vencido o revocado, la entrevista ya no cambia de respuestas ni de pantalla.
+-- Lo que sí puede pasar siempre: que pase a abandonada.
+CREATE FUNCTION invoke.entrevista_prueba_controlar() RETURNS trigger
+LANGUAGE plpgsql AS $$
+DECLARE
+  l invoke.link_prueba;
+BEGIN
+  IF NEW.link_id <> OLD.link_id OR NEW.clave <> OLD.clave OR NEW.semilla <> OLD.semilla OR NEW.guia <> OLD.guia
+     OR NEW.iniciada_en <> OLD.iniciada_en THEN
+    RAISE EXCEPTION 'una entrevista de prueba no cambia de link, semilla ni guía';
+  END IF;
+  IF NEW.respuestas IS DISTINCT FROM OLD.respuestas OR NEW.pantalla IS DISTINCT FROM OLD.pantalla
+     OR NEW.fin IS DISTINCT FROM OLD.fin THEN
+    SELECT * INTO l FROM invoke.link_prueba WHERE id = NEW.link_id;
+    IF invoke.problema_link_prueba(l) IS NOT NULL THEN
+      RAISE EXCEPTION 'link de prueba %', invoke.problema_link_prueba(l);
+    END IF;
+    IF OLD.estado <> 'en_curso' THEN
+      RAISE EXCEPTION 'la entrevista de prueba ya terminó';
+    END IF;
+  END IF;
+  RETURN NEW;
+END $$;
+CREATE TRIGGER entrevista_prueba_controlar BEFORE UPDATE ON invoke.entrevista_prueba
+  FOR EACH ROW EXECUTE FUNCTION invoke.entrevista_prueba_controlar();
+
+ALTER FUNCTION invoke.crear_entrevista_prueba(bytea, jsonb, integer, text) SECURITY DEFINER SET search_path = invoke, pg_temp;
+GRANT SELECT, INSERT, UPDATE ON invoke.link_prueba TO invoke_app;
+GRANT USAGE ON SEQUENCE invoke.link_prueba_id_seq TO invoke_app;
+GRANT SELECT, UPDATE, DELETE ON invoke.entrevista_prueba TO invoke_app;
+GRANT EXECUTE ON FUNCTION invoke.problema_link_prueba(invoke.link_prueba), invoke.abandonar_entrevistas_prueba(bigint),
+  invoke.crear_entrevista_prueba(bytea, jsonb, integer, text) TO invoke_app;
