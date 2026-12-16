@@ -12,7 +12,7 @@ from .auth import autenticar
 from .config import config
 from .enrutador import Enrutador, ErrorHttp, Peticion, Respuesta
 from .servicios import (agendas, cuestionarios, cuotas, descargas, desde_word, detalle_llamadas, documento, estacion, estudios, exportacion, grabaciones, libreria,
-                        mis_numeros, muestra, propiedades, pruebas, simulacion,
+                        mis_numeros, muestra, observabilidad, propiedades, pruebas, simulacion,
                         reportes, sesiones, supervision, tablero, tablero_excel, telefonia, usuarios)
 
 log = logging.getLogger("invoke.api")
@@ -32,6 +32,27 @@ def salud(p: Peticion):
     with db.transaccion() as cur:
         cur.execute("SELECT 1")
     return {"ok": True}
+
+
+# C57, R57.2: la consulta Cloud Monitoring cada minuto, sin sesión. El cuerpo es solo «ok» o
+# «degradado»: no nombra servicios, versiones ni direcciones.
+@app.ruta("GET", "/api/salud/sistema", publica=True)
+def salud_sistema(p: Peticion):
+    try:
+        with db.transaccion() as cur:
+            ok = observabilidad.salud(cur)
+    except Exception:  # noqa: BLE001 — sin base, el sistema está degradado; el detalle va al log
+        log.exception("salud del sistema")
+        ok = False
+    return Respuesta(200 if ok else 503, b"ok" if ok else b"degradado", "text/plain; charset=utf-8",
+                     {"Cache-Control": "no-store"})
+
+
+# C57, R57.4: la pantalla de Observabilidad, solo administrador.
+@app.ruta("GET", "/api/observabilidad", *ADMIN)
+def ver_observabilidad(p: Peticion):
+    with db.transaccion() as cur:
+        return observabilidad.estado(cur)
 
 
 @app.ruta("GET", "/api/yo")

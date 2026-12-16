@@ -20,6 +20,7 @@ from typing import BinaryIO, Iterator
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))))
 
 from invoke import db  # noqa: E402
+from invoke.servicios import latidos  # noqa: E402
 from services.descargas import armado  # noqa: E402
 
 log = logging.getLogger("invoke.descargas")
@@ -173,7 +174,14 @@ def main() -> None:
 
     bucket = os.environ["DESCARGAS_BUCKET"]
     cliente = storage.Client()
-    n = vaciar_cola(LectorGcs(cliente), DestinoGcs(cliente, bucket))
+    # C57, R57.1: el trabajo late al empezar y al terminar cada ejecución, con el resultado.
+    latidos.latir("descargas", {"fase": "empezo"})
+    try:
+        n = vaciar_cola(LectorGcs(cliente), DestinoGcs(cliente, bucket))
+    except Exception as e:
+        latidos.latir("descargas", {"fase": "termino", "resultado": "error", "error": str(e)[:200]})
+        raise
+    latidos.latir("descargas", {"fase": "termino", "resultado": "ok", "pedidos": n})
     log.info("cola vacía: %s pedidos armados", n)
 
 

@@ -10,4 +10,6 @@ COPY schemas/ schemas/
 COPY services/__init__.py services/__init__.py
 COPY services/pacer/ services/pacer/
 USER nobody
+# C57: el application_name de sus conexiones a la base (invoke-pacer)
+ENV INVOKE_SERVICIO=pacer
 CMD ["python", "services/pacer/main.py"]

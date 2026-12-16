@@ -1,0 +1,11 @@
+# C57, R57.3: cuenta las líneas «WebSocket ARI caído» que escribe services/ari/main.py cuando pierde
+# a Asterisk. La alerta ari-desconectado.json salta con más de 5 en 5 minutos (reintenta cada 2 s).
+# La crea la guía: gcloud logging metrics create ari_websocket_caido --config-from-file=...
+description: "INVOKE: ari perdió el WebSocket con Asterisk (C57)"
+filter: >-
+  resource.type="cloud_run_revision"
+  AND resource.labels.service_name="ari"
+  AND textPayload:"WebSocket ARI caído"
+metricDescriptor:
+  metricKind: DELTA
+  valueType: INT64

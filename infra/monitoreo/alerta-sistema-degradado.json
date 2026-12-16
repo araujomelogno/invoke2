@@ -1,0 +1,25 @@
+{
+  "displayName": "INVOKE: sistema degradado",
+  "documentation": {
+    "content": "La verificación de disponibilidad de `/api/salud/sistema` falló dos minutos seguidos: algún servicio (`ari`, `pacer`, `sala`) dejó de latir hace más de 3 minutos, `ari` perdió a Asterisk o la base no responde.\n\nQué pasa: __URL_OBS__ (Administración → Observabilidad).",
+    "mimeType": "text/markdown"
+  },
+  "combiner": "OR",
+  "conditions": [{
+    "displayName": "/api/salud/sistema no responde ok",
+    "conditionThreshold": {
+      "filter": "metric.type=\"monitoring.googleapis.com/uptime_check/check_passed\" AND metric.label.check_id=\"__CHECK_ID__\" AND resource.type=\"uptime_url\"",
+      "aggregations": [{
+        "alignmentPeriod": "60s",
+        "perSeriesAligner": "ALIGN_NEXT_OLDER",
+        "crossSeriesReducer": "REDUCE_COUNT_FALSE",
+        "groupByFields": ["resource.label.host"]
+      }],
+      "comparison": "COMPARISON_GT",
+      "thresholdValue": 1,
+      "duration": "60s",
+      "trigger": {"count": 1}
+    }
+  }],
+  "alertStrategy": {"autoClose": "1800s"}
+}

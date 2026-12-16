@@ -1,0 +1,20 @@
+{
+  "displayName": "INVOKE: base casi llena",
+  "documentation": {
+    "content": "El disco de Cloud SQL (`invoke`) pasó el 80 %. Agrandarlo: `gcloud sql instances patch invoke --storage-size=...` (no corta). El crecimiento de los últimos 30 días está en __URL_OBS__ (Administración → Observabilidad → Base).",
+    "mimeType": "text/markdown"
+  },
+  "combiner": "OR",
+  "conditions": [{
+    "displayName": "Disco de Cloud SQL > 80 %",
+    "conditionThreshold": {
+      "filter": "metric.type=\"cloudsql.googleapis.com/database/disk/utilization\" AND resource.type=\"cloudsql_database\" AND resource.label.database_id=\"__PROYECTO__:invoke\"",
+      "aggregations": [{"alignmentPeriod": "300s", "perSeriesAligner": "ALIGN_MEAN"}],
+      "comparison": "COMPARISON_GT",
+      "thresholdValue": 0.8,
+      "duration": "300s",
+      "trigger": {"count": 1}
+    }
+  }],
+  "alertStrategy": {"autoClose": "86400s"}
+}

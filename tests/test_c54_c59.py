@@ -639,3 +639,178 @@ def test_r59_5_listar_exportar_abandonar_borrar_y_duplicar(monkeypatch, cur, esc
     assert _publico("/api/prueba/empezar", {"token": d["token"], "guia": {}})[1]["guia"] == {z: "int"}
     # Borrar las entrevistas: no son hechos.
     assert _pedir(u.uid, "DELETE", f"/api/links-prueba/{lid}/entrevistas")[1] == {"borradas": 2}
+
+
+# ═══════════════════════════ C57 ═══════════════════════════
+
+from invoke.servicios import latidos, observabilidad  # noqa: E402
+
+
+def _latir(cur, servicio, datos=None, hace_s=0, instancia="i1"):
+    """Un latido escrito por la función (como lo hace cada servicio) y, si hace falta, envejecido a
+    mano: la aplicación no puede tocar la tabla, así que se cambia de rol solo para eso."""
+    cur.execute("SELECT invoke.latir_servicio(%s, %s, 'rev-1', %s::jsonb)", (servicio, instancia, json.dumps(datos or {})))
+    if hace_s:
+        cur.execute("RESET ROLE")
+        cur.execute("""UPDATE invoke.latido_servicio SET visto_en = clock_timestamp() - make_interval(secs => %s)
+                       WHERE servicio = %s AND instancia = %s""", (hace_s, servicio, instancia))
+        cur.execute("SET ROLE invoke_app")
+
+
+def _sistema_sano(cur):
+    _latir(cur, "ari", {"asterisk": True, "tronco": "online"})
+    _latir(cur, "pacer", {"estudios": 0})
+    _latir(cur, "sala", {"puestos": 0})
+
+
+def test_r57_1_el_latido_se_pisa_y_la_aplicacion_no_escribe(cur):
+    _latir(cur, "pacer", {"estudios": 1})
+    _latir(cur, "pacer", {"estudios": 2})
+    filas = db.todos(cur, "SELECT * FROM invoke.latido_servicio WHERE servicio = 'pacer'")
+    assert len(filas) == 1 and filas[0]["datos"] == {"estudios": 2}
+    with pytest.raises(Exception, match="permission denied"):
+        with cur.connection.transaction():
+            cur.execute("UPDATE invoke.latido_servicio SET datos = '{}'")
+    with pytest.raises(Exception, match="servicio_check"):
+        with cur.connection.transaction():
+            cur.execute("SELECT invoke.latir_servicio('otro', 'x', NULL, '{}')")
+
+
+def test_r57_1_latir_no_rompe_al_servicio(monkeypatch):
+    """Si la base no responde, el latido se pierde pero el servicio sigue."""
+    def falla():
+        raise RuntimeError("sin base")
+    monkeypatch.setattr(db, "transaccion", falla)
+    latidos.latir("pacer", {"estudios": 0})
+
+
+def test_r57_2_salud_200_y_503_sin_nombrar_nada(monkeypatch, cur):
+    monkeypatch.setenv("INVOKE_AUTH_DEV", "1")
+    _sistema_sano(cur)
+    r = api.despachar(Peticion("GET", "/api/salud/sistema", {}, b"", {}))
+    assert (r.estado, r.cuerpo) == (200, b"ok")
+    # El pacer latió hace 4 minutos: degradado.
+    _latir(cur, "pacer", {"estudios": 0}, hace_s=240)
+    r = api.despachar(Peticion("GET", "/api/salud/sistema", {}, b"", {}))
+    assert (r.estado, r.cuerpo) == (503, b"degradado")
+    assert r.tipo.startswith("text/plain")
+    # Sin sesión, la respuesta no nombra servicios, versiones ni IP.
+    assert all(x not in r.cuerpo for x in (b"pacer", b"ari", b"rev-1", b"i1"))
+
+
+def test_r57_2_ari_sin_asterisk_es_degradado_y_descargas_no_cuenta(cur):
+    _sistema_sano(cur)
+    assert observabilidad.salud(cur)
+    _latir(cur, "descargas", {"fase": "termino", "resultado": "error"}, hace_s=86400)
+    assert observabilidad.salud(cur)
+    _latir(cur, "ari", {"asterisk": False})
+    assert not observabilidad.salud(cur)
+
+
+def test_r57_4_solo_administrador(monkeypatch, cur, esc):
+    monkeypatch.setenv("INVOKE_AUTH_DEV", "1")
+    sup = esc.usuario("Sup", roles=("supervisor",))
+    estado, _ = _pedir(sup.uid, "GET", "/api/observabilidad")
+    assert estado == 403
+    estado, cuerpo = _pedir(_admin(esc).uid, "GET", "/api/observabilidad")
+    assert estado == 200
+    assert set(cuerpo) >= {"general", "servicios", "base", "telefonia", "calidad"}
+
+
+def test_r57_4_un_servicio_en_rojo_pinta_la_pantalla_y_dice_cual(cur):
+    _sistema_sano(cur)
+    _latir(cur, "sala", {"puestos": 3}, hace_s=600)
+    e = observabilidad.estado(cur)
+    assert e["servicios"]["semaforo"] == "rojo"
+    assert e["general"]["semaforo"] == "rojo"
+    assert any("sala" in m for m in e["general"]["motivos"])
+    # Una instancia vieja con reemplazo no pinta: Cloud Run la apagó.
+    _latir(cur, "sala", {"puestos": 3}, instancia="i2")
+    e = observabilidad.estado(cur)
+    sala = next(s for s in e["servicios"]["servicios"] if s["servicio"] == "sala")
+    assert sala["semaforo"] == "verde"
+    assert [i["reemplazada"] for i in sala["instancias"]] == [False, True]
+
+
+def test_r57_4_semaforos():
+    o = observabilidad
+    assert [o.semaforo_latido(s) for s in (5, 59.9, 60, 180, 181, None)] == \
+        ["verde", "verde", "amarillo", "amarillo", "rojo", "rojo"]
+    ari = [{"segundos": 10, "datos": {"asterisk": True, "tronco": "offline"}}]
+    assert o.semaforo_servicio("ari", ari)[0] == "rojo"
+    ari[0]["datos"]["tronco"] = None           # el endpoint sin estado: no pinta
+    assert o.semaforo_servicio("ari", ari) == ("verde", None)
+    assert o.semaforo_servicio("pacer", []) == ("rojo", "nunca latió")
+    assert o.semaforo_servicio("descargas", [])[0] == "gris"
+    assert o.semaforo_base({"uso_conexiones": 0.95})[0] == "rojo"
+    assert o.semaforo_base({"uso_conexiones": 0.5, "largas": [{"servicio": "invoke-api"}]})[0] == "amarillo"
+    assert o.semaforo_telefonia({"originadas": 9, "fallas_tronco": 9}, {})[0] == "verde"   # poca muestra
+    assert o.semaforo_telefonia({"originadas": 20, "fallas_tronco": 4}, {})[0] == "rojo"
+    assert o.semaforo_telefonia({"originadas": 20, "fallas_tronco": 0}, {"abandono": 0.05})[0] == "amarillo"
+    vacio = {"hora": {"muestras": 0, "degradadas": 0}}
+    assert o.semaforo_calidad({"Puesto": vacio, "Tronco": vacio})[0] == "gris"
+    assert o.semaforo_calidad({"Puesto": {"hora": {"muestras": 10, "degradadas": 2}}, "Tronco": vacio})[0] == "rojo"
+    assert o.general({"a": {"semaforo": "verde", "motivos": []}, "b": {"semaforo": "gris", "motivos": []}}) == \
+        {"semaforo": "verde", "motivos": []}
+
+
+def test_r57_7_dias_al_80():
+    import datetime as dt
+    h = [{"dia": dt.date(2026, 1, 1), "tamano": 10 * 1024 ** 3}, {"dia": dt.date(2026, 1, 11), "tamano": 11 * 1024 ** 3}]
+    assert observabilidad.dias_al_80(h, 20 * 1024 ** 3) == 50     # faltan 5 GB a 0,1 GB por día
+    assert observabilidad.dias_al_80(h, None) is None
+    assert observabilidad.dias_al_80(h[:1], 20 * 1024 ** 3) is None
+
+
+def test_r57_4_base_la_ve_la_aplicacion(cur):
+    """P-C57c: invoke_app ve tamaño, tablas y las conexiones de todos los servicios por la función."""
+    cur.execute("SELECT current_user AS u")
+    assert cur.fetchone()["u"] == "invoke_app"
+    b = db.uno(cur, "SELECT invoke.estado_base() AS b")["b"]
+    assert b["tamano"] > 0 and b["maximo"] > 0 and len(b["tablas"]) == 10
+    assert sum(c["n"] for c in b["conexiones"]) >= 1
+    cur.execute("SELECT invoke.medir_base()")
+    cur.execute("SELECT invoke.medir_base()")                      # una por día
+    assert db.uno(cur, "SELECT count(*) AS n FROM invoke.medicion_base")["n"] == 1
+
+
+def test_r57_4_telefonia_de_todo_el_sistema(cur, esc):
+    antes = observabilidad.estado(cur)["telefonia"]["hoy"]
+    e1, e2 = esc.estudio(), esc.estudio()
+    u = esc.usuario("Ana")
+    for e in (e1, e2):
+        _asignar(cur, u, e)
+    esc.sesion(u, e1)
+    c = esc.caso(e1)
+    db.evento(cur, "caso_asignado", caso_id=c["id"], participante_id=u.participante_id)
+    lid = esc.intento(u, c, 4, 7, motivo="cortó")                  # conectada, causa 16
+    db.evento(cur, "llamada_atendida", caso_id=c["id"], llamada_id=lid, participante_id=u.participante_id)
+    # Una que el tronco rechaza por congestión (34), en el otro estudio.
+    esc.sesion(u, e2)
+    c2 = esc.caso(e2)
+    db.evento(cur, "caso_asignado", caso_id=c2["id"], participante_id=u.participante_id)
+    r = estacion.llamar(cur, u, {"caso_id": c2["id"], "telefono_id": c2.get("telefono_id") or c2["telefonos"][0]["id"]})
+    db.evento(cur, "llamada_finalizada", caso_id=c2["id"], llamada_id=r["llamada_id"],
+              participante_id=u.participante_id, datos={"causa": 34})
+    t = observabilidad.estado(cur)["telefonia"]
+    hoy = t["hoy"]
+    assert hoy["originadas"] - antes["originadas"] == 2
+    assert hoy["atendidas"] - antes["atendidas"] == 1
+    assert hoy["fallas_tronco"] - antes["fallas_tronco"] == 1
+    assert {"causa": 34, "etiqueta": "Sin circuito disponible", "n": 1} in hoy["fallas_por_causa"]
+    assert t["hora"]["originadas"] >= 2
+
+
+def test_r57_5_calidad_del_tronco_inmutable_y_sin_dato(cur):
+    lid = str(uuid.uuid4())
+    cur.execute("""INSERT INTO invoke.calidad_tronco (llamada_id, muestras, rx_jitter_ms, rx_perdida_pct)
+                   VALUES (%s, 3, 45, 0.5)""", (lid,))
+    with pytest.raises(Exception):
+        with cur.connection.transaction():
+            cur.execute("UPDATE invoke.calidad_tronco SET muestras = 4 WHERE llamada_id = %s", (lid,))
+    q = observabilidad.estado(cur)["calidad"]
+    tr = q["tronco"]["hora"]
+    assert tr["muestras"] >= 1 and tr["degradadas"] >= 1          # jitter 45 > 30
+    # Sin RTCP no hay RTT ni transmisión: «sin dato» (None), no 0.
+    if tr["muestras"] == 1:
+        assert tr["rtt_p50"] is None and q["tronco"]["hoy"]["tx_jitter_p50"] is None

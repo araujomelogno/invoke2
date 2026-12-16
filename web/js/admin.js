@@ -12,6 +12,7 @@ import { montarArmador } from './armador.js';
 import { ESCALONES, escalonDe, guardarEscalon, textoModo } from './escalera.js';
 import { AVISO_NOTAS } from './acciones.js';
 import { desdeArbol, leer, operandos } from './condiciones.js';
+import { REFRESCO_MS, htmlObservabilidad } from './observabilidad.js';
 
 /** @type {any} */
 const S = { yo: null, vista: 'estudios', estudio: null };
@@ -30,12 +31,14 @@ function pintar() {
       { id: 'exportar', icono: '⬇️', texto: 'Exportar' },
     ] : []),
     { id: 'propiedades', icono: '🏷️', texto: 'Propiedades de guía', seccion: 'Casa' },
-    ...(ADMIN ? [{ id: 'usuarios', icono: '👥', texto: 'Usuarios' }, { id: 'telefonia', icono: '☎️', texto: 'Telefonía' }] : []),
+    ...(ADMIN ? [{ id: 'usuarios', icono: '👥', texto: 'Usuarios' }, { id: 'telefonia', icono: '☎️', texto: 'Telefonía' },
+      { id: 'observabilidad', icono: '🩺', texto: 'Observabilidad' }] : []),
   ];
+  clearTimeout(S.refresco);
   $('#app').innerHTML = barraLateral(S.yo, items, S.vista) + '<main class="main" id="main"></main>';
   $$('[data-nav]').forEach((b) => { b.onclick = () => { S.vista = b.dataset.nav; pintar(); }; });
   $('#salir').onclick = salir;
-  const f = /** @type {Record<string, () => Promise<void>>} */ ({ estudios, parametros, muestra, cuotas, reportes, exportar, usuarios, propiedades, telefonia })[S.vista];
+  const f = /** @type {Record<string, () => Promise<void>>} */ ({ estudios, parametros, muestra, cuotas, reportes, exportar, usuarios, propiedades, telefonia, observabilidad })[S.vista];
   f().catch((e) => { $('#main').innerHTML += `<div class="alert alert-error">${esc(e.message)}</div>`; });
 }
 
@@ -1034,4 +1037,29 @@ async function confirmarDesactivar(u) {
     <p class="small muted">No va a poder entrar. Sigue asignado a sus estudios (si se lo reactiva, vuelve a ellos), y reportes, tablero y grabaciones lo siguen mostrando. Las agendas liberadas no vuelven al reactivarlo.</p>`,
   pie: '<button class="btn btn-ghost" data-no>Cancelar</button><button class="btn btn-orange btn-del" data-si>Desactivar</button>' },
   (caja, cerrar) => { $('[data-no]', caja).onclick = () => cerrar(false); $('[data-si]', caja).onclick = () => cerrar(true); }).then(Boolean);
+}
+
+// ───────────────────────────── observabilidad (C57) ─────────────────────────────
+
+/** R57.4: se refresca sola cada 30 s mientras está a la vista (otra vista o la pestaña oculta la frenan). */
+async function observabilidad() {
+  $('#main').innerHTML = encabezado('Observabilidad', '', 'Si el sistema está sano: servicios, base, telefonía y calidad del audio. Lo que la base sabe; la infraestructura está en Google Cloud.') +
+    '<div id="obs"><div class="center-screen"><div class="spinner"></div></div></div>';
+  const refrescar = async () => {
+    clearTimeout(S.refresco);
+    if (S.vista !== 'observabilidad' || !$('#obs')) return;
+    if (document.visibilityState === 'visible') {
+      try {
+        $('#obs').innerHTML = htmlObservabilidad(await api('GET', '/api/observabilidad'));
+      } catch (e) {
+        $('#obs').innerHTML = `<div class="alert alert-error">No se pudo leer el estado: ${esc(/** @type {Error} */ (e).message)}</div>`;
+      }
+    }
+    S.refresco = setTimeout(refrescar, REFRESCO_MS);
+  };
+  if (!S.visibilidad) {
+    S.visibilidad = true;
+    document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible' && S.vista === 'observabilidad') refrescar(); });
+  }
+  await refrescar();
 }

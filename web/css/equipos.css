@@ -599,3 +599,12 @@ button.chip:hover, .chip.activa { border-color: var(--orange); color: var(--oran
 .prueba-cabecera { margin-bottom: 1rem; font-weight: 600; }
 .cuadro-guia .tabla-sim td { padding: 0.15rem 0.6rem; }
 .cuadro-guia input { padding: 0.3rem 0.5rem; font-size: 0.85rem; }
+
+/* ══ OBSERVABILIDAD (C57) ══ */
+.obs-bloque { margin-bottom: 1.25rem; }
+.obs-bloque .card-header { display: flex; align-items: center; justify-content: space-between; gap: 1rem; }
+.obs-bloque h4 { font-size: 0.78rem; font-weight: 700; text-transform: uppercase; letter-spacing: 0.06em; color: var(--gray); margin-bottom: 0.5rem; }
+.obs-motivos { margin: 0 0 1rem 1.1rem; font-size: 0.84rem; font-weight: 600; color: var(--dark); }
+.obs-dos { display: grid; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); gap: 1.25rem; }
+.obs-espacio { flex: 1; }
+#obs-general { flex-wrap: wrap; }

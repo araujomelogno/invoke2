@@ -473,3 +473,107 @@ GRANT USAGE ON SEQUENCE invoke.link_prueba_id_seq TO invoke_app;
 GRANT SELECT, UPDATE, DELETE ON invoke.entrevista_prueba TO invoke_app;
 GRANT EXECUTE ON FUNCTION invoke.problema_link_prueba(invoke.link_prueba), invoke.abandonar_entrevistas_prueba(bigint),
   invoke.crear_entrevista_prueba(bytea, jsonb, integer, text) TO invoke_app;
+
+-- ═══════════════════════════ C57 ═══════════════════════════
+
+-- R57.1: el latido de cada servicio, una fila por instancia que se pisa. No es un hecho (como
+-- invoke.latido): es estado operativo y ningún reporte lo lee. Los servicios lo escriben solo por la
+-- función; la aplicación solo lee.
+CREATE TABLE invoke.latido_servicio (
+  servicio   text        NOT NULL CHECK (servicio IN ('ari', 'pacer', 'sala', 'descargas')),
+  instancia  text        NOT NULL CHECK (btrim(instancia) <> '' AND length(instancia) <= 200),
+  revision   text,
+  visto_en   timestamptz NOT NULL DEFAULT clock_timestamp(),
+  datos      jsonb       NOT NULL DEFAULT '{}' CHECK (jsonb_typeof(datos) = 'object'),
+  PRIMARY KEY (servicio, instancia)
+);
+COMMENT ON TABLE invoke.latido_servicio IS
+  'C57, R57.1: último latido de cada instancia de ari, pacer, sala y descargas. Se pisa; no es un hecho.';
+
+CREATE FUNCTION invoke.latir_servicio(p_servicio text, p_instancia text, p_revision text, p_datos jsonb)
+RETURNS void LANGUAGE sql AS $$
+  INSERT INTO invoke.latido_servicio (servicio, instancia, revision, visto_en, datos)
+  VALUES (p_servicio, p_instancia, p_revision, clock_timestamp(), COALESCE(p_datos, '{}'))
+  ON CONFLICT (servicio, instancia) DO UPDATE
+    SET revision = EXCLUDED.revision, visto_en = EXCLUDED.visto_en, datos = EXCLUDED.datos;
+  -- Las instancias que Cloud Run apagó no quedan para siempre: a la semana se borran.
+  DELETE FROM invoke.latido_servicio WHERE servicio = p_servicio AND visto_en < clock_timestamp() - interval '7 days';
+$$;
+
+-- R57.2: ok si ari, pacer y sala latieron hace menos de 3 minutos (cada uno con al menos una
+-- instancia) y ari dice que Asterisk está conectado. `descargas` es un trabajo que corre a pedido: no
+-- late cuando no hay pedidos, así que no cuenta para la salud.
+CREATE FUNCTION invoke.salud_sistema() RETURNS boolean
+LANGUAGE sql STABLE AS $$
+  SELECT (SELECT count(DISTINCT servicio) FROM invoke.latido_servicio
+           WHERE servicio IN ('ari', 'pacer', 'sala') AND visto_en > clock_timestamp() - interval '3 minutes') = 3
+     AND EXISTS (SELECT 1 FROM invoke.latido_servicio
+                  WHERE servicio = 'ari' AND visto_en > clock_timestamp() - interval '3 minutes'
+                    AND (datos ->> 'asterisk')::boolean)
+$$;
+
+-- R57.5: el resumen de la calidad del tramo PBX ↔ proveedor de cada llamada, de las estadísticas
+-- RTCP que Asterisk expone por ARI. Lo guarda ari al terminar la llamada. Es una medición, como
+-- calidad_red: no se modifica. Un campo que Asterisk no devolvió queda nulo («sin dato», no 0).
+CREATE TABLE invoke.calidad_tronco (
+  llamada_id      uuid PRIMARY KEY,
+  muestras        integer      NOT NULL CHECK (muestras >= 0),
+  rx_jitter_ms    numeric(8,2) CHECK (rx_jitter_ms >= 0),
+  rx_perdida_pct  numeric(5,2) CHECK (rx_perdida_pct BETWEEN 0 AND 100),
+  rtt_ms          numeric(8,2) CHECK (rtt_ms >= 0),
+  tx_jitter_ms    numeric(8,2) CHECK (tx_jitter_ms >= 0),
+  tx_perdida_pct  numeric(5,2) CHECK (tx_perdida_pct BETWEEN 0 AND 100),
+  tomada_en       timestamptz  NOT NULL DEFAULT clock_timestamp()
+);
+CREATE INDEX calidad_tronco_tomada_idx ON invoke.calidad_tronco (tomada_en);
+CREATE TRIGGER calidad_tronco_inmutable BEFORE UPDATE OR DELETE ON invoke.calidad_tronco
+  FOR EACH ROW EXECUTE FUNCTION invoke.tg_inmutable();
+
+-- R57.7: el tamaño de la base, una vez por día (lo pide el pacer en cada ciclo; repetir no hace nada).
+CREATE TABLE invoke.medicion_base (
+  dia      date        PRIMARY KEY,
+  tamano   bigint      NOT NULL,
+  tablas   jsonb       NOT NULL DEFAULT '[]',
+  medida_en timestamptz NOT NULL DEFAULT clock_timestamp()
+);
+
+-- R57.4 (bloque Base) y R57.8: tamaño, las 10 tablas más grandes, conexiones por servicio (por su
+-- application_name) contra el máximo, y las consultas de más de 30 s. SECURITY DEFINER para ver las
+-- sesiones de todos los servicios (P-C57c): devuelve cuentas y nombres, nunca el texto de una consulta.
+CREATE FUNCTION invoke.estado_base() RETURNS jsonb
+LANGUAGE sql STABLE AS $$
+  SELECT jsonb_build_object(
+    'tamano', pg_database_size(current_database()),
+    'tablas', (SELECT COALESCE(jsonb_agg(t ORDER BY t.bytes DESC), '[]') FROM (
+                 SELECT c.relname AS tabla, pg_total_relation_size(c.oid) AS bytes
+                 FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
+                 WHERE n.nspname IN ('invoke', 'asterisk') AND c.relkind IN ('r', 'p')
+                 ORDER BY pg_total_relation_size(c.oid) DESC LIMIT 10) t),
+    'conexiones', (SELECT COALESCE(jsonb_agg(x ORDER BY x.servicio), '[]') FROM (
+                 SELECT COALESCE(NULLIF(application_name, ''), '(sin nombre)') AS servicio, count(*)::int AS n
+                 FROM pg_stat_activity WHERE datname = current_database() AND backend_type = 'client backend'
+                 GROUP BY 1) x),
+    'maximo', current_setting('max_connections')::int,
+    'largas', (SELECT COALESCE(jsonb_agg(l ORDER BY l.desde), '[]') FROM (
+                 SELECT COALESCE(NULLIF(application_name, ''), '(sin nombre)') AS servicio, query_start AS desde,
+                        round(EXTRACT(epoch FROM clock_timestamp() - query_start))::int AS segundos
+                 FROM pg_stat_activity
+                 WHERE datname = current_database() AND state = 'active' AND backend_type = 'client backend'
+                   AND pid <> pg_backend_pid() AND query_start < clock_timestamp() - interval '30 seconds') l))
+$$;
+
+CREATE FUNCTION invoke.medir_base() RETURNS void
+LANGUAGE sql AS $$
+  INSERT INTO invoke.medicion_base (dia, tamano, tablas)
+  SELECT (clock_timestamp() AT TIME ZONE 'UTC')::date, (b ->> 'tamano')::bigint, b -> 'tablas'
+  FROM invoke.estado_base() b
+  ON CONFLICT (dia) DO NOTHING;
+$$;
+
+ALTER FUNCTION invoke.latir_servicio(text, text, text, jsonb) SECURITY DEFINER SET search_path = invoke, pg_temp;
+ALTER FUNCTION invoke.estado_base() SECURITY DEFINER SET search_path = invoke, pg_catalog, pg_temp;
+ALTER FUNCTION invoke.medir_base() SECURITY DEFINER SET search_path = invoke, pg_temp;
+GRANT SELECT ON invoke.latido_servicio, invoke.medicion_base TO invoke_app;
+GRANT SELECT, INSERT ON invoke.calidad_tronco TO invoke_app;
+GRANT EXECUTE ON FUNCTION invoke.latir_servicio(text, text, text, jsonb), invoke.salud_sistema(),
+  invoke.estado_base(), invoke.medir_base() TO invoke_app;

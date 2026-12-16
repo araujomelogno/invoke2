@@ -1,0 +1,18 @@
+{
+  "displayName": "INVOKE: VM pbx o turn caída",
+  "documentation": {
+    "content": "La VM dejó de reportar a Cloud Monitoring hace 5 minutos: está apagada, colgada o sin red. Sin `pbx` no hay llamadas; sin `turn`, los puestos detrás de redes cerradas pierden el audio. Estado: `gcloud compute instances describe pbx --zone=...` (o `turn`). Qué pasa: __URL_OBS__.",
+    "mimeType": "text/markdown"
+  },
+  "combiner": "OR",
+  "conditions": [{
+    "displayName": "pbx o turn sin datos de uptime",
+    "conditionAbsent": {
+      "filter": "metric.type=\"compute.googleapis.com/instance/uptime\" AND resource.type=\"gce_instance\" AND metric.label.instance_name=one_of(\"pbx\", \"turn\")",
+      "aggregations": [{"alignmentPeriod": "60s", "perSeriesAligner": "ALIGN_MEAN"}],
+      "duration": "300s",
+      "trigger": {"count": 1}
+    }
+  }],
+  "alertStrategy": {"autoClose": "1800s"}
+}

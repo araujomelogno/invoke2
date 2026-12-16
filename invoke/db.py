@@ -23,6 +23,13 @@ _pool = None
 _lock = threading.Lock()
 
 
+def nombre_aplicacion() -> str:
+    """C57, R57.4: cada servicio abre sus conexiones con su nombre (invoke-ari, invoke-pacer,
+    invoke-sala, invoke-api, invoke-descargas) para que Observabilidad atribuya las conexiones.
+    Cada proceso lo fija con INVOKE_SERVICIO; sin ella es la API (Cloud Functions)."""
+    return f"invoke-{os.environ.get('INVOKE_SERVICIO', 'api')}"
+
+
 def _configurar(conn: psycopg.Connection) -> None:
     rol = config().rol_db
     if rol:
@@ -44,7 +51,7 @@ def pool():
                 _pool = ConnectionPool(
                     config().database_url, min_size=1, max_size=int(os.environ.get("INVOKE_DB_POOL", "10")),
                     timeout=float(os.environ.get("INVOKE_DB_ESPERA_S", "8")), configure=_configurar,
-                    kwargs={"row_factory": dict_row}, open=True,
+                    kwargs={"row_factory": dict_row, "application_name": nombre_aplicacion()}, open=True,
                 )
                 atexit.register(_pool.close)
     return _pool

@@ -4,6 +4,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { contador, cuentasMarcar, quitados, textoQuitar } from '../../web/js/asignacion.js';
 import { avisoCierre, textoCierre, tipoDeCierre } from '../../web/js/estacion-reglas.js';
+import { SIN_DATO, bytes, htmlObservabilidad, num, pct } from '../../web/js/observabilidad.js';
 
 // ─────────────────────────── C56 ───────────────────────────
 
@@ -177,4 +178,47 @@ test('R59.3: dice cuál de los cuatro motivos, y solo esos', () => {
   assert.equal(motivoDe({ detalle: { motivo: 'vencido' } }), 'vencido');
   assert.equal(motivoDe({ detalle: { motivo: 'otro' } }), null);
   assert.equal(motivoDe(new Error('x')), null);
+});
+
+// ─────────────────────────── C57 ───────────────────────────
+
+const periodoQ = (m, d, x = {}) => ({ muestras: m, degradadas: d, degradadas_pct: m ? d / m : null, jitter_p50: null, jitter_p95: null,
+  perdida_p50: null, perdida_p95: null, rtt_p50: null, rtt_p95: null, ...x });
+const periodoT = { originadas: 0, atendidas: 0, atendidas_pct: null, contestador: 0, fallas_tronco: 0, administrativas: 0,
+  abandono: null, causas: [], fallas_por_causa: [] };
+const ESTADO = {
+  ahora: '2026-12-16T21:00:00+00:00', zona: 'America/Montevideo', panel_infra: null,
+  general: { semaforo: 'rojo', motivos: ['Servicios: sala: último latido hace 10 min'] },
+  servicios: { semaforo: 'rojo', regla: 'r', motivos: ['sala: último latido hace 10 min'], servicios: [
+    { servicio: 'ari', semaforo: 'verde', motivo: null, instancias: [{ instancia: 'pbx', revision: 'ari-00012', hace: '5 s', segundos: 5,
+      datos: { asterisk: true, tronco: null, llamadas: 3 }, semaforo: 'verde', reemplazada: false }] },
+    { servicio: 'sala', semaforo: 'rojo', motivo: 'último latido hace 10 min', instancias: [{ instancia: 'x', revision: null, hace: '10 min',
+      segundos: 600, datos: {}, semaforo: 'rojo', reemplazada: false }] },
+    { servicio: 'descargas', semaforo: 'gris', motivo: 'sin ejecuciones', instancias: [] }] },
+  base: { semaforo: 'verde', regla: 'r', motivos: [], tamano: 3 * 1024 ** 3, tablas: [{ tabla: 'evento', bytes: 2048 }], conexiones: [{ servicio: 'invoke-api', n: 4 }],
+    en_uso: 4, maximo: 100, uso_conexiones: 0.04, largas: [], disco: null, uso_disco: null, historia: [], dias_al_80: null },
+  telefonia: { semaforo: 'verde', regla: 'r', motivos: [], en_curso: 2, hora: periodoT, hoy: periodoT },
+  calidad: { semaforo: 'gris', regla: 'r', motivos: [],
+    puesto: { hora: periodoQ(0, 0), hoy: periodoQ(0, 0), peores: [], por_turn: 0 },
+    tronco: { hora: periodoQ(1, 0, { jitter_p50: 4 }), hoy: periodoQ(1, 0, { tx_jitter_p50: null, tx_perdida_p50: null }) } },
+};
+
+test('R57.4: un servicio en rojo pinta la pantalla en rojo y dice cuál', () => {
+  const h = htmlObservabilidad(ESTADO);
+  assert.match(h, /id="obs-general"><span class="est est-no_ficho" data-semaforo="rojo">/);
+  assert.match(h, /Servicios: sala: último latido hace 10 min/);
+  assert.match(h, /Asterisk: conectado · tronco: sin dato · 3 en curso/);
+  assert.match(h, /INVOKE_PANEL_MONITOREO_URL/);
+  assert.match(htmlObservabilidad({ ...ESTADO, panel_infra: 'https://console.cloud.google.com/monitoring/dashboards/x' }),
+    /href="https:\/\/console\.cloud\.google\.com\/monitoring\/dashboards\/x"[^>]*>Infraestructura en Google Cloud/);
+});
+
+test('R57.5: un dato que no llegó dice «sin dato», no 0', () => {
+  assert.equal(pct(null), SIN_DATO);
+  assert.equal(num(undefined, 'ms'), SIN_DATO);
+  assert.equal(num(0, 'ms'), '0 ms');
+  assert.equal(pct(0), '0 %');
+  const h = htmlObservabilidad(ESTADO);
+  assert.match(h, /RTCP\): jitter sin dato, pérdida sin dato/);
+  assert.equal(bytes(3 * 1024 ** 3), '3 GB');
 });

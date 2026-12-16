@@ -27,11 +27,12 @@ import time
 from http.server import BaseHTTPRequestHandler, HTTPServer
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))))
+os.environ.setdefault("INVOKE_SERVICIO", "pacer")  # C57: application_name de sus conexiones
 
 from invoke import db  # noqa: E402
 from invoke.config import config  # noqa: E402
 from invoke.dominio import pacer as pc  # noqa: E402
-from invoke.servicios import sesiones  # noqa: E402
+from invoke.servicios import latidos, sesiones  # noqa: E402
 
 log = logging.getLogger("invoke.pacer")
 DIAS_CONTACTO = 14
@@ -120,7 +121,11 @@ def bucle() -> None:
     cfg = config()
     intervalo = cfg.pacer_intervalo_s
     ultimo_cierre = 0.0
+    ultimo_latido = 0.0
+    dia_medido = None
     while True:
+        t0 = time.monotonic()
+        n_estudios = None
         if time.monotonic() - ultimo_cierre >= cfg.cierres_intervalo_s:
             ultimo_cierre = time.monotonic()
             try:
@@ -131,6 +136,7 @@ def bucle() -> None:
             with db.transaccion() as cur:
                 estudios = db.todos(cur, """SELECT * FROM invoke.estudio
                                             WHERE estado = 'activo' AND modo_discado IN ('power', 'predictivo')""")
+            n_estudios = len(estudios)
             for est in estudios:
                 try:
                     d = ciclo_estudio(est)
@@ -140,6 +146,20 @@ def bucle() -> None:
                     log.exception("ciclo del estudio %s falló", est["codigo"])
         except Exception:  # noqa: BLE001
             log.exception("ciclo del pacer falló")
+        # C57, R57.1: el latido, con cuántos estudios en power o predictivo y cuánto duró el ciclo.
+        # Como mucho uno cada 10 s: el ciclo puede ser de 2 s y el latido no necesita tanto.
+        if time.monotonic() - ultimo_latido >= 10:
+            ultimo_latido = time.monotonic()
+            latidos.latir("pacer", {"estudios": n_estudios, "ciclo_ms": round((time.monotonic() - t0) * 1000)})
+        # R57.7: el tamaño de la base, una vez por día.
+        hoy = dt.datetime.now(dt.timezone.utc).date()
+        if dia_medido != hoy:
+            try:
+                with db.transaccion() as cur:
+                    cur.execute("SELECT invoke.medir_base()")
+                dia_medido = hoy
+            except Exception:  # noqa: BLE001
+                log.exception("no se pudo medir la base")
         time.sleep(intervalo)
 
 
