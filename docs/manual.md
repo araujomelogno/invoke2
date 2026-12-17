@@ -11,7 +11,7 @@ Todos entran a la misma dirección con su correo y contraseña. Cada uno llega d
 | Rol | Pantalla | Qué hace |
 | --- | --- | --- |
 | Encuestador | Puesto | Recibe el caso y el audio juntos, aplica el cuestionario, clasifica y agenda |
-| Supervisor | Sala en vivo | Ve quién está y en qué estado, escucha llamadas, controla el discador, promueve parciales y revisa el AMD |
+| Supervisor | Sala en vivo | Ve quién está y en qué estado, escucha llamadas, controla el discador, promueve parciales, revisa el AMD y corrige clasificaciones |
 | Administrador | Administración | Crea estudios, elige el modo de discado, carga la muestra, define cuotas y da de alta usuarios |
 | Investigador | Administración y editor | Diseña el cuestionario, sigue el avance de cuotas, lee los reportes, exporta y baja el detalle de llamadas |
 
@@ -283,6 +283,8 @@ Con la sala 100% remota, esta consola es el único mecanismo de control. Se actu
 3. **Susurrar** te deja hablarle solo al encuestador; el respondente no te oye.
 4. **Dejar** corta la escucha.
 
+**Los números de un encuestador.** Tocá la tarjeta (fuera de sus botones) y se abre un panel a la derecha con lo mismo que ese encuestador ve en su **Mis números**, para el turno de hoy y el estudio que estás mirando: completas, horas de sesión, horas en llamada, completas por hora y sus llamadas con las dos disposiciones. La fila **Promedio de la sala** pone al lado el promedio de los encuestadores que trabajaron hoy en el estudio: un número suelto no dice nada. La sala se sigue actualizando detrás, y los botones de la tarjeta (**Escuchar**, **Susurrar**, **Dejar**, **Cerrar sesión**) siguen a un clic. **×** o Escape cierran el panel. Para otro período, está el **Tablero**.
+
 **Puestos que se fueron.** Si una tarjeta dice «sin señal hace…», el puesto dejó de avisar que está abierto: probablemente cerraron la pestaña o se cortó la conexión. A los 90 segundos la sesión se cierra sola y la tarjeta desaparece; el caso que tenía vuelve a la cola sin contar intento. Un puesto que pasa 20 minutos sin que nadie lo toque y sin llamada en curso también se cierra solo.
 
 **«No atendió la llamada».** En power y predictivo, si a un puesto le llega una llamada ya conectada y el encuestador no toca nada en 15 segundos, el puesto pasa a pausa para que el discador no le mande otra, y la tarjeta se marca con un borde ámbar y ese aviso. La persona sigue en línea con ese puesto: intervení (escuchá, o avisale al encuestador por otro medio). Cuando el encuestador clasifica, el puesto vuelve a disponible y la marca desaparece.
@@ -405,6 +407,30 @@ Las listas de esta sección tienen el mismo filtro: en **Parciales** y en la rev
 
 **Teléfonos no discables.** Cuando un encuestador devuelve un caso porque el número no se puede discar, el caso aparece en **Teléfonos no discables** con el número, quién lo reportó y su comentario. No es un intento y no entra en ninguna tasa. El caso vuelve a salir solo a las 4 horas, así que conviene resolverlo antes: con **Agregar teléfono** cargás el número correcto (el viejo queda en la muestra, pero el discado ya no lo elige) o con **Cerrar caso** le aplicás un estado extendido, con motivo. En los dos casos sale de la lista.
 
+### Corregir clasificaciones
+
+Un encuestador clasificó mal un intento: puso «Rechazada» a lo que era una completa, o confundió dos códigos. **Corregir clasificaciones** cambia la disposición de encuesta de ese intento. No borra ni edita nada: la corrección es un registro nuevo, con tu nombre, la hora y un motivo, y lo que el intento decía queda a la vista. Lo pueden hacer la supervisión y la administración.
+
+1. Elegí el estudio y buscá el intento: por **teléfono** (escrito como sea: `099 123 456` y `+598 99 123 456` son el mismo; encuentra también los otros números del caso), por **fechas** del intento, por **encuestador** o por **número de caso**. Se combinan. **Solo los ya corregidos** deja los que alguien corrigió.
+2. Cada fila dice lo que el intento dice hoy y, si se corrigió, lo que decía antes y cuántas veces se corrigió. «No decide el caso» quiere decir que el caso tuvo un intento después, y el resultado del caso sale de ese.
+3. Tocá **Corregir** en la fila, elegí a qué código pasa y escribí el motivo. Antes de confirmar, la pantalla dice qué más cambia: si suma o resta una completa, si el caso se cierra o vuelve a la cola, si el estudio está cerrado.
+
+Para corregir **varios a la vez** (un encuestador que clasificó mal toda una tarde), tildá las filas y tocá **Corregir N elegidos**: el mismo código y el mismo motivo para todos. Al final dice cuántos se corrigieron, cuántos ya decían eso y cuáles no se pudieron corregir, y por qué.
+
+**Lo que no se puede corregir**, y la pantalla lo dice:
+
+- un intento sin disposición de encuesta (que no fue un «Contesta»): no hay nada que corregir;
+- a un código que agenda: eso es reagendar el caso, no corregir;
+- a un código interno del sistema, o a uno que no está habilitado ni para el encuestador ni para la supervisión;
+- un caso que un encuestador tiene abierto en este momento: esperá a que lo clasifique;
+- sin motivo.
+
+**Qué cambia.** La corrección cuenta como si el encuestador hubiera puesto ese código en ese intento: la ficha técnica, las tasas, las cuotas, la productividad de ese encuestador ese día y el detalle de llamadas la leen solos. Si el código nuevo cierra el caso, el caso se cierra; si lo devuelve a la cola, vuelve, salvo que se haya cerrado por un tope de intentos. Una corrección se puede volver a corregir; queda la cadena entera.
+
+**Un estudio cerrado** también se corrige, pero su informe puede estar entregado: la pantalla lo avisa antes de confirmar y el estudio queda marcado, «números cambiados después del cierre», hasta que investigación lo da por revisado en **Reportes**.
+
+En la ficha del caso, y en las notas que ve el encuestador, cada intento corregido dice qué decía, qué dice ahora, quién lo corrigió y por qué.
+
 ### Tablero: vista Sala
 
 La consola es para el momento; el **Tablero** es para mirar después qué pasó con la gente. Entrá por el acceso **Tablero** de la barra lateral: el supervisor ve la vista **Sala**.
@@ -416,6 +442,7 @@ Arriba se elige el **estudio** y el **período**: hoy, los últimos 7 días, el 
 - **Parciales** y **casos fuera de marco por encuestador**: las mismas listas de la consola, para revisar sin apuro.
 - **Del caso a la llamada (preview)**: cuántos segundos pasan entre que le llega el caso al encuestador y sale la llamada, en mediana y percentil 90. Se separa lo que salió solo (disparo automático) de lo que originó el encuestador. Un hueco largo en preview es tiempo de sala que se va leyendo la ficha.
 - **Devueltos a la cola**: cuántos casos devolvió cada encuestador en el período. No cuenta los que el sistema liberó solo por no tener número discable, que se dicen aparte. Se cuentan desde esta versión: los devueltos de antes no se distinguen.
+- **Correcciones de clasificación**: cuántos intentos de cada encuestador se corrigieron en el período, y cuántos pasaron a completa o dejaron de serlo. Muchas correcciones sobre la misma persona son una señal de capacitación, no de mala fe.
 - **Interrumpidas por motivo**: cuántas interrumpidas hubo con cada motivo y qué parte del total son. «Sin motivo de la lista» son las de antes de esta versión.
 
 El tablero no es en vivo: cada vez que cambiás el estudio o el período lee lo registrado hasta ese momento.
@@ -562,6 +589,8 @@ En todos los casos:
 - **Semilla del orden aleatorio**: el orden en que se trabajan los casos sale de la semilla y de la fila del archivo. Si la dejás vacía se genera una; queda registrada en la guía. Con la misma semilla y el mismo archivo, el orden es el mismo: sirve para auditar cómo se trabajó la muestra.
 - Un caso derivado o reemplazo creado desde el puesto hereda las propiedades de guía de su caso origen.
 
+**Teléfonos repetidos.** Por defecto, un estudio admite el mismo teléfono en dos casos. En **Parámetros**, **Impedir teléfonos repetidos en este estudio** lo prohíbe para todo el estudio, no solo para una guía: una línea cuyo teléfono ya está en otro caso no se carga, y la revisión lo dice antes de confirmar, con el caso con el que choca. El número es el mismo escrito de cualquier forma (`099 123 456` y `+598 99 123 456`). Vale también para el número que un encuestador agrega durante una llamada. Se puede prender con el estudio activo: rige de ahí en adelante y avisa cuántos repetidos ya hay, sin borrar ni juntar ninguno. **Muestra → Teléfonos repetidos → Ver los que ya hay** los lista, con sus casos.
+
 Las guías cargadas antes de que existiera el catálogo quedaron con todas sus columnas «solo para la ficha». Eran de prueba: se vuelven a cargar con el mapeo.
 
 **Desactivar una guía.** **Desactivar**, en la fila de la guía, deja de entregar todos sus casos: los del pool, las agendas y también los reservados para un encuestador. Si la guía tiene casos agendados, antes de desactivar el sistema dice cuántos, por ejemplo «Esta guía tiene 12 casos agendados, 5 de ellos reservados para un encuestador. Mientras esté desactivada no se van a entregar.»; si no tiene, se desactiva sin preguntar. Las reservas se conservan: si la reactivás en el día, siguen siendo de quien las tenía. Si no la vas a reactivar, tildá **Liberar también las reservas de esta guía** y quedan como agendas para cualquiera (cuando la guía vuelva). Activar y desactivar quedan registrados con quién y cuándo, y en la sala esas agendas aparecen como «guía desactivada».
@@ -642,7 +671,7 @@ El administrador ve las cuatro vistas del **Tablero**. Las de supervisión y de 
 
 Abandono, N, AMD y la grilla solo aparecen en estudios power o predictivo.
 
-**Resumen** tiene una fila por operativo abierto (activo o pausado): días de campo, completas contra objetivo, tasa de respuesta parcial, abandono real y fecha estimada. No tiene nombres de encuestadores y los estudios marcados como prueba o capacitación no aparecen. Las filas **no se comparan entre sí**: cada estudio tiene su marco, y una tasa de un estudio de base de clientes no es comparable con una de población general.
+**Resumen** tiene una fila por operativo abierto (activo o pausado): días de campo, completas contra objetivo, tasa de respuesta parcial, abandono real, fecha estimada y cuántos intentos se corrigieron. No tiene nombres de encuestadores y los estudios marcados como prueba o capacitación no aparecen. Las filas **no se comparan entre sí**: cada estudio tiene su marco, y una tasa de un estudio de base de clientes no es comparable con una de población general.
 
 Todos los números del tablero son los mismos que dan los reportes y la consola para el mismo período: salen de los hechos registrados, con las mismas funciones.
 
@@ -793,6 +822,8 @@ Cada número sale de los hechos registrados, con las fórmulas del documento de 
 
 Con menos de 30 casos en el denominador, la tasa se muestra como «x de y» y no como porcentaje: un «50 %» que en realidad es uno de dos no informa nada.
 
+**Correcciones.** Si la supervisión corrigió intentos del estudio (ver «Corregir clasificaciones»), la ficha técnica dice cuántos, y los números ya los incluyen. Si alguno se corrigió con el estudio cerrado, arriba aparece «Números cambiados después del cierre», con cuántas y la fecha de la última, y en **Estudios** el estudio lleva esa marca. Si el informe ya se entregó, conviene avisar. **Dar por revisado** (investigación o administración) quita la marca y deja registrado quién y cuándo; una corrección posterior la vuelve a poner.
+
 **Evaluar encuestadores.** Nunca con la tasa de respuesta, que depende de la muestra que le tocó a cada uno. Usá la **cooperación** y las **completas por hora** juntas, en la tabla de productividad. Una sola de las dos empuja a la sala en la dirección equivocada.
 
 **Fuera de marco.** Las completas de casos derivados o de listas externas **se entregan**, pero no participan de las tasas del marco ni del análisis ponderado. El reporte las muestra aparte, por origen, y alerta cuando un estrato supera el umbral de composición derivada.
@@ -859,7 +890,7 @@ Grupos: C completas · I interrumpidas no promovidas · R rechazos · NC elegibl
 
 **¿Por qué no me llega ningún caso?** Puede que estés en pausa, que el estudio ya haya llegado a su objetivo, que todos los casos estén esperando su próximo reintento o que las cuotas que se controlan antes de discar estén llenas y los casos que quedan caigan en ellas. La supervisión ve el estado de tu puesto en la sala.
 
-**¿Puedo cambiar una disposición que puse mal?** No desde el puesto: lo registrado es un hecho y no se edita. Avisale a la supervisión, que puede aplicar los estados extendidos (Recall, Retomar, Corregir) o promover una parcial.
+**¿Puedo cambiar una disposición que puse mal?** No desde el puesto: lo registrado es un hecho y no se edita. Avisale a la supervisión: puede corregir la clasificación del intento (queda lo que pusiste y la corrección, con su motivo), aplicar los estados extendidos (Recall, Retomar, Corregir) o promover una parcial.
 
 **¿Por qué el reporte de hoy dice otra cosa que el de ayer?** Si el estudio sigue abierto, es un reporte parcial y cambia a medida que se resuelven casos. Si pedís el mismo corte en el tiempo, el número es exactamente el mismo.
 
