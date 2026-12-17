@@ -3,6 +3,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { htmlNumeros } from '../../web/js/mis-numeros-reglas.js';
+import { hayProblemas, textoRepetidos, textoRevisionRepetidos } from '../../web/js/guia-mapeo.js';
 
 // ─────────────────────────── C62 ───────────────────────────
 
@@ -39,4 +40,23 @@ test('R62.4: al lado, el promedio de la sala en el turno', () => {
 test('R62.1: sin trabajo hoy lo dice con el nombre', () => {
   const h = htmlNumeros({ ...datos, estudios: [], telefono: [], encuesta: [] }, { de: 'Ana' });
   assert.match(h, /Ana todavía no trabajó hoy en este estudio/);
+});
+
+// ─────────────────────────── C61 ───────────────────────────
+
+const limpia = { telefonos_no_discables: { total: 0 }, lineas_que_no_entran: { total: 0 }, columnas_ignoradas: [], categoricas_sin_mapear: [], numericas_ilegibles: [] };
+
+test('R61.3: con el parámetro prendido, una línea repetida es un problema que se ve antes de confirmar', () => {
+  assert.equal(hayProblemas({ ...limpia, telefonos_repetidos: { impedidos: true, filas: 2, ejemplos: [] } }), true);
+  assert.equal(hayProblemas({ ...limpia, telefonos_repetidos: { impedidos: false, filas: 2, ejemplos: [] } }), false);
+  assert.equal(hayProblemas({ ...limpia, telefonos_repetidos: { impedidos: true, filas: 0, ejemplos: [] } }), false);
+  assert.equal(hayProblemas(limpia), false);
+  assert.match(textoRevisionRepetidos({ impedidos: true, filas: 3 }), /^3 líneas repiten .* se van a rechazar\.$/);
+  assert.match(textoRevisionRepetidos({ impedidos: true, filas: 1 }), /^1 línea repite .* se va a rechazar\.$/);
+  assert.match(textoRevisionRepetidos({ impedidos: false, filas: 1 }), /admite repetidos: entra igual/);
+});
+
+test('R61.6: el aviso dice cuántos hay y que no toca lo cargado', () => {
+  assert.match(textoRepetidos(1), /ya tiene 1 número repetido en más de un caso/);
+  assert.match(textoRepetidos(4), /ya tiene 4 números repetidos .* no borra ni fusiona/);
 });

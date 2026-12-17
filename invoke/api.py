@@ -145,7 +145,14 @@ def guias_analizar(p):
     """C12: el paso de mapeo y la revisión, sin escribir nada."""
     d = p.json()
     with db.transaccion() as cur:
-        return muestra.analizar_guia(cur, d["csv"], d.get("mapeo"))
+        return muestra.analizar_guia(cur, d["csv"], d.get("mapeo"), estudio_id=p.entero("id"))
+
+
+@app.ruta("GET", "/api/estudios/{id}/telefonos-repetidos", *GESTION)
+def estudios_telefonos_repetidos(p):
+    """C61, R61.5: los números que ya están en más de un caso del estudio."""
+    with db.transaccion() as cur:
+        return estudios.telefonos_repetidos(cur, p.entero("id"))
 
 
 @app.ruta("GET", "/api/regla-telefono", *GESTION)

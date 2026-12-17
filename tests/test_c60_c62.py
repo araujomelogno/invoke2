@@ -107,3 +107,116 @@ def test_r62_3_solo_supervision_y_administracion(monkeypatch, cur, esc):
     assert _pedir(sup.uid, "GET", f"/api/supervision/estudios/{e['id']}/puestos/999999999/numeros")[0] == 404
     with pytest.raises(ErrorHttp):
         mis_numeros.de_puesto(cur, 999999999, a.participante_id)
+
+
+# ═══════════════════════════ C61 ═══════════════════════════
+
+from invoke.servicios import estudios, muestra  # noqa: E402
+
+
+def _csv(*filas: str) -> str:
+    return "identificador;telefono;telefono2\n" + "\n".join(filas) + "\n"
+
+
+def _impedir(cur, e, valor=True):
+    cur.execute("UPDATE invoke.estudio SET impedir_telefonos_repetidos = %s WHERE id = %s", (valor, e["id"]))
+
+
+def test_r61_1_apagado_por_defecto_y_nada_cambia(cur, esc):
+    e = esc.estudio()
+    assert db.uno(cur, "SELECT impedir_telefonos_repetidos FROM invoke.estudio WHERE id = %s", (e["id"],))[
+        "impedir_telefonos_repetidos"] is False
+    esc.caso(e, telefono="099123456")
+    r = muestra.cargar_guia(cur, e["id"], "g", _csv("A;099 123 456;", "B;+598 99 123 456;"), "sistema")
+    assert r["casos"] == 2 and r["total_rechazadas"] == 0, "con el parámetro apagado los repetidos se cargan, como hoy"
+
+
+def test_r61_2_la_carga_rechaza_la_fila_y_dice_con_que_caso_choca(cur, esc):
+    e = esc.estudio()
+    viejo = esc.caso(e, telefono="099123456", identificador="VIEJO-1")
+    _impedir(cur, e)
+    r = muestra.cargar_guia(cur, e["id"], "enero", _csv(
+        "A;+598 99 123 456;",          # choca con un caso que ya estaba (normalizado)
+        "B;098765432;",
+        "C;098 765 432;",              # choca con la línea 3 del mismo archivo
+        "D;097000111;099123456",       # varios teléfonos: alguno choca, se rechaza la fila
+        "E;097000222;"), "sistema")
+    assert r["casos"] == 2 and r["rechazadas_por_repetido"] == 3, "una fila rechazada no voltea el archivo"
+    motivos = {x["linea"]: x["motivo"] for x in r["rechazadas"]}
+    assert set(motivos) == {2, 4, 5}
+    assert f"caso {viejo['id']}" in motivos[2] and "VIEJO-1" in motivos[2] and "99123456" in motivos[2]
+    assert "línea 3 de la guía «enero»" in motivos[4], motivos[4]
+    assert "99123456" in motivos[5], "dice cuál de los teléfonos choca"
+    n = db.uno(cur, "SELECT count(*) AS n FROM invoke.telefono WHERE estudio_id = %s AND numero_normalizado = '97000111'",
+               (e["id"],))["n"]
+    assert n == 0, "de la fila rechazada no queda ningún teléfono"
+
+
+def test_r61_2_alcance_el_estudio_entero_y_no_otros(cur, esc):
+    e, otro = esc.estudio(), esc.estudio()
+    _impedir(cur, e)
+    _impedir(cur, otro)
+    muestra.cargar_guia(cur, e["id"], "primera", _csv("A;099123456;"), "sistema")
+    r = muestra.cargar_guia(cur, e["id"], "segunda", _csv("B;099123456;"), "sistema")
+    assert r["casos"] == 0 and "guía «primera»" in r["rechazadas"][0]["motivo"], "una guía anterior del mismo estudio cuenta"
+    r = muestra.cargar_guia(cur, otro["id"], "otra", _csv("C;099123456;"), "sistema")
+    assert r["casos"] == 1, "entre estudios no hay control (P2)"
+
+
+def test_r61_3_el_resumen_previo_cuenta_las_que_se_van_a_rechazar(cur, esc):
+    e = esc.estudio()
+    esc.caso(e, telefono="099123456")
+    csv = _csv("A;+598 99 123 456;", "B;098765432;", "C;098 765 432;", "D;097000111;099123456", "E;097000222;",
+               "F;12;",                  # no entra por otra razón: no se cuenta como repetida
+               "G;097000111;")           # la D no entra, así que la G no choca con ella
+    mapeo = {c: muestra._sugerir(c, []) for c in ("identificador", "telefono", "telefono2")}
+    rev = muestra.analizar_guia(cur, csv, mapeo, estudio_id=e["id"])["revision"]["telefonos_repetidos"]
+    assert rev["impedidos"] is False and rev["filas"] == 3, "apagado, es un dato"
+    _impedir(cur, e)
+    rev = muestra.analizar_guia(cur, csv, mapeo, estudio_id=e["id"])["revision"]["telefonos_repetidos"]
+    assert rev["impedidos"] is True and [x["linea"] for x in rev["ejemplos"]] == [2, 4, 5]
+    assert rev["ejemplos"][1]["linea_previa"] == 3
+    # Y la carga hace exactamente eso.
+    r = muestra.cargar_guia(cur, e["id"], "g", csv, "sistema", mapeo=mapeo)
+    assert r["rechazadas_por_repetido"] == rev["filas"] and r["revision"]["telefonos_repetidos"] == 3
+    assert {x["linea"] for x in r["rechazadas"]} == {2, 4, 5, 7}
+
+
+def test_r61_4_el_numero_agregado_a_mano_tambien(cur, esc):
+    e = esc.estudio()
+    a, b = esc.caso(e, telefono="099123456"), esc.caso(e, telefono="098000000")
+    _impedir(cur, e)
+    with pytest.raises(Exception, match="teléfonos repetidos"), cur.connection.transaction():
+        db.uno(cur, "SELECT invoke.agregar_telefono(%s, %s, %s)", (b["id"], "+598 99 123 456", None))
+    # Un número nuevo, o el mismo del propio caso, siguen como siempre.
+    db.uno(cur, "SELECT invoke.agregar_telefono(%s, %s, %s)", (b["id"], "097777777", None))
+    assert a["id"] != b["id"]
+
+
+def test_r61_4_por_la_api_con_el_mismo_mensaje(monkeypatch, cur, esc):
+    monkeypatch.setenv("INVOKE_AUTH_DEV", "1")
+    e = esc.estudio()
+    esc.caso(e, telefono="099123456", identificador="X-1")
+    b = esc.caso(e, telefono="098000000")
+    _impedir(cur, e)
+    sup = esc.usuario("Sup", roles=("supervisor",))
+    estado, r = _pedir(sup.uid, "POST", f"/api/supervision/casos/{b['id']}/telefono", {"numero": "099 123 456"})
+    assert estado == 422 and "X-1" in r["error"] and "teléfonos repetidos" in r["error"]
+
+
+def test_r61_5_y_r61_6_ver_los_repetidos_y_avisar_al_prender(monkeypatch, cur, esc):
+    monkeypatch.setenv("INVOKE_AUTH_DEV", "1")
+    e = esc.estudio()
+    admin = esc.usuario("Admin", roles=("administrador",))
+    x, y = esc.caso(e, telefono="099123456"), esc.caso(e, telefono="+598 99 123 456")
+    esc.caso(e, telefono="098000000")
+    estado, lista = _pedir(admin.uid, "GET", f"/api/estudios/{e['id']}/telefonos-repetidos")
+    assert estado == 200 and [(f["normalizado"], f["casos"]) for f in lista] == [("99123456", 2)]
+    assert {d["caso_id"] for d in lista[0]["detalle"]} == {x["id"], y["id"]}
+    r = estudios.actualizar(cur, e["id"], {"impedir_telefonos_repetidos": True}, admin.uid)
+    assert r["impedir_telefonos_repetidos"] is True
+    assert r["avisos"] == [estudios.aviso_repetidos(1)] and "no borra ni fusiona" in r["avisos"][0]
+    assert len(estudios.telefonos_repetidos(cur, e["id"])) == 1, "lo que ya estaba no se toca"
+    ev = db.uno(cur, "SELECT datos FROM invoke.evento WHERE estudio_id = %s AND tipo = 'estudio_modificado' ORDER BY id DESC LIMIT 1",
+                (e["id"],))
+    assert ev["datos"]["cambios"] == {"impedir_telefonos_repetidos": True}, "el cambio queda registrado"
