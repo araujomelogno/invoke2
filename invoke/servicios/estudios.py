@@ -18,6 +18,7 @@ EDITABLES = {
     "ignorar_agendados", "preservar_encuestador", "disparo_automatico", "permite_devolver",
     "tope_intentos_caso", "tope_intentos_franja", "zona_horaria", "proporcion_frescos",
     "version_diccionario", "version_formulas",
+    "impedir_telefonos_repetidos",
 }
 ESTADOS = {"borrador", "activo", "pausado", "cerrado"}
 
@@ -26,8 +27,11 @@ def listar(cur, solo_activos: bool = False) -> list[dict]:
     return db.todos(cur, f"""
         SELECT e.*, (SELECT count(*) FROM invoke.caso c WHERE c.estudio_id = e.id) AS casos,
                (SELECT count(*) FROM invoke.caso_ultima_disp_enc u JOIN invoke.caso c ON c.id = u.caso_id
-                 WHERE c.estudio_id = e.id AND u.codigo = 3) AS completas
-        FROM invoke.estudio e {"WHERE e.estado = 'activo'" if solo_activos else ""}
+                 WHERE c.estudio_id = e.id AND u.codigo = 3) AS completas,
+               -- C60, R60.4: los números cambiaron después del cierre y nadie lo dio por revisado.
+               k.tras_cierre AS corregido_tras_cierre, k.ultima_tras_cierre AS ultima_correccion_tras_cierre
+        FROM invoke.estudio e
+        CROSS JOIN LATERAL invoke.estudio_correcciones(e.id) k {"WHERE e.estado = 'activo'" if solo_activos else ""}
         ORDER BY e.estado = 'cerrado', e.creado_en DESC""")
 
 
@@ -81,6 +85,11 @@ def actualizar(cur, estudio_id: int, datos: dict[str, Any], autor: str) -> dict:
     if "estado" in datos and datos["estado"] != actual["estado"]:
         avisos = cambiar_estado(cur, estudio_id, datos["estado"], autor)
         cambios["estado"] = datos["estado"]
+    # C61, R61.6: prender el parámetro con repetidos ya cargados avisa cuántos hay; no borra ni fusiona nada.
+    if cambios.get("impedir_telefonos_repetidos") is True:
+        n = len(telefonos_repetidos(cur, estudio_id))
+        if n:
+            avisos.append(aviso_repetidos(n))
     if "franjas" in datos:
         _franjas(cur, estudio_id, datos["franjas"])
         cambios["franjas"] = datos["franjas"]
@@ -208,3 +217,17 @@ def catalogo(cur, estudio_id: int) -> dict:
         "telefono": db.todos(cur, "SELECT * FROM invoke.disposicion_telefono WHERE version_diccionario = %s ORDER BY codigo", (ver,)),
         "encuesta": db.todos(cur, "SELECT * FROM invoke.disposicion_encuesta WHERE version_diccionario = %s ORDER BY codigo", (ver,)),
     }
+
+
+def telefonos_repetidos(cur, estudio_id: int) -> list[dict]:
+    """C61, R61.5: los números que ya están en más de un caso del estudio, con sus casos. Solo para ver
+    y decidir: no se corrige nada desde acá (no-objetivo de C61)."""
+    if not db.uno(cur, "SELECT 1 FROM invoke.estudio WHERE id = %s", (estudio_id,)):
+        raise ErrorHttp(404, "estudio inexistente")
+    return db.todos(cur, "SELECT * FROM invoke.telefonos_repetidos(%s)", (estudio_id,))
+
+
+def aviso_repetidos(n: int) -> str:
+    """R61.6: el mismo texto antes de confirmar (en la pantalla) y después de guardar."""
+    return (f"Este estudio ya tiene {n} {'número repetido' if n == 1 else 'números repetidos'} en más de un caso. "
+            "El parámetro rige de acá en adelante: no borra ni fusiona los que ya están.")

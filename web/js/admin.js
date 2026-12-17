@@ -7,12 +7,13 @@
  */
 import { $, $$, api, barraLateral, crearFiltro, descargar, encabezado, esc, exigir, fechaHora, modal, salir, toast } from './comun.js';
 import { contador, cuentasMarcar, quitados, textoQuitar } from './asignacion.js';
-import { CLAVE_VALIDA, claveSugerida, destinoDe, hayProblemas, mapeoInicial, opcionDe, valoresPropuestos } from './guia-mapeo.js';
+import { CLAVE_VALIDA, claveSugerida, destinoDe, hayProblemas, mapeoInicial, opcionDe, textoRepetidos, textoRevisionRepetidos, valoresPropuestos } from './guia-mapeo.js';
 import { montarArmador } from './armador.js';
 import { ESCALONES, escalonDe, guardarEscalon, textoModo } from './escalera.js';
 import { AVISO_NOTAS } from './acciones.js';
 import { desdeArbol, leer, operandos } from './condiciones.js';
 import { REFRESCO_MS, htmlObservabilidad } from './observabilidad.js';
+import { textoMarca } from './reclasificar-reglas.js';
 
 /** @type {any} */
 const S = { yo: null, vista: 'estudios', estudio: null };
@@ -67,7 +68,7 @@ async function estudios() {
     const vis = f.aplicar(lista);
     $('#t-estudios').innerHTML = !lista.length ? '<tr><td colspan="8" class="empty-state">Todavía no hay estudios.</td></tr>' : !vis.length ? f.vacio(8)
       : vis.map((/** @type {any} */ e) => `<tr><td class="td-strong">${esc(e.codigo)}</td><td>${esc(e.nombre)}${e.es_estudio ? '' : ' <span class="badge badge-user">prueba</span>'}${e.cliente ? `<div class="small muted">${esc(e.cliente)}</div>` : ''}</td>
-      <td>${badgeEstado(e.estado)}</td><td><span class="badge badge-modo">${esc(textoModo(e))}</span></td><td>${e.casos}</td>
+      <td>${badgeEstado(e.estado)}${e.corregido_tras_cierre ? ` <span class="badge badge-warn" title="${esc(textoMarca(e.corregido_tras_cierre, fechaHora(e.ultima_correccion_tras_cierre)))}">números cambiados tras el cierre</span>` : ''}</td><td><span class="badge badge-modo">${esc(textoModo(e))}</span></td><td>${e.casos}</td>
       <td>${e.completas}${e.objetivo_completas ? ` / ${e.objetivo_completas}` : ''}</td><td class="td-muted">${esc(e.tipo_marco)}</td>
       <td><button class="btn btn-outline btn-sm" data-abrir="${e.id}">Abrir</button></td></tr>`).join('');
     $$('[data-abrir]').forEach((b) => { b.onclick = async () => { S.estudio = await api('GET', `/api/estudios/${b.dataset.abrir}`); S.vista = 'parametros'; pintar(); }; });
@@ -165,6 +166,10 @@ async function parametros() {
         ${check('p-preservar_encuestador', 'Las agendas vuelven al mismo encuestador', e.preservar_encuestador)}
         ${check('p-ignorar_agendados', 'Ignorar agendados en la asignación', e.ignorar_agendados)}
         ${check('p-es_estudio', 'Es un estudio (desmarcado = prueba o capacitación)', e.es_estudio)}
+        ${check('p-impedir_telefonos_repetidos', 'Impedir teléfonos repetidos en este estudio', e.impedir_telefonos_repetidos)}
+        <div class="field-hint">C61: la carga rechaza la línea cuyo teléfono ya está en otro caso del estudio (de este archivo o de una guía
+          anterior), y también el número que se agrega en una llamada. En una muestra de hogares un repetido casi siempre es un error; en una de
+          empresas, la misma central puede atender a varios contactos. Rige de ahí en adelante: no borra ni fusiona lo que ya está.</div>
       </div></div>
     </div>
     <div class="grid-2 mt">
@@ -194,7 +199,15 @@ async function parametros() {
       if (b.dataset.estado !== 'activo' && e.estado === 'activo' && !(await confirmarPausa(b.dataset.estado))) return;
       guardarParametros({ estado: b.dataset.estado });
     }; });
-    $('#guardar').onclick = () => guardarParametros(leerParametros());
+    $('#guardar').onclick = async () => {
+      const d = leerParametros();
+      // C61, R61.6: prender el parámetro con repetidos ya cargados avisa cuántos hay, antes de guardar.
+      if (d.impedir_telefonos_repetidos && !e.impedir_telefonos_repetidos) {
+        const rep = await api('GET', `/api/estudios/${e.id}/telefonos-repetidos`);
+        if (rep.length && !(await confirmarRepetidos(rep.length))) return;
+      }
+      guardarParametros(d);
+    };
     // R25.2: los parámetros del discador, solo en los escalones 4 y 5.
     const verPacer = () => {
       const x = ESCALONES.find((y) => y.id === $('input[name="escalon"]:checked')?.value);
@@ -268,6 +281,14 @@ function confirmarQuitar(c, estudio) {
   (caja, fin) => { $('[data-no]', caja).onclick = () => fin(false); $('[data-si]', caja).onclick = () => fin(true); }).then(Boolean);
 }
 
+/** C61, R61.6: el aviso antes de prender el parámetro con repetidos ya cargados. @param {number} n */
+function confirmarRepetidos(n) {
+  return modal({ titulo: 'Impedir teléfonos repetidos', cuerpo: `<div class="alert alert-warn">${esc(textoRepetidos(n))}</div>
+    <p class="small muted">Los podés ver en Muestra → Teléfonos repetidos.</p>`,
+  pie: '<button class="btn btn-ghost" data-no>Volver</button><button class="btn btn-orange" data-si>Prender y guardar</button>' },
+  (caja, fin) => { $('[data-no]', caja).onclick = () => fin(false); $('[data-si]', caja).onclick = () => fin(true); }).then(Boolean);
+}
+
 /** @param {any} d */
 /** C19, R19.3: pausar o cerrar saca del estudio a quien está trabajando en él. @param {string} estado */
 function confirmarPausa(estado) {
@@ -279,12 +300,13 @@ function confirmarPausa(estado) {
 }
 
 async function guardarParametros(d) {
+  const antes = S.estudio.estado;
   try {
     S.estudio = await api('PATCH', `/api/estudios/${S.estudio.id}`, d);
     toast('Estudio actualizado.', 'ok');
     parametros();
-    if (d.estado && d.estado !== 'activo') {
-      // C19: quién quedó en llamada y sale al clasificar.
+    if (d.estado !== 'activo' || antes === 'activo') {
+      // C19: quién quedó en llamada y sale al clasificar. C61: cuántos repetidos ya había.
       for (const a of S.estudio.avisos || []) toast(a, '');
       return;
     }
@@ -308,6 +330,10 @@ async function muestra() {
   $('#main').innerHTML = encabezado('Muestra', nombreEstudio(), 'Guías cargadas (phonebooks). Al cargar, cada columna va a un teléfono, a una columna reservada, a una propiedad de guía, solo a la ficha o se ignora.') +
     `<div class="card"><div class="card-header">${fGuias.barra()}</div><div class="card-body tight"><div class="table-wrap"><table><thead><tr><th>Guía</th><th>Casos</th><th>Fuera de marco</th><th>Tope fuera de marco</th><th>Prioridad</th><th>Semilla</th><th>Activa</th><th>Cargada</th></tr></thead>
     <tbody id="t-guias"></tbody></table></div></div></div>
+    <div class="card mt"><div class="card-header"><span class="card-header-title">Teléfonos repetidos</span>
+      <span class="row"><span class="small muted">${e.impedir_telefonos_repetidos ? 'Este estudio no admite repetidos nuevos' : 'Este estudio admite repetidos'}</span>
+      <button class="btn btn-outline btn-sm" id="ver-repetidos">Ver los que ya hay</button></span></div>
+      <div class="card-body tight" id="t-repetidos"></div></div>
     ${ADMIN ? `<div class="card mt"><div class="card-header"><span class="card-header-title">Cargar guía</span></div><div class="card-body">
       <div id="g-regla" class="mb"></div>
       <div class="form-row"><div class="form-group"><label>Nombre</label><input type="text" id="g-nombre" /></div>
@@ -320,6 +346,7 @@ async function muestra() {
       <div class="form-group"><label>Archivo CSV</label><input type="file" id="g-archivo" accept=".csv,text/csv" /></div>
       <button class="btn btn-orange" id="g-analizar">Siguiente: mapear columnas</button>
       <div id="g-mapeo" class="mt"></div><div id="g-res" class="mt"></div></div></div>` : ''}`;
+  $('#ver-repetidos').onclick = () => verRepetidos(e);
   function filasGuias() {
     const vis = fGuias.aplicar(e.guias);
     $('#t-guias').innerHTML = !e.guias.length ? '<tr><td colspan="8" class="empty-state">Sin guías cargadas.</td></tr>' : !vis.length ? fGuias.vacio(8)
@@ -484,7 +511,7 @@ function pasoMapeo(e, csv, an) {
         origen: $('#g-origen').value, prioridad: Number($('#g-prio').value || 0), semilla: $('#g-semilla').value || null, tope_fuera_marco: $('#g-tope').value === '' ? null : Number($('#g-tope').value) });
       $('#g-mapeo').innerHTML = '';
       $('#g-res').innerHTML = `<div class="alert alert-success">${r.casos} casos y ${r.telefonos} teléfonos cargados (semilla ${r.semilla}); ${r.valores_de_propiedades} valores de propiedades de guía.
-        ${r.total_rechazadas ? ` ${pl(r.total_rechazadas, 'línea rechazada', 'líneas rechazadas')}.` : ''}${r.total_telefonos_invalidos ? ` ${r.total_telefonos_invalidos} teléfonos no discables quedaron afuera.` : ''}${r.casos_con_numero_en_lista_negra ? ` ${r.casos_con_numero_en_lista_negra} casos tienen un número en la lista de no llamar.` : ''}</div>
+        ${r.total_rechazadas ? ` ${pl(r.total_rechazadas, 'línea rechazada', 'líneas rechazadas')}${r.rechazadas_por_repetido ? ` (${r.rechazadas_por_repetido} por teléfono repetido)` : ''}.` : ''}${r.total_telefonos_invalidos ? ` ${r.total_telefonos_invalidos} teléfonos no discables quedaron afuera.` : ''}${r.casos_con_numero_en_lista_negra ? ` ${r.casos_con_numero_en_lista_negra} casos tienen un número en la lista de no llamar.` : ''}</div>
         ${resumenCuentas(r.revision)}
         ${r.rechazadas.length ? `<div class="small muted">${r.rechazadas.slice(0, 20).map((/** @type {any} */ x) => `línea ${x.linea}: ${esc(x.motivo)}`).join('<br>')}</div>` : ''}
         <button class="btn btn-outline btn-sm mt" id="g-listo">Ver las guías</button>`;
@@ -494,6 +521,22 @@ function pasoMapeo(e, csv, an) {
   pintar();
 }
 
+/** C61, R61.5: los números que ya están en más de un caso. Solo para ver y decidir. @param {any} e */
+async function verRepetidos(e) {
+  const caja = $('#t-repetidos');
+  caja.innerHTML = '<div class="spinner"></div>';
+  /** @type {any[]} */
+  let filas;
+  try { filas = await api('GET', `/api/estudios/${e.id}/telefonos-repetidos`); }
+  catch (err) { caja.innerHTML = `<div class="alert alert-error">${esc(/** @type {any} */ (err).message)}</div>`; return; }
+  caja.innerHTML = !filas.length ? '<div class="empty-state">Ningún teléfono está en más de un caso de este estudio.</div>'
+    : `<div class="card-body small muted">${esc(textoRepetidos(filas.length))}</div>
+    <div class="table-wrap"><table><thead><tr><th>Número</th><th>Casos</th><th>Cuáles</th></tr></thead><tbody>
+    ${filas.map((f) => `<tr><td class="mono td-strong">${esc(f.normalizado)}</td><td>${f.casos}</td>
+      <td class="small">${f.detalle.map((/** @type {any} */ c) => `caso ${c.caso_id}${c.identificador ? ` «${esc(c.identificador)}»` : ''} · ${esc(c.guia)}${c.linea ? `, línea ${c.linea}` : ''}${c.estado ? ` · ${esc(c.estado)}` : ''}`).join('<br>')}</td></tr>`).join('')}
+    </tbody></table></div>`;
+}
+
 /** Lo que va a quedar mal, con cantidades y líneas de ejemplo. @param {any} rev */
 function pintarRevision(rev) {
   const lineas = (/** @type {number[]} */ xs) => xs.length ? ` (línea${xs.length > 1 ? 's' : ''} ${xs.join(', ')}${xs.length >= 5 ? '…' : ''})` : '';
@@ -501,6 +544,12 @@ function pintarRevision(rev) {
   if (rev.telefonos_no_discables.total) {
     bloques.push(`<div class="revision-item"><b>${pl(rev.telefonos_no_discables.total, 'teléfono no discable', 'teléfonos no discables')}</b> en ${pl(rev.telefonos_no_discables.filas, 'línea')}.
       <div class="small muted">${rev.telefonos_no_discables.ejemplos.slice(0, 15).map((/** @type {any} */ x) => `línea ${x.linea}: ${esc(x.numero)}, ${esc(x.motivo)}`).join('<br>')}</div></div>`);
+  }
+  // C61, R61.3: cuántas líneas se van a rechazar por un teléfono repetido, antes de confirmar.
+  const rep = rev.telefonos_repetidos;
+  if (rep?.filas && rep.impedidos) {
+    bloques.push(`<div class="revision-item"><b>${esc(textoRevisionRepetidos(rep))}</b>
+      <div class="small muted">${rep.ejemplos.slice(0, 15).map((/** @type {any} */ x) => `línea ${x.linea}: ${esc(x.motivo)}`).join('<br>')}</div></div>`);
   }
   if (rev.lineas_que_no_entran.total) {
     bloques.push(`<div class="revision-item"><b>${rev.lineas_que_no_entran.total === 1 ? '1 línea no va a entrar' : `${rev.lineas_que_no_entran.total} líneas no van a entrar`}</b>: sin ningún teléfono discable.
@@ -517,8 +566,9 @@ function pintarRevision(rev) {
   if (rev.columnas_ignoradas.length) {
     bloques.push(`<div class="revision-item"><b>Columnas ignoradas</b>: ${rev.columnas_ignoradas.map((/** @type {string} */ c) => `«${esc(c)}»`).join(', ')}.</div>`);
   }
-  return bloques.length ? `<div class="alert alert-warn">Esto va a quedar mal si confirmás. Podés volver al mapeo y corregirlo, o cargar igual a sabiendas.</div>${bloques.join('')}`
-    : `<div class="alert alert-success">${rev.filas} líneas sin problemas: todos los teléfonos son discables, todos los valores están mapeados y no se ignora ninguna columna.</div>`;
+  const dato = rep?.filas && !rep.impedidos ? `<div class="alert alert-info mt">${esc(textoRevisionRepetidos(rep))}</div>` : '';
+  return bloques.length ? `<div class="alert alert-warn">Esto va a quedar mal si confirmás. Podés volver al mapeo y corregirlo, o cargar igual a sabiendas.</div>${bloques.join('')}${dato}`
+    : `<div class="alert alert-success">${rev.filas} líneas sin problemas: todos los teléfonos son discables, todos los valores están mapeados y no se ignora ninguna columna.</div>${dato}`;
 }
 
 /** Las cuentas de la revisión repetidas en el resumen de la carga. @param {any} c */
@@ -904,6 +954,29 @@ async function editarCuota(q, ops) {
 
 // ───────────────────────────── reportes ─────────────────────────────
 
+/**
+ * C60, R60.4: un estudio cuyos números cambiaron después del cierre lo dice arriba de la ficha técnica
+ * hasta que alguien lo da por revisado (P-C60b: investigación), y queda quién.
+ * @param {any} m
+ */
+function marcaCorrecciones(m) {
+  if (!m) return '';
+  if (m.pendiente) {
+    return `<div class="alert alert-warn row between" id="marca-correcciones"><span>${esc(textoMarca(m.tras_cierre, fechaHora(m.ultima_tras_cierre)))}</span>
+      <button class="btn btn-outline btn-sm" id="marca-revisada">Dar por revisado</button></div>`;
+  }
+  return m.revisadas_en ? `<div class="small muted mb">Correcciones posteriores al cierre revisadas por ${esc(m.revisadas_por_nombre || m.revisadas_por)} el ${fechaHora(m.revisadas_en)}.</div>` : '';
+}
+
+async function revisarCorrecciones() {
+  const ok = await modal({ titulo: 'Dar por revisado', cuerpo: '<p>La marca se quita y queda registrado que la revisaste vos, ahora. Si después se corrige otro intento, el estudio vuelve a quedar marcado.</p>',
+    pie: '<button class="btn btn-ghost" data-no>Volver</button><button class="btn btn-orange" data-si>Dar por revisado</button>' },
+  (caja, fin) => { $('[data-no]', caja).onclick = () => fin(false); $('[data-si]', caja).onclick = () => fin(true); });
+  if (!ok) return;
+  try { await api('POST', `/api/estudios/${S.estudio.id}/correcciones/revisadas`); toast('Marcado como revisado.', 'ok'); reportes(); }
+  catch (e) { toast(/** @type {any} */ (e).message, 'err'); }
+}
+
 async function reportes() {
   const corte = S.corte || 'parcial';
   $('#main').innerHTML = encabezado('Reportes', nombreEstudio(), 'Cada número sale del log de eventos con las fórmulas v1 escritas y su denominador al lado.') + '<div id="rep"><div class="spinner"></div></div>';
@@ -926,6 +999,7 @@ async function reportes() {
   };
   $('#rep').innerHTML = `${ficha.aviso_corte ? `<div class="alert alert-info">${esc(ficha.aviso_corte)}</div>` : ''}
     ${ficha.advertencia_comparabilidad ? `<div class="alert alert-warn">${esc(ficha.advertencia_comparabilidad)}</div>` : ''}
+    ${marcaCorrecciones(ficha.correcciones)}
     <div class="stat-grid">
       ${[['respuesta', 's-ok'], ['cooperacion', 's-free'], ['contacto', 's-total'], ['rechazo', 's-bad']].map(([k, c]) =>
         `<div class="stat ${c}"><div class="stat-num" style="font-size:1.35rem">${esc(t[k].texto)}</div><div class="stat-label">${esc(t[k].nombre)}</div></div>`).join('')}
@@ -936,7 +1010,8 @@ async function reportes() {
         <dt>Variante</dt><dd>${esc(ficha.variante)}</dd><dt>Marco</dt><dd>${ficha.tamano_marco} casos · ${ficha.casos_trabajados} trabajados</dd>
         <dt>Completas entregadas</dt><dd>${ficha.completas_entregadas} (${ficha.completas_fuera_de_marco} fuera de marco)</dd>
         <dt>Diccionario</dt><dd>v${ficha.version_diccionario}</dd><dt>Fórmulas</dt><dd>v${ficha.version_formulas}</dd><dt>Corte</dt><dd>${esc(ficha.corte)} · ${fechaHora(ficha.hasta)}</dd>
-        ${ficha.abandono ? `<dt>Abandono real</dt><dd>${esc(ficha.abandono.abandono_real.texto)}</dd>` : ''}</dl></div></div>
+        ${ficha.abandono ? `<dt>Abandono real</dt><dd>${esc(ficha.abandono.abandono_real.texto)}</dd>` : ''}
+        ${ficha.correcciones?.correcciones ? `<dt>Correcciones</dt><dd>${ficha.correcciones.correcciones} intento${ficha.correcciones.correcciones === 1 ? '' : 's'} corregido${ficha.correcciones.correcciones === 1 ? '' : 's'} (C60)</dd>` : ''}</dl></div></div>
       <div class="card"><div class="card-header"><span class="card-header-title">Casos del marco por grupo</span></div><div class="card-body tight"><table><tbody>
         ${[['C', 'Entrevistas completas'], ['I', 'Interrumpidas no promovidas'], ['R', 'Rechazos'], ['NC', 'Elegibles sin contacto o sin cierre'], ['AB', 'Abandonadas por el sistema'],
           ['NE', 'No elegibles'], ['UD', 'Elegibilidad desconocida'], ['EP', 'En proceso (fuera de las tasas)'], ['SC', 'Estado extendido sin clasificar']]
@@ -951,6 +1026,7 @@ async function reportes() {
       ${fuera.alertas_por_estrato.filter((/** @type {any} */ a) => a.en_alerta).map((/** @type {any} */ a) => `<tr><td colspan="3"><span class="badge badge-err">Alerta</span> estrato ${esc(a.estrato || '—')}: ${(a.proporcion * 100).toFixed(1)}% de completas derivadas (umbral ${(a.umbral * 100).toFixed(0)}%)</td></tr>`).join('')}
     </tbody></table></div></div>`;
   filasProd();
+  $('#marca-revisada')?.addEventListener('click', revisarCorrecciones);
 }
 
 // ───────────────────────────── exportar ─────────────────────────────

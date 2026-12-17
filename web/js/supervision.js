@@ -8,6 +8,8 @@
 import { $, $$, api, barraLateral, conectarSala, crearFiltro, duracion, encabezado, esc, exigir, fechaHora, hora, modal, salir, toast } from './comun.js';
 import { GENERAL, NOTA_MAX, OPCIONES_CLASE, OPCIONES_ENTREGA, OPCIONES_FECHA, encuestadorDe, entrega, motivosNoEntrega, rangosDeFecha, situacion,
   textoAlertaHard, textoNoSeEntregan, ventana } from './agendas-reglas.js';
+import { htmlNumeros } from './mis-numeros-reglas.js';
+import { AVISO_CERRADO, avisosCorreccion, disposicionDe, resumenLote } from './reclasificar-reglas.js';
 import { LIMITE_PARTE, avisoSinGrabacion, duracionTotal, estadoPedido, hayEnCurso, partesEstimadas, quedan, rangoPorDefecto, tamano, textoFiltro }
   from './descargas-reglas.js';
 
@@ -44,6 +46,7 @@ function pintar() {
     { id: 'sala', icono: '🎧', texto: 'Sala en vivo', seccion: 'Operación' },
     { id: 'agendas', icono: '📅', texto: 'Agendas y asignación' },
     { id: 'parciales', icono: '✂️', texto: 'Parciales' },
+    { id: 'correcciones', icono: '✏️', texto: 'Corregir clasificaciones' },
     { id: 'amd', icono: '🤖', texto: 'Revisión de AMD' },
     { id: 'fuera', icono: '🔗', texto: 'Fuera de marco' },
     { id: 'nodiscables', icono: '☎️', texto: 'Teléfonos no discables' },
@@ -51,9 +54,9 @@ function pintar() {
     { id: 'detalle', icono: '📞', texto: 'Detalle de llamadas' },
   ].filter((x) => S.superv || x.id === 'detalle');
   $('#app').innerHTML = barraLateral(S.yo, items, S.vista) + '<main class="main" id="main"></main>';
-  $$('[data-nav]').forEach((b) => { b.onclick = () => { S.vista = b.dataset.nav; pintar(); }; });
+  $$('[data-nav]').forEach((b) => { b.onclick = () => { S.vista = b.dataset.nav; cerrarPanelPuesto(); pintar(); }; });
   $('#salir').onclick = salir;
-  ({ sala: pintarSala, agendas: pintarAgendas, parciales: pintarParciales, amd: pintarAmd, fuera: pintarFuera, nodiscables: pintarNoDiscables, descargas: pintarDescargas, detalle: pintarDetalle })[S.vista]();
+  ({ sala: pintarSala, agendas: pintarAgendas, parciales: pintarParciales, correcciones: pintarCorrecciones, amd: pintarAmd, fuera: pintarFuera, nodiscables: pintarNoDiscables, descargas: pintarDescargas, detalle: pintarDetalle })[S.vista]();
 }
 
 function selectorEstudio(lista = S.estudios) {
@@ -87,7 +90,7 @@ function pintarSala() {
        <span class="row"><span id="resumen-codec" class="small muted"></span><span id="vivo" class="en-vivo ${S.vivo ? '' : 'off'}">en vivo</span></span></div>
        <div class="card-header">${fPuestos.barra()}</div><div class="card-body"><div class="puestos" id="puestos"></div></div></div>`;
     $('#ph-acciones').innerHTML = selectorEstudio() + '<button class="btn btn-outline btn-sm" id="audio-sup">Conectar audio de escucha</button>';
-    enlazarSelector(() => { $('#puestos').innerHTML = ''; });
+    enlazarSelector(() => { $('#puestos').innerHTML = ''; cerrarPanelPuesto(); });
     $('#audio-sup').onclick = conectarAudioSupervisor;
   }
   const f = S.foto;
@@ -105,7 +108,9 @@ function pintarSala() {
     const malP = p.perdida_pct != null && p.perdida_pct > 3, malJ = p.jitter_ms != null && p.jitter_ms > 30;
     // C16: sin latido hace más de 45 s el puesto probablemente se fue; a los 90 s se cierra solo.
     const sinSenal = p.segundos_sin_latido != null && p.segundos_sin_latido > 45;
-    return `<div class="puesto p-${esc(p.estado)} ${p.red_degradada ? 'red-mala' : ''} ${p.no_atendio ? 'no-atendio' : ''}">
+    // C62: tocar la tarjeta abre sus números del turno; los botones hacen lo suyo (R62.2).
+    return `<div class="puesto p-${esc(p.estado)} ${p.red_degradada ? 'red-mala' : ''} ${p.no_atendio ? 'no-atendio' : ''} ${S.panel?.pid === p.participante_id ? 'elegido' : ''}"
+      data-puesto="${p.participante_id}" tabindex="0" role="button" title="Ver sus números de hoy">
       <div class="row between"><span class="p-nombre">${esc(p.nombre)}</span><span class="est est-${esc(p.estado)}">${esc(p.estado.replace('_', ' '))}</span></div>
       <div class="p-meta">${duracion(seg)} en el estado${p.caso_id ? ` · caso ${esc(p.caso_identificador || p.caso_id)}` : ''}
         ${p.permite_devolver ? `<span class="p-salteos${p.salteos_turno ? ' con' : ''}" title="Casos que devolvió a la cola en este turno (no cuenta los que el sistema liberó solo)">· devolvió ${p.salteos_turno || 0}</span>` : ''}
@@ -128,9 +133,74 @@ function pintarSala() {
   $$('[data-cerrar]').forEach((b) => {
     b.onclick = () => cerrarSesionPuesto(puestos.find((/** @type {any} */ p) => p.participante_id === Number(b.dataset.cerrar)));
   });
+  $$('[data-puesto]').forEach((/** @type {HTMLElement} */ c) => {
+    const p = puestos.find((/** @type {any} */ x) => x.participante_id === Number(c.dataset.puesto));
+    c.onclick = (ev) => { if (!/** @type {HTMLElement} */ (ev.target).closest('button')) abrirPanelPuesto(p); };
+    c.onkeydown = (ev) => { if (ev.key === 'Enter' && ev.target === c) abrirPanelPuesto(p); };
+  });
+  if (S.panel) estadoPanelPuesto(puestos.find((/** @type {any} */ x) => x.participante_id === S.panel.pid));
   pintarDiscador(f.discador);
   pintarReparto(f.reparto);
 }
+
+// ───────────────────────────── C62: los números de un puesto ─────────────────────────────
+
+/**
+ * R62.1: un panel al costado, no una ventana encima: la sala sigue a la vista, en vivo, y sus botones
+ * siguen a un clic (R62.2). Lo mismo que el encuestador ve de sí mismo, en el estudio que se mira y en
+ * el turno de hoy, con el promedio de la sala al lado (R62.4). Se cierra con × o con Escape.
+ * @param {any} p
+ */
+async function abrirPanelPuesto(p) {
+  if (!p) return;
+  const estudio = p.estudio_id || S.estudio;
+  cerrarPanelPuesto();
+  const panel = document.createElement('aside');
+  panel.className = 'panel-lateral';
+  panel.id = 'panel-puesto';
+  panel.setAttribute('aria-label', `Números de ${p.nombre}`);
+  panel.innerHTML = `<div class="panel-head"><div><div class="modal-title">${esc(p.nombre)}</div>
+      <div class="small muted" id="panel-estado"></div></div>
+      <div class="row"><button class="btn btn-ghost btn-sm" id="panel-actualizar" title="Volver a pedir los números">Actualizar</button>
+      <button class="modal-close" id="panel-cerrar" aria-label="Cerrar">×</button></div></div>
+    <div class="panel-body" id="panel-cuerpo"><div class="spinner"></div></div>`;
+  document.body.appendChild(panel);
+  S.panel = { pid: p.participante_id, estudio };
+  $('#panel-cerrar').onclick = cerrarPanelPuesto;
+  $('#panel-actualizar').onclick = () => cargarPanelPuesto();
+  estadoPanelPuesto(p);
+  $$('[data-puesto]').forEach((/** @type {HTMLElement} */ c) => c.classList.toggle('elegido', Number(c.dataset.puesto) === p.participante_id));
+  await cargarPanelPuesto();
+}
+
+async function cargarPanelPuesto() {
+  const sel = S.panel;
+  if (!sel) return;
+  try {
+    const d = await api('GET', `/api/supervision/estudios/${sel.estudio}/puestos/${sel.pid}/numeros`);
+    if (S.panel !== sel) return;          // se cerró o se eligió otro mientras llegaba
+    $('#panel-cuerpo').innerHTML = `<p class="small muted">Hoy en ${esc(d.estudio_info.codigo)} · ${esc(d.estudio_info.nombre)}. Para otros días y para
+      comparar a toda la sala, el tablero.</p>${htmlNumeros(d, { de: d.encuestador.nombre, sala: d.sala })}`;
+  } catch (e) {
+    if (S.panel === sel) $('#panel-cuerpo').innerHTML = `<div class="alert alert-error">${esc(/** @type {any} */ (e).message)}</div>`;
+  }
+}
+
+/** El estado en vivo, del mismo dato que la tarjeta. @param {any} p */
+function estadoPanelPuesto(p) {
+  const caja = $('#panel-estado');
+  if (caja) caja.textContent = p ? `${p.estado.replace('_', ' ')}${p.caso_id ? ` · caso ${p.caso_identificador || p.caso_id}` : ''}` : 'ya no está conectado';
+}
+
+function cerrarPanelPuesto() {
+  const panel = $('#panel-puesto');
+  if (panel) panel.parentNode.removeChild(panel);
+  S.panel = null;
+  $$('[data-puesto].elegido').forEach((/** @type {HTMLElement} */ c) => c.classList.toggle('elegido', false));
+}
+document.addEventListener('keydown', (ev) => { if (ev.key === 'Escape' && S.panel && !$('.modal-backdrop')) cerrarPanelPuesto(); });
+// Los números del turno cambian despacio: con el panel abierto se piden de nuevo cada minuto.
+setInterval(() => { if (S.panel && S.vista === 'sala') cargarPanelPuesto(); }, 60_000);
 
 /** Reparto efectivo de frescos y reintentos del día, junto al configurado (encargo H1). @param {any} r */
 function pintarReparto(r) {
@@ -662,6 +732,177 @@ function enlazarPromover() {
       catch (e) { toast(/** @type {any} */ (e).message, 'err'); }
     };
   });
+}
+
+// ───────────────────────────── C60: corregir clasificaciones ─────────────────────────────
+// R60.3: buscar el intento por teléfono, fechas y encuestador; R60.7: corregir varios a la vez. La
+// búsqueda queda en S.corr: corregir, ver un caso o cambiar de vista y volver no la pierde.
+
+async function pintarCorrecciones() {
+  $('#main').innerHTML = encabezado('Corregir', 'clasificaciones', 'Cuando un intento quedó mal clasificado se corrige con un hecho nuevo, con motivo y con tu nombre: el intento original queda tal cual y los reportes se recalculan solos.') +
+    `<div class="card mb"><div class="card-header"><span class="card-header-title">Buscar el intento</span></div><div class="card-body" id="c-form">
+      <div class="empty-state">Cargando…</div></div></div>
+    <div class="card"><div class="card-header" id="c-barra"></div><div class="card-body tight" id="c-tabla"></div></div>`;
+  // Un estudio cerrado también se corrige (R60.4): el selector los lista todos.
+  $('#ph-acciones').innerHTML = selectorEstudio(S.todosEstudios);
+  enlazarSelector(() => { S.corr = null; pintarCorrecciones(); });
+  if (!S.corr || S.corr.estudio !== S.estudio) S.corr = { estudio: S.estudio, filtro: {}, res: null, elegidos: new Set() };
+  try {
+    const [op, opciones] = await Promise.all([api('GET', `/api/detalle-llamadas/${S.estudio}/opciones`),
+      api('GET', `/api/supervision/estudios/${S.estudio}/correcciones/opciones`)]);
+    S.corr.encuestadores = op.encuestadores;
+    S.corr.opciones = opciones;
+  } catch (e) { $('#c-form').innerHTML = `<div class="alert alert-error">${esc(/** @type {any} */ (e).message)}</div>`; return; }
+  formularioCorrecciones();
+  if (S.corr.res) tablaCorrecciones(); else buscarIntentos();
+}
+
+function formularioCorrecciones() {
+  const f = S.corr.filtro;
+  $('#c-form').innerHTML = `<div class="grid-3">
+      <div class="form-group"><label for="c-tel">Teléfono</label><input class="finput" id="c-tel" value="${esc(f.telefono || '')}" placeholder="como sea: 099 123 456, +598…" /></div>
+      <div class="form-group"><label for="c-desde">Desde</label><input type="date" class="finput" id="c-desde" value="${esc(f.desde || '')}" /></div>
+      <div class="form-group"><label for="c-hasta">Hasta</label><input type="date" class="finput" id="c-hasta" value="${esc(f.hasta || '')}" />
+        <div class="field-hint">Fecha del intento. Vacías: todo el estudio.</div></div>
+      ${multiple('c-quien', 'Encuestador', S.corr.encuestadores.map((/** @type {any} */ u) => [u.uid, `${u.nombre}${u.activo ? '' : ' (inactivo)'}`]), f.encuestadores || [], 'todos')}
+      <div class="form-group"><label for="c-caso">Caso</label><input class="finput" id="c-caso" inputmode="numeric" value="${esc(f.caso || '')}" placeholder="número de caso" /></div>
+      <div class="form-group"><label>&nbsp;</label><label class="check-inline"><input type="checkbox" id="c-solo" ${f.solo_corregidos ? 'checked' : ''} /> Solo los ya corregidos</label></div>
+    </div>
+    <div class="row"><button class="btn btn-dark" id="c-buscar">Buscar</button><span class="small muted" id="c-cuantos" aria-live="polite"></span></div>`;
+  resumirMultiple('c-quien');
+  $$('#c-quien input').forEach((/** @type {any} */ i) => { i.addEventListener('change', () => resumirMultiple('c-quien')); });
+  $('#c-buscar').onclick = () => {
+    S.corr.filtro = { telefono: $('#c-tel').value.trim(), desde: $('#c-desde').value, hasta: $('#c-hasta').value,
+      encuestadores: marcadasDe('c-quien'), caso: $('#c-caso').value.trim(), solo_corregidos: $('#c-solo').checked };
+    buscarIntentos();
+  };
+  $$('#c-form input.finput').forEach((/** @type {any} */ i) => { i.onkeydown = (/** @type {KeyboardEvent} */ ev) => { if (ev.key === 'Enter') $('#c-buscar').click(); }; });
+}
+
+async function buscarIntentos() {
+  $('#c-tabla').innerHTML = '<div class="spinner"></div>';
+  try { S.corr.res = await api('POST', `/api/supervision/estudios/${S.estudio}/intentos`, S.corr.filtro); }
+  catch (e) { $('#c-tabla').innerHTML = `<div class="alert alert-error">${esc(/** @type {any} */ (e).message)}</div>`; return; }
+  const vigentes = new Set(S.corr.res.intentos.map((/** @type {any} */ i) => String(i.llamada_id)));
+  S.corr.elegidos = new Set([...S.corr.elegidos].filter((x) => vigentes.has(x)));
+  tablaCorrecciones();
+}
+
+function tablaCorrecciones() {
+  const r = S.corr.res;
+  const cerrado = r.estudio.estado === 'cerrado';
+  $('#c-cuantos').textContent = `${r.intentos.length}${r.truncado ? '+' : ''} intentos con disposición de encuesta, del ${r.desde} al ${r.hasta}`
+    + (r.truncado ? ` (se muestran los ${r.limite} más nuevos: acotá la búsqueda)` : '');
+  $('#c-barra').innerHTML = `<span class="card-header-title">Intentos</span><span class="row">
+    ${cerrado ? '<span class="badge badge-warn" title="Corregir cambia los números de un estudio cerrado">Estudio cerrado</span>' : ''}
+    <button class="btn btn-orange btn-sm" id="c-varios" ${S.corr.elegidos.size ? '' : 'disabled'}>Corregir ${S.corr.elegidos.size || ''} elegidos</button></span>`;
+  $('#c-varios').onclick = () => corregirIntentos(r.intentos.filter((/** @type {any} */ i) => S.corr.elegidos.has(String(i.llamada_id))));
+  if (!r.intentos.length) {
+    $('#c-tabla').innerHTML = '<div class="empty-state"><span class="ei">🔎</span>Ningún intento con disposición de encuesta coincide con la búsqueda.</div>';
+    return;
+  }
+  $('#c-tabla').innerHTML = `<div class="table-wrap"><table><thead><tr><th><input type="checkbox" id="c-todos" aria-label="Elegir todos" /></th>
+    <th>Cuándo</th><th>Caso</th><th>Encuestador</th><th>Teléfono</th><th>Disposición de teléfono</th><th>Disposición de encuesta</th><th></th></tr></thead><tbody>
+    ${r.intentos.map((/** @type {any} */ i) => {
+    const d = disposicionDe(i);
+    const id = String(i.llamada_id);
+    return `<tr><td><input type="checkbox" data-elegir="${esc(id)}" ${S.corr.elegidos.has(id) ? 'checked' : ''} ${i.caso_en_uso ? 'disabled' : ''} aria-label="Elegir" /></td>
+      <td class="nowrap">${esc(i.fecha)} ${esc(String(i.hora).slice(0, 5))}</td>
+      <td><a href="#" data-caso="${i.caso_id}" class="td-strong">${esc(i.identificador || i.caso_id)}</a>${i.muestra ? `<div class="small muted">${esc(i.muestra)}</div>` : ''}
+        ${i.decide_caso ? '' : '<div class="small muted" title="Un intento posterior decide el resultado del caso">no decide el caso</div>'}</td>
+      <td>${esc(i.encuestador || '—')}</td><td class="mono">${esc(i.numero || '')}</td>
+      <td>${esc(`${i.disp_tel} · ${i.disp_tel_etiqueta || ''}`)}</td>
+      <td><span class="td-strong">${esc(d.actual)}</span>${d.original ? `<div class="small muted">decía ${esc(d.original)}
+        <span class="badge badge-info" title="${esc(`${i.corregida_por || ''} · ${fechaHora(i.ultima_correccion)}`)}">corregida${d.veces > 1 ? ` ×${d.veces}` : ''}</span></div>` : ''}</td>
+      <td>${i.caso_en_uso ? '<span class="small muted" title="Se corrige cuando lo suelten">caso en uso</span>'
+        : `<button class="btn btn-outline btn-sm" data-corregir-intento="${esc(id)}">Corregir</button>`}</td></tr>`;
+  }).join('')}</tbody></table></div>`;
+  const porId = new Map(r.intentos.map((/** @type {any} */ i) => [String(i.llamada_id), i]));
+  $$('[data-corregir-intento]').forEach((b) => { b.onclick = () => corregirIntentos([porId.get(b.dataset.corregirIntento)]); });
+  $$('[data-caso]').forEach((b) => { b.onclick = (/** @type {Event} */ ev) => { ev.preventDefault(); verCasoCorregido(Number(b.dataset.caso)); }; });
+  $$('[data-elegir]').forEach((/** @type {any} */ c) => {
+    c.onchange = () => { if (c.checked) S.corr.elegidos.add(c.dataset.elegir); else S.corr.elegidos.delete(c.dataset.elegir); tablaCorrecciones(); };
+  });
+  const todos = $('#c-todos');
+  const libres = r.intentos.filter((/** @type {any} */ i) => !i.caso_en_uso).map((/** @type {any} */ i) => String(i.llamada_id));
+  todos.checked = libres.length > 0 && libres.every((/** @type {string} */ x) => S.corr.elegidos.has(x));
+  todos.onchange = () => { S.corr.elegidos = new Set(todos.checked ? libres : []); tablaCorrecciones(); };
+}
+
+/**
+ * R60.1, R60.2, R60.7: la corrección de uno o varios intentos, con un motivo. Con uno, antes de
+ * confirmar se ve qué le pasa al caso; con varios, cada intento se valida solo.
+ * @param {any[]} intentos
+ */
+async function corregirIntentos(intentos) {
+  if (!intentos.length) return;
+  const uno = intentos.length === 1 ? intentos[0] : null;
+  const cerrado = S.corr.res.estudio.estado === 'cerrado';
+  const opciones = S.corr.opciones.map((/** @type {any} */ o) =>
+    `<option value="${o.codigo}" ${uno && o.codigo === uno.disp_enc ? 'disabled' : ''}>${o.codigo} · ${esc(o.etiqueta)}${o.extendido ? ' (supervisión)' : ''}</option>`).join('');
+  const titulo = uno ? `Corregir el intento del ${uno.fecha} ${String(uno.hora).slice(0, 5)}` : `Corregir ${intentos.length} intentos`;
+  const cuerpo = `${uno ? `<p class="small">Caso <b>${esc(uno.identificador || uno.caso_id)}</b> · ${esc(uno.encuestador || '—')} · hoy dice <b>${esc(disposicionDe(uno).actual)}</b></p>`
+    : `<p class="small">La misma corrección, con el mismo motivo, a los ${intentos.length} intentos elegidos. Los que ya dicen eso quedan como están; si la base rechaza alguno, se dice cuál y por qué.</p>`}
+    <div class="form-group"><label for="c-codigo">Pasa a</label><select class="fselect" id="c-codigo"><option value="">Elegí la disposición</option>${opciones}</select></div>
+    <div id="c-avisos" aria-live="polite">${!uno && cerrado ? `<div class="alert alert-warn">${esc(AVISO_CERRADO)}</div>` : ''}</div>
+    <div class="form-group"><label for="c-motivo">Motivo (obligatorio: queda con tu nombre y la hora)</label>
+      <textarea class="finput" id="c-motivo" rows="3" placeholder="Ej.: la grabación muestra la entrevista completa"></textarea></div>`;
+  const pedido = await modal({ titulo, cuerpo, ancho: 620,
+    pie: '<button class="btn btn-ghost" data-no>Cancelar</button><button class="btn btn-orange" data-si disabled>Confirmar la corrección</button>' },
+  (caja, fin) => {
+    const sel = $('#c-codigo', caja);
+    const mot = $('#c-motivo', caja);
+    const ok = $('[data-si]', caja);
+    const listo = () => { ok.disabled = !sel.value || !mot.value.trim(); };
+    sel.onchange = async () => {
+      listo();
+      if (!uno || !sel.value) return;
+      const caj = $('#c-avisos', caja);
+      caj.innerHTML = '<div class="spinner"></div>';
+      try {
+        const c = await api('GET', `/api/supervision/llamadas/${uno.llamada_id}/consecuencias?codigo=${sel.value}`);
+        const av = avisosCorreccion(c);
+        caj.innerHTML = av.length ? av.map((a) => `<div class="alert alert-${a.nivel} mb">${esc(a.texto)}</div>`).join('')
+          : '<div class="alert alert-info mb">Cambia lo que dice el intento; el caso sigue como está.</div>';
+      } catch (e) { caj.innerHTML = `<div class="alert alert-error">${esc(/** @type {any} */ (e).message)}</div>`; }
+    };
+    mot.oninput = listo;
+    $('[data-no]', caja).onclick = () => fin(null);
+    ok.onclick = () => fin({ codigo: Number(sel.value), motivo: mot.value.trim() });
+  });
+  if (!pedido) return;
+  try {
+    if (uno) {
+      await api('POST', `/api/supervision/llamadas/${uno.llamada_id}/corregir`, { ...pedido, desde: uno.disp_enc });
+      toast('Intento corregido.', 'ok');
+    } else {
+      const r = await api('POST', `/api/supervision/estudios/${S.estudio}/corregir`, { ...pedido, llamadas: intentos.map((i) => i.llamada_id) });
+      toast(resumenLote(r), r.rechazados.length ? '' : 'ok');
+      if (r.rechazados.length) {
+        const fila = (/** @type {any} */ x) => { const i = intentos.find((y) => String(y.llamada_id) === String(x.llamada_id)); return i ? `${i.fecha} ${String(i.hora).slice(0, 5)} · caso ${esc(i.identificador || i.caso_id)}` : esc(x.llamada_id); };
+        await modal({ titulo: 'Algunos no se corrigieron', cuerpo: `<p class="small">${esc(resumenLote(r))}</p><ul class="small">${r.rechazados.map((/** @type {any} */ x) => `<li>${fila(x)}: ${esc(x.motivo)}</li>`).join('')}</ul>`,
+          pie: '<button class="btn btn-dark" data-ok>Entendido</button>' }, (caja, cerrar) => { $('[data-ok]', caja).onclick = () => cerrar(true); });
+      }
+      S.corr.elegidos = new Set();
+    }
+  } catch (e) { toast(/** @type {any} */ (e).message, 'err'); }
+  buscarIntentos();
+}
+
+/** R60.6: el caso con sus intentos y, junto a cada uno, sus correcciones. @param {number} casoId */
+async function verCasoCorregido(casoId) {
+  let c;
+  try { c = await api('GET', `/api/casos/${casoId}`); } catch (e) { toast(/** @type {any} */ (e).message, 'err'); return; }
+  const corr = (/** @type {any} */ x) => `<li class="small"><b>${esc(x.desde_etiqueta || x.desde)} → ${esc(x.etiqueta || x.codigo)}</b> · ${esc(x.autor)} · ${fechaHora(x.ocurrido_en)}
+    ${x.estudio_cerrado ? '<span class="badge badge-warn">con el estudio cerrado</span>' : ''}<br><span class="muted">${esc(x.motivo)}</span></li>`;
+  await modal({ titulo: `Caso ${c.identificador || c.id}`, ancho: 720,
+    cuerpo: `<p class="small muted">Estado: ${esc(c.estado)} · ${c.intentos} intentos${c.muestra ? ` · ${esc(c.muestra)}` : ''}</p>
+    ${c.historial.length ? `<ul class="hist">${c.historial.map((/** @type {any} */ h) => `<li><b>${fechaHora(h.originada_en)}</b> · ${esc(h.disp_tel_etiqueta || 'en curso')}
+      ${h.disp_enc != null ? ` · <span class="td-strong">${esc(h.disp_enc_etiqueta || h.disp_enc)}</span>` : ''}${h.encuestador ? ` · ${esc(h.encuestador)}` : ''}
+      ${h.nota ? `<br><span class="muted small">${esc(h.nota)}</span>` : ''}
+      ${h.correcciones.length ? `<ul class="correcciones">${h.correcciones.map(corr).join('')}</ul>` : ''}</li>`).join('')}</ul>`
+    : '<div class="muted small">Sin intentos.</div>'}`,
+    pie: '<button class="btn btn-dark" data-ok>Cerrar</button>' }, (caja, cerrar) => { $('[data-ok]', caja).onclick = () => cerrar(true); });
 }
 
 // ───────────────────────────── AMD ─────────────────────────────

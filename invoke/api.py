@@ -12,7 +12,7 @@ from .auth import autenticar
 from .config import config
 from .enrutador import Enrutador, ErrorHttp, Peticion, Respuesta
 from .servicios import (agendas, cuestionarios, cuotas, descargas, desde_word, detalle_llamadas, documento, estacion, estudios, exportacion, grabaciones, libreria,
-                        mis_numeros, muestra, observabilidad, propiedades, pruebas, simulacion,
+                        mis_numeros, muestra, observabilidad, propiedades, pruebas, reclasificar, simulacion,
                         reportes, sesiones, supervision, tablero, tablero_excel, telefonia, usuarios)
 
 log = logging.getLogger("invoke.api")
@@ -145,7 +145,14 @@ def guias_analizar(p):
     """C12: el paso de mapeo y la revisión, sin escribir nada."""
     d = p.json()
     with db.transaccion() as cur:
-        return muestra.analizar_guia(cur, d["csv"], d.get("mapeo"))
+        return muestra.analizar_guia(cur, d["csv"], d.get("mapeo"), estudio_id=p.entero("id"))
+
+
+@app.ruta("GET", "/api/estudios/{id}/telefonos-repetidos", *GESTION)
+def estudios_telefonos_repetidos(p):
+    """C61, R61.5: los números que ya están en más de un caso del estudio."""
+    with db.transaccion() as cur:
+        return estudios.telefonos_repetidos(cur, p.entero("id"))
 
 
 @app.ruta("GET", "/api/regla-telefono", *GESTION)
@@ -575,6 +582,14 @@ def sup_sala(p):
         return supervision.sala(cur, int(e) if e else None)
 
 
+@app.ruta("GET", "/api/supervision/estudios/{id}/puestos/{participante}/numeros", *SUPERV)
+def sup_numeros_puesto(p):
+    """C62: los números de un encuestador desde su tarjeta, en el estudio que se mira y en el turno de
+    hoy, junto al promedio de la sala. Solo supervisión y administración (R62.3)."""
+    with db.transaccion() as cur:
+        return mis_numeros.de_puesto(cur, p.entero("id"), p.entero("participante"))
+
+
 @app.ruta("GET", "/api/supervision/estudios/{id}/discador", *SUPERV)
 def sup_discador(p):
     with db.transaccion() as cur:
@@ -629,6 +644,60 @@ def sup_extendido(p):
     d = p.json()
     with db.transaccion() as cur:
         return supervision.aplicar_estado_extendido(cur, p.usuario, p.entero("id"), d["codigo"], d.get("motivo", ""))
+
+
+# ─────────────── C60: corregir la disposición de encuesta de un intento ───────────────
+# R60.5: supervisión y administración, como la promoción de parciales.
+
+@app.ruta("GET", "/api/supervision/estudios/{id}/correcciones/opciones", *SUPERV)
+def sup_corr_opciones(p):
+    with db.transaccion() as cur:
+        return reclasificar.opciones(cur, p.entero("id"))
+
+
+@app.ruta("POST", "/api/supervision/estudios/{id}/intentos", *SUPERV)
+def sup_corr_buscar(p):
+    with db.transaccion() as cur:
+        return reclasificar.buscar(cur, p.entero("id"), p.json())
+
+
+@app.ruta("GET", "/api/supervision/llamadas/{id}/consecuencias", *SUPERV)
+def sup_corr_consecuencias(p):
+    with db.transaccion() as cur:
+        return reclasificar.consecuencias(cur, p.params["id"], p.query.get("codigo", ""))
+
+
+@app.ruta("POST", "/api/supervision/llamadas/{id}/corregir", *SUPERV)
+def sup_corr_corregir(p):
+    d = p.json()
+    with db.transaccion() as cur:
+        return reclasificar.corregir(cur, p.usuario, p.params["id"], d.get("codigo"), d.get("motivo", ""), d.get("desde"))
+
+
+@app.ruta("POST", "/api/supervision/estudios/{id}/corregir", *SUPERV)
+def sup_corr_varios(p):
+    d = p.json()
+    with db.transaccion() as cur:
+        return reclasificar.corregir_varios(cur, p.usuario, d.get("llamadas") or [], d.get("codigo"), d.get("motivo", ""))
+
+
+@app.ruta("GET", "/api/supervision/casos/{id}/correcciones", *SUPERV)
+def sup_corr_caso(p):
+    with db.transaccion() as cur:
+        return reclasificar.del_caso(cur, p.entero("id"))
+
+
+@app.ruta("GET", "/api/estudios/{id}/correcciones", *GESTION)
+def est_correcciones(p):
+    with db.transaccion() as cur:
+        return reclasificar.resumen(cur, p.entero("id"), p.query.get("desde"), p.query.get("hasta"))
+
+
+# R60.4, P-C60b: investigación da por revisada la marca del estudio corregido después del cierre.
+@app.ruta("POST", "/api/estudios/{id}/correcciones/revisadas", *INVEST)
+def est_correcciones_revisadas(p):
+    with db.transaccion() as cur:
+        return reclasificar.revisar_marca(cur, p.usuario, p.entero("id"))
 
 
 @app.ruta("GET", "/api/supervision/estudios/{id}/amd", *SUPERV)

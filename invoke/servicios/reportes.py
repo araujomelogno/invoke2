@@ -37,7 +37,13 @@ def ficha_tecnica(cur, estudio_id: int, corte: str = "parcial", hasta: str | Non
     abandono = None
     if est["modo_discado"] in ("power", "predictivo"):
         abandono = db.uno(cur, "SELECT * FROM invoke.tasa_abandono(%s, %s, %s)", (estudio_id, est["creado_en"], t))
-    return formulas.ficha_tecnica(conteo, est, abandono)
+    ficha = formulas.ficha_tecnica(conteo, est, abandono)
+    # C60, R60.4: la marca de un estudio cuyos números cambiaron después del cierre. No entra en
+    # ninguna fórmula: dice que el informe que se entregó pudo haber cambiado.
+    from .reclasificar import marca
+
+    ficha["correcciones"] = marca(cur, estudio_id)
+    return ficha
 
 
 def productividad(cur, estudio_id: int, desde: str | None, hasta: str | None) -> list[dict]:

@@ -213,6 +213,15 @@ GUIAS: tuple[Guia, ...] = (
         Web("observabilidad.js", "htmlObservabilidad"),
         Web("prueba-reglas.js", "tokenDeHash"),
     )),
+    Guia("DESPLIEGUE - C60 a C62 reclasificar, duplicados y el atajo de la sala.md", (
+        _migraciones("0030", "0031"),
+        Ruta("/api/estudios/1/telefonos-repetidos"),
+        Ruta("/api/supervision/estudios/1/intentos", "POST"),
+        Ruta("/api/supervision/estudios/1/puestos/1/numeros"),
+        Web("reclasificar-reglas.js", "avisosCorreccion"),
+        Web("mis-numeros-reglas.js", "fila-sala"),
+        Web("guia-mapeo.js", "textoRevisionRepetidos"),
+    )),
 )
 
 

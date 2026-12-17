@@ -255,6 +255,14 @@ function vSala(d) {
       pu.interrumpidas.map((/** @type {any} */ x) => [esc(x.motivo), x.casos, tasa(x.proporcion)])),
     'si la mitad son de audio, el problema no es de campo', true) +
     '</div>';
+
+  // C60, R60.8: muchas correcciones sobre el mismo encuestador es una señal de capacitación.
+  const co = d.correcciones || [];
+  const sum = (/** @type {string} */ k) => co.reduce((/** @type {number} */ a, /** @type {any} */ x) => a + x[k], 0);
+  h += tarjeta('Correcciones de clasificación', tabla(['Encuestador', 'Intentos corregidos', 'Pasaron a completa', 'Dejaron de ser completa'],
+    [...co.map((/** @type {any} */ x) => [esc(x.nombre || '—'), x.correcciones, x.a_completa, x.de_completa]),
+      ...(co.length ? [['<b>Total</b>', sum('correcciones'), sum('a_completa'), sum('de_completa')]] : [])]),
+  'por el encuestador del intento, en el período: muchas sobre el mismo es capacitación, no supervisión', true);
   return h;
 }
 
@@ -315,10 +323,11 @@ function vResumen(filas) {
     desplegables: [{ clave: 'estado', etiqueta: 'Estado', valor: (f) => f.estado, opciones: estados.map((e) => /** @type {[string, string]} */ ([e, e])) }],
     alCambiar: () => fRes.alCambiarCuerpo() });
   return tarjetaFiltrada('Operativos abiertos', fRes, filas,
-    ['Estudio', 'Estado', 'Días de campo', 'Completas', 'Avance', 'Tasa de respuesta', 'Abandono real', 'Fecha estimada'],
+    ['Estudio', 'Estado', 'Días de campo', 'Completas', 'Avance', 'Tasa de respuesta', 'Abandono real', 'Fecha estimada', 'Correcciones'],
     (f) => [`<span class="td-strong">${esc(f.codigo)}</span> · ${esc(f.nombre)}`, esc(f.estado), f.dias_campo,
       `${f.completas}${f.objetivo ? ` / ${f.objetivo}` : ''}`, tasa(f.avance), tasa(f.tasa_respuesta), tasa(f.abandono_real),
-      f.fecha_estimada ? esc(f.fecha_estimada) : esc({ alcanzado: 'alcanzado', sin_objetivo: 'sin objetivo', sin_ritmo: 'sin ritmo aún' }[/** @type {'alcanzado'} */ (f.proyeccion)] || '—')],
+      f.fecha_estimada ? esc(f.fecha_estimada) : esc({ alcanzado: 'alcanzado', sin_objetivo: 'sin objetivo', sin_ritmo: 'sin ritmo aún' }[/** @type {'alcanzado'} */ (f.proyeccion)] || '—'),
+      f.correcciones ?? 0],
     'cada estudio tiene su marco: las tasas no se comparan entre filas');
 }
 

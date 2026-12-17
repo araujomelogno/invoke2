@@ -240,9 +240,11 @@ def _valor_propiedad(prop: dict, m: dict, crudo: str) -> dict:
 
 # ───────────────────────────── la revisión ─────────────────────────────
 
-def _revision(cur, filas: list[tuple[int, dict[str, str]]], mapa: dict, usadas: dict, regla: dict) -> dict:
+def _revision(cur, filas: list[tuple[int, dict[str, str]]], mapa: dict, usadas: dict, regla: dict,
+              estudio_id: int | None = None) -> dict:
     """Todo lo que va a quedar mal, antes de ingestar: teléfonos no discables, líneas que no
-    entran, valores categóricos sin mapear, numéricos ilegibles y columnas ignoradas."""
+    entran, teléfonos repetidos (C61), valores categóricos sin mapear, numéricos ilegibles y
+    columnas ignoradas."""
     cols_tel = _columnas_telefono(mapa)
     todos = sorted({f[c] for _, f in filas for c in cols_tel if f.get(c)})
     estado = {x["numero"]: x for x in db.todos(cur, _CLASIFICAR_TELEFONOS, (todos,))}
@@ -262,6 +264,8 @@ def _revision(cur, filas: list[tuple[int, dict[str, str]]], mapa: dict, usadas: 
     # entra no le faltan a nadie.
     no_entran = {x["linea"] for x in sin_tel}
     filas = [(n, f) for n, f in filas if n not in no_entran]
+    repetidos = _repetidos(cur, estudio_id, [(n, t) for n, f in filas for c in cols_tel
+                                             if (t := f.get(c)) and estado[t]["cargable"]])
     categoricas, numericas = [], []
     for col, m in mapa.items():
         if m["destino"] != "propiedad":
@@ -288,22 +292,43 @@ def _revision(cur, filas: list[tuple[int, dict[str, str]]], mapa: dict, usadas: 
         "filas": len(filas) + len(no_entran),
         "telefonos_no_discables": {"total": len(malos), "filas": len({x["linea"] for x in malos}), "ejemplos": malos[:MAX_EJEMPLOS]},
         "lineas_que_no_entran": {"total": len(sin_tel), "ejemplos": sin_tel[:MAX_EJEMPLOS]},
+        "telefonos_repetidos": repetidos,
         "categoricas_sin_mapear": categoricas,
         "numericas_ilegibles": numericas,
         "columnas_ignoradas": [c for c, m in mapa.items() if m["destino"] == "ignorar"],
     }
 
 
+def _repetidos(cur, estudio_id: int | None, telefonos: list[tuple[int, str]]) -> dict:
+    """C61, R61.3: cuántas líneas chocan con un teléfono que ya está en el estudio o en una línea
+    anterior del archivo. La cuenta la hace la base, en el mismo orden que la carga
+    (invoke.revisar_repetidos). Con el parámetro apagado es un dato: esas líneas entran igual."""
+    vacio = {"impedidos": False, "filas": 0, "ejemplos": []}
+    if estudio_id is None:
+        return vacio
+    est = db.uno(cur, "SELECT impedir_telefonos_repetidos FROM invoke.estudio WHERE id = %s", (estudio_id,))
+    if not est:
+        raise ErrorHttp(404, "estudio inexistente")
+    choques = db.todos(cur, "SELECT * FROM invoke.revisar_repetidos(%s, %s, %s)",
+                       (estudio_id, [n for n, _ in telefonos], [t for _, t in telefonos])) if telefonos else []
+    return {"impedidos": est["impedir_telefonos_repetidos"], "filas": len(choques),
+            "ejemplos": [{"linea": c["linea"], "numero": c["numero"], "caso_id": c["caso_id"], "linea_previa": c["linea_previa"],
+                          "motivo": c["motivo"]} for c in choques[:MAX_EJEMPLOS]]}
+
+
 def _cuentas(rev: dict) -> dict:
     """Las cuentas de la revisión, para el resumen de la carga y el evento muestra_cargada."""
     return {"telefonos_no_discables": rev["telefonos_no_discables"]["total"],
             "lineas_que_no_entran": rev["lineas_que_no_entran"]["total"],
+            "telefonos_repetidos": rev["telefonos_repetidos"]["filas"],
+            "repetidos_impedidos": rev["telefonos_repetidos"]["impedidos"],
             "categoricas_sin_mapear": {x["propiedad"]: x["filas"] for x in rev["categoricas_sin_mapear"]},
             "numericas_ilegibles": {x["propiedad"]: x["filas"] for x in rev["numericas_ilegibles"]},
             "columnas_ignoradas": rev["columnas_ignoradas"]}
 
 
-def analizar_guia(cur, contenido_csv: str, mapeo: dict | None = None, *, separador: str | None = None) -> dict:
+def analizar_guia(cur, contenido_csv: str, mapeo: dict | None = None, *, separador: str | None = None,
+                  estudio_id: int | None = None) -> dict:
     """El paso de mapeo y la revisión. No escribe nada.
 
     Sin mapeo devuelve las columnas con el destino propuesto y, en cada una, los valores distintos
@@ -328,7 +353,7 @@ def analizar_guia(cur, contenido_csv: str, mapeo: dict | None = None, *, separad
          "reservadas": list(RESERVADAS), "regla_telefono": regla}
     if mapeo is not None:
         mapa, usadas = _resolver_mapeo(cur, columnas, mapeo)
-        r["revision"] = _revision(cur, filas, mapa, usadas, regla)
+        r["revision"] = _revision(cur, filas, mapa, usadas, regla, estudio_id)
     return r
 
 
@@ -359,7 +384,7 @@ def cargar_guia(cur, estudio_id: int, nombre: str, contenido_csv: str, autor: st
     if not 0 <= int(semilla) < 2**63:
         raise ErrorHttp(400, "la semilla tiene que ser un entero no negativo")
     regla = regla_telefono(cur)
-    revision = _revision(cur, filas, mapa, usadas, regla)
+    revision = _revision(cur, filas, mapa, usadas, regla, estudio_id)
     guia = db.uno(cur, """INSERT INTO invoke.guia (estudio_id, nombre, prioridad, tope_fuera_marco, semilla)
                           VALUES (%s, %s, %s, %s, %s) RETURNING *""",
                   (estudio_id, nombre, prioridad, tope_fuera_marco, int(semilla)))
@@ -367,7 +392,7 @@ def cargar_guia(cur, estudio_id: int, nombre: str, contenido_csv: str, autor: st
     reservada = {m["reservada"]: c for c, m in mapa.items() if m["destino"] == "reservada"}
     cols_ficha = [c for c, m in mapa.items() if m["destino"] == "ficha"]
     cols_prop = [(c, m, usadas[m["propiedad"]]) for c, m in mapa.items() if m["destino"] == "propiedad"]
-    casos = telefonos = valores = 0
+    casos = telefonos = valores = repetidas = 0
     rechazadas: list[dict] = []
     invalidos: list[dict] = []
     for n, fila in filas:
@@ -417,7 +442,12 @@ def cargar_guia(cur, estudio_id: int, nombre: str, contenido_csv: str, autor: st
             valores += k
         except Exception as e:  # noqa: BLE001 - la fila se reporta y se sigue
             cur.execute("ROLLBACK TO SAVEPOINT fila")
-            rechazadas.append({"linea": n, "motivo": getattr(getattr(e, "diag", None), "message_primary", None) or str(e)})
+            diag = getattr(e, "diag", None)
+            motivo = getattr(diag, "message_primary", None) or str(e)
+            # C61, R61.2: el teléfono que ya está en el estudio lo rechaza la base, y dice con qué caso choca.
+            if getattr(diag, "sqlstate", None) == "23505" and "teléfonos repetidos" in motivo:
+                repetidas += 1
+            rechazadas.append({"linea": n, "motivo": motivo})
     en_lista_negra = db.uno(cur, """
         SELECT count(DISTINCT t.caso_id) AS n FROM invoke.telefono t
         JOIN invoke.caso c ON c.id = t.caso_id
@@ -425,7 +455,7 @@ def cargar_guia(cur, estudio_id: int, nombre: str, contenido_csv: str, autor: st
         WHERE c.guia_id = %s""", (guia["id"],))["n"]
     resumen = {"guia_id": guia["id"], "semilla": int(semilla), "casos": casos, "telefonos": telefonos,
                "valores_de_propiedades": valores,
-               "rechazadas": rechazadas[:200], "total_rechazadas": len(rechazadas),
+               "rechazadas": rechazadas[:200], "total_rechazadas": len(rechazadas), "rechazadas_por_repetido": repetidas,
                "telefonos_invalidos": invalidos[:200], "total_telefonos_invalidos": len(invalidos),
                "casos_con_numero_en_lista_negra": en_lista_negra,
                "revision": _cuentas(revision),
@@ -552,11 +582,16 @@ def ficha_caso(cur, caso_id: int) -> dict:
         SELECT t.id, t.numero, t.orden, EXISTS (SELECT 1 FROM invoke.lista_negra l WHERE l.numero_normalizado = t.numero_normalizado) AS bloqueado
         FROM invoke.telefono t WHERE t.caso_id = %s ORDER BY t.orden""", (caso_id,))
     caso["historial"] = db.todos(cur, """
-        SELECT l.originada_en, l.numero, l.disp_tel, dt.etiqueta AS disp_tel_etiqueta, l.modo,
+        SELECT l.llamada_id, l.originada_en, l.numero, l.disp_tel, dt.etiqueta AS disp_tel_etiqueta, l.modo,
                (SELECT (x.datos ->> 'codigo')::int FROM invoke.evento x WHERE x.llamada_id = l.llamada_id
                   AND x.tipo = 'disposicion_encuesta' ORDER BY x.id DESC LIMIT 1) AS disp_enc,
+               (SELECT d.etiqueta FROM invoke.evento x JOIN invoke.disposicion_encuesta d
+                  ON d.version_diccionario = e.version_diccionario AND d.codigo = (x.datos ->> 'codigo')::smallint
+                  WHERE x.llamada_id = l.llamada_id AND x.tipo = 'disposicion_encuesta' ORDER BY x.id DESC LIMIT 1) AS disp_enc_etiqueta,
+               -- C60: el motivo es el que puso el encuestador; el de una corrección va en «correcciones».
                (SELECT x.datos ->> 'motivo' FROM invoke.evento x WHERE x.llamada_id = l.llamada_id
-                  AND x.tipo = 'disposicion_encuesta' ORDER BY x.id DESC LIMIT 1) AS nota,
+                  AND x.tipo = 'disposicion_encuesta' AND COALESCE(x.datos ->> 'origen', '') <> 'reclasificacion'
+                  ORDER BY x.id DESC LIMIT 1) AS nota,
                p.nombre AS encuestador
         FROM invoke.llamada l
         JOIN invoke.estudio e ON e.id = l.estudio_id
@@ -571,4 +606,13 @@ def ficha_caso(cur, caso_id: int) -> dict:
     from .notas import del_caso
 
     caso["notas"] = del_caso(cur, caso_id)
+    # C60, R60.6: las correcciones, junto a los intentos: qué decía, qué dice, quién y por qué.
+    from . import reclasificar
+
+    caso["correcciones"] = reclasificar.del_caso(cur, caso_id)
+    por_llamada: dict = {}
+    for c in caso["correcciones"]:
+        por_llamada.setdefault(str(c["llamada_id"]), []).append(c)
+    for h in caso["historial"]:
+        h["correcciones"] = por_llamada.get(str(h["llamada_id"]), [])
     return caso

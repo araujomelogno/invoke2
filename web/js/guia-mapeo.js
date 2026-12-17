@@ -58,6 +58,7 @@ export function destinoDe(opcion) {
  */
 export function hayProblemas(rev) {
   return rev.telefonos_no_discables.total > 0 || rev.lineas_que_no_entran.total > 0
+    || (rev.telefonos_repetidos?.impedidos === true && rev.telefonos_repetidos.filas > 0)
     || rev.categoricas_sin_mapear.length > 0 || rev.numericas_ilegibles.length > 0 || rev.columnas_ignoradas.length > 0;
 }
 
@@ -74,3 +75,25 @@ export function claveSugerida(texto) {
 
 /** La misma forma de la base para una clave de propiedad. */
 export const CLAVE_VALIDA = /^[a-z][a-z0-9_]*$/;
+
+/**
+ * C61, R61.3: las líneas que chocan con un teléfono que ya está en el estudio o en una línea anterior.
+ * Con el parámetro prendido se rechazan; apagado, es un dato y entran igual.
+ * @param {{impedidos: boolean, filas: number}} rep
+ */
+export function textoRevisionRepetidos(rep) {
+  const n = rep.filas;
+  const lineas = n === 1 ? '1 línea repite' : `${n} líneas repiten`;
+  return rep.impedidos
+    ? `${lineas} un teléfono que ya está en el estudio o en una línea anterior: ${n === 1 ? 'se va a rechazar' : 'se van a rechazar'}.`
+    : `${lineas} un teléfono que ya está en el estudio o en una línea anterior. Este estudio admite repetidos: ${n === 1 ? 'entra' : 'entran'} igual.`;
+}
+
+/**
+ * C61, R61.6: el mismo texto que devuelve el servidor (estudios.aviso_repetidos).
+ * @param {number} n
+ */
+export function textoRepetidos(n) {
+  return `Este estudio ya tiene ${n} ${n === 1 ? 'número repetido' : 'números repetidos'} en más de un caso. `
+    + 'El parámetro rige de acá en adelante: no borra ni fusiona los que ya están.';
+}

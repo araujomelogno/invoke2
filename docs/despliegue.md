@@ -1032,6 +1032,12 @@ El encuestador ve sus números en el puesto (C54); administración baja el detal
 
 El paso desde un entorno ya desplegado está en `docs/DESPLIEGUE - C54 a C59 mis números, CDR general, asignación, observabilidad y pruebas del cuestionario.md`. Sus partes D, F y G (crear el monitoreo y probar cada alerta) también van en un despliegue de cero, después de 12.3: el monitoreo no se crea en esta guía.
 
+### Una sola vez: C60 a C62, reclasificar, duplicados y el atajo de la sala
+
+Supervisión corrige la disposición de encuesta de un intento, con motivo y nombre, y los reportes la leen solos; un estudio cerrado que cambia de números queda marcado hasta que investigación lo da por revisado (C60). Un estudio puede impedir teléfonos repetidos entre sus casos, apagado por defecto (C61). Tocar la tarjeta de un encuestador en la sala muestra sus números de hoy con el promedio de la sala (C62). Trae las migraciones `0030` y `0031`, Functions y Hosting. No toca Cloud Run, el PBX ni las variables, y se puede hacer en horario de sala.
+
+El paso desde un entorno ya desplegado está en `docs/DESPLIEGUE - C60 a C62 reclasificar, duplicados y el atajo de la sala.md`. Incluye la comparación de los conteos de todos los estudios antes y después de migrar, y la prueba de que corregir un intento cambia la ficha técnica.
+
 ## Operar
 
 ### Qué mirar todos los días

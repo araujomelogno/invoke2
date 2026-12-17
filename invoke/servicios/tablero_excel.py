@@ -191,6 +191,12 @@ def sala(d: dict, ahora: dt.datetime) -> tuple[bytes, str]:
                [["Liberados solos por no tener número discable (no cuentan)", pu["liberados_por_sistema"]]])
     libro.hoja("Interrumpidas por motivo", ["Motivo", "Casos", "Proporción"],
                [[f["motivo"], f["casos"], f["proporcion"]] for f in pu["interrumpidas"]])
+    # C60, R60.8: las correcciones del período, por el encuestador del intento corregido.
+    co = d.get("correcciones") or []
+    libro.hoja("Correcciones", ["Encuestador", "Intentos corregidos", "Pasaron a completa", "Dejaron de ser completa"],
+               [[f["nombre"], f["correcciones"], f["a_completa"], f["de_completa"]] for f in co] +
+               ([["Total", sum(f["correcciones"] for f in co), sum(f["a_completa"] for f in co),
+                  sum(f["de_completa"] for f in co)]] if co else []))
     return libro.bytes(), _nombre(est, "sala", d["periodo"])
 
 
@@ -240,9 +246,10 @@ def resumen(filas: list[dict], ahora: dt.datetime, zona: str) -> tuple[bytes, st
     libro.ficha("Resumen", None, "operativos abiertos", ahora,
                 [NOTA_GENERAL, "Cada estudio tiene su marco: las tasas no se comparan entre filas."])
     libro.hoja("Operativos", ["Código", "Estudio", "Estado", "Modo de discado", "Días de campo", "Completas", "Objetivo",
-                              "Avance", "Tasa de respuesta", "Abandono real", "Fecha estimada", "Proyección"],
+                              "Avance", "Tasa de respuesta", "Abandono real", "Fecha estimada", "Proyección", "Correcciones"],
                [[f["codigo"], f["nombre"], f["estado"], f["modo_discado"], f["dias_campo"], f["completas"], f["objetivo"],
-                 f["avance"], f["tasa_respuesta"], f["abandono_real"], f["fecha_estimada"], f["proyeccion"]] for f in filas])
+                 f["avance"], f["tasa_respuesta"], f["abandono_real"], f["fecha_estimada"], f["proyeccion"],
+                 f.get("correcciones", 0)] for f in filas])
     hoy = ahora.astimezone(ZoneInfo(zona)).date()
     return libro.bytes(), f"tablero-resumen-{hoy}.xlsx"
 

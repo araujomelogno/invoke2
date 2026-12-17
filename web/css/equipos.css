@@ -523,6 +523,7 @@ details.multi[open] > summary { border-color: var(--orange); }
 .nota-tipo { font-size: 0.64rem; font-weight: 700; text-transform: uppercase; letter-spacing: 0.08em; color: var(--gray); }
 .nota-tipo.nt-supervisor { color: var(--blue); }
 .nota-tipo.nt-motivo { color: var(--orange); }
+.nota-tipo.nt-correccion { color: var(--amber); }
 .nota-texto { font-size: 0.86rem; color: var(--dark); white-space: pre-wrap; }
 .escalera { display: flex; flex-direction: column; gap: 0.4rem; }
 .escalon { display: flex; align-items: flex-start; gap: 0.6rem; text-transform: none; letter-spacing: 0; font-weight: 500; font-size: 0.84rem;
@@ -608,3 +609,18 @@ button.chip:hover, .chip.activa { border-color: var(--orange); color: var(--oran
 .obs-dos { display: grid; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); gap: 1.25rem; }
 .obs-espacio { flex: 1; }
 #obs-general { flex-wrap: wrap; }
+
+/* C62: los números de un encuestador desde su tarjeta, en un panel al costado (la sala sigue a la vista). */
+.puesto[data-puesto] { cursor: pointer; }
+.puesto[data-puesto]:hover, .puesto[data-puesto]:focus-visible { border-color: var(--orange); outline: none; }
+.puesto.elegido { box-shadow: inset 0 0 0 2px var(--orange); }
+.panel-lateral { position: fixed; top: 0; right: 0; bottom: 0; width: min(520px, 100vw); background: var(--white); z-index: 120;
+  box-shadow: -12px 0 40px rgba(0,0,0,0.18); display: flex; flex-direction: column; }
+.panel-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 1rem; padding: 1rem 1.25rem; border-bottom: 1px solid var(--border); }
+.panel-body { padding: 1rem 1.25rem; overflow: auto; flex: 1; }
+.panel-body h4 { margin: 1.1rem 0 0.35rem; font-size: 0.9rem; }
+.fila-sala td { color: var(--gray); font-style: italic; }
+
+/* C60: las correcciones de un intento, debajo del intento (ficha del caso en la consola). */
+.hist .correcciones { margin: 0.3rem 0 0 0.8rem; padding: 0; }
+.hist .correcciones li { border-bottom: 0; padding: 0.15rem 0; }
