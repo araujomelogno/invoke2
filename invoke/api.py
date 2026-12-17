@@ -575,6 +575,14 @@ def sup_sala(p):
         return supervision.sala(cur, int(e) if e else None)
 
 
+@app.ruta("GET", "/api/supervision/estudios/{id}/puestos/{participante}/numeros", *SUPERV)
+def sup_numeros_puesto(p):
+    """C62: los números de un encuestador desde su tarjeta, en el estudio que se mira y en el turno de
+    hoy, junto al promedio de la sala. Solo supervisión y administración (R62.3)."""
+    with db.transaccion() as cur:
+        return mis_numeros.de_puesto(cur, p.entero("id"), p.entero("participante"))
+
+
 @app.ruta("GET", "/api/supervision/estudios/{id}/discador", *SUPERV)
 def sup_discador(p):
     with db.transaccion() as cur:

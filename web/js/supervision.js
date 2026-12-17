@@ -8,6 +8,7 @@
 import { $, $$, api, barraLateral, conectarSala, crearFiltro, duracion, encabezado, esc, exigir, fechaHora, hora, modal, salir, toast } from './comun.js';
 import { GENERAL, NOTA_MAX, OPCIONES_CLASE, OPCIONES_ENTREGA, OPCIONES_FECHA, encuestadorDe, entrega, motivosNoEntrega, rangosDeFecha, situacion,
   textoAlertaHard, textoNoSeEntregan, ventana } from './agendas-reglas.js';
+import { htmlNumeros } from './mis-numeros-reglas.js';
 import { LIMITE_PARTE, avisoSinGrabacion, duracionTotal, estadoPedido, hayEnCurso, partesEstimadas, quedan, rangoPorDefecto, tamano, textoFiltro }
   from './descargas-reglas.js';
 
@@ -51,7 +52,7 @@ function pintar() {
     { id: 'detalle', icono: '📞', texto: 'Detalle de llamadas' },
   ].filter((x) => S.superv || x.id === 'detalle');
   $('#app').innerHTML = barraLateral(S.yo, items, S.vista) + '<main class="main" id="main"></main>';
-  $$('[data-nav]').forEach((b) => { b.onclick = () => { S.vista = b.dataset.nav; pintar(); }; });
+  $$('[data-nav]').forEach((b) => { b.onclick = () => { S.vista = b.dataset.nav; cerrarPanelPuesto(); pintar(); }; });
   $('#salir').onclick = salir;
   ({ sala: pintarSala, agendas: pintarAgendas, parciales: pintarParciales, amd: pintarAmd, fuera: pintarFuera, nodiscables: pintarNoDiscables, descargas: pintarDescargas, detalle: pintarDetalle })[S.vista]();
 }
@@ -87,7 +88,7 @@ function pintarSala() {
        <span class="row"><span id="resumen-codec" class="small muted"></span><span id="vivo" class="en-vivo ${S.vivo ? '' : 'off'}">en vivo</span></span></div>
        <div class="card-header">${fPuestos.barra()}</div><div class="card-body"><div class="puestos" id="puestos"></div></div></div>`;
     $('#ph-acciones').innerHTML = selectorEstudio() + '<button class="btn btn-outline btn-sm" id="audio-sup">Conectar audio de escucha</button>';
-    enlazarSelector(() => { $('#puestos').innerHTML = ''; });
+    enlazarSelector(() => { $('#puestos').innerHTML = ''; cerrarPanelPuesto(); });
     $('#audio-sup').onclick = conectarAudioSupervisor;
   }
   const f = S.foto;
@@ -105,7 +106,9 @@ function pintarSala() {
     const malP = p.perdida_pct != null && p.perdida_pct > 3, malJ = p.jitter_ms != null && p.jitter_ms > 30;
     // C16: sin latido hace más de 45 s el puesto probablemente se fue; a los 90 s se cierra solo.
     const sinSenal = p.segundos_sin_latido != null && p.segundos_sin_latido > 45;
-    return `<div class="puesto p-${esc(p.estado)} ${p.red_degradada ? 'red-mala' : ''} ${p.no_atendio ? 'no-atendio' : ''}">
+    // C62: tocar la tarjeta abre sus números del turno; los botones hacen lo suyo (R62.2).
+    return `<div class="puesto p-${esc(p.estado)} ${p.red_degradada ? 'red-mala' : ''} ${p.no_atendio ? 'no-atendio' : ''} ${S.panel?.pid === p.participante_id ? 'elegido' : ''}"
+      data-puesto="${p.participante_id}" tabindex="0" role="button" title="Ver sus números de hoy">
       <div class="row between"><span class="p-nombre">${esc(p.nombre)}</span><span class="est est-${esc(p.estado)}">${esc(p.estado.replace('_', ' '))}</span></div>
       <div class="p-meta">${duracion(seg)} en el estado${p.caso_id ? ` · caso ${esc(p.caso_identificador || p.caso_id)}` : ''}
         ${p.permite_devolver ? `<span class="p-salteos${p.salteos_turno ? ' con' : ''}" title="Casos que devolvió a la cola en este turno (no cuenta los que el sistema liberó solo)">· devolvió ${p.salteos_turno || 0}</span>` : ''}
@@ -128,9 +131,74 @@ function pintarSala() {
   $$('[data-cerrar]').forEach((b) => {
     b.onclick = () => cerrarSesionPuesto(puestos.find((/** @type {any} */ p) => p.participante_id === Number(b.dataset.cerrar)));
   });
+  $$('[data-puesto]').forEach((/** @type {HTMLElement} */ c) => {
+    const p = puestos.find((/** @type {any} */ x) => x.participante_id === Number(c.dataset.puesto));
+    c.onclick = (ev) => { if (!/** @type {HTMLElement} */ (ev.target).closest('button')) abrirPanelPuesto(p); };
+    c.onkeydown = (ev) => { if (ev.key === 'Enter' && ev.target === c) abrirPanelPuesto(p); };
+  });
+  if (S.panel) estadoPanelPuesto(puestos.find((/** @type {any} */ x) => x.participante_id === S.panel.pid));
   pintarDiscador(f.discador);
   pintarReparto(f.reparto);
 }
+
+// ───────────────────────────── C62: los números de un puesto ─────────────────────────────
+
+/**
+ * R62.1: un panel al costado, no una ventana encima: la sala sigue a la vista, en vivo, y sus botones
+ * siguen a un clic (R62.2). Lo mismo que el encuestador ve de sí mismo, en el estudio que se mira y en
+ * el turno de hoy, con el promedio de la sala al lado (R62.4). Se cierra con × o con Escape.
+ * @param {any} p
+ */
+async function abrirPanelPuesto(p) {
+  if (!p) return;
+  const estudio = p.estudio_id || S.estudio;
+  cerrarPanelPuesto();
+  const panel = document.createElement('aside');
+  panel.className = 'panel-lateral';
+  panel.id = 'panel-puesto';
+  panel.setAttribute('aria-label', `Números de ${p.nombre}`);
+  panel.innerHTML = `<div class="panel-head"><div><div class="modal-title">${esc(p.nombre)}</div>
+      <div class="small muted" id="panel-estado"></div></div>
+      <div class="row"><button class="btn btn-ghost btn-sm" id="panel-actualizar" title="Volver a pedir los números">Actualizar</button>
+      <button class="modal-close" id="panel-cerrar" aria-label="Cerrar">×</button></div></div>
+    <div class="panel-body" id="panel-cuerpo"><div class="spinner"></div></div>`;
+  document.body.appendChild(panel);
+  S.panel = { pid: p.participante_id, estudio };
+  $('#panel-cerrar').onclick = cerrarPanelPuesto;
+  $('#panel-actualizar').onclick = () => cargarPanelPuesto();
+  estadoPanelPuesto(p);
+  $$('[data-puesto]').forEach((/** @type {HTMLElement} */ c) => c.classList.toggle('elegido', Number(c.dataset.puesto) === p.participante_id));
+  await cargarPanelPuesto();
+}
+
+async function cargarPanelPuesto() {
+  const sel = S.panel;
+  if (!sel) return;
+  try {
+    const d = await api('GET', `/api/supervision/estudios/${sel.estudio}/puestos/${sel.pid}/numeros`);
+    if (S.panel !== sel) return;          // se cerró o se eligió otro mientras llegaba
+    $('#panel-cuerpo').innerHTML = `<p class="small muted">Hoy en ${esc(d.estudio_info.codigo)} · ${esc(d.estudio_info.nombre)}. Para otros días y para
+      comparar a toda la sala, el tablero.</p>${htmlNumeros(d, { de: d.encuestador.nombre, sala: d.sala })}`;
+  } catch (e) {
+    if (S.panel === sel) $('#panel-cuerpo').innerHTML = `<div class="alert alert-error">${esc(/** @type {any} */ (e).message)}</div>`;
+  }
+}
+
+/** El estado en vivo, del mismo dato que la tarjeta. @param {any} p */
+function estadoPanelPuesto(p) {
+  const caja = $('#panel-estado');
+  if (caja) caja.textContent = p ? `${p.estado.replace('_', ' ')}${p.caso_id ? ` · caso ${p.caso_identificador || p.caso_id}` : ''}` : 'ya no está conectado';
+}
+
+function cerrarPanelPuesto() {
+  const panel = $('#panel-puesto');
+  if (panel) panel.parentNode.removeChild(panel);
+  S.panel = null;
+  $$('[data-puesto].elegido').forEach((/** @type {HTMLElement} */ c) => c.classList.toggle('elegido', false));
+}
+document.addEventListener('keydown', (ev) => { if (ev.key === 'Escape' && S.panel && !$('.modal-backdrop')) cerrarPanelPuesto(); });
+// Los números del turno cambian despacio: con el panel abierto se piden de nuevo cada minuto.
+setInterval(() => { if (S.panel && S.vista === 'sala') cargarPanelPuesto(); }, 60_000);
 
 /** Reparto efectivo de frescos y reintentos del día, junto al configurado (encargo H1). @param {any} r */
 function pintarReparto(r) {

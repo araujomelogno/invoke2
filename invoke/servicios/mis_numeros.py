@@ -101,3 +101,42 @@ def de_usuario(cur, u: Usuario, desde: str | None, hasta: str | None, estudio: s
                 "total": _con_tasa({"completas": 0, "horas_sesion": 0, "horas_en_llamada": 0}),
                 "telefono": [], "encuesta": [], "administrativas": 0}
     return calcular(cur, p["id"], desde, hasta, est)
+
+
+# ───────────────────────────── C62: desde la tarjeta de la sala ─────────────────────────────
+
+def de_puesto(cur, estudio_id: int, participante_id: int) -> dict:
+    """C62: lo mismo que el encuestador ve de sí mismo (R62.1), para el supervisor que toca su tarjeta.
+
+    Las mismas funciones de C54 con otro participante: acotadas al estudio que se está mirando y al
+    turno de hoy, en la zona del estudio (P-C62). Al lado, el promedio de la sala en ese turno
+    (R62.4), de `invoke.productividad`: completas y horas por encuestador que trabajó hoy en el
+    estudio, y la tasa sobre las sumas, no el promedio de las tasas. Quién puede lo dice la ruta
+    (R62.3: supervisión y administración)."""
+    est = db.uno(cur, """SELECT id, codigo, nombre, zona_horaria, (clock_timestamp() AT TIME ZONE zona_horaria)::date AS hoy
+                         FROM invoke.estudio WHERE id = %s""", (estudio_id,))
+    if not est:
+        raise ErrorHttp(404, "estudio inexistente")
+    p = db.uno(cur, "SELECT id, nombre FROM invoke.participante WHERE id = %s", (participante_id,))
+    if not p:
+        raise ErrorHttp(404, "ese puesto no existe")
+    hoy = est["hoy"].isoformat()
+    d = calcular(cur, participante_id, hoy, hoy, estudio_id)
+    filas = db.todos(cur, """SELECT x.completas, x.horas_sesion FROM invoke.productividad(
+                                 %(e)s, (%(d)s::date::timestamp AT TIME ZONE %(z)s), ((%(d)s::date + 1)::timestamp AT TIME ZONE %(z)s)) x""",
+                     {"e": estudio_id, "d": hoy, "z": est["zona_horaria"]})
+    d["sala"] = promedio_sala(filas)
+    d["encuestador"] = {"participante_id": p["id"], "nombre": p["nombre"]}
+    d["estudio_info"] = {"id": est["id"], "codigo": est["codigo"], "nombre": est["nombre"], "zona_horaria": est["zona_horaria"]}
+    return d
+
+
+def promedio_sala(filas: list[dict]) -> dict:
+    """R62.4: por encuestador que trabajó en el turno. Sin nadie, todo en None."""
+    n = len(filas)
+    if not n:
+        return {"encuestadores": 0, "completas": None, "horas_sesion": None, "completas_por_hora": None}
+    completas = sum(int(f["completas"]) for f in filas)
+    horas = sum(float(f["horas_sesion"]) for f in filas)
+    return {"encuestadores": n, "completas": round(completas / n, 1), "horas_sesion": round(horas / n, 2),
+            "completas_por_hora": formulas.productividad(completas, horas, 0)["completas_por_hora"]}
