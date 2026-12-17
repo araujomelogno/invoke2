@@ -13,6 +13,7 @@ import { ESCALONES, escalonDe, guardarEscalon, textoModo } from './escalera.js';
 import { AVISO_NOTAS } from './acciones.js';
 import { desdeArbol, leer, operandos } from './condiciones.js';
 import { REFRESCO_MS, htmlObservabilidad } from './observabilidad.js';
+import { textoMarca } from './reclasificar-reglas.js';
 
 /** @type {any} */
 const S = { yo: null, vista: 'estudios', estudio: null };
@@ -67,7 +68,7 @@ async function estudios() {
     const vis = f.aplicar(lista);
     $('#t-estudios').innerHTML = !lista.length ? '<tr><td colspan="8" class="empty-state">Todavía no hay estudios.</td></tr>' : !vis.length ? f.vacio(8)
       : vis.map((/** @type {any} */ e) => `<tr><td class="td-strong">${esc(e.codigo)}</td><td>${esc(e.nombre)}${e.es_estudio ? '' : ' <span class="badge badge-user">prueba</span>'}${e.cliente ? `<div class="small muted">${esc(e.cliente)}</div>` : ''}</td>
-      <td>${badgeEstado(e.estado)}</td><td><span class="badge badge-modo">${esc(textoModo(e))}</span></td><td>${e.casos}</td>
+      <td>${badgeEstado(e.estado)}${e.corregido_tras_cierre ? ` <span class="badge badge-warn" title="${esc(textoMarca(e.corregido_tras_cierre, fechaHora(e.ultima_correccion_tras_cierre)))}">números cambiados tras el cierre</span>` : ''}</td><td><span class="badge badge-modo">${esc(textoModo(e))}</span></td><td>${e.casos}</td>
       <td>${e.completas}${e.objetivo_completas ? ` / ${e.objetivo_completas}` : ''}</td><td class="td-muted">${esc(e.tipo_marco)}</td>
       <td><button class="btn btn-outline btn-sm" data-abrir="${e.id}">Abrir</button></td></tr>`).join('');
     $$('[data-abrir]').forEach((b) => { b.onclick = async () => { S.estudio = await api('GET', `/api/estudios/${b.dataset.abrir}`); S.vista = 'parametros'; pintar(); }; });
@@ -953,6 +954,29 @@ async function editarCuota(q, ops) {
 
 // ───────────────────────────── reportes ─────────────────────────────
 
+/**
+ * C60, R60.4: un estudio cuyos números cambiaron después del cierre lo dice arriba de la ficha técnica
+ * hasta que alguien lo da por revisado (P-C60b: investigación), y queda quién.
+ * @param {any} m
+ */
+function marcaCorrecciones(m) {
+  if (!m) return '';
+  if (m.pendiente) {
+    return `<div class="alert alert-warn row between" id="marca-correcciones"><span>${esc(textoMarca(m.tras_cierre, fechaHora(m.ultima_tras_cierre)))}</span>
+      <button class="btn btn-outline btn-sm" id="marca-revisada">Dar por revisado</button></div>`;
+  }
+  return m.revisadas_en ? `<div class="small muted mb">Correcciones posteriores al cierre revisadas por ${esc(m.revisadas_por_nombre || m.revisadas_por)} el ${fechaHora(m.revisadas_en)}.</div>` : '';
+}
+
+async function revisarCorrecciones() {
+  const ok = await modal({ titulo: 'Dar por revisado', cuerpo: '<p>La marca se quita y queda registrado que la revisaste vos, ahora. Si después se corrige otro intento, el estudio vuelve a quedar marcado.</p>',
+    pie: '<button class="btn btn-ghost" data-no>Volver</button><button class="btn btn-orange" data-si>Dar por revisado</button>' },
+  (caja, fin) => { $('[data-no]', caja).onclick = () => fin(false); $('[data-si]', caja).onclick = () => fin(true); });
+  if (!ok) return;
+  try { await api('POST', `/api/estudios/${S.estudio.id}/correcciones/revisadas`); toast('Marcado como revisado.', 'ok'); reportes(); }
+  catch (e) { toast(/** @type {any} */ (e).message, 'err'); }
+}
+
 async function reportes() {
   const corte = S.corte || 'parcial';
   $('#main').innerHTML = encabezado('Reportes', nombreEstudio(), 'Cada número sale del log de eventos con las fórmulas v1 escritas y su denominador al lado.') + '<div id="rep"><div class="spinner"></div></div>';
@@ -975,6 +999,7 @@ async function reportes() {
   };
   $('#rep').innerHTML = `${ficha.aviso_corte ? `<div class="alert alert-info">${esc(ficha.aviso_corte)}</div>` : ''}
     ${ficha.advertencia_comparabilidad ? `<div class="alert alert-warn">${esc(ficha.advertencia_comparabilidad)}</div>` : ''}
+    ${marcaCorrecciones(ficha.correcciones)}
     <div class="stat-grid">
       ${[['respuesta', 's-ok'], ['cooperacion', 's-free'], ['contacto', 's-total'], ['rechazo', 's-bad']].map(([k, c]) =>
         `<div class="stat ${c}"><div class="stat-num" style="font-size:1.35rem">${esc(t[k].texto)}</div><div class="stat-label">${esc(t[k].nombre)}</div></div>`).join('')}
@@ -985,7 +1010,8 @@ async function reportes() {
         <dt>Variante</dt><dd>${esc(ficha.variante)}</dd><dt>Marco</dt><dd>${ficha.tamano_marco} casos · ${ficha.casos_trabajados} trabajados</dd>
         <dt>Completas entregadas</dt><dd>${ficha.completas_entregadas} (${ficha.completas_fuera_de_marco} fuera de marco)</dd>
         <dt>Diccionario</dt><dd>v${ficha.version_diccionario}</dd><dt>Fórmulas</dt><dd>v${ficha.version_formulas}</dd><dt>Corte</dt><dd>${esc(ficha.corte)} · ${fechaHora(ficha.hasta)}</dd>
-        ${ficha.abandono ? `<dt>Abandono real</dt><dd>${esc(ficha.abandono.abandono_real.texto)}</dd>` : ''}</dl></div></div>
+        ${ficha.abandono ? `<dt>Abandono real</dt><dd>${esc(ficha.abandono.abandono_real.texto)}</dd>` : ''}
+        ${ficha.correcciones?.correcciones ? `<dt>Correcciones</dt><dd>${ficha.correcciones.correcciones} intento${ficha.correcciones.correcciones === 1 ? '' : 's'} corregido${ficha.correcciones.correcciones === 1 ? '' : 's'} (C60)</dd>` : ''}</dl></div></div>
       <div class="card"><div class="card-header"><span class="card-header-title">Casos del marco por grupo</span></div><div class="card-body tight"><table><tbody>
         ${[['C', 'Entrevistas completas'], ['I', 'Interrumpidas no promovidas'], ['R', 'Rechazos'], ['NC', 'Elegibles sin contacto o sin cierre'], ['AB', 'Abandonadas por el sistema'],
           ['NE', 'No elegibles'], ['UD', 'Elegibilidad desconocida'], ['EP', 'En proceso (fuera de las tasas)'], ['SC', 'Estado extendido sin clasificar']]
@@ -1000,6 +1026,7 @@ async function reportes() {
       ${fuera.alertas_por_estrato.filter((/** @type {any} */ a) => a.en_alerta).map((/** @type {any} */ a) => `<tr><td colspan="3"><span class="badge badge-err">Alerta</span> estrato ${esc(a.estrato || '—')}: ${(a.proporcion * 100).toFixed(1)}% de completas derivadas (umbral ${(a.umbral * 100).toFixed(0)}%)</td></tr>`).join('')}
     </tbody></table></div></div>`;
   filasProd();
+  $('#marca-revisada')?.addEventListener('click', revisarCorrecciones);
 }
 
 // ───────────────────────────── exportar ─────────────────────────────

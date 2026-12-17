@@ -1,13 +1,11 @@
--- 0030: C60 y C61 de
--- specs/INVOKE 2 — C60 a C62 reclasificar, duplicados y el atajo de la sala.md
--- (C62 no toca la base: usa `invoke.mis_numeros` y `invoke.mis_llamadas` de la 0029).
+-- 0030: C61 de specs/INVOKE 2 — C60 a C62 reclasificar, duplicados y el atajo de la sala.md
+-- (C60 es la 0031; C62 no toca la base: usa `invoke.mis_numeros` y `invoke.mis_llamadas` de la 0029).
 --
---   * C61: `estudio.impedir_telefonos_repetidos` (apagado en todos los estudios que ya existen). Con el
+--   * `estudio.impedir_telefonos_repetidos` (apagado en todos los estudios que ya existen). Con el
 --     parámetro encendido la base rechaza un teléfono que ya está en otro caso del estudio, venga de la
 --     carga de una guía, del número que se agrega en una llamada o de un caso fuera de marco, y dice con
 --     qué caso choca. `invoke.revisar_repetidos` es la cuenta del resumen previo de la carga y
 --     `invoke.telefonos_repetidos`, el listado de los repetidos que ya hay.
---   * C60: ver la sección C60, más abajo.
 
 -- ═══════════════════════════ C61 ═══════════════════════════
 

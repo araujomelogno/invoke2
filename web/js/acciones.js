@@ -175,7 +175,7 @@ export function tituloNotas(notas) {
 }
 
 /** Cómo se dice de dónde viene cada entrada del panel. */
-export const TIPO_NOTA = /** @type {Record<string, string>} */ ({ nota: 'Nota', motivo: 'Motivo', supervisor: 'Supervisión' });
+export const TIPO_NOTA = /** @type {Record<string, string>} */ ({ nota: 'Nota', motivo: 'Motivo', supervisor: 'Supervisión', correccion: 'Corrección' });
 
 /**
  * Estado del contador del campo de nota. @param {string} texto

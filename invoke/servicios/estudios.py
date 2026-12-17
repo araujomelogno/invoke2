@@ -27,8 +27,11 @@ def listar(cur, solo_activos: bool = False) -> list[dict]:
     return db.todos(cur, f"""
         SELECT e.*, (SELECT count(*) FROM invoke.caso c WHERE c.estudio_id = e.id) AS casos,
                (SELECT count(*) FROM invoke.caso_ultima_disp_enc u JOIN invoke.caso c ON c.id = u.caso_id
-                 WHERE c.estudio_id = e.id AND u.codigo = 3) AS completas
-        FROM invoke.estudio e {"WHERE e.estado = 'activo'" if solo_activos else ""}
+                 WHERE c.estudio_id = e.id AND u.codigo = 3) AS completas,
+               -- C60, R60.4: los números cambiaron después del cierre y nadie lo dio por revisado.
+               k.tras_cierre AS corregido_tras_cierre, k.ultima_tras_cierre AS ultima_correccion_tras_cierre
+        FROM invoke.estudio e
+        CROSS JOIN LATERAL invoke.estudio_correcciones(e.id) k {"WHERE e.estado = 'activo'" if solo_activos else ""}
         ORDER BY e.estado = 'cerrado', e.creado_en DESC""")
 
 

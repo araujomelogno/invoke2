@@ -213,6 +213,9 @@ def sala(cur, estudio_id: int, desde: str | None = None, hasta: str | None = Non
         "parciales": supervision.parciales(cur, estudio_id),
         "fuera_de_marco": fuera,
         "puesto": puesto(cur, estudio_id, p["t0"], p["t1"]),
+        # C60, R60.8: las correcciones del período, por encuestador (el del intento corregido).
+        "correcciones": db.todos(cur, "SELECT * FROM invoke.correcciones_resumen(%s, %s, %s)",
+                                 (estudio_id, p["t0"], p["t1"])),
     }
 
 
@@ -407,5 +410,7 @@ def resumen(cur) -> list[dict]:
             "tasa_respuesta": formulas.tasas_marco(conteo["marco"])["respuesta"].como_dict(),
             "abandono_real": abandono,
             "fecha_estimada": proy["fecha_estimada"], "proyeccion": proy["estado"],
+            # C60, R60.8: cuántas correcciones tiene el estudio (sin nombres, como el resto del resumen).
+            "correcciones": db.uno(cur, "SELECT correcciones FROM invoke.estudio_correcciones(%s)", (est["id"],))["correcciones"],
         })
     return filas

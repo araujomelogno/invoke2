@@ -582,11 +582,16 @@ def ficha_caso(cur, caso_id: int) -> dict:
         SELECT t.id, t.numero, t.orden, EXISTS (SELECT 1 FROM invoke.lista_negra l WHERE l.numero_normalizado = t.numero_normalizado) AS bloqueado
         FROM invoke.telefono t WHERE t.caso_id = %s ORDER BY t.orden""", (caso_id,))
     caso["historial"] = db.todos(cur, """
-        SELECT l.originada_en, l.numero, l.disp_tel, dt.etiqueta AS disp_tel_etiqueta, l.modo,
+        SELECT l.llamada_id, l.originada_en, l.numero, l.disp_tel, dt.etiqueta AS disp_tel_etiqueta, l.modo,
                (SELECT (x.datos ->> 'codigo')::int FROM invoke.evento x WHERE x.llamada_id = l.llamada_id
                   AND x.tipo = 'disposicion_encuesta' ORDER BY x.id DESC LIMIT 1) AS disp_enc,
+               (SELECT d.etiqueta FROM invoke.evento x JOIN invoke.disposicion_encuesta d
+                  ON d.version_diccionario = e.version_diccionario AND d.codigo = (x.datos ->> 'codigo')::smallint
+                  WHERE x.llamada_id = l.llamada_id AND x.tipo = 'disposicion_encuesta' ORDER BY x.id DESC LIMIT 1) AS disp_enc_etiqueta,
+               -- C60: el motivo es el que puso el encuestador; el de una corrección va en «correcciones».
                (SELECT x.datos ->> 'motivo' FROM invoke.evento x WHERE x.llamada_id = l.llamada_id
-                  AND x.tipo = 'disposicion_encuesta' ORDER BY x.id DESC LIMIT 1) AS nota,
+                  AND x.tipo = 'disposicion_encuesta' AND COALESCE(x.datos ->> 'origen', '') <> 'reclasificacion'
+                  ORDER BY x.id DESC LIMIT 1) AS nota,
                p.nombre AS encuestador
         FROM invoke.llamada l
         JOIN invoke.estudio e ON e.id = l.estudio_id
@@ -601,4 +606,13 @@ def ficha_caso(cur, caso_id: int) -> dict:
     from .notas import del_caso
 
     caso["notas"] = del_caso(cur, caso_id)
+    # C60, R60.6: las correcciones, junto a los intentos: qué decía, qué dice, quién y por qué.
+    from . import reclasificar
+
+    caso["correcciones"] = reclasificar.del_caso(cur, caso_id)
+    por_llamada: dict = {}
+    for c in caso["correcciones"]:
+        por_llamada.setdefault(str(c["llamada_id"]), []).append(c)
+    for h in caso["historial"]:
+        h["correcciones"] = por_llamada.get(str(h["llamada_id"]), [])
     return caso

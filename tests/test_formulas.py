@@ -170,3 +170,25 @@ def test_literales_que_quedan(cur, esc):
     db.evento(cur, "disposicion_telefono", caso_id=c["id"], llamada_id=ll, datos={"codigo": 31, "automatica": True})
     ab = db.uno(cur, "SELECT * FROM invoke.tasa_abandono(%s, now() - interval '1 hour', now() + interval '1 min')", (e["id"],))
     assert ab["amd_maquina"] == 1 and ab["abandonadas"] == 0
+
+
+def test_una_correccion_cuenta_como_la_disposicion_del_intento(cur, esc):
+    """C60 (specs/INVOKE 2 — C60 a C62): ninguna fórmula cambia. El grupo del caso sale de «la última
+    disposición del caso» (Diccionario, «ninguna de las dos es un campo que se sobrescribe»); una
+    corrección ocupa el lugar del intento que corrige, como una promoción ocupa el de la parcial
+    (decisiones 3 y 5). Una Rechazada corregida a Completa pasa de R a C, con el mismo denominador."""
+    from invoke.servicios import reclasificar
+
+    e = esc.estudio()
+    a, s = esc.usuario(), esc.usuario("Sup", roles=("supervisor",))
+    esc.sesion(a, e)
+    c = esc.caso(e)
+    db.evento(cur, "caso_asignado", caso_id=c["id"], participante_id=a.participante_id)
+    llamada = esc.intento(a, c, 4, 4)
+    antes = db.uno(cur, "SELECT invoke.conteo_tasas(%s, 'parcial') AS c", (e["id"],))["c"]["marco"]
+    reclasificar.corregir(cur, s, llamada, 3, "la grabación muestra la entrevista completa")
+    despues = db.uno(cur, "SELECT invoke.conteo_tasas(%s, 'parcial') AS c", (e["id"],))["c"]["marco"]
+    assert (antes["R"], antes["C"], despues["R"], despues["C"]) == (1, 0, 0, 1)
+    sin, con = f.tasas_marco(antes), f.tasas_marco(despues)
+    assert con["respuesta"].denominador == sin["respuesta"].denominador
+    assert con["respuesta"].numerador == sin["respuesta"].numerador + 1

@@ -38,12 +38,18 @@ def del_caso(cur, caso_id: int) -> list[dict]:
           FROM invoke.evento e LEFT JOIN invoke.usuario u ON u.uid = e.autor
           WHERE e.caso_id = %s AND e.tipo = 'caso_nota'
           UNION ALL
-          SELECT 'motivo', e.datos ->> 'motivo', COALESCE(u.nombre, p.nombre, e.autor), e.ocurrido_en, e.llamada_id, e.id,
-                 d.etiqueta
+          -- C60: el motivo de una corrección, con lo que decía el intento y lo que dice ahora.
+          SELECT CASE WHEN e.datos ->> 'origen' = 'reclasificacion' THEN 'correccion' ELSE 'motivo' END,
+                 e.datos ->> 'motivo', COALESCE(u.nombre, p.nombre, e.autor), e.ocurrido_en, e.llamada_id, e.id,
+                 CASE WHEN e.datos ->> 'origen' = 'reclasificacion'
+                      THEN COALESCE(dd.etiqueta, e.datos ->> 'desde') || ' → ' || COALESCE(d.etiqueta, e.datos ->> 'codigo')
+                      ELSE d.etiqueta END
           FROM invoke.evento e
           JOIN invoke.estudio es ON es.id = e.estudio_id
           LEFT JOIN invoke.disposicion_encuesta d ON d.version_diccionario = es.version_diccionario
            AND d.codigo = (e.datos ->> 'codigo')::smallint
+          LEFT JOIN invoke.disposicion_encuesta dd ON dd.version_diccionario = es.version_diccionario
+           AND dd.codigo = (e.datos ->> 'desde')::smallint
           LEFT JOIN invoke.participante p ON p.id = e.participante_id
           LEFT JOIN invoke.usuario u ON u.uid = COALESCE(e.autor, p.usuario_uid)
           WHERE e.caso_id = %s AND e.tipo = 'disposicion_encuesta' AND btrim(COALESCE(e.datos ->> 'motivo', '')) <> ''
