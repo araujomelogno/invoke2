@@ -52,6 +52,11 @@ class Config:
     # La clave no va acá: el SDK la lee de ANTHROPIC_API_KEY, que en el despliegue sale de Secret Manager.
     claude_modelo: str = ""
     claude_esfuerzo: str = "high"
+    # C63: los formatos que `ari` pide al originar hacia el tronco, en orden de preferencia. Asterisk
+    # ofrece en el INVITE los que también están en el `allow` del tronco, en este orden. Sin ellos, el
+    # orden sale de la topología que arma ARI (ulaw primero), y `codec_prefs_outgoing_offer` del tronco
+    # no lo cambia (DI-171). No es un secreto.
+    trunk_formatos: str = "alaw,ulaw"
 
 
 def config() -> Config:
@@ -82,4 +87,5 @@ def config() -> Config:
         cierres_intervalo_s=float(_env("INVOKE_CIERRES_INTERVALO_S", "30")),
         claude_modelo=_env("INVOKE_CLAUDE_MODELO").strip(),
         claude_esfuerzo=_env("INVOKE_CLAUDE_ESFUERZO", "high").strip() or "high",
+        trunk_formatos=_env("INVOKE_TRUNK_FORMATOS", "alaw,ulaw").replace(" ", "") or "alaw,ulaw",
     )
