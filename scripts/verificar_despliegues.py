@@ -12,6 +12,9 @@ mira esas marcas y no escribe nada en ningún lado:
 - **Base.** Las migraciones aplicadas (`invoke_meta.migracion`). La base solo se alcanza desde la VPC,
   así que la consulta corre en la VM `pbx` por `gcloud compute ssh`. La clave de `postgres` sale de
   Secret Manager en tu máquina y viaja por la entrada estándar: no queda en ningún argumento ni archivo.
+- **PBX.** La imagen del PBX se construye en la VM y no lleva el commit: se mira lo que el Asterisk que
+  corre tiene cargado, con una orden de su CLI (`docker exec invoke-pbx asterisk -rx …`, por la misma
+  `gcloud compute ssh`).
 - **Cloud Run.** Las imágenes llevan como etiqueta el commit con el que se construyeron. Cada guía pide
   que la imagen de un servicio contenga cierto commit (`git merge-base --is-ancestor`).
 - **Functions y Hosting.** Una ruta propia de cada guía responde 401 sin sesión, en lugar de 404, y un
@@ -109,6 +112,17 @@ class Recurso:
 
     def describir(self) -> str:
         return f"{self.tipo} {self.nombre}"
+
+
+@dataclasses.dataclass(frozen=True)
+class Pbx:
+    """Lo que tiene cargado el Asterisk que corre en la VM `pbx`: la salida de `orden` (de su CLI) contiene
+    `marca`. La imagen del PBX se construye en la VM sin el commit en la etiqueta: se mira su efecto."""
+    orden: str
+    marca: str
+
+    def describir(self) -> str:
+        return f"PBX con «{self.marca}» en `{self.orden}`"
 
 
 @dataclasses.dataclass(frozen=True)
@@ -222,6 +236,11 @@ GUIAS: tuple[Guia, ...] = (
         Web("mis-numeros-reglas.js", "fila-sala"),
         Web("guia-mapeo.js", "textoRevisionRepetidos"),
     )),
+    Guia("DESPLIEGUE - C63 orden de códecs alaw.md", (
+        _migraciones("0032"),
+        Imagen("ari", "060631c9916de5ee576b5c66edee1a29a5932b38"),
+        Pbx("pjsip show endpoint trunk", "prefer:configured, operation:union"),
+    )),
 )
 
 
@@ -261,6 +280,15 @@ class Entorno:
         if r.returncode != 0:
             raise RuntimeError("la consulta en la VM pbx falló: " + (r.stderr.strip().splitlines() or ["sin detalle"])[-1])
         return {x.strip() for x in r.stdout.splitlines() if x.strip()}
+
+    def pbx(self, orden: str) -> str:
+        """La salida de una orden de la CLI del Asterisk que corre en la VM `pbx` (el contenedor invoke-pbx)."""
+        remoto = f"sudo docker exec invoke-pbx asterisk -rx {shlex.quote(orden)}"
+        r = self.correr("gcloud", "compute", "ssh", "pbx", f"--zone={self.zona}", "--project", self.proyecto,
+                        "--tunnel-through-iap", "--quiet", "--command", remoto, timeout=300)
+        if r.returncode != 0:
+            raise RuntimeError("la consulta al PBX falló: " + (r.stderr.strip().splitlines() or ["sin detalle"])[-1])
+        return r.stdout
 
     def describir(self, *args: str) -> subprocess.CompletedProcess | None:
         """`gcloud ... describe`: la respuesta si existe, None si no existe; si gcloud falla por otra cosa, error."""
@@ -356,6 +384,15 @@ def comprobar(c, ent: Entorno, cache: dict) -> Resultado:
                 return Resultado(nombre, ERROR, str(aplicadas))
             faltan = [n for n in c.nombres if n not in aplicadas]
             return Resultado(nombre, FALTA, "sin aplicar: " + ", ".join(faltan)) if faltan else Resultado(nombre, OK)
+        if isinstance(c, Pbx):
+            if not ent.base:
+                return Resultado(nombre, ERROR, "--sin-base")
+            salida = ent.pbx(c.orden)
+            if c.marca in salida:
+                return Resultado(nombre, OK)
+            if not salida.strip():
+                return Resultado(nombre, ERROR, "el PBX no respondió: ¿está corriendo invoke-pbx?")
+            return Resultado(nombre, FALTA, "el PBX corre una imagen anterior: reconstruila y reiniciá")
         if isinstance(c, Imagen):
             etiqueta = ent.imagen(c.nombre, c.trabajo)
             if etiqueta is None:
@@ -438,7 +475,7 @@ def verificar(ent: Entorno, guias=GUIAS, salida=print) -> int:
 
 def main(argv=None) -> int:
     ap = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
-    ap.add_argument("--sin-base", action="store_true", help="no entra a la VM pbx a mirar las migraciones")
+    ap.add_argument("--sin-base", action="store_true", help="no entra a la VM pbx (ni a las migraciones ni a Asterisk)")
     a = ap.parse_args(argv)
     faltan = [v for v in ("PROYECTO", "REGION", "ZONA") if not os.environ.get(v)]
     if faltan:

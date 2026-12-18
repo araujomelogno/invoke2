@@ -813,6 +813,8 @@ source ~/invoke-despliegue.env
 echo "$SALA_URL"
 ```
 
+`ari` pide a Asterisk, al originar, los códecs del tronco en orden: `alaw,ulaw`, para que el INVITE ofrezca alaw primero (C63, DI-171). Si un proveedor pide otro orden, se cambia con `INVOKE_TRUNK_FORMATOS` en `ari` (`gcloud run services update ari --region=$REGION --update-env-vars=INVOKE_TRUNK_FORMATOS=ulaw,alaw`), sin reconstruir la imagen. Los códecs tienen que estar en el `allow` del tronco (`infra/asterisk/pjsip.conf`).
+
 La sala es pública porque el navegador se conecta directo, pero el primer mensaje de cada WebSocket trae el token de Firebase, que se verifica antes de suscribir: sin token válido cierra la conexión con el código 4401.
 
 **Comprobá:**
@@ -926,7 +928,7 @@ Con un encuestador de prueba (creado en **Administración → Usuarios**) y un t
 7. A los pocos minutos, la grabación está en el bucket: `gcloud storage ls gs://$PROYECTO-grabaciones/** | tail -1`.
 8. Repetí el punto 3 desde una red distinta (por ejemplo, una red doméstica o la de un celular compartido). Si fue por relay, la tarjeta del puesto dice «TURN».
 9. Abandono: en un estudio en power sin encuestadores libres, la persona oye el mensaje de disculpas completo antes del corte.
-10. Códec: con el encuestador sin Opus, la tarjeta dice PCMA o PCMU, y en el PBX `sudo docker exec invoke-pbx asterisk -rx "core show channels verbose"` no muestra transcodificación. Repetí con un usuario con Opus habilitado y verificá que ahí sí aparece.
+10. Códec: con el encuestador sin Opus, la tarjeta dice PCMA, y en el PBX `core show channel` de las dos patas (la del tronco y la del puesto) dice `alaw` y `Transcode: No`. Repetí con un usuario con Opus habilitado y verificá que ahí la pata del puesto está en `opus` y transcodifica. Cómo mirarlo, y cómo ver que el INVITE al proveedor ofrece `8 0 101`: partes E1 y E2 de `docs/DESPLIEGUE - C63 orden de códecs alaw.md`.
 
 Si los diez puntos dan bien, el despliegue está completo.
 
@@ -1037,6 +1039,12 @@ El paso desde un entorno ya desplegado está en `docs/DESPLIEGUE - C54 a C59 mis
 Supervisión corrige la disposición de encuesta de un intento, con motivo y nombre, y los reportes la leen solos; un estudio cerrado que cambia de números queda marcado hasta que investigación lo da por revisado (C60). Un estudio puede impedir teléfonos repetidos entre sus casos, apagado por defecto (C61). Tocar la tarjeta de un encuestador en la sala muestra sus números de hoy con el promedio de la sala (C62). Trae las migraciones `0030` y `0031`, Functions y Hosting. No toca Cloud Run, el PBX ni las variables, y se puede hacer en horario de sala.
 
 El paso desde un entorno ya desplegado está en `docs/DESPLIEGUE - C60 a C62 reclasificar, duplicados y el atajo de la sala.md`. Incluye la comparación de los conteos de todos los estudios antes y después de migrar, y la prueba de que corregir un intento cambia la ficha técnica.
+
+### Una sola vez: C63, orden de códecs alaw
+
+El INVITE al proveedor ofrece alaw primero (`8 0 101`) y no ulaw (`0 8 101`), así que un puesto sin Opus queda en alaw de punta a punta y Asterisk solo puentea (ADR-004). Lo fija `ari`, que pide `formats=alaw,ulaw` al originar; el tronco suma `codec_prefs_outgoing_offer=prefer: configured`, y los puestos, con la migración `0032`, contestan en el orden de su `allow`. Trae la `0032`, la imagen de `ari` y la del PBX. Va en una ventana sin operativo: `ari` y Asterisk se reinician.
+
+El paso desde un entorno ya desplegado está en `docs/DESPLIEGUE - C63 orden de códecs alaw.md`. Incluye la prueba en el cable: el SDP del INVITE con una prueba de discado y el formato de cada pata de una llamada real.
 
 ## Operar
 
@@ -1255,6 +1263,8 @@ Lo esperado y que no es error:
 - En el log de Asterisk, `No audio available on Recorder`: las llamadas simuladas no tienen audio real, y la grabación se registra y se sube igual.
 
 **Qué no cubre el laboratorio:** el trunk del proveedor, el audio real del navegador (SIP.js, ICE, DTLS-SRTP, TURN) y la negociación de Opus, que se verifican en el paso 14. Tampoco la entrada de un puesto por `[invoke-puesto]` con un endpoint PJSIP real: la pata simulada es un canal Local, que entra a Stasis por ARI y no tiene `CHANNEL(endpoint)`; el laboratorio verifica el patrón y el rechazo, y la aceptación la verifica el paso 14, punto 2; y el Cloud SQL Auth Proxy real con sus unidades de systemd, que se verifican en 8.4 a 8.6. `cargar_entorno.sh`, que el laboratorio no usa, tiene su prueba en `tests/test_infra_pbx.py`, en los dos modos.
+
+**El orden de los códecs** (C63) tiene su propio laboratorio, que no usa Docker: `python3 scripts/laboratorio_codecs.py`, con el paquete `asterisk` instalado en la máquina. Mira el SDP del INVITE que sale hacia un tronco falso, originado por ARI como lo hace `ari`, y la respuesta de un puesto a la oferta de Chrome. Con `--dsn`, lee los puestos por realtime de una base con las migraciones. Tiene que terminar con seis ✔.
 
 ## Apéndice B — Qué se despliega y por qué
 

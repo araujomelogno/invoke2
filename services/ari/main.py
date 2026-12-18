@@ -5,7 +5,7 @@ traduce cada evento a hechos en Postgres (traductor.py) y ejecuta la cola de
 comandos de telefonía (invoke.comando_telefonia) que escriben la API y el pacer.
 
 Variables: DATABASE_URL, ARI_URL, ARI_USUARIO, ARI_CLAVE, ARI_APP, INVOKE_TRUNK,
-INVOKE_CALLER_ID. Expone /salud en PORT para el health check de Cloud Run.
+INVOKE_CALLER_ID, INVOKE_TRUNK_FORMATOS (C63: alaw,ulaw si no está). Expone /salud en PORT para el health check de Cloud Run.
 """
 from __future__ import annotations
 
@@ -166,7 +166,8 @@ def ejecutar_comando(puerto: PuertoReal, cmd: dict, traductor: Traductor | None 
         if not d.get("numero_normalizado"):
             raise ValueError(f"comando sin numero_normalizado (numero={d.get('numero')!r}): no se disca texto crudo")
         endpoint = d.get("cadena") or cfg.trunk.format(numero=d["numero_normalizado"])
-        params = {"endpoint": endpoint, "channelId": llamada, "timeout": d.get("timeout", 30)}
+        params = {"endpoint": endpoint, "channelId": llamada, "timeout": d.get("timeout", 30),
+                  "formats": cfg.trunk_formatos}
         if cfg.caller_id:
             params["callerId"] = cfg.caller_id
         # Toda llamada se origina hacia la aplicación: así queda suscripta desde que nace y
@@ -174,6 +175,10 @@ def ejecutar_comando(puerto: PuertoReal, cmd: dict, traductor: Traductor | None 
         # predictivo entra primero como "amd" y el traductor la manda al dialplan a
         # pasar por AMD() (verificado contra Asterisk 20.6 y 22.5: originada directo al dialplan,
         # su fin nunca llegaba y la llamada quedaba sin terminar ni clasificar).
+        # C63 (ADR-004): `formats` fija el orden de la oferta al tronco, alaw primero. Sin él, ARI arma
+        # el canal con todos los formatos de audio, ulaw primero, y el INVITE sale «0 8 101» aunque el
+        # tronco diga allow=alaw,ulaw y prefer: configured (verificado en laboratorio, DI-171). La
+        # prueba de discado de abajo lo pide igual, para que pruebe lo mismo que una llamada.
         rol = "amd" if d.get("amd") else "cliente"
         params.update({"app": cfg.ari_app, "appArgs": f"{rol},{llamada}"})
         r = puerto.http.post("/channels", params=params, json={"variables": {"LLAMADA": llamada}})
@@ -189,7 +194,7 @@ def ejecutar_comando(puerto: PuertoReal, cmd: dict, traductor: Traductor | None 
             raise ValueError("prueba de discado sin cadena o sin identificador")
         canal = f"prueba-{d['prueba']}"
         params = {"endpoint": d["cadena"], "channelId": canal, "timeout": d.get("timeout", 30),
-                  "app": cfg.ari_app, "appArgs": f"prueba,{d['prueba']}"}
+                  "formats": cfg.trunk_formatos, "app": cfg.ari_app, "appArgs": f"prueba,{d['prueba']}"}
         if cfg.caller_id:
             params["callerId"] = cfg.caller_id
         r = puerto.http.post("/channels", params=params)

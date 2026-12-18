@@ -401,6 +401,17 @@ def test_codec_g711_por_defecto_y_opus_por_puesto(cur, esc):
     assert "opus" not in d["column_default"]
 
 
+def test_c63_la_columna_del_orden_de_codecs_de_los_puestos(cur):
+    """C63, R63.2: la 0032 agrega codec_prefs_incoming_offer a ps_endpoints, con su valor por omisión."""
+    cur.execute("RESET ROLE")
+    d = db.uno(cur, """SELECT column_default FROM information_schema.columns
+                       WHERE table_schema = 'asterisk' AND table_name = 'ps_endpoints'
+                         AND column_name = 'codec_prefs_incoming_offer'""")
+    cur.execute("SET ROLE invoke_app")
+    assert d is not None, "falta la columna de la 0032"
+    assert d["column_default"].startswith("'prefer: configured, operation: intersect, keep: all, transcode: allow'")
+
+
 # ───────────────────────── Encargo de cierre: H3 y H1 ─────────────────────────
 
 CSV_GUIA = "telefono;identificador\n" + "\n".join(f"09{1000000 + i};C{i:03d}" for i in range(40)) + "\n"
