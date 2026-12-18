@@ -1,5 +1,5 @@
 {
-  "nota": "C17, R17.3: cómo se normaliza y de qué tipo es cada número. Lo corre tests/test_c17.py contra la base (invoke.normalizar_telefono, invoke.telefono_discable, invoke.telefono_cargable). No hay implementación en JavaScript: la estación le pregunta a la base (R17.1). 'tipo' null: no se puede discar; 'prohibido': está en la lista de números que nunca se discan.",
+  "nota": "C17, R17.3: cómo se normaliza y de qué tipo es cada número. Lo corre tests/test_c17.py contra la base (invoke.normalizar_telefono, invoke.telefono_discable, invoke.telefono_cargable). 'carga': en un estudio nuevo, que disca solo los tipos predeterminados (C64). No hay implementación en JavaScript: la estación le pregunta a la base (R17.1). 'tipo' null: no se puede discar; 'prohibido': está en la lista de números que nunca se discan.",
   "casos": [
     {"numero": "1930", "normalizado": "1930", "tipo": "corto", "carga": false, "nota": "tabla de la sección C17: antes rechazado"},
     {"numero": "0800 1234", "normalizado": "8001234", "tipo": "gratuito", "carga": true, "nota": "tabla de la sección C17: antes rechazado"},
@@ -26,8 +26,15 @@
     {"numero": "0991234567", "normalizado": "991234567", "tipo": null, "carga": false},
     {"numero": "5123 4567", "normalizado": "51234567", "tipo": null, "carga": false},
     {"numero": "598 99 980 5351", "normalizado": "999805351", "tipo": null, "carga": false, "nota": "nueve dígitos después del 598 (test_discado)"},
-    {"numero": "5982900123", "normalizado": "2900123", "tipo": null, "carga": false, "nota": "más de nueve dígitos: se quita el 598 como antes"},
-    {"numero": "+54 11 4123 4567", "normalizado": "541141234567", "tipo": null, "carga": false},
+    {"numero": "5982900123", "normalizado": "2900123", "tipo": null, "carga": false, "nota": "más de nueve dígitos: se quita el 598 como antes; C64: siete dígitos no son de ningún destino del exterior (+290 Santa Elena no se carga)"},
+    {"numero": "+54 11 4123 4567", "normalizado": "541141234567", "tipo": "int_ar", "carga": false, "nota": "C64, R64.5: un destino del catálogo; se carga solo en un estudio que lo habilita"},
+    {"numero": "+54 9 11 4123 4567", "normalizado": "5491141234567", "tipo": "int_ar", "carga": false, "nota": "C64: celular argentino, con el 9"},
+    {"numero": "0054 11 4123 4567", "normalizado": "541141234567", "tipo": "int_ar", "carga": false, "nota": "C64: con 00 en vez de +"},
+    {"numero": "+1 (202) 555-0123", "normalizado": "12025550123", "tipo": "int_us", "carga": false, "nota": "C64: cualquier país, por su código"},
+    {"numero": "+55 11 2345 6789", "normalizado": "551123456789", "tipo": "int_br", "carga": false},
+    {"numero": "+34 612 34 56 78", "normalizado": "34612345678", "tipo": "int_es", "carga": false},
+    {"numero": "+595 21 234 5678", "normalizado": "595212345678", "tipo": "int_py", "carga": false},
+    {"numero": "+44 20 7946 0958", "normalizado": "442079460958", "tipo": "int_gb", "carga": false},
     {"numero": "abc", "normalizado": "", "tipo": null, "carga": false}
   ]
 }

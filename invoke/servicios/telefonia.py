@@ -14,7 +14,8 @@ from .. import db
 from ..enrutador import ErrorHttp, Usuario
 from . import muestra
 
-CAMPOS_TIPO = ("nombre", "patron", "ejemplo", "carga_en_guia", "pacer", "plantilla", "orden")
+CAMPOS_TIPO = ("nombre", "patron", "ejemplo", "carga_en_guia", "pacer", "plantilla", "orden",
+               "predeterminado", "internacional")
 
 
 def _autor(cur, u: Usuario) -> None:
@@ -68,6 +69,10 @@ def crear_tipo(cur, u: Usuario, d: dict) -> dict:
     # El pacer no disca un tipo nuevo hasta que alguien lo decida (P2: qué hace el detector de
     # contestador frente a un menú de opciones).
     v.setdefault("pacer", False)
+    # C64: un tipo nacional nuevo lo disca todo estudio nuevo, como antes de C64; uno internacional,
+    # ninguno hasta que un administrador lo habilite (R64.1).
+    v.setdefault("internacional", False)
+    v.setdefault("predeterminado", not v["internacional"])
     v.setdefault("orden", (db.uno(cur, "SELECT COALESCE(max(orden), 0) + 1 AS o FROM invoke.tipo_numero") or {})["o"])
     _autor(cur, u)
     cols = ["clave", *v.keys()]
@@ -122,6 +127,65 @@ def quitar_prohibido(cur, u: Usuario, numero: str) -> None:
     cur.execute("DELETE FROM invoke.numero_prohibido WHERE numero_normalizado = %s", (numero,))
     if cur.rowcount == 0:
         raise ErrorHttp(404, "ese número no está en la lista")
+
+
+# ───────────────────────────── qué tipos disca cada estudio (C64) ─────────────────────────────
+
+# R64.6 y la advertencia de costo: no se inventa una cifra, se manda a mirar la tarifa del destino.
+AVISO_INTERNACIONAL = ("Las llamadas internacionales se cobran según el destino, y algunos superan el dólar por "
+                       "minuto. Antes de habilitarlo, mirá la tarifa de ese destino en la página de precios del "
+                       "proveedor de telefonía.")
+
+
+def tipos_de_estudio(cur, estudio_id: int) -> dict:
+    """Cada tipo del catálogo con si el estudio lo disca, y el historial de los cambios del permiso."""
+    if not db.uno(cur, "SELECT 1 FROM invoke.estudio WHERE id = %s", (estudio_id,)):
+        raise ErrorHttp(404, "estudio inexistente")
+    tipos = db.todos(cur, """
+        SELECT t.clave, t.nombre, t.ejemplo, t.carga_en_guia, t.pacer, t.internacional, t.predeterminado,
+               invoke.patron_descripcion(t.patron) AS descripcion,
+               et.tipo IS NOT NULL AS habilitado, et.habilitado_en,
+               COALESCE(u.nombre, et.habilitado_por) AS habilitado_por
+        FROM invoke.tipo_numero t
+        LEFT JOIN invoke.estudio_tipo_numero et ON et.tipo = t.clave AND et.estudio_id = %s
+        LEFT JOIN invoke.usuario u ON u.uid = et.habilitado_por
+        ORDER BY t.orden, t.clave""", (estudio_id,))
+    for t in tipos:
+        t["en_palabras"] = muestra.tipo_en_palabras({**t, **t.pop("descripcion")}, con_ejemplo=False)
+    return {"tipos": tipos, "historial": historial_de_estudio(cur, estudio_id), "aviso_internacional": AVISO_INTERNACIONAL}
+
+
+def historial_de_estudio(cur, estudio_id: int, limite: int = 100) -> list[dict]:
+    return db.todos(cur, """
+        SELECT h.id, h.tipo, t.nombre AS tipo_nombre, h.accion, h.en, h.autor, COALESCE(u.nombre, h.autor) AS autor_nombre
+        FROM invoke.estudio_tipo_numero_cambio h
+        LEFT JOIN invoke.tipo_numero t ON t.clave = h.tipo
+        LEFT JOIN invoke.usuario u ON u.uid = h.autor
+        WHERE h.estudio_id = %s ORDER BY h.id DESC LIMIT %s""", (estudio_id, limite))
+
+
+def fijar_tipos_de_estudio(cur, u: Usuario, estudio_id: int, claves: list[str]) -> dict:
+    """R64.1 y R64.6: el estudio disca exactamente estos tipos. Solo se escribe lo que cambia: cada
+    alta o baja queda en el historial con quién la hizo (lo escribe la base)."""
+    if not isinstance(claves, list) or not all(isinstance(c, str) for c in claves):
+        raise ErrorHttp(400, "tipos: una lista de claves de tipo de número")
+    if not db.uno(cur, "SELECT 1 FROM invoke.estudio WHERE id = %s", (estudio_id,)):
+        raise ErrorHttp(404, "estudio inexistente")
+    catalogo = {r["clave"] for r in db.todos(cur, "SELECT clave FROM invoke.tipo_numero")}
+    desconocidos = sorted(set(claves) - catalogo)
+    if desconocidos:
+        raise ErrorHttp(400, f"tipos inexistentes: {', '.join(desconocidos)}")
+    if not claves:
+        raise ErrorHttp(400, "el estudio tiene que poder discar al menos un tipo de número")
+    actuales = {r["tipo"] for r in db.todos(cur, "SELECT tipo FROM invoke.estudio_tipo_numero WHERE estudio_id = %s",
+                                            (estudio_id,))}
+    _autor(cur, u)
+    for c in sorted(actuales - set(claves)):
+        cur.execute("DELETE FROM invoke.estudio_tipo_numero WHERE estudio_id = %s AND tipo = %s", (estudio_id, c))
+    for c in sorted(set(claves) - actuales):
+        cur.execute("INSERT INTO invoke.estudio_tipo_numero (estudio_id, tipo, habilitado_por) VALUES (%s, %s, %s)",
+                    (estudio_id, c, u.uid))
+    return tipos_de_estudio(cur, estudio_id)
 
 
 # ───────────────────────────── prueba de discado (R17.6) ─────────────────────────────

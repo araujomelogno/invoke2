@@ -68,7 +68,10 @@ def _manual(cur, esc, numero):
 
 def test_r17_1_los_tipos_iniciales(cur):
     tipos = {t["clave"]: t for t in db.todos(cur, "SELECT * FROM invoke.tipo_numero")}
-    assert set(tipos) == {"fijo", "celular", "gratuito", "tarifado", "corto"}
+    # C64, R64.5: el catálogo suma un destino internacional por código de país (no predeterminados);
+    # los cinco de la 0021 siguen igual y son los únicos nacionales.
+    assert {c for c, t in tipos.items() if not t["internacional"]} == {"fijo", "celular", "gratuito", "tarifado", "corto"}
+    assert all(c.startswith("int_") and not t["predeterminado"] for c, t in tipos.items() if t["internacional"])
     assert (tipos["fijo"]["patron"], tipos["fijo"]["carga_en_guia"], tipos["fijo"]["pacer"]) == ("^[24][0-9]{7}$", True, True)
     assert (tipos["celular"]["patron"], tipos["celular"]["carga_en_guia"], tipos["celular"]["pacer"]) == ("^9[0-9]{7}$", True, True)
     # 0800/0900 verificados contra el plan de URSEC: siete dígitos, 800 y 805; 900 a 908 (DI-84).
@@ -450,6 +453,7 @@ def test_r17_7_el_texto_de_carga_sale_de_la_tabla(cur, esc):
 def test_r17_7_la_forma_vieja_sigue_para_la_version_anterior(cur):
     # Functions de antes de C17 leen largos y primeros (0018) durante el despliegue o al volver atrás.
     r = db.uno(cur, "SELECT invoke.regla_telefono() AS r")["r"]
+    # C64: la forma vieja es la de un estudio nuevo: los nacionales de siempre, sin los internacionales.
     assert r["largos"] == [7, 8] and r["primeros"] == ["2", "4", "8", "9"]
 
 

@@ -124,3 +124,52 @@ export function hastaSugerido(clase, desde) {
 export function agendaCompleta(clase) {
   return clase === 'hard' || clase === 'soft';
 }
+
+/**
+ * C64, R64.4: por qué un número marcado a mano no se disca, según lo que contestó la base
+ * (invoke.clasificar_numero). «No es un teléfono válido» y «este estudio no disca ese tipo» son
+ * problemas distintos. Devuelve null si la situación no es de las que frenan el discado.
+ * @param {{situacion: string, numero_normalizado?: string, tipo_nombre?: string, mensaje?: string}} c
+ * @returns {string | null}
+ */
+export function textoNoSeDisca(c) {
+  if (c.situacion === 'prohibido') return 'Este número no se puede discar.';
+  if (c.situacion === 'no_discable') return `Ese número no se puede discar: ${c.numero_normalizado || 'sin dígitos'} no es de ningún tipo de número que el sistema conozca (fijo, celular, 0800, 0900, un corto de 3 o 4 dígitos o un destino internacional cargado).`;
+  if (c.situacion === 'tipo_no_habilitado') return c.mensaje || `Este estudio no disca números de tipo «${c.tipo_nombre}» (${c.numero_normalizado}). Si hace falta llamarlo, pedile a un administrador que lo habilite en los parámetros del estudio.`;
+  if (c.situacion === 'lista_negra') return 'Ese número pidió no ser llamado nunca más.';
+  return null;
+}
+
+// ───────────────────────────── C66: cambiar de estudio ─────────────────────────────
+
+/**
+ * C66: qué pasa si el encuestador cambia de estudio ahora, según lo que el puesto tiene en mano.
+ * El servidor (`iniciar_sesion`) ya rechaza con un caso `en_llamada` en otro estudio; la pantalla lo
+ * ve antes y dice qué hacer (R66.5). Un caso asignado sin llamada se libera al cambiar: se avisa
+ * antes de confirmar, nombrando el caso (R66.3). En pausa no hay caso y no hay aviso (R66.4).
+ * @param {{caso?: any, llamada?: any, conectada?: boolean, estado?: string}} s el estado del puesto
+ * @returns {{bloqueo: string | null, aviso: string | null}}
+ */
+export function cambioDeEstudio(s) {
+  const nombre = s.caso ? `el caso ${s.caso.identificador || s.caso.id}` : 'un caso';
+  if (s.conectada) return { bloqueo: `Estás en una llamada: terminala y clasificá ${nombre} antes de cambiar de estudio.`, aviso: null };
+  if (s.llamada || s.estado === 'en_llamada' || s.estado === 'clasificando') {
+    return { bloqueo: `Tenés ${nombre} sin clasificar: clasificalo primero y después cambiá de estudio.`, aviso: null };
+  }
+  if (s.caso) {
+    return { bloqueo: null, aviso: `Tenés ${nombre} en mano. Al cambiar de estudio se libera y vuelve a la cola: lo puede tomar otro encuestador.` };
+  }
+  return { bloqueo: null, aviso: null };
+}
+
+/**
+ * R66.1: los estudios a los que puede pasar: los mismos que ve al entrar (`/api/estacion/estudios`),
+ * menos el que tiene abierto.
+ * @template {{id: number}} T @param {T[]} estudios @param {number | undefined} actual @returns {T[]}
+ */
+export function estudiosParaCambiar(estudios, actual) {
+  return estudios.filter((e) => e.id !== actual);
+}
+
+/** R66.2: lo que dice el diálogo sobre el audio: la prueba no se repite. */
+export const CAMBIO_SIN_PRUEBA = 'No se repite la prueba de audio: el audio del puesto se reconecta solo con el estudio nuevo.';
