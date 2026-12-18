@@ -38,7 +38,7 @@ def _habilitados(cur, estudio_id):
 
 
 def _con_argentina(cur, esc, e):
-    telefonia.fijar_tipos_de_estudio(cur, _admin(esc), e["id"], sorted(_habilitados(cur, e["id"]) | {"argentina"}))
+    telefonia.fijar_tipos_de_estudio(cur, _admin(esc), e["id"], sorted(_habilitados(cur, e["id"]) | {"int_ar"}))
 
 
 def _originar(cur, e, caso, numero, participante_id):
@@ -51,7 +51,7 @@ def _originar(cur, e, caso, numero, participante_id):
 def test_r64_1_un_estudio_nuevo_arranca_con_los_predeterminados(cur, esc):
     e = esc.estudio()
     assert _habilitados(cur, e["id"]) == NACIONALES
-    arg = db.uno(cur, "SELECT * FROM invoke.tipo_numero WHERE clave = 'argentina'")
+    arg = db.uno(cur, "SELECT * FROM invoke.tipo_numero WHERE clave = 'int_ar'")
     assert (arg["internacional"], arg["predeterminado"], arg["carga_en_guia"]) == (True, False, True)
     assert arg["plantilla"] == "PJSIP/+{numero}@trunk", "R64.5: su propia plantilla, no la de +598"
 
@@ -60,8 +60,9 @@ def test_r64_1_un_tipo_nacional_nuevo_es_predeterminado_y_uno_internacional_no(c
     adm = _admin(esc)
     sat = telefonia.crear_tipo(cur, adm, {"clave": "satelital", "nombre": "Satelital", "patron": "^7[0-9]{7}$",
                                           "ejemplo": "7123 4567", "plantilla": "PJSIP/{numero}@trunk"})
-    br = telefonia.crear_tipo(cur, adm, {"clave": "brasil", "nombre": "Brasil", "patron": "^55[0-9]{10,11}$",
-                                         "ejemplo": "+55 11 91234 5678", "plantilla": "PJSIP/+{numero}@trunk",
+    # +881 es satelital: el catálogo no lo trae (solo códigos de país), un administrador lo puede cargar.
+    br = telefonia.crear_tipo(cur, adm, {"clave": "iridium", "nombre": "Iridium (+881)", "patron": "^881[0-9]{9}$",
+                                         "ejemplo": "+881 6 3123 4567", "plantilla": "PJSIP/+{numero}@trunk",
                                          "internacional": True})
     assert (sat["predeterminado"], br["predeterminado"]) == (True, False)
     assert _habilitados(cur, esc.estudio()["id"]) == NACIONALES | {"satelital"}
@@ -87,11 +88,15 @@ def test_r64_3_la_revision_y_la_regla_hablan_del_estudio(cur, esc):
     e = esc.estudio()
     an = muestra.analizar_guia(cur, f"telefono\n{ARGENTINO}\n", estudio_id=e["id"])
     assert "Argentina" not in " ".join(t["nombre"] for t in an["regla_telefono"]["tipos"])
-    assert "Este estudio no disca Argentina (+54)" in an["regla_telefono"]["texto"]
+    assert "Este estudio no disca números del exterior: un administrador" in an["regla_telefono"]["texto"]
+    # Los doscientos destinos no se nombran uno por uno.
+    assert "Brasil" not in an["regla_telefono"]["texto"]
     assert next(x for x in an["regla_telefono"]["rechaza"] if x["numero"] == ARGENTINO)
     _con_argentina(cur, esc, e)
     regla = muestra.regla_telefono(cur, e["id"])
     assert "Argentina (+54): 12 o 13 dígitos que empiezan con 54" in regla["texto"]
+    assert "Este estudio no disca otros números del exterior" in regla["texto"]
+    assert regla["exterior"]["habilitados"] == 1
     assert next(x for x in regla["acepta"] if x["numero"] == ARGENTINO)
     r = muestra.cargar_guia(cur, e["id"], "clientes", f"telefono\n{ARGENTINO}\n", "admin", semilla=1)
     assert r["casos"] == 1 and not r["rechazadas"]
@@ -105,7 +110,7 @@ def test_r64_4_el_discado_manual_rechaza_y_explica(cur, esc):
     db.evento(cur, "caso_asignado", estudio_id=e["id"], caso_id=c["id"], participante_id=a.participante_id,
               datos={"paso": "prueba"})
     r = estacion.clasificar_numero(cur, a, ARGENTINO, c["id"])
-    assert (r["situacion"], r["tipo"], r["numero_normalizado"]) == ("tipo_no_habilitado", "argentina", "541141234567")
+    assert (r["situacion"], r["tipo"], r["numero_normalizado"]) == ("tipo_no_habilitado", "int_ar", "541141234567")
     assert r["mensaje"].startswith("Este estudio no disca números de tipo «Argentina (+54)»")
     # Un número que no es de ningún tipo es otra situación.
     assert estacion.clasificar_numero(cur, a, "12345", c["id"])["situacion"] == "no_discable"
@@ -154,13 +159,38 @@ def test_r64_5_con_argentina_habilitada_sale_con_su_plantilla(cur, esc):
     ll = estacion.llamar(cur, a, {"caso_id": r["caso_id"], "telefono_id": r["telefono_id"]})
     ev = db.uno(cur, "SELECT datos FROM invoke.evento WHERE llamada_id = %s AND tipo = 'llamada_originada'",
                 (ll["llamada_id"],))["datos"]
-    assert (ev["tipo_numero"], ev["cadena"]) == ("argentina", "PJSIP/+541141234567@trunk")
+    assert (ev["tipo_numero"], ev["cadena"]) == ("int_ar", "PJSIP/+541141234567@trunk")
     cmd = db.uno(cur, "SELECT datos FROM invoke.comando_telefonia WHERE llamada_id = %s AND tipo = 'originar'",
                  (ll["llamada_id"],))["datos"]
     assert cmd["cadena"] == "PJSIP/+541141234567@trunk"
 
 
-@pytest.mark.parametrize("tipos", [sorted(NACIONALES), sorted(NACIONALES | {"argentina"}), ["corto"], ["fijo"]])
+def test_r64_5_el_catalogo_trae_un_destino_por_codigo_de_pais(cur):
+    """Cualquier país se habilita sin escribir un patrón: la 0033 carga un tipo por código (DI-175)."""
+    ext = db.todos(cur, "SELECT clave, nombre, patron, ejemplo, predeterminado, pacer, plantilla, carga_en_guia,"
+                        " invoke.patron_descripcion(patron) AS d FROM invoke.tipo_numero WHERE internacional")
+    assert len(ext) >= 200
+    assert {(t["predeterminado"], t["pacer"], t["carga_en_guia"], t["plantilla"]) for t in ext} == {
+        (False, False, True, "PJSIP/+{numero}@trunk")}
+    por_nombre = {t["nombre"]: t for t in ext}
+    for nombre, numero in [("Argentina (+54)", "+54 9 11 4123 4567"), ("Brasil (+55)", "+55 11 91234 5678"),
+                           ("España (+34)", "+34 612 34 56 78"), ("Chile (+56)", "+56 2 2123 4567"),
+                           ("Paraguay (+595)", "+595 981 123456"), ("México (+52)", "+52 55 1234 5678"),
+                           ("Rusia y Kazajistán (+7)", "+7 912 345 6789")]:
+        clave = db.uno(cur, "SELECT invoke.telefono_discable(invoke.normalizar_telefono(%s)) AS t", (numero,))["t"]
+        assert clave == por_nombre[nombre]["clave"], numero
+    assert next(n for n in por_nombre if n.endswith("(+1)")).startswith("Estados Unidos, Canadá")
+    # Uruguay no es un destino del exterior, ni los códigos que no son de un país.
+    assert not [t for t in ext if t["patron"].startswith(("^598", "^800", "^881", "^882", "^883", "^979"))]
+    # Nueve dígitos o más con el código: un número uruguayo, aun mal escrito, nunca es del exterior.
+    assert min(min(t["d"]["largos"]) for t in ext) >= 9
+    assert max(max(t["d"]["largos"]) for t in ext) <= 15
+    for n in ("2900123", "29001234", "99123456", "8001234", "9001234", "1930", "51234567"):
+        t = db.uno(cur, "SELECT invoke.telefono_discable(%s) AS t", (n,))["t"]
+        assert t is None or not t.startswith("int_"), n
+
+
+@pytest.mark.parametrize("tipos", [sorted(NACIONALES), sorted(NACIONALES | {"int_ar"}), ["corto"], ["fijo"]])
 def test_r64_7_el_911_nunca(cur, esc, tipos):
     e = esc.estudio(modo_discado="manual")
     telefonia.fijar_tipos_de_estudio(cur, _admin(esc), e["id"], tipos)
@@ -179,15 +209,15 @@ def test_r64_7_el_911_nunca(cur, esc, tipos):
 def test_r64_6_el_cambio_deja_rastro(cur, esc):
     e = esc.estudio()
     adm = _admin(esc)
-    d = telefonia.fijar_tipos_de_estudio(cur, adm, e["id"], ["fijo", "celular", "argentina"])
-    assert {t["clave"] for t in d["tipos"] if t["habilitado"]} == {"fijo", "celular", "argentina"}
+    d = telefonia.fijar_tipos_de_estudio(cur, adm, e["id"], ["fijo", "celular", "int_ar"])
+    assert {t["clave"] for t in d["tipos"] if t["habilitado"]} == {"fijo", "celular", "int_ar"}
     hist = [(h["tipo"], h["accion"], h["autor"]) for h in d["historial"]]
-    assert ("argentina", "habilita", adm.uid) in hist
+    assert ("int_ar", "habilita", adm.uid) in hist
     assert {(t, a) for t, a, _ in hist if a == "deshabilita"} == {(t, "deshabilita") for t in ("corto", "gratuito", "tarifado")}
     assert all(h["autor_nombre"] == adm.nombre for h in d["historial"] if h["autor"] == adm.uid)
     # Repetir lo mismo no escribe nada.
     n = len(d["historial"])
-    assert len(telefonia.fijar_tipos_de_estudio(cur, adm, e["id"], ["argentina", "celular", "fijo"])["historial"]) == n
+    assert len(telefonia.fijar_tipos_de_estudio(cur, adm, e["id"], ["int_ar", "celular", "fijo"])["historial"]) == n
     assert "aviso_internacional" in d and "tarifa" in d["aviso_internacional"]
 
 
@@ -220,10 +250,10 @@ def test_r64_rutas_por_rol(conn, esc, auth_dev):
     assert estado == 200 and {t["clave"] for t in r["tipos"] if t["habilitado"]} == NACIONALES
     # P-C64b: habilitar un destino caro lo decide el administrador.
     assert _pedir("PUT", f"/api/estudios/{e['id']}/tipos-numero", sup.uid, {"tipos": ["fijo"]})[0] == 403
-    estado, r = _pedir("PUT", f"/api/estudios/{e['id']}/tipos-numero", adm.uid, {"tipos": ["fijo", "argentina"]})
-    assert estado == 200 and _habilitados(cur, e["id"]) == {"fijo", "argentina"}
+    estado, r = _pedir("PUT", f"/api/estudios/{e['id']}/tipos-numero", adm.uid, {"tipos": ["fijo", "int_ar"]})
+    assert estado == 200 and _habilitados(cur, e["id"]) == {"fijo", "int_ar"}
     estado, r = _pedir("GET", "/api/regla-telefono", adm.uid, query={"estudio": str(e["id"])})
-    assert estado == 200 and [t["clave"] for t in r["tipos"]] == ["fijo", "argentina"]
+    assert estado == 200 and [t["clave"] for t in r["tipos"]] == ["fijo", "int_ar"]
     assert _pedir("GET", "/api/regla-telefono", adm.uid, query={"estudio": "x"})[0] == 400
 
 
@@ -234,7 +264,7 @@ import os  # noqa: E402
 import uuid  # noqa: E402
 from zoneinfo import ZoneInfo  # noqa: E402
 
-from invoke.servicios import estudios, reportes, tablero  # noqa: E402
+from invoke.servicios import estudios, tablero  # noqa: E402
 
 MVD = ZoneInfo("America/Montevideo")
 MARTES, SABADO, DOMINGO = dt.date(2026, 11, 10), dt.date(2026, 11, 14), dt.date(2026, 11, 15)

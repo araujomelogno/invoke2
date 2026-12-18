@@ -66,7 +66,8 @@ def regla_telefono(cur, estudio_id: int | None = None) -> dict:
     en la guía (invoke.tipo_numero, C17), con sus largos y prefijos sacados del patrón, y ejemplos
     que pasan por las mismas funciones. No se escribe aparte: si un tipo cambia, el texto cambia.
 
-    C64: con estudio, solo los tipos que ese estudio disca; `no_habilitados` nombra los demás."""
+    C64: con estudio, solo los tipos que ese estudio disca; `no_habilitados` nombra los nacionales que
+    no disca y `exterior` cuenta los destinos del exterior que disca y los que no."""
     r = db.uno(cur, "SELECT invoke.regla_telefono(%s::bigint) AS r", (estudio_id,))["r"]
     ejemplos = db.todos(cur, "SELECT * FROM invoke.ejemplos_telefono(%s::bigint)", (estudio_id,))
     tipos = [{**t, "texto": tipo_en_palabras(t)} for t in r["tipos"]]
@@ -76,11 +77,15 @@ def regla_telefono(cur, estudio_id: int | None = None) -> dict:
     if r["no_se_cargan"]:
         texto += (f" {_y(r['no_se_cargan'])} no se {'carga' if len(r['no_se_cargan']) == 1 else 'cargan'} "
                   "en la guía: se discan a mano desde el puesto.")
-    if estudio_id is not None and r["no_habilitados"]:
-        texto += (f" Este estudio no disca {_y(r['no_habilitados'])}: un administrador lo habilita en los "
-                  "parámetros del estudio.")
+    if estudio_id is not None:
+        no = list(r["no_habilitados"])
+        if r["exterior"]["no_habilitados"]:
+            no.append("otros números del exterior" if r["exterior"]["habilitados"] else "números del exterior")
+        if no:
+            texto += (f" Este estudio no disca {_y(no)}: un administrador los habilita en los parámetros del "
+                      "estudio.")
     return {"largos": r["largos"], "tipos": tipos, "no_se_cargan": r["no_se_cargan"],
-            "no_habilitados": r["no_habilitados"], "texto": texto,
+            "no_habilitados": r["no_habilitados"], "exterior": r.get("exterior"), "texto": texto,
             "acepta": [e for e in ejemplos if e["discable"]], "rechaza": [e for e in ejemplos if not e["discable"]]}
 
 

@@ -4,7 +4,7 @@ Dec 18, 2026 · @Equipos
 
 Esta guía lleva el entorno ya desplegado (`invoke-equipos`) a la versión del pedido `specs/C64 a C69 discado por estudio, franjas por día y vocabulario del editor.md`. Los pasos se siguen en orden. El pedido trae seis cambios:
 
-- **C64. Cada estudio declara qué tipos de número disca.** Un estudio nuevo arranca con los tipos nacionales; un tipo internacional, como Argentina, lo habilita un administrador en **Parámetros**, con una advertencia de costo y rastro de quién y cuándo. La base lo hace cumplir donde arma la cadena de discado: la carga de guía, el discado manual y el discador rechazan un tipo que el estudio no tiene. El 911 sigue sin discarse nunca.
+- **C64. Cada estudio declara qué tipos de número disca.** Un estudio nuevo arranca con los tipos nacionales. El catálogo trae **un destino del exterior por código de país** (todos los países, unos doscientos): ninguno se disca hasta que un administrador lo agrega al estudio en **Parámetros**, con una advertencia de costo y rastro de quién y cuándo. La base lo hace cumplir donde arma la cadena de discado: la carga de guía, el discado manual y el discador rechazan un tipo que el estudio no tiene. El 911 sigue sin discarse nunca.
 - **C65. «Que la retome yo» arranca desmarcada** en el diálogo de agendar.
 - **C66. Botón «Cambiar de estudio»** en el puesto: pasa a otro estudio sin repetir la prueba de audio, avisa antes si el caso en mano vuelve a la cola y no deja cambiar con un caso sin clasificar.
 - **C67. Franjas por tipo de día** (lunes a viernes, sábado, domingo). El reintento respeta el tipo de día, y un día sin franjas no se llama. Las franjas quedan fijas con la primera llamada del estudio.
@@ -21,9 +21,9 @@ La guía supone aplicado C63 (`docs/DESPLIEGUE - C63 orden de códecs alaw.md`),
 
 | Dónde | Qué |
 | --- | --- |
-| Base | Dos migraciones:<ul><li>`0033` (C64): en el catálogo de tipos, las columnas `predeterminado` e `internacional` (los cinco tipos nacionales quedan predeterminados) y el tipo **Argentina (+54)**, internacional, no predeterminado y fuera del discador automático. La tabla `estudio_tipo_numero` (qué tipos disca cada estudio) con su historial `estudio_tipo_numero_cambio`. **Cada estudio que ya existe queda con todos los tipos que había**, así que nada deja de discarse. La cadena de discado, la validación de `llamada_originada`, el teléfono a discar, la regla de la carga y la clasificación de un número marcado a mano miran el estudio.</li><li>`0034` (C67): la columna `franja.tipo_dia`, en la clave. **Cada franja existente se copia a los tres tipos de día**, con el mismo nombre y horario: los reportes, el CDR de compatibilidad y el reintento dan lo mismo que antes. `franja_de`, `calcular_proximo_intento` y `cierre_de_operacion` miran el tipo de día. Un disparador congela las franjas de un estudio que ya tiene una llamada; otro expande a los tres tipos una franja que llega sin tipo de día.</li></ul>No toca ningún caso, evento, respuesta, cuota ni reporte |
+| Base | Dos migraciones:<ul><li>`0033` (C64): en el catálogo de tipos, las columnas `predeterminado` e `internacional` (los cinco tipos nacionales quedan predeterminados) y **un tipo internacional por código de país** (Argentina (+54), Brasil (+55), Estados Unidos y Canadá (+1)…, unos doscientos), ninguno predeterminado y todos fuera del discador automático. La lista sale de libphonenumber de Google y la escribe `scripts/generar_destinos.py`; la migración tarda unos 20 segundos por esa carga. La tabla `estudio_tipo_numero` (qué tipos disca cada estudio) con su historial `estudio_tipo_numero_cambio`. **Cada estudio que ya existe queda con todos los tipos que había**, así que nada deja de discarse. La cadena de discado, la validación de `llamada_originada`, el teléfono a discar, la regla de la carga y la clasificación de un número marcado a mano miran el estudio.</li><li>`0034` (C67): la columna `franja.tipo_dia`, en la clave. **Cada franja existente se copia a los tres tipos de día**, con el mismo nombre y horario: los reportes, el CDR de compatibilidad y el reintento dan lo mismo que antes. `franja_de`, `calcular_proximo_intento` y `cierre_de_operacion` miran el tipo de día. Un disparador congela las franjas de un estudio que ya tiene una llamada; otro expande a los tres tipos una franja que llega sin tipo de día.</li></ul>No toca ningún caso, evento, respuesta, cuota ni reporte |
 | Functions | Rutas nuevas:<ul><li>C64: `GET` y `PUT /api/estudios/{id}/tipos-numero` (el `PUT`, solo administrador); `/api/regla-telefono` acepta `?estudio=`.</li><li>C68: `GET /api/estudios/{id}/disposiciones-fin`.</li></ul>La carga de guía, el discado manual y la corrección de un teléfono en supervisión dicen el motivo «tipo no habilitado en este estudio». Parámetros guarda las franjas por tipo de día y, con el estudio ya en campo, no las toca |
-| Hosting | Administración: en **Parámetros**, la tarjeta **Tipos de número que disca** y las franjas por tipo de día, con el aviso antes de la primera llamada; en **Telefonía**, las casillas «internacional» y «para estudios nuevos». El puesto: «Que la retome yo» desmarcada y el botón **Cambiar de estudio**. El editor: el desplegable de disposiciones y «aleatorizar» |
+| Hosting | Administración: en **Parámetros**, la tarjeta **Tipos de número que disca** y las franjas por tipo de día, con el aviso antes de la primera llamada; en **Telefonía**, las casillas «internacional» y «para estudios nuevos», y los destinos del exterior plegados, con un buscador. El puesto: «Que la retome yo» desmarcada y el botón **Cambiar de estudio**. El editor: el desplegable de disposiciones y «aleatorizar» |
 
 No cambia nada del PBX, de Cloud Run (ni `ari`, ni `pacer`, ni `sala`, ni `descargas`), de las variables de Functions ni de `web/js/config.js`. La cadena de discado la arma la base y `ari` la toma del comando: C64 no toca su imagen.
 
@@ -153,21 +153,24 @@ Ahora, lo que dejó la migración. Primero C64:
 
 ```bash
 sudo docker run --rm --network host postgres:16 psql "$ADMIN_DSN" -Atc \
-  "SELECT clave, predeterminado, internacional FROM invoke.tipo_numero ORDER BY internacional, clave"
+  "SELECT clave, predeterminado, internacional FROM invoke.tipo_numero WHERE NOT internacional OR clave !~ '^int_' ORDER BY internacional, clave"
+sudo docker run --rm --network host postgres:16 psql "$ADMIN_DSN" -Atc \
+  "SELECT count(*), count(*) FILTER (WHERE predeterminado OR pacer), string_agg(clave, ',' ORDER BY clave) FILTER (WHERE clave IN ('int_ar', 'int_br', 'int_us', 'int_es')) FROM invoke.tipo_numero WHERE clave ~ '^int_'"
 sudo docker run --rm --network host postgres:16 psql "$ADMIN_DSN" -Atc \
   "SELECT count(*) FROM invoke.estudio e, invoke.tipo_numero t WHERE NOT t.internacional AND NOT EXISTS (SELECT 1 FROM invoke.estudio_tipo_numero x WHERE x.estudio_id = e.id AND x.tipo = t.clave)"
 sudo docker run --rm --network host postgres:16 psql "$ADMIN_DSN" -Atc \
-  "SELECT (SELECT count(*) FROM invoke.estudio_tipo_numero WHERE tipo = 'argentina'), (SELECT count(*) FROM invoke.estudio)"
+  "SELECT (SELECT count(*) FROM invoke.estudio_tipo_numero WHERE tipo ~ '^int_'), (SELECT count(*) FROM invoke.estudio)"
 sudo docker run --rm --network host postgres:16 psql "$ADMIN_DSN" -Atc \
   "SELECT has_table_privilege('invoke_app', 'invoke.estudio_tipo_numero', 'INSERT'), has_table_privilege('invoke_app', 'invoke.estudio_tipo_numero_cambio', 'INSERT')"
 ```
 
 **Comprobá**, consulta por consulta:
 
-1. Seis líneas: `celular|t|f`, `corto|t|f`, `fijo|t|f`, `gratuito|t|f`, `tarifado|t|f` y, al final, `argentina|f|t`. Si el catálogo tenía otros tipos cargados a mano, también aparecen, con `t|f`.
-2. `0`: ningún estudio perdió un tipo nacional (R64.1 para los que ya existían).
-3. Dos números: el primero es la cantidad de estudios que **ya tenían** un número argentino en su regla de antes (lo normal es `0`, porque el tipo es nuevo y la migración habilita en cada estudio los tipos que había); el segundo, la cantidad de estudios.
-4. `t|f`: la aplicación habilita y deshabilita, pero el historial lo escribe solo la base.
+1. Cinco líneas: `celular|t|f`, `corto|t|f`, `fijo|t|f`, `gratuito|t|f` y `tarifado|t|f`. Si el catálogo tenía otros tipos cargados a mano, también aparecen, con `t|f`.
+2. `202|0|int_ar,int_br,int_es,int_us`: los destinos del exterior, ninguno predeterminado ni en el discador automático. Si la salida de la migración tuvo un `NOTICE: 0033: … destino(s) no se cargaron`, el primer número es menor: había un tipo cargado a mano que se solapa con esos destinos, y se quedó como estaba. Anotá cuáles nombra.
+3. `0`: ningún estudio perdió un tipo nacional (R64.1 para los que ya existían).
+4. Dos números: el primero es `0` (ningún estudio disca al exterior: los destinos son nuevos y la migración habilita en cada estudio solo los tipos que había); el segundo, la cantidad de estudios.
+5. `t|f`: la aplicación habilita y deshabilita, pero el historial lo escribe solo la base.
 
 Después C67, y la comparación con la foto de B2:
 
@@ -237,7 +240,7 @@ for ruta in estudios/1/tipos-numero estudios/1/disposiciones-fin; do
 done
 curl -s -o /dev/null -w "PUT tipos-numero %{http_code}\n" -X PUT -H 'Content-Type: application/json' -d '{}' \
   https://$PROYECTO.web.app/api/estudios/1/tipos-numero
-for js in tipos-estudio.js:internacionalesNuevos franjas.js:avisoFijas estacion-reglas.js:cambioDeEstudio disposiciones-fin.js:finPrecargado; do
+for js in tipos-estudio.js:destinoPorTexto franjas.js:avisoFijas estacion-reglas.js:cambioDeEstudio disposiciones-fin.js:finPrecargado; do
   curl -s https://$PROYECTO.web.app/js/${js%%:*} | grep -c ${js#*:}
 done
 ```
@@ -264,10 +267,10 @@ Lo que tiene que dar, en orden:
 
 ### C64. Qué tipos de número disca el estudio
 
-1. El administrador abre **Prueba A → Parámetros**: la tarjeta **Tipos de número que disca** tiene marcados los cinco nacionales y desmarcado **Argentina (+54)**, con la marca «internacional».
+1. El administrador abre **Prueba A → Parámetros**: la tarjeta **Tipos de número que disca** tiene marcados los cinco nacionales y, en **Destinos del exterior**, dice «Este estudio no disca al exterior» y ofrece **Agregar un país**.
 2. En **Muestra → Cargar guía**, elegí la guía con el número argentino y **Revisar**: el número uruguayo entra, y el argentino se rechaza con el motivo «es de tipo «Argentina (+54)», que este estudio no disca: un administrador lo habilita en los parámetros del estudio». No dice «no es un teléfono válido» (R64.3). **No cargues** la guía.
 3. Ana entra al puesto en Prueba A y marca a mano `+54 11 4123 4567`: el puesto dice «Este estudio no disca números de tipo «Argentina (+54)»…» y no llama (R64.4). Marca a mano `911`: dice que ese número no se puede discar.
-4. El administrador marca **Argentina (+54)** y **Guardar tipos de número**: antes de guardar, un diálogo avisa que las llamadas internacionales se cobran según el destino y que hay que mirar la tarifa de ese destino en la página de precios del proveedor, **sin dar una tarifa**. Confirmá. Debajo de la tarjeta aparece **Cambios** con la hora, su nombre y «habilitó Argentina (+54)» (R64.6).
+4. El administrador escribe `+54` (o «argentina») en **Agregar un país**, **Agregar** (aparece **Argentina (+54)** marcada, con la marca «internacional») y **Guardar tipos de número**: antes de guardar, un diálogo avisa que las llamadas internacionales se cobran según el destino y que hay que mirar la tarifa de ese destino en la página de precios del proveedor, **sin dar una tarifa**. Confirmá. Debajo de la tarjeta aparece **Cambios** con la hora, su nombre y «habilitó Argentina (+54)» (R64.6).
 5. En la terminal de la VM (reemplazá `ID_ESTUDIO` por el número de Prueba A):
 
 ```bash
@@ -278,22 +281,23 @@ sudo docker run --rm --network host postgres:16 psql "$ADMIN_DSN" -Atc \
   "SELECT invoke.cadena_de_discado('541141234567', $ESTUDIO) ->> 'habilitado', invoke.cadena_de_discado('541141234567', $ESTUDIO) ->> 'plantilla'"
 ```
 
-**Comprobá:** la primera da `argentina|habilita|` seguido del usuario del administrador; la segunda `true|PJSIP/+{numero}@trunk`. **No hagas una llamada real al exterior** para probar: discar a Argentina depende de que el proveedor lo permita, y eso es una decisión de Equipos (P-C64a), no de este despliegue.
+**Comprobá:** la primera da `int_ar|habilita|` seguido del usuario del administrador; la segunda `true|PJSIP/+{numero}@trunk`. **No hagas una llamada real al exterior** para probar: discar a Argentina depende de que el proveedor lo permita, y eso es una decisión de Equipos (P-C64a), no de este despliegue.
 
 6. Desmarcá **Argentina (+54)** y guardá: el estudio vuelve a como estaba, y el historial suma «deshabilitó».
 7. El supervisor abre Parámetros: ve la tarjeta, pero no puede cambiarla (P-C64b, solo administrador).
-8. El administrador crea un estudio nuevo de prueba (o mirá uno creado después de C): tiene marcados los cinco nacionales y no Argentina (R64.1).
+8. El administrador crea un estudio nuevo de prueba (o mirá uno creado después de C): tiene marcados los cinco nacionales y ningún destino del exterior (R64.1).
+9. En **Telefonía**, **Destinos del exterior** está plegado; abrilo y buscá `brasil`: queda una fila, **Brasil (+55)**.
 
 ### C65. Agendar
 
-9. Ana, en Prueba B, con un caso: **Agendar**. La casilla **Que la retome yo** aparece **desmarcada** (R65.1).
+10. Ana, en Prueba B, con un caso: **Agendar**. La casilla **Que la retome yo** aparece **desmarcada** (R65.1).
 
 ### C66. Cambiar de estudio
 
-10. Ana, en Prueba B, en **pausa** y sin caso: **Cambiar de estudio** (arriba, junto a **Mis números**). El diálogo lista Prueba A (no Prueba B) y no avisa nada de casos. Elegila: pasa a Prueba A **sin la prueba de audio**, y en unos segundos la barra dice **Audio OK** (R66.2, R66.4).
-11. Ana pide un caso en Prueba A y, sin llamar, **Cambiar de estudio**: el diálogo dice, **antes** de elegir, «Tenés el caso … en mano. Al cambiar de estudio se libera y vuelve a la cola» (R66.3). Elegí Prueba B.
-12. Con un caso en llamada, o con la llamada terminada y sin clasificar, el botón aparece apagado y dice «clasificalo primero» (R66.5).
-13. En la terminal de la VM, los eventos de Ana (reemplazá `UID_DE_ANA`):
+11. Ana, en Prueba B, en **pausa** y sin caso: **Cambiar de estudio** (arriba, junto a **Mis números**). El diálogo lista Prueba A (no Prueba B) y no avisa nada de casos. Elegila: pasa a Prueba A **sin la prueba de audio**, y en unos segundos la barra dice **Audio OK** (R66.2, R66.4).
+12. Ana pide un caso en Prueba A y, sin llamar, **Cambiar de estudio**: el diálogo dice, **antes** de elegir, «Tenés el caso … en mano. Al cambiar de estudio se libera y vuelve a la cola» (R66.3). Elegí Prueba B.
+13. Con un caso en llamada, o con la llamada terminada y sin clasificar, el botón aparece apagado y dice «clasificalo primero» (R66.5).
+14. En la terminal de la VM, los eventos de Ana (reemplazá `UID_DE_ANA`):
 
 ```bash
 ANA=UID_DE_ANA
@@ -305,17 +309,17 @@ sudo docker run --rm --network host postgres:16 psql "$ADMIN_DSN" -Atc \
 
 ### C67. Franjas por tipo de día
 
-14. El administrador abre **Prueba A → Parámetros** (sin llamadas todavía): las franjas aparecen en tres bloques, **Lunes a viernes**, **Sábado** y **Domingo**, con el aviso «Las franjas quedan fijas en cuanto se disque la primera llamada del estudio…» (R67.5).
-15. En **Domingo**, quitá las franjas (✕) y guardá: el bloque dice «Sin franjas: ese día no se llama.». Volvé a agregarlas con **Agregar** y guardá, para dejarlo como estaba.
-16. Abrí **Prueba B → Parámetros** (con llamadas): las franjas se ven pero no se editan, con «Las franjas quedaron fijas con la primera llamada (fecha y hora)…» (R67.4).
-17. Si Ana hizo alguna llamada en Prueba A en los pasos anteriores, Prueba A ya quedó fija también: es lo esperado.
+15. El administrador abre **Prueba A → Parámetros** (sin llamadas todavía): las franjas aparecen en tres bloques, **Lunes a viernes**, **Sábado** y **Domingo**, con el aviso «Las franjas quedan fijas en cuanto se disque la primera llamada del estudio…» (R67.5).
+16. En **Domingo**, quitá las franjas (✕) y guardá: el bloque dice «Sin franjas: ese día no se llama.». Volvé a agregarlas con **Agregar** y guardá, para dejarlo como estaba.
+17. Abrí **Prueba B → Parámetros** (con llamadas): las franjas se ven pero no se editan, con «Las franjas quedaron fijas con la primera llamada (fecha y hora)…» (R67.4).
+18. Si Ana hizo alguna llamada en Prueba A en los pasos anteriores, Prueba A ya quedó fija también: es lo esperado.
 
 ### C68 y C69. El editor
 
-18. El investigador abre el editor con el cuestionario de Prueba A, una pantalla → **+ Regla** → **terminar con la disposición**: aparece un desplegable con código y etiqueta, preseleccionado en **3 · Completa** (la primera de la lista, no 20), con **20 · Filtrada (pide motivo)** y un grupo **Revisión** al final. **Disponible**, **En Progreso** y **Agendada** no están (R68.1, R68.3, R68.5).
-19. Si algún cuestionario guardado tiene una regla con un código que no está en la lista, al abrirlo se ve con «fuera de lista», y guardar sin tocarlo no lo cambia (R68.4).
-20. En las propiedades de un bloque, una pregunta y una pantalla, los textos dicen **Aleatorizar** (opciones, filas, preguntas, pantallas, bloques). En ninguna parte del editor dice «barajar», «rotar» ni «randomizar» (C69).
-21. Descartá los cambios del editor (no guardes).
+19. El investigador abre el editor con el cuestionario de Prueba A, una pantalla → **+ Regla** → **terminar con la disposición**: aparece un desplegable con código y etiqueta, preseleccionado en **3 · Completa** (la primera de la lista, no 20), con **20 · Filtrada (pide motivo)** y un grupo **Revisión** al final. **Disponible**, **En Progreso** y **Agendada** no están (R68.1, R68.3, R68.5).
+20. Si algún cuestionario guardado tiene una regla con un código que no está en la lista, al abrirlo se ve con «fuera de lista», y guardar sin tocarlo no lo cambia (R68.4).
+21. En las propiedades de un bloque, una pregunta y una pantalla, los textos dicen **Aleatorizar** (opciones, filas, preguntas, pantallas, bloques). En ninguna parte del editor dice «barajar», «rotar» ni «randomizar» (C69).
+22. Descartá los cambios del editor (no guardes).
 
 ---
 
@@ -341,7 +345,7 @@ sudo docker run --rm --network host postgres:16 psql "$ADMIN_DSN" -Atc \
 
 Las migraciones no se deshacen. Lo que agregan no cambia nada para la versión anterior:
 
-- La `0033` deja a cada estudio existente con todos los tipos nacionales, que es lo que discaban antes. Argentina queda en el catálogo, sin habilitar en ningún estudio. Si alguien habilitó Argentina en un estudio y vas a volver a la versión anterior, **deshabilitala antes** desde **Parámetros**: la versión anterior no muestra la tarjeta, pero la base la sigue haciendo cumplir.
+- La `0033` deja a cada estudio existente con todos los tipos nacionales, que es lo que discaban antes. Los destinos del exterior quedan en el catálogo, sin habilitar en ningún estudio. Si alguien habilitó uno en un estudio y vas a volver a la versión anterior, **deshabilitalo antes** desde **Parámetros**: la versión anterior no muestra la tarjeta, pero la base la sigue haciendo cumplir.
 - La `0034` deja cada franja en los tres tipos de día, con el mismo horario: el reintento y los reportes dan lo mismo (B3, 6 y 7). La versión anterior de Parámetros no puede guardar franjas de un estudio (las ve tres veces y la base la frena); las de un estudio en campo ya no se cambian con ninguna versión.
 
 1. **Functions y Hosting.** Hosting: consola de Firebase → Hosting → historial de versiones → restaurar la anterior. Functions, en tu máquina, con el commit anterior:

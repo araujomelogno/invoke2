@@ -245,7 +245,7 @@ GUIAS: tuple[Guia, ...] = (
         _migraciones("0033", "0034"),
         Ruta("/api/estudios/1/tipos-numero"),
         Ruta("/api/estudios/1/disposiciones-fin"),
-        Web("tipos-estudio.js", "internacionalesNuevos"),
+        Web("tipos-estudio.js", "destinoPorTexto"),
         Web("estacion-reglas.js", "cambioDeEstudio"),
         Web("disposiciones-fin.js", "finPrecargado"),
     )),

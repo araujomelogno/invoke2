@@ -519,7 +519,7 @@ Los parámetros del discador (abajo) solo aparecen en Power y Predictivo. Pasar 
 
 **Las franjas quedan fijas con la primera llamada del estudio**, porque los reportes se calculan con ellas. Mientras el estudio no llamó, la tarjeta lo avisa; después, las muestra sin dejarlas cambiar y dice desde cuándo quedaron fijas. Revisalas antes de abrir el campo.
 
-**Tipos de número que disca.** En **Parámetros**, la tarjeta marca qué tipos de número disca este estudio. Un estudio nuevo arranca con los nacionales (fijo, celular, 0800, 0900 y cortos). Un número de un tipo desmarcado se rechaza al cargar la guía, con el motivo «es de tipo …, que este estudio no disca», y al marcarlo a mano en el puesto; el discador no lo llama. Solo un administrador cambia la tarjeta. Al marcar un tipo internacional, antes de guardar aparece una advertencia: las llamadas internacionales se cobran según el destino, y conviene mirar la tarifa del destino en la página de precios del proveedor de telefonía. Debajo queda **Cambios**: quién habilitó o deshabilitó qué, y cuándo. El 911 no se disca nunca, marques lo que marques.
+**Tipos de número que disca.** En **Parámetros**, la tarjeta marca qué tipos de número disca este estudio. Un estudio nuevo arranca con los nacionales (fijo, celular, 0800, 0900 y cortos). Un número de un tipo desmarcado se rechaza al cargar la guía, con el motivo «es de tipo …, que este estudio no disca», y al marcarlo a mano en el puesto; el discador no lo llama. Debajo, **Destinos del exterior** lista los países que el estudio disca; para sumar otro, escribí su nombre o su código (`+54`) en **Agregar un país** y **Agregar**: queda marcado, y se disca cuando guardás. Solo un administrador cambia la tarjeta. Al marcar un tipo internacional, antes de guardar aparece una advertencia: las llamadas internacionales se cobran según el destino, y conviene mirar la tarifa del destino en la página de precios del proveedor de telefonía. Debajo queda **Cambios**: quién habilitó o deshabilitó qué, y cuándo. El 911 no se disca nunca, marques lo que marques.
 
 ### Propiedades de guía
 
@@ -629,9 +629,10 @@ La tabla de cuotas muestra cada condición en castellano, dónde se controla y e
 | Gratuito | 0800 y 0805 más 4 dígitos | sí | no | `PJSIP/{numero}@trunk` |
 | Tarifado | 0900 a 0908 más 4 dígitos | sí | no | `PJSIP/{numero}@trunk` |
 | Corto | 3 o 4 dígitos (1930) | no | no | `PJSIP/{numero}@trunk` |
-| Argentina (+54) | 54 y 10 u 11 dígitos (+54 11 4123 4567) | sí | no | `PJSIP/+{numero}@trunk` |
 
-Argentina es **internacional**: ningún estudio la disca hasta que un administrador la habilita en sus **Parámetros** (ver «Tipos de número que disca»). Los cinco nacionales son **para estudios nuevos**: cada estudio que se crea los trae marcados.
+Además, **un destino del exterior por código de país**, de todos los países: Argentina (+54), Brasil (+55), Estados Unidos y Canadá (+1), España (+34)… Cada uno es el código y el largo de los números de ese país (Argentina, 54 y 10 u 11 dígitos), se carga en la guía, no lo disca el discador automático y sale con `PJSIP/+{numero}@trunk`. Están plegados en **Destinos del exterior**, con un buscador por nombre o por código.
+
+Los destinos del exterior son **internacionales**: ningún estudio disca uno hasta que un administrador lo agrega en sus **Parámetros** (ver «Tipos de número que disca»). Los cinco nacionales son **para estudios nuevos**: cada estudio que se crea los trae marcados. Un número del exterior tiene que tener nueve dígitos o más contando el código (uno uruguayo tiene ocho o menos), así que unos pocos territorios con números muy cortos (Malvinas, Santa Elena, Islas Cook) no vienen cargados; se pueden agregar con **Nuevo tipo** si el patrón no se solapa con uno uruguayo.
 
 - **Editar** cambia nombre, patrón, ejemplo, plantilla y los dos usos. El patrón se escribe con dígitos, clases (`[24]`, `[0-8]`) y repeticiones (`{7}`, `{3,4}`); el sistema no acepta un patrón que se solape con el de otro tipo ni un ejemplo que no lo cumpla, y lo dice.
 - La **plantilla** lleva `{numero}` una vez; el número llega sin el 0 inicial (en Uruguay, 0800 1234 se guarda como 8001234). Si el proveedor pide otro prefijo para algún tipo, se cambia acá, sin tocar código.

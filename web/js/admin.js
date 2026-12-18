@@ -14,7 +14,7 @@ import { AVISO_NOTAS } from './acciones.js';
 import { desdeArbol, leer, operandos } from './condiciones.js';
 import { REFRESCO_MS, htmlObservabilidad } from './observabilidad.js';
 import { textoMarca } from './reclasificar-reglas.js';
-import { htmlTiposEstudio, internacionalesNuevos, textoAvisoInternacional } from './tipos-estudio.js';
+import { coincideBusqueda, destinoPorTexto, htmlTiposEstudio, internacionalesNuevos, textoAvisoInternacional } from './tipos-estudio.js';
 import { filaFranja, franjasParaGuardar, htmlFranjas } from './franjas.js';
 
 /** @type {any} */
@@ -266,24 +266,41 @@ async function parametros() {
 /** C64: qué tipos de número disca el estudio. Lo cambia solo el administrador. @param {any} e */
 async function tiposEstudio(e) {
   const d = await api('GET', `/api/estudios/${e.id}/tipos-numero`);
-  $('#tipos-estudio').innerHTML = htmlTiposEstudio(d, ADMIN, fechaHora);
-  if (!ADMIN) return;
-  $('#guardar-tipos').onclick = async () => {
-    const tipos = $$('[data-tipo-estudio]').filter((x) => x.checked).map((x) => x.dataset.tipoEstudio);
-    // Habilitar un internacional es una decisión con costo: se confirma con la advertencia.
-    const nuevos = internacionalesNuevos(d.tipos, tipos);
-    if (nuevos.length) {
-      const ok = await modal({ titulo: 'Habilitar un destino internacional', cuerpo: `<div class="alert alert-warn">${esc(textoAvisoInternacional(nuevos, d.aviso_internacional))}</div>`,
-        pie: '<button class="btn btn-ghost" data-no>Volver</button><button class="btn btn-orange" data-si>Habilitar y guardar</button>' },
-      (caja, fin) => { $('[data-no]', caja).onclick = () => fin(false); $('[data-si]', caja).onclick = () => fin(true); });
-      if (!ok) return;
+  /** @type {string[]} */ const agregados = [];
+  const marcados = () => $$('[data-tipo-estudio]').filter((x) => x.checked).map((x) => x.dataset.tipoEstudio || '');
+  const pintar = (/** @type {string[] | undefined} */ m) => {
+    $('#tipos-estudio').innerHTML = htmlTiposEstudio(d, ADMIN, fechaHora, { marcados: m, agregados });
+    if (!ADMIN) return;
+    // Un país se agrega marcado, sin guardar: lo que ya estaba marcado o desmarcado se respeta.
+    const agregar = () => {
+      const t = destinoPorTexto(d.tipos, $('#agregar-destino').value);
+      if (!t) { toast('No encuentro ese país. Escribí el nombre o el código, por ejemplo +54.', 'err'); return; }
+      const antes = marcados();
+      if (!agregados.includes(t.clave)) agregados.push(t.clave);
+      pintar([...antes, t.clave]);
+    };
+    if ($('#agregar-destino')) {
+      $('#agregar-destino-btn').onclick = agregar;
+      $('#agregar-destino').onkeydown = (/** @type {KeyboardEvent} */ ev) => { if (ev.key === 'Enter') { ev.preventDefault(); agregar(); } };
     }
-    try {
-      await api('PUT', `/api/estudios/${e.id}/tipos-numero`, { tipos });
-      toast('Tipos de número guardados.', 'ok');
-      await tiposEstudio(e);
-    } catch (err) { toast(/** @type {any} */ (err).message, 'err'); }
+    $('#guardar-tipos').onclick = async () => {
+      const tipos = marcados();
+      // Habilitar un internacional es una decisión con costo: se confirma con la advertencia.
+      const nuevos = internacionalesNuevos(d.tipos, tipos);
+      if (nuevos.length) {
+        const ok = await modal({ titulo: 'Habilitar un destino internacional', cuerpo: `<div class="alert alert-warn">${esc(textoAvisoInternacional(nuevos, d.aviso_internacional))}</div>`,
+          pie: '<button class="btn btn-ghost" data-no>Volver</button><button class="btn btn-orange" data-si>Habilitar y guardar</button>' },
+        (caja, fin) => { $('[data-no]', caja).onclick = () => fin(false); $('[data-si]', caja).onclick = () => fin(true); });
+        if (!ok) return;
+      }
+      try {
+        await api('PUT', `/api/estudios/${e.id}/tipos-numero`, { tipos });
+        toast('Tipos de número guardados.', 'ok');
+        await tiposEstudio(e);
+      } catch (err) { toast(/** @type {any} */ (err).message, 'err'); }
+    };
   };
+  pintar(undefined);
 }
 
 function leerParametros() {
@@ -787,14 +804,21 @@ const ACCION_TEL = /** @type {Record<string, string>} */ ({ alta: 'Alta', cambio
 async function telefonia() {
   const d = await api('GET', '/api/telefonia');
   const si = (/** @type {boolean} */ v) => (v ? '<span class="badge badge-on">sí</span>' : '<span class="badge badge-off">no</span>');
-  $('#main').innerHTML = encabezado('Telefonía', '', 'Qué números se pueden discar, con qué cadena sale cada tipo hacia el tronco y qué números no se discan nunca.') +
-    `<div class="card mb"><div class="card-header"><b>Tipos de número</b><div class="small muted">Un número se disca si es de algún tipo. La plantilla arma la cadena que recibe Asterisk; {numero} es el número normalizado (sin 0 ni 598). Cambiar una plantilla afecta solo a las llamadas que empiezan después.</div></div>
-    <div class="card-body tight"><div class="table-wrap"><table><thead><tr><th>Tipo</th><th>Patrón</th><th>Ejemplo y cadena</th><th>Se usa en</th><th>Plantilla</th></tr></thead><tbody>
-    ${d.tipos.map((/** @type {any} */ t) => `<tr><td style="min-width:200px"><span class="td-strong">${esc(t.nombre)}</span> <span class="kbd small">${esc(t.clave)}</span><div class="small muted">${esc(t.en_palabras)}</div></td>
+  const fila = (/** @type {any} */ t) => `<tr data-busca="${esc(`${t.nombre} ${t.clave}`)}"><td style="min-width:200px"><span class="td-strong">${esc(t.nombre)}</span> <span class="kbd small">${esc(t.clave)}</span><div class="small muted">${esc(t.en_palabras)}</div></td>
       <td class="mono small nowrap">${esc(t.patron)}</td><td class="small"><span class="mono">${esc(t.ejemplo)}</span><div class="muted mono">→ ${esc(t.cadena_ejemplo).replace('@', '<wbr>@')}</div></td>
       <td class="small nowrap"><div>guía ${si(t.carga_en_guia)}</div><div class="mt">pacer ${si(t.pacer)}</div>${t.internacional ? '<div class="mt"><span class="badge badge-warn">internacional</span></div>' : ''}<div class="mt">estudios nuevos ${si(t.predeterminado)}</div></td><td class="nowrap"><span class="mono small">${esc(t.plantilla)}</span>
-        <div class="mt"><button class="btn btn-outline btn-sm" data-tipo="${esc(t.clave)}">Editar</button> <button class="btn btn-outline btn-sm" data-probar="${esc(t.clave)}">Probar</button></div></td></tr>`).join('')}
-    </tbody></table></div></div></div>
+        <div class="mt"><button class="btn btn-outline btn-sm" data-tipo="${esc(t.clave)}">Editar</button> <button class="btn btn-outline btn-sm" data-probar="${esc(t.clave)}">Probar</button></div></td></tr>`;
+  const cabeza = '<thead><tr><th>Tipo</th><th>Patrón</th><th>Ejemplo y cadena</th><th>Se usa en</th><th>Plantilla</th></tr></thead>';
+  // C64: el catálogo trae un destino por código de país; van aparte, plegados y con buscador.
+  const externos = d.tipos.filter((/** @type {any} */ t) => t.internacional);
+  $('#main').innerHTML = encabezado('Telefonía', '', 'Qué números se pueden discar, con qué cadena sale cada tipo hacia el tronco y qué números no se discan nunca.') +
+    `<div class="card mb"><div class="card-header"><b>Tipos de número</b><div class="small muted">Un número se disca si es de algún tipo. La plantilla arma la cadena que recibe Asterisk; {numero} es el número normalizado (sin 0 ni 598). Cambiar una plantilla afecta solo a las llamadas que empiezan después.</div></div>
+    <div class="card-body tight"><div class="table-wrap"><table>${cabeza}<tbody>
+    ${d.tipos.filter((/** @type {any} */ t) => !t.internacional).map(fila).join('')}
+    </tbody></table></div>
+    ${externos.length ? `<details style="padding:12px"><summary><b>Destinos del exterior</b> <span class="small muted">(${externos.length}, uno por código de país; cada estudio habilita en Parámetros los que disca)</span></summary>
+      <input type="text" id="buscar-tipo" class="mt" placeholder="Buscar: nombre o +código" autocomplete="off" style="max-width:320px" />
+      <div class="table-wrap mt"><table>${cabeza}<tbody>${externos.map(fila).join('')}</tbody></table></div></details>` : ''}</div></div>
     <div class="card mb"><div class="card-header"><b>Números que nunca se discan</b><div class="small muted">Ninguna llamada, a mano o del discador automático, sale hacia uno de estos números. Un intento queda registrado con quién lo hizo. Para discar uno hay que sacarlo de la lista, y eso también queda registrado.</div></div>
     <div class="card-body tight"><div class="table-wrap"><table><thead><tr><th>Número</th><th>Por qué</th><th>Lo agregó</th><th></th></tr></thead><tbody>
     ${d.prohibidos.length ? d.prohibidos.map((/** @type {any} */ n) => `<tr><td class="mono td-strong">${esc(n.numero_normalizado)}</td><td>${esc(n.motivo)}</td>
@@ -810,6 +834,10 @@ async function telefonia() {
     </tbody></table></div></div></div>`;
   $('#ph-acciones').innerHTML = '<button class="btn btn-orange" id="nuevo-tipo">Nuevo tipo</button>';
   $('#nuevo-tipo').onclick = () => editarTipo(null);
+  const buscar = $('#buscar-tipo');
+  if (buscar) {
+    buscar.oninput = () => $$('details [data-busca]').forEach((tr) => { tr.hidden = !coincideBusqueda(tr.dataset.busca || '', buscar.value); });
+  }
   $$('[data-tipo]').forEach((b) => { b.onclick = () => editarTipo(d.tipos.find((/** @type {any} */ t) => t.clave === b.dataset.tipo)); });
   $$('[data-probar]').forEach((b) => { b.onclick = () => probarDiscado(d.tipos.find((/** @type {any} */ t) => t.clave === b.dataset.probar)); });
   $$('[data-quitar]').forEach((b) => {

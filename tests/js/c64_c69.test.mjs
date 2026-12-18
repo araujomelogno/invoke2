@@ -4,7 +4,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { CAMBIO_SIN_PRUEBA, cambioDeEstudio, estudiosParaCambiar, textoNoSeDisca } from '../../web/js/estacion-reglas.js';
-import { htmlTiposEstudio, internacionalesNuevos, textoAvisoInternacional } from '../../web/js/tipos-estudio.js';
+import { coincideBusqueda, destinoPorTexto, htmlTiposEstudio, internacionalesNuevos, textoAvisoInternacional } from '../../web/js/tipos-estudio.js';
 import { AVISO_ANTES, TIPOS_DIA, avisoFijas, franjasParaGuardar, htmlFranjas } from '../../web/js/franjas.js';
 import { finPrecargado, fueraDeLista, leerFin, opcionesFin, textoFin } from '../../web/js/disposiciones-fin.js';
 
@@ -14,30 +14,69 @@ const fuente = (/** @type {string} */ f) => readFileSync(new URL(`../../web/${f}
 
 const tipos = [
   { clave: 'fijo', nombre: 'Fijo', ejemplo: '2 412 3456', en_palabras: 'fijo', carga_en_guia: true, pacer: true, internacional: false, predeterminado: true, habilitado: true },
-  { clave: 'argentina', nombre: 'Argentina (+54)', ejemplo: '+54 11 4123 4567', en_palabras: 'Argentina', carga_en_guia: true, pacer: false, internacional: true, predeterminado: false, habilitado: false },
+  { clave: 'int_ar', nombre: 'Argentina (+54)', ejemplo: '+54 11 4123 4567', en_palabras: 'Argentina', carga_en_guia: true, pacer: false, internacional: true, predeterminado: false, habilitado: false },
 ];
 
 test('R64.1: una casilla por tipo, marcada si el estudio lo disca; solo el administrador la cambia', () => {
   const h = htmlTiposEstudio({ tipos, historial: [] }, true);
   assert.match(h, /data-tipo-estudio="fijo" checked/);
-  assert.doesNotMatch(h, /data-tipo-estudio="argentina" checked/);
-  assert.match(h, /internacional/);
+  assert.doesNotMatch(h, /data-tipo-estudio="int_ar" checked/);
+  assert.match(h, /Destinos del exterior/);
   assert.match(h, /id="guardar-tipos"/);
   const ver = htmlTiposEstudio({ tipos, historial: [] }, false);
   assert.match(ver, /disabled/);
   assert.doesNotMatch(ver, /guardar-tipos/);
 });
 
+// El catálogo trae un destino por código de país: la tarjeta no los lista todos.
+const muchos = [
+  ...tipos,
+  { clave: 'int_br', nombre: 'Brasil (+55)', ejemplo: '+55 11 2345 6789', en_palabras: 'Brasil', carga_en_guia: true, pacer: false, internacional: true, predeterminado: false, habilitado: true },
+  { clave: 'int_pe', nombre: 'Perú (+51)', ejemplo: '+51 1 1234567', en_palabras: 'Perú', carga_en_guia: true, pacer: false, internacional: true, predeterminado: false, habilitado: false },
+  { clave: 'int_py', nombre: 'Paraguay (+595)', ejemplo: '+595 21 234 5678', en_palabras: 'Paraguay', carga_en_guia: true, pacer: false, internacional: true, predeterminado: false, habilitado: false },
+];
+
+test('R64.5: del exterior se listan los que el estudio disca; los demás se agregan con el buscador', () => {
+  const h = htmlTiposEstudio({ tipos: muchos, historial: [] }, true);
+  assert.match(h, /data-tipo-estudio="int_br" checked/);
+  for (const c of ['int_ar', 'int_pe', 'int_py']) assert.doesNotMatch(h, new RegExp(`data-tipo-estudio="${c}"`));
+  assert.match(h, /<datalist id="destinos-exterior"><option value="Argentina \(\+54\)"><\/option><option value="Perú \(\+51\)">/);
+  assert.doesNotMatch(h, /<option value="Brasil/);
+  // Uno agregado sin guardar aparece marcado; lo que se desmarcó sigue desmarcado.
+  const b = htmlTiposEstudio({ tipos: muchos, historial: [] }, true, undefined, { marcados: ['int_pe'], agregados: ['int_pe'] });
+  assert.match(b, /data-tipo-estudio="int_pe" checked/);
+  assert.doesNotMatch(b, /data-tipo-estudio="fijo" checked/);
+  assert.match(b, /data-tipo-estudio="int_br" (?!checked)/);
+  // Sin ninguno, se dice; quien no es administrador no tiene buscador.
+  const nada = htmlTiposEstudio({ tipos, historial: [] }, false);
+  assert.match(nada, /Este estudio no disca al exterior/);
+  assert.doesNotMatch(nada, /agregar-destino/);
+});
+
+test('R64.5: el buscador encuentra el país por nombre, sin tildes, o por código', () => {
+  assert.equal(destinoPorTexto(muchos, 'Perú (+51)')?.clave, 'int_pe');
+  assert.equal(destinoPorTexto(muchos, 'peru')?.clave, 'int_pe');
+  assert.equal(destinoPorTexto(muchos, '+595')?.clave, 'int_py');
+  assert.equal(destinoPorTexto(muchos, '54')?.clave, 'int_ar');
+  assert.equal(destinoPorTexto(muchos, 'parag')?.clave, 'int_py', 'un pedazo que es de uno solo');
+  assert.equal(destinoPorTexto(muchos, 'a'), null, 'un pedazo que es de varios no elige');
+  assert.equal(destinoPorTexto(muchos, 'Fijo'), null, 'un tipo nacional no es un destino');
+  assert.equal(destinoPorTexto(muchos, '+99'), null);
+  assert.ok(coincideBusqueda('Perú (+51) int_pe', 'PERU'));
+  assert.ok(coincideBusqueda('Perú (+51) int_pe', '+51'));
+  assert.ok(!coincideBusqueda('Perú (+51) int_pe', 'brasil'));
+});
+
 test('R64.6: el historial dice quién habilitó qué y cuándo', () => {
-  const h = htmlTiposEstudio({ tipos, historial: [{ tipo: 'argentina', tipo_nombre: 'Argentina (+54)', accion: 'habilita', en: '2026-12-01T10:00', autor_nombre: 'Ana' }] },
+  const h = htmlTiposEstudio({ tipos, historial: [{ tipo: 'int_ar', tipo_nombre: 'Argentina (+54)', accion: 'habilita', en: '2026-12-01T10:00', autor_nombre: 'Ana' }] },
     true, (t) => `«${t}»`);
   assert.match(h, /«2026-12-01T10:00» · Ana habilitó Argentina \(\+54\)/);
 });
 
 test('Costo: habilitar un internacional pide confirmación, sin inventar una cifra', () => {
-  assert.deepEqual(internacionalesNuevos(tipos, ['fijo', 'argentina']).map((t) => t.clave), ['argentina']);
+  assert.deepEqual(internacionalesNuevos(tipos, ['fijo', 'int_ar']).map((t) => t.clave), ['int_ar']);
   assert.deepEqual(internacionalesNuevos(tipos, ['fijo']), []);
-  const t = textoAvisoInternacional(internacionalesNuevos(tipos, ['argentina']), 'Cada llamada cuesta más.');
+  const t = textoAvisoInternacional(internacionalesNuevos(tipos, ['int_ar']), 'Cada llamada cuesta más.');
   assert.match(t, /Vas a habilitar el tipo «Argentina \(\+54\)» en este estudio\. Cada llamada cuesta más\./);
   assert.doesNotMatch(t, /\$|USD|\d+ ?(pesos|dólares)/);
 });
