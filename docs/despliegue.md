@@ -1046,6 +1046,12 @@ El INVITE al proveedor ofrece alaw primero (`8 0 101`) y no ulaw (`0 8 101`), as
 
 El paso desde un entorno ya desplegado está en `docs/DESPLIEGUE - C63 orden de códecs alaw.md`. Incluye la prueba en el cable: el SDP del INVITE con una prueba de discado y el formato de cada pata de una llamada real.
 
+### Una sola vez: C64 a C69, discado por estudio, franjas por día y vocabulario del editor
+
+Cada estudio declara qué tipos de número disca: los nacionales por defecto, y un internacional (Argentina, por ahora) solo si un administrador lo habilita, con advertencia de costo y rastro (C64). «Que la retome yo» arranca desmarcada al agendar (C65). El puesto tiene **Cambiar de estudio**, sin repetir la prueba de audio (C66). Las franjas se arman por tipo de día, lunes a viernes, sábado y domingo, y quedan fijas con la primera llamada del estudio (C67). El editor ofrece las disposiciones por nombre en «terminar con la disposición» (C68) y dice siempre «aleatorizar» (C69). Trae las migraciones `0033` y `0034`, Functions y Hosting. No toca Cloud Run, el PBX ni las variables, y se puede hacer en horario de sala.
+
+El paso desde un entorno ya desplegado está en `docs/DESPLIEGUE - C64 a C69 discado por estudio, franjas por día y vocabulario del editor.md`. Incluye la comparación de los conteos y de la franja de cada llamada antes y después de migrar, y el aviso de `cached plan must not change result type` en el `pacer`, que se cura solo.
+
 ## Operar
 
 ### Qué mirar todos los días

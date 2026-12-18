@@ -53,6 +53,8 @@ Para empezar:
 
 **Si dice «Sin audio».** Podés ver la ficha y el cuestionario, pero no se pueden hacer llamadas. Revisá la conexión; el puesto reintenta solo. Si sigue, avisá a la supervisión: ellos ven la calidad de red de tu puesto.
 
+**Cambiar de estudio.** Con el turno abierto, **Cambiar de estudio** (arriba, junto a **Mis números**) lista tus otros estudios activos y te pasa al que elijas, **sin repetir la prueba de audio**: el audio se reconecta solo en unos segundos. Si tenés un caso en mano sin llamar, el diálogo te avisa antes de elegir que ese caso vuelve a la cola. Si tenés un caso con llamada sin clasificar, el botón aparece apagado: clasificalo primero. En pausa y sin caso, el cambio es directo.
+
 ### El turno según el modo de discado
 
 El modo lo elige la administración para cada estudio y figura al lado del nombre del estudio, arriba.
@@ -145,7 +147,7 @@ Escribí lo que ayuda a conseguir la entrevista: cuándo llamar, por quién preg
 
 ![Una pantalla del cuestionario: las opciones pueden aparecer en otro orden en cada caso, salvo «No sabe»](img/puesto-entrevista.jpg)
 
-**El orden de las opciones cambia.** Cuando el cuestionario lo pide, las opciones o las pantallas se barajan. Es a propósito, y el orden es siempre el mismo para un mismo caso: si retomás la entrevista, la ves igual.
+**El orden de las opciones cambia.** Cuando el cuestionario lo pide, las opciones o las pantallas se aleatorizan. Es a propósito, y el orden es siempre el mismo para un mismo caso: si retomás la entrevista, la ves igual.
 
 **Avisos que no frenan.** Algunas validaciones no son errores sino avisos, por ejemplo «¿seguro que tiene 95 años?». Aparecen con dos botones:
 - **Corregir** vuelve a la pantalla.
@@ -204,7 +206,7 @@ Si la llamada **no llegó a conectarse** (no contesta, ocupado, fuera de servici
 | Pidió que no lo llamen nunca más | 5 No volver a llamar | — |
 | Un mensaje de la compañía dice que el número no existe | 7 Fuera de servicio | — |
 
-**Agendar.** Con **Agendar** (Alt+A), en cualquier momento de la llamada, también en medio del cuestionario. Elegí el día y la franja horaria en que la persona dijo que puede, y si querés dejá una nota para quien la llame: queda como una nota del caso. Con **Que la retome yo** marcado, el caso queda **reservado para vos**: nadie más lo recibe, ni a mano, y te llega antes que cualquier otra agenda, desde que empieza la ventana. Si en la ventana no lo llamaste, o no contestaron, sigue siendo tuyo hasta el cierre de ese día (el final de la última franja del estudio); después lo puede atender cualquiera. Sin la casilla, la agenda es para cualquier encuestador. Si un caso que tenías reservado lo volvés a agendar sin la casilla, deja de ser tuyo.
+**Agendar.** Con **Agendar** (Alt+A), en cualquier momento de la llamada, también en medio del cuestionario. Elegí el día y la franja horaria en que la persona dijo que puede, y si querés dejá una nota para quien la llame: queda como una nota del caso. **Que la retome yo** viene desmarcada: marcala a propósito si querés el caso. Marcada, el caso queda **reservado para vos**: nadie más lo recibe, ni a mano, y te llega antes que cualquier otra agenda, desde que empieza la ventana. Si en la ventana no lo llamaste, o no contestaron, sigue siendo tuyo hasta el cierre de ese día (el final de la última franja del estudio); después lo puede atender cualquiera. Sin la casilla, la agenda es para cualquier encuestador. Si un caso que tenías reservado lo volvés a agendar sin la casilla, deja de ser tuyo.
 
 **Compromiso o preferencia.** Toda agenda pide elegir una de dos, y hasta que no elegís, **Agendar** está apagado (no viene ninguna marcada):
 
@@ -513,6 +515,12 @@ Los parámetros del discador (abajo) solo aparecen en Power y Predictivo. Pasar 
 
 **Reintentos y franjas.** Cada resultado reintentable tiene su **espera**, un **tope** opcional y una **ventana**: *misma* (reintenta en la misma franja), *rotar* (siempre en otra franja) o *cualquiera*. Los valores de partida son los del sistema anterior: ocupado 30 min, no contesta y contestador 120 min, fuera de servicio y desconectado 180 min. Además está el tope de intentos por caso y por franja: al alcanzarlo, el caso pasa a no-contacto definitivo.
 
+**Franjas por tipo de día.** Las franjas se arman en tres bloques: **Lunes a viernes**, **Sábado** y **Domingo**, cada uno con sus horarios (**Agregar**, y ✕ para quitar). Un día sin franjas no se llama: el próximo intento lo saltea. Una franja se identifica por su nombre: el tope de intentos por franja y la tasa de contacto del discador cuentan juntos la «tarde» de semana y la del domingo. Si querés contarlas aparte, ponele otro nombre («tarde domingo»).
+
+**Las franjas quedan fijas con la primera llamada del estudio**, porque los reportes se calculan con ellas. Mientras el estudio no llamó, la tarjeta lo avisa; después, las muestra sin dejarlas cambiar y dice desde cuándo quedaron fijas. Revisalas antes de abrir el campo.
+
+**Tipos de número que disca.** En **Parámetros**, la tarjeta marca qué tipos de número disca este estudio. Un estudio nuevo arranca con los nacionales (fijo, celular, 0800, 0900 y cortos). Un número de un tipo desmarcado se rechaza al cargar la guía, con el motivo «es de tipo …, que este estudio no disca», y al marcarlo a mano en el puesto; el discador no lo llama. Solo un administrador cambia la tarjeta. Al marcar un tipo internacional, antes de guardar aparece una advertencia: las llamadas internacionales se cobran según el destino, y conviene mirar la tarifa del destino en la página de precios del proveedor de telefonía. Debajo queda **Cambios**: quién habilitó o deshabilitó qué, y cuándo. El 911 no se disca nunca, marques lo que marques.
+
 ### Propiedades de guía
 
 Una **propiedad de guía** es un dato de cada caso que viene en la muestra: departamento, segmento, edad, nombre. Se define una sola vez, en **Propiedades de guía** (en el menú, bajo «Casa»), y la usan todos los estudios. Así «segmento» significa lo mismo en todos lados, y un cuestionario o una cuota se pueden reutilizar.
@@ -621,11 +629,14 @@ La tabla de cuotas muestra cada condición en castellano, dónde se controla y e
 | Gratuito | 0800 y 0805 más 4 dígitos | sí | no | `PJSIP/{numero}@trunk` |
 | Tarifado | 0900 a 0908 más 4 dígitos | sí | no | `PJSIP/{numero}@trunk` |
 | Corto | 3 o 4 dígitos (1930) | no | no | `PJSIP/{numero}@trunk` |
+| Argentina (+54) | 54 y 10 u 11 dígitos (+54 11 4123 4567) | sí | no | `PJSIP/+{numero}@trunk` |
+
+Argentina es **internacional**: ningún estudio la disca hasta que un administrador la habilita en sus **Parámetros** (ver «Tipos de número que disca»). Los cinco nacionales son **para estudios nuevos**: cada estudio que se crea los trae marcados.
 
 - **Editar** cambia nombre, patrón, ejemplo, plantilla y los dos usos. El patrón se escribe con dígitos, clases (`[24]`, `[0-8]`) y repeticiones (`{7}`, `{3,4}`); el sistema no acepta un patrón que se solape con el de otro tipo ni un ejemplo que no lo cumpla, y lo dice.
 - La **plantilla** lleva `{numero}` una vez; el número llega sin el 0 inicial (en Uruguay, 0800 1234 se guarda como 8001234). Si el proveedor pide otro prefijo para algún tipo, se cambia acá, sin tocar código.
 - **Probar** disca un número de prueba con la plantilla que está en pantalla (guardada o no) y dice si la troncal atendió o la causa por la que no (por ejemplo «Unallocated number»). La prueba no es una llamada de ningún caso ni cuenta como intento, y no conecta el audio a tu puesto: solo verifica que la troncal acepta la cadena.
-- Un tipo nuevo empieza sin usar en la guía ni en el discador automático. No se puede borrar un tipo que tiene teléfonos cargados.
+- Un tipo nuevo empieza sin usar en la guía ni en el discador automático. Las casillas **Es internacional** y **Lo disca todo estudio nuevo** dicen si es un destino del exterior y si los estudios que se creen después lo traen marcado (un internacional, no). Un tipo nuevo no se marca solo en los estudios que ya existen: se habilita en cada uno. No se puede borrar un tipo que tiene teléfonos cargados.
 
 **Números que nunca se discan.** Viene el 911. **Agregar** pide el número y el motivo (obligatorio); se compara ya normalizado, así que `0 911` y `911` son el mismo. Nadie puede discarlo: ni el puesto, ni el discador, ni la prueba de troncal. Cada intento queda registrado con quién y cuándo.
 
@@ -691,9 +702,9 @@ El editor produce el mismo documento que ejecuta el puesto. La vista previa usa 
 
 ![La estructura filtrada por «edad»](img/editor-filtro.jpg)
 
-- **Bloques**: agrupan pantallas. Un bloque con **Aleatorizar** baraja el orden de sus pantallas.
+- **Bloques**: agrupan pantallas. Un bloque con **Aleatorizar el orden de sus pantallas** las muestra en orden aleatorio.
 - **Pantallas**: un speech y una o más preguntas. Pueden tener reglas de **flujo** (ir a otra pantalla o terminar con una disposición) y **validaciones** que cruzan respuestas.
-- **Preguntas**: simple, múltiple, grilla, texto, número, código, fecha, hora y fórmula. Las opciones pueden ser «otro» (pide especificar), «exclusiva» (como Ns/Nc en una múltiple) o «fija» (no se baraja).
+- **Preguntas**: simple, múltiple, grilla, texto, número, código, fecha, hora y fórmula. Las opciones pueden ser «otro» (pide especificar), «exclusiva» (como Ns/Nc en una múltiple) o «fija» (no se aleatoriza).
 
 **Condiciones.** «Mostrar solo si», las reglas de **flujo** de una pantalla y sus **validaciones** se arman con el mismo **armador**, sin escribir nada. Es el mismo que usan las cuotas.
 
@@ -716,7 +727,7 @@ El editor produce el mismo documento que ejecuta el puesto. La vista previa usa 
 
 Una propiedad de guía categórica se compara por la **clave** de la categoría (`privado`), que no cambia aunque se corrija la etiqueta. El armador muestra la etiqueta.
 
-**Flujo y validaciones.** En las propiedades de la pantalla, **+ Regla** agrega una regla de flujo: una condición y qué hacer si se cumple, **ir a la pantalla** elegida o **terminar con la disposición** indicada. Las reglas se miran en orden, de arriba abajo (↑ sube una), y se aplica la primera que se cumple. **+ Validación** agrega una condición que tiene que cumplirse para seguir, con el mensaje que ve el encuestador si no se cumple.
+**Flujo y validaciones.** En las propiedades de la pantalla, **+ Regla** agrega una regla de flujo: una condición y qué hacer si se cumple, **ir a la pantalla** elegida o **terminar con la disposición** elegida en la lista, con su código y su nombre («20 · Filtrada»). La lista sale de la versión del diccionario del estudio y trae solo las que pueden terminar un cuestionario: no los estados internos ni Agendada (que pide día y hora); las de revisión van al final. Se precarga la primera. Si un cuestionario viejo tiene un código que no está en la lista, se ve marcado **fuera de lista** y queda como está hasta que elijas otro. Las reglas se miran en orden, de arriba abajo (↑ sube una), y se aplica la primera que se cumple. **+ Validación** agrega una condición que tiene que cumplirse para seguir, con el mensaje que ve el encuestador si no se cumple.
 
 Por debajo, las condiciones son un lenguaje chico, en JSON, que evalúan igual el navegador, el servidor y, para las cuotas, la base. No se puede escribir JavaScript.
 
@@ -763,7 +774,7 @@ Cada opción y cada fila tiene, además, sus propias acciones:
 | Validación que avisa | Validaciones de la pantalla: **Aviso: se confirma y sigue** en lugar de **Bloquea** | **Corregir** o **Confirmar y seguir**, y queda registrado |
 | Opciones o filas de otra pregunta | Opciones: **De otra pregunta**, con qué tomar (las elegidas, las no elegidas o todas). Puede haber varios orígenes | La lista con lo que se respondió antes |
 | Repetir un bloque | El bloque: por cada respuesta de una pregunta anterior, o un número de veces | Una vuelta por cada una, con «(2 de 3)». Las variables se llaman `P6[3]`; en el .sav, `P6_3` |
-| Azar | Bloques que se barajan entre sí, preguntas de una pantalla, k de n pantallas u opciones, y **Ramas A/B** con su peso | El orden sale de la semilla del caso y no cambia si se retoma. La rama se exporta |
+| Azar | Bloques que se aleatorizan entre sí, preguntas de una pantalla, k de n pantallas u opciones, y **Ramas A/B** con su peso | El orden sale de la semilla del caso y no cambia si se retoma. La rama se exporta |
 | Grilla múltiple, ranking, suma constante, tabla | El tipo de la pregunta | Ver «Durante la entrevista». Ninguno de los cuatro puede usarse en una cuota |
 | Precargar | La pregunta: una propiedad de guía o una respuesta anterior, del mismo tipo | Viene marcada y se puede cambiar |
 | Buscador y cascada | La pregunta simple: **buscar** (se prende solo con más de 30 opciones) y **cascada de** otra pregunta, con el **padre** de cada opción | Ver «Listas largas» |

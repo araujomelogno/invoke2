@@ -241,6 +241,14 @@ GUIAS: tuple[Guia, ...] = (
         Imagen("ari", "060631c9916de5ee576b5c66edee1a29a5932b38"),
         Pbx("pjsip show endpoint trunk", "prefer:configured, operation:union"),
     )),
+    Guia("DESPLIEGUE - C64 a C69 discado por estudio, franjas por día y vocabulario del editor.md", (
+        _migraciones("0033", "0034"),
+        Ruta("/api/estudios/1/tipos-numero"),
+        Ruta("/api/estudios/1/disposiciones-fin"),
+        Web("tipos-estudio.js", "internacionalesNuevos"),
+        Web("estacion-reglas.js", "cambioDeEstudio"),
+        Web("disposiciones-fin.js", "finPrecargado"),
+    )),
 )
 
 
