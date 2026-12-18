@@ -215,10 +215,12 @@ def corregir_telefono(cur, u: Usuario, caso_id: int, numero: str) -> dict:
     El número viejo queda (la muestra no se reescribe) y el discado ya no lo elige."""
     from .estacion import _discable
 
-    if not db.uno(cur, "SELECT 1 FROM invoke.caso WHERE id = %s", (caso_id,)):
+    caso = db.uno(cur, "SELECT estudio_id FROM invoke.caso WHERE id = %s", (caso_id,))
+    if not caso:
         raise ErrorHttp(404, "caso inexistente")
     numero = (numero or "").strip()
-    _discable(cur, numero)
+    # C64: el número correcto tiene que ser de un tipo que el estudio disca.
+    _discable(cur, numero, caso["estudio_id"])
     cur.execute("SELECT invoke.agregar_telefono(%s, %s, %s) AS id", (caso_id, numero, u.uid))
     return {"telefono_id": cur.fetchone()["id"]}
 

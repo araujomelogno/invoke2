@@ -157,8 +157,12 @@ def estudios_telefonos_repetidos(p):
 
 @app.ruta("GET", "/api/regla-telefono", *GESTION)
 def regla_telefono(p):
+    # C64: con ?estudio=, la regla de ese estudio (los tipos que disca).
+    estudio = p.query.get("estudio")
+    if estudio is not None and not estudio.isdigit():
+        raise ErrorHttp(400, "parámetro estudio inválido")
     with db.transaccion() as cur:
-        return muestra.regla_telefono(cur)
+        return muestra.regla_telefono(cur, int(estudio) if estudio else None)
 
 
 # ── catálogo de propiedades de guía (C12): lo administra el administrador; el investigador lo lee ──
@@ -261,6 +265,21 @@ def telefonia_prueba(p):
         return telefonia.resultado_prueba(cur, p.params["prueba"])
 
 
+# ── C64: qué tipos de número disca cada estudio. Lo ve quien gestiona; lo cambia solo el
+# administrador (P-C64b: habilitar un destino caro es una decisión con consecuencia económica) ──
+
+@app.ruta("GET", "/api/estudios/{id}/tipos-numero", *GESTION)
+def estudios_tipos_numero(p):
+    with db.transaccion() as cur:
+        return telefonia.tipos_de_estudio(cur, p.entero("id"))
+
+
+@app.ruta("PUT", "/api/estudios/{id}/tipos-numero", *ADMIN)
+def estudios_tipos_numero_fijar(p):
+    with db.transaccion() as cur:
+        return telefonia.fijar_tipos_de_estudio(cur, p.usuario, p.entero("id"), p.json().get("tipos"))
+
+
 @app.ruta("PATCH", "/api/guias/{id}", *ADMIN)
 def guias_actualizar(p):
     with db.transaccion() as cur:
@@ -307,6 +326,13 @@ def cuotas_actualizar(p):
 def cuotas_borrar(p):
     with db.transaccion() as cur:
         cuotas.borrar(cur, p.entero("id"))
+
+
+@app.ruta("GET", "/api/estudios/{id}/disposiciones-fin", "administrador", "investigador")
+def estudios_disposiciones_fin(p):
+    """C68: las disposiciones con que puede terminar una regla de flujo, de la versión del estudio."""
+    with db.transaccion() as cur:
+        return estudios.disposiciones_de_fin(cur, p.entero("id"))
 
 
 @app.ruta("GET", "/api/estudios/{id}/cuestionarios", "administrador", "investigador")

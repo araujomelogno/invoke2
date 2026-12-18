@@ -52,12 +52,12 @@ export function camposDe(tipo, obj) {
         opciones: [['descartar', 'Se descartan al completar'], ['conservar', 'Se conservan y se marcan en la exportación']] })];
   }
   if (tipo === 'bloque') {
-    return [c('id', 'Identificador', { requerido: true }), c('aleatorizar', 'Barajar el orden de sus pantallas', { tipo: 'check', porDefecto: false }),
+    return [c('id', 'Identificador', { requerido: true }), c('aleatorizar', 'Aleatorizar el orden de sus pantallas', { tipo: 'check', porDefecto: false }),
       c('mostrar_al_azar', 'Mostrar solo k de sus pantallas, al azar (C42)', { tipo: 'numero' })];
   }
   if (tipo === 'pantalla') {
     return [c('id', 'Identificador', { requerido: true }), c('texto', 'Speech', { tipo: 'area', rico: true }), c('ayuda', 'Ayuda', { tipo: 'area', rico: true }),
-      c('aleatorizar', 'Barajar el orden de sus preguntas (C42)', { tipo: 'check', porDefecto: false })];
+      c('aleatorizar', 'Aleatorizar el orden de sus preguntas (C42)', { tipo: 'check', porDefecto: false })];
   }
   if (tipo === 'columna') {
     const x = [c('id', 'Identificador', { requerido: true }), c('texto', 'Encabezado'),
@@ -72,14 +72,14 @@ export function camposDe(tipo, obj) {
     c('texto', 'Texto', { tipo: 'area', rico: true }), c('ayuda', 'Ayuda', { tipo: 'area', rico: true }),
     c('obligatoria', 'Obligatoria', { tipo: 'check', porDefecto: true })];
   if (['simple', 'multiple', 'ranking'].includes(t)) {
-    x.push(c('aleatorizar_opciones', 'Barajar opciones', { tipo: 'check', porDefecto: false }),
+    x.push(c('aleatorizar_opciones', 'Aleatorizar opciones', { tipo: 'check', porDefecto: false }),
       c('opciones_al_azar', 'Mostrar solo k opciones al azar, más las fijas (C42)', { tipo: 'numero' }));
   }
   if (t === 'simple') x.push(c('buscar', 'Buscador en el puesto (C48)', { tipo: 'tri', opciones: [['', 'Automático (más de 30 opciones)'], ['si', 'Siempre'], ['no', 'Nunca']] }));
   if (t === 'multiple') x.push(c('min_respuestas', 'Mínimo de respuestas', { tipo: 'numero' }), c('max_respuestas', 'Máximo de respuestas', { tipo: 'numero' }));
   if (t === 'ranking') x.push(c('posiciones', 'Posiciones a ordenar (k)', { tipo: 'numero' }));
   if (t === 'grilla') x.push(c('tipo_celda', 'Respuesta por fila', { tipo: 'select', porDefecto: 'simple', opciones: TIPOS_CELDA.map((y) => [y, y]) }));
-  if (CON_FILAS.includes(t)) x.push(c('aleatorizar_filas', 'Barajar filas', { tipo: 'check', porDefecto: false }));
+  if (CON_FILAS.includes(t)) x.push(c('aleatorizar_filas', 'Aleatorizar filas', { tipo: 'check', porDefecto: false }));
   if (t === 'suma') x.push(c('total', 'Tienen que sumar', { tipo: 'numero' }), c('maximo', 'Máximo por ítem', { tipo: 'numero' }), c('decimales', 'Decimales', { tipo: 'numero' }));
   if (t === 'numero' || t === 'codigo') x.push(c('minimo', 'Mínimo', { tipo: 'numero' }), c('maximo', 'Máximo', { tipo: 'numero' }), c('decimales', 'Decimales', { tipo: 'numero' }));
   if (t === 'texto') x.push(c('largo_maximo', 'Largo máximo', { tipo: 'numero' }), c('patron', 'Patrón (regex)'));
@@ -194,7 +194,7 @@ const TEXTOS = ['texto', 'ayuda', 'error'];
 /** @type {Record<string, string>} */
 const NOMBRE_CAMPO = { mostrar_si: 'Mostrar solo si', expresion: 'Fórmula', texto: 'Texto', ayuda: 'Ayuda', error: 'Mensaje', ir_a: 'Saltar a',
   cascada_de: 'En cascada de', opciones_desde: 'Opciones de otra pregunta', filas_desde: 'Filas de otra pregunta', filas_veces: 'Cantidad de filas',
-  precargar: 'Precargar', repetir: 'Repetir', aleatorizar_bloques: 'Rotar bloques' };
+  precargar: 'Precargar', repetir: 'Repetir', aleatorizar_bloques: 'Aleatorizar bloques' };
 
 /** La pregunta de una variable: «G.a» → G, «P6[3].otro» → P6. @param {string} v */
 export const baseDe = (v) => v.split(/[.[]/, 1)[0];

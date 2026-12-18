@@ -21,6 +21,8 @@ EDITABLES = {
     "impedir_telefonos_repetidos",
 }
 ESTADOS = {"borrador", "activo", "pausado", "cerrado"}
+TIPOS_DIA = ("semana", "sabado", "domingo")
+ORDEN_TIPO_DIA = "array_position(ARRAY['semana', 'sabado', 'domingo'], tipo_dia)"
 
 
 def listar(cur, solo_activos: bool = False) -> list[dict]:
@@ -39,7 +41,10 @@ def obtener(cur, estudio_id: int) -> dict:
     e = db.uno(cur, "SELECT * FROM invoke.estudio WHERE id = %s", (estudio_id,))
     if not e:
         raise ErrorHttp(404, "estudio inexistente")
-    e["franjas"] = db.todos(cur, "SELECT nombre, desde, hasta FROM invoke.franja WHERE estudio_id = %s ORDER BY desde", (estudio_id,))
+    e["franjas"] = db.todos(cur, f"""SELECT tipo_dia, nombre, desde, hasta FROM invoke.franja WHERE estudio_id = %s
+                                     ORDER BY {ORDEN_TIPO_DIA}, desde""", (estudio_id,))
+    # C67, R67.4 y R67.5: desde la primera llamada las franjas quedan fijas; la pantalla lo avisa antes.
+    e["franjas_fijas_desde"] = db.uno(cur, "SELECT invoke.estudio_primera_llamada(%s) AS t", (estudio_id,))["t"]
     e["reintentos"] = db.todos(cur, """
         SELECT r.codigo_telefono, d.etiqueta, r.espera_min, r.tope, r.ventana
         FROM invoke.regla_reintento r
@@ -90,8 +95,7 @@ def actualizar(cur, estudio_id: int, datos: dict[str, Any], autor: str) -> dict:
         n = len(telefonos_repetidos(cur, estudio_id))
         if n:
             avisos.append(aviso_repetidos(n))
-    if "franjas" in datos:
-        _franjas(cur, estudio_id, datos["franjas"])
+    if "franjas" in datos and _franjas(cur, estudio_id, datos["franjas"]):
         cambios["franjas"] = datos["franjas"]
     if "reintentos" in datos:
         _reintentos(cur, estudio_id, datos["reintentos"])
@@ -154,13 +158,61 @@ def propiedades_sin_cargar(cur, estudio_id: int, definicion: dict) -> list[str]:
             "el speech la va a mostrar vacía hasta que se cargue." for f in faltan]
 
 
-def _franjas(cur, estudio_id: int, franjas: list[dict]) -> None:
+def _hhmm(v) -> str:
+    """«09:00», «09:00:00» o un time, como «09:00:00»: para comparar lo que llega con lo guardado."""
+    t = str(v or "").strip()
+    return t if len(t) == 8 else f"{t}:00" if len(t) == 5 else t
+
+
+def normalizar_franjas(franjas: list[dict]) -> list[tuple[str, str, str, str]]:
+    """C67, R67.1: cada franja con su tipo de día. Una sin tipo de día vale para los tres (como las
+    de antes de C67). Ordenadas, para comparar con lo guardado."""
+    salida: set[tuple[str, str, str, str]] = set()
+    for f in franjas:
+        nombre = str(f.get("nombre") or "").strip()
+        if not nombre:
+            raise ErrorHttp(400, "cada franja necesita un nombre")
+        tipos = [f["tipo_dia"]] if f.get("tipo_dia") else list(TIPOS_DIA)
+        for t in tipos:
+            if t not in TIPOS_DIA:
+                raise ErrorHttp(400, f"tipo de día inválido: {t} (semana, sabado o domingo)")
+            if _hhmm(f.get("hasta")) <= _hhmm(f.get("desde")):
+                raise ErrorHttp(400, f"la franja «{nombre}» ({t}) termina antes de empezar")
+            clave = (t, nombre)
+            if any((x[0], x[1]) == clave for x in salida):
+                raise ErrorHttp(400, f"la franja «{nombre}» está dos veces en {t}")
+            salida.add((t, nombre, _hhmm(f.get("desde")), _hhmm(f.get("hasta"))))
+    return sorted(salida)
+
+
+def _franjas(cur, estudio_id: int, franjas: list[dict]) -> bool:
+    """Reescribe las franjas si cambiaron. Devuelve si cambiaron. Sin cambios no toca la tabla: la
+    pantalla manda las franjas con cada «Guardar», y desde la primera llamada la base rechaza
+    cualquier escritura en ellas (R67.4)."""
     if not franjas:
         raise ErrorHttp(400, "el estudio necesita al menos una franja")
+    nuevas = normalizar_franjas(franjas)
+    actuales = sorted((f["tipo_dia"], f["nombre"], _hhmm(f["desde"]), _hhmm(f["hasta"])) for f in db.todos(
+        cur, "SELECT tipo_dia, nombre, desde::text AS desde, hasta::text AS hasta FROM invoke.franja WHERE estudio_id = %s",
+        (estudio_id,)))
+    if nuevas == actuales:
+        return False
+    primera = db.uno(cur, """SELECT to_char(invoke.estudio_primera_llamada(id) AT TIME ZONE zona_horaria, 'DD/MM/YYYY HH24:MI') AS t
+                            FROM invoke.estudio WHERE id = %s""", (estudio_id,))["t"]
+    if primera is not None:
+        # La base lo rechaza igual (franja_congelada); acá con las mismas palabras y un 409.
+        raise ErrorHttp(409, texto_franjas_fijas(primera))
     cur.execute("DELETE FROM invoke.franja WHERE estudio_id = %s", (estudio_id,))
-    for f in franjas:
-        cur.execute("INSERT INTO invoke.franja (estudio_id, nombre, desde, hasta) VALUES (%s, %s, %s, %s)",
-                    (estudio_id, f["nombre"], f["desde"], f["hasta"]))
+    for t, nombre, desde, hasta in nuevas:
+        cur.execute("INSERT INTO invoke.franja (estudio_id, tipo_dia, nombre, desde, hasta) VALUES (%s, %s, %s, %s, %s)",
+                    (estudio_id, t, nombre, desde, hasta))
+    return True
+
+
+def texto_franjas_fijas(primera: str) -> str:
+    """R67.4: el mismo texto que la base (franja_congelada). `primera`, ya en la zona del estudio."""
+    return ("Las franjas de este estudio ya no se pueden cambiar: quedaron fijas con la primera llamada "
+            f"({primera}). Cambiarlas movería sus reportes, que se calculan con las franjas del estudio.")
 
 
 def _reintentos(cur, estudio_id: int, reglas: list[dict]) -> None:
@@ -217,6 +269,33 @@ def catalogo(cur, estudio_id: int) -> dict:
         "telefono": db.todos(cur, "SELECT * FROM invoke.disposicion_telefono WHERE version_diccionario = %s ORDER BY codigo", (ver,)),
         "encuesta": db.todos(cur, "SELECT * FROM invoke.disposicion_encuesta WHERE version_diccionario = %s ORDER BY codigo", (ver,)),
     }
+
+
+# C68, R68.3: con qué disposiciones puede terminar una regla de flujo del cuestionario. El criterio sale
+# del diccionario (docs/Diccionario de disposiciones — INVOKE 2.md) y de lo que la base ya exige, no se
+# inventa acá (decisión P-C68a en docs/decisiones.md):
+#   - Los códigos 1 y 2 son estados internos, no disposiciones (nota de implementación del diccionario):
+#     afuera. La base ya los rechaza como disposición de encuesta.
+#   - Las de revisión entran (lo confirmó Equipos): los estados extendidos 13 a 18, aunque el encuestador
+#     no los elija en la fila de acciones.
+#   - Comportamiento 22, «Termina y agenda» (5 Agendada): cierra el intento y abre un reagendamiento, que
+#     necesita la ventana de la agenda. Un cuestionario no la tiene, y la base rechaza una Agendada sin
+#     ventana: ofrecerla sería ofrecer un final que nunca se puede confirmar.
+_FIN_DE_CUESTIONARIO = """
+    SELECT codigo, etiqueta, comportamiento, extendido, comportamiento = 21 AS pide_motivo
+    FROM invoke.disposicion_encuesta
+    WHERE version_diccionario = %s AND NOT es_estado_interno AND comportamiento <> 22
+    ORDER BY extendido, codigo"""
+
+
+def disposiciones_de_fin(cur, estudio_id: int) -> dict:
+    """C68, R68.2: de la versión del diccionario que fijó el estudio, no de la última. El editor las
+    ofrece en el desplegable de «terminar con la disposición» y precarga la primera (R68.5)."""
+    v = db.uno(cur, "SELECT version_diccionario FROM invoke.estudio WHERE id = %s", (estudio_id,))
+    if not v:
+        raise ErrorHttp(404, "estudio inexistente")
+    ver = v["version_diccionario"]
+    return {"version": ver, "disposiciones": db.todos(cur, _FIN_DE_CUESTIONARIO, (ver,))}
 
 
 def telefonos_repetidos(cur, estudio_id: int) -> list[dict]:

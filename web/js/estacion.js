@@ -15,7 +15,8 @@ import { Motor, FUERA_DE_CUOTA } from './motor.js';
 import { htmlPregunta, htmlResultados, leerPregunta, limpiarCascadas, paraGuardar, precargar, rico, rotuloVuelta, totalSuma } from './preguntas.js';
 import { vigilar } from './calidad.js';
 import { DESACTIVADO, ESPERA_AUTO_MS, NO_ATENDIO, NO_DISCABLE, avisoCierre, cuerpoSalteo, esAuto, puedeLlamar,
-  textoCierre, tipoDeCierre, CLASES_AGENDA, agendaCompleta, hastaSugerido } from './estacion-reglas.js';
+  textoCierre, tipoDeCierre, CLASES_AGENDA, agendaCompleta, hastaSugerido, textoNoSeDisca, cambioDeEstudio, estudiosParaCambiar,
+  CAMBIO_SIN_PRUEBA } from './estacion-reglas.js';
 import { AVISO_DISPARO, CALIFICAR_LLAMADA, CASO_CERRADO, ERROR_INESPERADO, MOMENTOS, NOTA_MAX, NOTAS_AYUDA, SALIDAS_ENCUESTA, TIPO_NOTA,
   atajo, contadorNota, cuerpoInterrupcion, despuesDeCerrar, fila, momento, pideMotivo, textoDisparo, textoLiberados,
   tituloNotas } from './acciones.js';
@@ -32,6 +33,10 @@ const S = {
   intento: null, relojIntento: 0, ocupado: false,
   // C25, R25.6: el aviso de la llamada que sale sola, una vez por turno.
   disparoAvisado: false, avisoDisparo: '',
+  // C66: la sesión que este puesto está dejando al cambiar de estudio (su cierre no es «otra pestaña»).
+  cambiandoDe: null,
+  // El canal de la pata de audio vigente: un «audio_desconectado» de la pata anterior no la apaga.
+  canalAudio: null,
 };
 
 const main = () => $('#main');
@@ -76,6 +81,8 @@ $('#tb-numeros').onclick = () => {
   if (no) { toast(no, ''); return; }
   abrirMisNumeros({ zona: /** @type {any} */ (window).INVOKE_CONFIG?.zonaHoraria, estudios: S.misEstudios });
 };
+// C66: «Cambiar de estudio», con el turno abierto.
+$('#tb-cambiar').onclick = () => { cambiarDeEstudio().catch(alFallar); };
 pintarEstado();
 await elegirEstudio();
 
@@ -158,6 +165,11 @@ async function pruebaAudio(estudioId) {
 async function abrirTurno(estudioId, prueba) {
   S.sesion = await api('POST', '/api/estacion/sesion', { estudio_id: estudioId });
   await api('POST', '/api/estacion/prueba-audio', prueba);
+  await montarTurno();
+}
+
+/** El puesto con la sesión que está en `S.sesion`: sala, audio, caso en mano y relojes. */
+async function montarTurno() {
   S.modo = S.sesion.estudio.modo_discado;
   S.catalogo = S.sesion.catalogo;
   S.cuestionario = S.sesion.cuestionario;
@@ -199,10 +211,12 @@ async function contarAgendas() {
 
 async function conectarAudio() {
   const { Telefono } = await import('./telefono.js');
-  S.telefono = new Telefono(S.sesion.sip, S.sesion.ice, /** @type {HTMLAudioElement} */ ($('#audio-remoto')), {
+  /** @type {any} */ let tel = null;
+  tel = S.telefono = new Telefono(S.sesion.sip, S.sesion.ice, /** @type {HTMLAudioElement} */ ($('#audio-remoto')), {
     alConectar: () => pintarAudio(true),
     alCaer: () => {
-      if (!S.sesion) return; // el cierre de la sesión cuelga la pata de audio
+      // El cierre de la sesión cuelga la pata de audio; la de antes de cambiar de estudio (C66) tampoco se reconecta.
+      if (!S.sesion || S.telefono !== tel) return;
       pintarAudio(false); toast('Se cortó el audio del puesto. Reconectando…', 'err'); setTimeout(reconectarAudio, 2000);
     },
   });
@@ -237,6 +251,17 @@ function pintarEstado() {
   const no = porQueApagado(S);
   const b = $('#tb-numeros');
   if (b) { b.classList.toggle('btn-apagado', !!no); b.title = no || 'Tus completas, horas y llamadas'; }
+  pintarCambio();
+}
+
+/** C66, R66.5: con un caso sin clasificar el cambio de estudio no se ofrece, y el botón dice qué hacer. */
+function pintarCambio() {
+  const c = $('#tb-cambiar');
+  if (!c) return;
+  c.classList.toggle('hidden', !S.sesion);
+  const { bloqueo } = cambioDeEstudio(S);
+  c.classList.toggle('btn-apagado', !!bloqueo);
+  c.title = bloqueo || 'Pasar a otro de tus estudios sin repetir la prueba de audio';
 }
 
 async function terminarTurno() {
@@ -248,6 +273,7 @@ async function terminarTurno() {
 /** Deja el puesto sin sesión: sin sala, sin audio, sin caso. */
 async function soltarPuesto() {
   S.sesion = null;
+  S.canalAudio = null;
   clearInterval(S.esperaAuto);
   clearInterval(S.relojAgendas);
   $('#tb-agendas')?.classList.add('hidden');
@@ -289,6 +315,58 @@ async function revisarCierre() {
   if (cierre) await sesionCerrada({ motivo: cierre.motivo });
 }
 
+// ───────────────────────────── C66: cambiar de estudio ─────────────────────────────
+
+/**
+ * R66.1: los mismos estudios que ve al entrar. R66.3: si tiene un caso en mano, el diálogo dice antes
+ * de confirmar que ese caso vuelve a la cola. R66.5: con un caso sin clasificar no se ofrece.
+ */
+async function cambiarDeEstudio() {
+  if (!S.sesion) return;
+  const antes = cambioDeEstudio(S);
+  if (antes.bloqueo) { toast(antes.bloqueo, 'err'); return; }
+  const otros = estudiosParaCambiar(await api('GET', '/api/estacion/estudios'), S.sesion.estudio.id);
+  if (!otros.length) { toast('No tenés otro estudio activo asignado.', ''); return; }
+  const elegido = await modal({
+    titulo: 'Cambiar de estudio', ancho: 560,
+    cuerpo: `${antes.aviso ? `<div class="alert alert-warn" id="aviso-caso-cambio">${esc(antes.aviso)}</div>` : ''}
+      <p class="small muted">Ahora estás en <b>${esc(S.sesion.estudio.nombre)}</b>. ${esc(CAMBIO_SIN_PRUEBA)}</p>
+      <div id="cambio-estudios">${otros.map((/** @type {any} */ e) => `<button class="opcion-grande" data-cambiar-a="${e.id}">
+        <b>${esc(e.nombre)} <span class="badge badge-modo" style="margin-left:.4rem">${esc(e.modo_discado)}</span></b>
+        <span>${esc(e.codigo)}${e.cliente ? ' · ' + esc(e.cliente) : ''}</span></button>`).join('')}</div>`,
+    pie: '<button class="btn btn-outline" data-cancelar>Seguir en este</button>',
+  }, (caja, cerrar) => {
+    $$('[data-cambiar-a]', caja).forEach((b) => { b.onclick = () => cerrar(Number(b.dataset.cambiarA)); });
+    $('[data-cancelar]', caja).onclick = () => cerrar(null);
+  });
+  if (!elegido || !S.sesion) return;
+  // Mientras el diálogo estaba abierto pudo entrar una llamada (power, predictivo).
+  const ahora = cambioDeEstudio(S);
+  if (ahora.bloqueo) { toast(ahora.bloqueo, 'err'); return; }
+  await cambiarA(elegido);
+}
+
+/**
+ * El servidor cierra la sesión anterior con «nueva_sesion» (libera el caso asignado) y abre la nueva.
+ * Si rechaza, el puesto sigue como estaba. R66.2: sin prueba de audio; la pata se vuelve a conectar
+ * con las credenciales de la sesión nueva.
+ * @param {number} estudioId
+ */
+async function cambiarA(estudioId) {
+  const deja = S.sesion.sesion_id;
+  S.cambiandoDe = deja;
+  try {
+    const nueva = await api('POST', '/api/estacion/sesion', { estudio_id: estudioId });
+    await soltarPuesto();
+    S.sesion = nueva;
+    await montarTurno();
+    toast(`Pasaste a ${nueva.estudio.nombre}.`, 'ok');
+  } finally {
+    // El aviso del cierre de la anterior puede llegar un poco después: se lo sigue reconociendo un rato.
+    setTimeout(() => { if (S.cambiandoDe === deja) S.cambiandoDe = null; }, 30_000);
+  }
+}
+
 // ───────────────────────────── sala ─────────────────────────────
 
 /** @param {any} m */
@@ -325,15 +403,20 @@ async function alMensajeSala(m) {
       }
       break;
     case 'audio_desconectado':
+      // C66: la pata que se colgó al cambiar de estudio no es la de ahora.
+      if (m.datos?.canal && S.canalAudio && m.datos.canal !== S.canalAudio) break;
       pintarAudio(false);
       break;
     case 'audio_conectado':
+      S.canalAudio = m.datos?.canal ?? null;
       pintarAudio(true);
       break;
     case 'escucha_iniciada':
       break; // el encuestador no se entera de la escucha
     case 'sesion_finalizada':
       // Solo la de esta pestaña: una sesión nueva en otra cierra la anterior con «nueva_sesion».
+      // C66: la que este puesto deja al cambiar de estudio tampoco es un cierre ajeno.
+      if (S.cambiandoDe && m.datos?.sesion_id === S.cambiandoDe) break;
       if (S.sesion && m.datos?.sesion_id === S.sesion.sesion_id) await sesionCerrada(m.datos);
       break;
     case 'estado_participante':
@@ -708,6 +791,7 @@ function etiquetaFin() {
 
 /** R29.5 y R29.7: la fila y el indicador del paso. Lo habilitado sale de `acciones.js`. */
 function pintarAcciones() {
+  pintarCambio();
   const caja = $('#acciones');
   if (!caja) return;
   if (!S.caso || S.administrativa) { caja.classList.add('hidden'); caja.innerHTML = ''; return; }
@@ -872,7 +956,10 @@ async function interrumpir() {
   if (r) await accion('/api/estacion/interrumpir', r);
 }
 
-/** C28: disposición 5 con el diálogo de agenda (C18 y C23) y, de C31, una nota opcional. */
+/**
+ * C28: disposición 5 con el diálogo de agenda (C18 y C23) y, de C31, una nota opcional. R65.1: «Que la
+ * retome yo» arranca desmarcada; sin tocarla, la agenda es general.
+ */
 async function agendar() {
   const ahora = new Date();
   const pad = (/** @type {number} */ n) => String(n).padStart(2, '0');
@@ -886,7 +973,7 @@ async function agendar() {
         ${CLASES_AGENDA.map((c) => `<label class="check-inline" style="display:flex;align-items:flex-start;gap:8px;margin-bottom:6px">
           <input type="radio" name="ag-clase" value="${c.clave}" /><span><b>${esc(c.titulo)}</b><br><span class="small muted">${esc(c.ayuda)}</span></span></label>`).join('')}
         <div class="field-hint" id="ag-clase-falta">Elegí una para poder agendar.</div></div>
-      <label class="check-inline"><input type="checkbox" id="ag-mismo" checked /> Que la retome yo</label>
+      <label class="check-inline"><input type="checkbox" id="ag-mismo" /> Que la retome yo</label>
       <div class="form-group mt"><label for="ag-nota">Nota para quien llame (opcional)</label>
         <textarea class="finput" id="ag-nota" maxlength="${NOTA_MAX}" rows="2" placeholder="Ej.: pidió que pregunten por Marta"></textarea></div>`,
     pie: '<button class="btn btn-orange" data-ok disabled>Agendar</button>',
@@ -992,10 +1079,10 @@ async function marcarManual(numero, administrativa = false) {
   try {
     if (administrativa) return await llamarAdministrativa(numero);
     const c = await api('POST', '/api/estacion/numero/clasificar', { numero, caso_actual: S.caso?.id ?? null });
-    // C17, R17.4: la base ya registró el intento, con quién.
-    if (c.situacion === 'prohibido') return toast('Este número no se puede discar.', 'err');
-    if (c.situacion === 'no_discable') return toast(`Ese número no se puede discar: ${c.numero_normalizado || 'sin dígitos'} no es fijo, celular, 0800, 0900 ni un número corto de 3 o 4 dígitos.`, 'err');
-    if (c.situacion === 'lista_negra') return toast('Ese número pidió no ser llamado nunca más.', 'err');
+    // C17, R17.4: con un prohibido, la base ya registró el intento, con quién. C64, R64.4: un tipo
+    // que este estudio no disca se explica distinto de un número que no es de ningún tipo.
+    const noSe = textoNoSeDisca(c);
+    if (noSe) return toast(noSe, 'err');
     if (c.situacion === 'en_caso_actual') {
       const t = S.caso.telefonos.find((/** @type {any} */ x) => x.numero.replace(/\D/g, '').endsWith(numero.replace(/\D/g, '').replace(/^0+/, '')));
       return llamar(t ? t.id : S.caso.telefonos[0].id);

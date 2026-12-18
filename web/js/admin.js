@@ -14,6 +14,8 @@ import { AVISO_NOTAS } from './acciones.js';
 import { desdeArbol, leer, operandos } from './condiciones.js';
 import { REFRESCO_MS, htmlObservabilidad } from './observabilidad.js';
 import { textoMarca } from './reclasificar-reglas.js';
+import { htmlTiposEstudio, internacionalesNuevos, textoAvisoInternacional } from './tipos-estudio.js';
+import { filaFranja, franjasParaGuardar, htmlFranjas } from './franjas.js';
 
 /** @type {any} */
 const S = { yo: null, vista: 'estudios', estudio: null };
@@ -180,9 +182,11 @@ async function parametros() {
           <td><input type="number" data-k="tope" value="${r.tope ?? ''}" style="width:70px" ${ADMIN ? '' : 'disabled'} /></td>
           <td><select class="fselect" data-k="ventana" ${ADMIN ? '' : 'disabled'}>${['misma', 'rotar', 'cualquiera'].map((v) => `<option ${v === r.ventana ? 'selected' : ''}>${v}</option>`).join('')}</select></td></tr>`).join('')}
         </tbody></table></div></div></div>
-      <div class="card"><div class="card-header"><span class="card-header-title">Franjas horarias</span>${ADMIN ? '<button class="btn btn-outline btn-sm" id="franja-mas">Agregar</button>' : ''}</div>
-        <div class="card-body" id="franjas">${e.franjas.map((/** @type {any} */ f) => filaFranja(f)).join('')}</div></div>
+      <div class="card"><div class="card-header"><span class="card-header-title">Franjas horarias</span></div>
+        <div class="card-body" id="franjas">${htmlFranjas(e, ADMIN, fechaHora)}</div></div>
     </div>
+    <div class="card mt"><div class="card-header"><span class="card-header-title">Tipos de número que disca</span></div>
+      <div class="card-body" id="tipos-estudio"></div></div>
     ${ADMIN ? `<div class="card mt"><div class="card-header"><span class="card-header-title">Encuestadores asignados</span></div><div class="card-body">
       ${encuestadores.length ? fEnc.barra() : ''}<div id="enc-vacio"></div>
       ${encuestadores.length ? `<div class="row mb"><span class="small muted" id="enc-contador"></span>
@@ -192,6 +196,7 @@ async function parametros() {
         <input type="checkbox" data-uid="${esc(u.uid)}" ${asignados.has(u.uid) ? 'checked' : ''} ${u.activo ? '' : 'disabled'} /><div class="pick-avatar">${esc(u.nombre[0])}</div>
         <div><div class="pick-name">${esc(u.nombre)}${u.activo ? '' : ' <span class="badge badge-off">inactivo</span>'}</div><div class="pick-email">${esc(u.email)}</div></div></label>`).join('') || '<div class="empty-state">No hay encuestadores dados de alta.</div>'}</div>
       <button class="btn btn-outline btn-sm mt" id="guardar-enc">Guardar asignación</button></div></div>` : ''}`;
+  await tiposEstudio(e);
   if (ADMIN) {
     $('#ph-acciones').innerHTML = `${e.estado !== 'activo' ? '<button class="btn btn-green" data-estado="activo">Activar</button>' : '<button class="btn btn-outline" data-estado="pausado">Pausar</button>'}
       ${e.estado !== 'cerrado' ? '<button class="btn btn-outline btn-del" data-estado="cerrado">Cerrar</button>' : ''}<button class="btn btn-orange" id="guardar">Guardar</button>`;
@@ -215,7 +220,16 @@ async function parametros() {
     };
     $$('input[name="escalon"]').forEach((/** @type {any} */ r) => { r.onchange = verPacer; });
     verPacer();
-    $('#franja-mas').onclick = () => $('#franjas').insertAdjacentHTML('beforeend', filaFranja({ nombre: '', desde: '', hasta: '' }));
+    // C67: franjas por tipo de día; agregar y quitar filas no guarda hasta «Guardar».
+    $('#franjas').onclick = (/** @type {any} */ ev) => {
+      const mas = ev.target.closest('[data-franja-mas]');
+      if (mas) {
+        const caja = $(`[data-franjas-de="${mas.dataset.franjaMas}"]`);
+        $('[data-sin-franjas]', caja)?.remove();
+        caja.insertAdjacentHTML('beforeend', filaFranja({ nombre: '', desde: '', hasta: '' }, mas.dataset.franjaMas, true));
+      }
+      if (ev.target.closest('[data-quitar-franja]')) ev.target.closest('[data-franja]').remove();
+    };
     // El filtro que quedó de antes se aplica al abrir; al tildar no se vuelve a filtrar, para que
     // la casilla no desaparezca bajo el cursor.
     fEnc.refrescar();
@@ -249,11 +263,27 @@ async function parametros() {
   }
 }
 
-/** @param {any} f */
-function filaFranja(f) {
-  return `<div class="row mb" data-franja><input type="text" data-k="nombre" value="${esc(f.nombre)}" placeholder="nombre" style="width:140px" ${ADMIN ? '' : 'disabled'} />
-    <input type="time" data-k="desde" value="${esc(String(f.desde).slice(0, 5))}" style="width:130px" ${ADMIN ? '' : 'disabled'} />
-    <input type="time" data-k="hasta" value="${esc(String(f.hasta).slice(0, 5))}" style="width:130px" ${ADMIN ? '' : 'disabled'} /></div>`;
+/** C64: qué tipos de número disca el estudio. Lo cambia solo el administrador. @param {any} e */
+async function tiposEstudio(e) {
+  const d = await api('GET', `/api/estudios/${e.id}/tipos-numero`);
+  $('#tipos-estudio').innerHTML = htmlTiposEstudio(d, ADMIN, fechaHora);
+  if (!ADMIN) return;
+  $('#guardar-tipos').onclick = async () => {
+    const tipos = $$('[data-tipo-estudio]').filter((x) => x.checked).map((x) => x.dataset.tipoEstudio);
+    // Habilitar un internacional es una decisión con costo: se confirma con la advertencia.
+    const nuevos = internacionalesNuevos(d.tipos, tipos);
+    if (nuevos.length) {
+      const ok = await modal({ titulo: 'Habilitar un destino internacional', cuerpo: `<div class="alert alert-warn">${esc(textoAvisoInternacional(nuevos, d.aviso_internacional))}</div>`,
+        pie: '<button class="btn btn-ghost" data-no>Volver</button><button class="btn btn-orange" data-si>Habilitar y guardar</button>' },
+      (caja, fin) => { $('[data-no]', caja).onclick = () => fin(false); $('[data-si]', caja).onclick = () => fin(true); });
+      if (!ok) return;
+    }
+    try {
+      await api('PUT', `/api/estudios/${e.id}/tipos-numero`, { tipos });
+      toast('Tipos de número guardados.', 'ok');
+      await tiposEstudio(e);
+    } catch (err) { toast(/** @type {any} */ (err).message, 'err'); }
+  };
 }
 
 function leerParametros() {
@@ -268,8 +298,11 @@ function leerParametros() {
   if (escalon) Object.assign(d, guardarEscalon(escalon.value));
   d.reintentos = $$('[data-regla]').map((tr) => ({ codigo_telefono: Number(tr.dataset.regla), espera_min: Number($('[data-k=espera_min]', tr).value),
     tope: $('[data-k=tope]', tr).value === '' ? null : Number($('[data-k=tope]', tr).value), ventana: $('[data-k=ventana]', tr).value }));
-  d.franjas = $$('[data-franja]').map((r) => ({ nombre: $('[data-k=nombre]', r).value.trim(), desde: $('[data-k=desde]', r).value, hasta: $('[data-k=hasta]', r).value }))
-    .filter((/** @type {any} */ f) => f.nombre && f.desde && f.hasta);
+  // C67: con las franjas fijas (primera llamada ya hecha) no se mandan: la base las rechazaría.
+  if (!S.estudio?.franjas_fijas_desde) {
+    d.franjas = franjasParaGuardar($$('[data-franja]').map((r) => ({ tipo_dia: r.dataset.tipoDia, nombre: $('[data-k=nombre]', r).value,
+      desde: $('[data-k=desde]', r).value, hasta: $('[data-k=hasta]', r).value })));
+  }
   return d;
 }
 
@@ -388,7 +421,7 @@ async function muestra() {
   filasGuias();
   if (!ADMIN) return;
   // El formato del teléfono, antes de elegir el archivo. Sale de invoke.telefono_discable.
-  const regla = await api('GET', '/api/regla-telefono');
+  const regla = await api('GET', `/api/regla-telefono?estudio=${e.id}`);
   $('#g-regla').innerHTML = reglaTelefono(regla);
   $('#g-analizar').onclick = async () => {
     const archivo = $('#g-archivo').files[0];
@@ -759,7 +792,7 @@ async function telefonia() {
     <div class="card-body tight"><div class="table-wrap"><table><thead><tr><th>Tipo</th><th>Patrón</th><th>Ejemplo y cadena</th><th>Se usa en</th><th>Plantilla</th></tr></thead><tbody>
     ${d.tipos.map((/** @type {any} */ t) => `<tr><td style="min-width:200px"><span class="td-strong">${esc(t.nombre)}</span> <span class="kbd small">${esc(t.clave)}</span><div class="small muted">${esc(t.en_palabras)}</div></td>
       <td class="mono small nowrap">${esc(t.patron)}</td><td class="small"><span class="mono">${esc(t.ejemplo)}</span><div class="muted mono">→ ${esc(t.cadena_ejemplo).replace('@', '<wbr>@')}</div></td>
-      <td class="small nowrap"><div>guía ${si(t.carga_en_guia)}</div><div class="mt">pacer ${si(t.pacer)}</div></td><td class="nowrap"><span class="mono small">${esc(t.plantilla)}</span>
+      <td class="small nowrap"><div>guía ${si(t.carga_en_guia)}</div><div class="mt">pacer ${si(t.pacer)}</div>${t.internacional ? '<div class="mt"><span class="badge badge-warn">internacional</span></div>' : ''}<div class="mt">estudios nuevos ${si(t.predeterminado)}</div></td><td class="nowrap"><span class="mono small">${esc(t.plantilla)}</span>
         <div class="mt"><button class="btn btn-outline btn-sm" data-tipo="${esc(t.clave)}">Editar</button> <button class="btn btn-outline btn-sm" data-probar="${esc(t.clave)}">Probar</button></div></td></tr>`).join('')}
     </tbody></table></div></div></div>
     <div class="card mb"><div class="card-header"><b>Números que nunca se discan</b><div class="small muted">Ninguna llamada, a mano o del discador automático, sale hacia uno de estos números. Un intento queda registrado con quién lo hizo. Para discar uno hay que sacarlo de la lista, y eso también queda registrado.</div></div>
@@ -818,12 +851,18 @@ async function editarTipo(t) {
     <div class="form-group"><label>Plantilla de discado</label><input type="text" id="t-plantilla" class="mono" value="${v('plantilla', 'PJSIP/{numero}@trunk')}" />
       <div class="field-hint">Lo que recibe Asterisk. {numero} una sola vez; fijos y celulares usan PJSIP/+598{numero}@trunk.</div></div>
     <label class="check-inline"><input type="checkbox" id="t-carga" ${t?.carga_en_guia ? 'checked' : ''} /> Se puede cargar en la guía</label>
-    <label class="check-inline"><input type="checkbox" id="t-pacer" ${t?.pacer ? 'checked' : ''} /> Lo puede discar el discador automático (power y predictivo)</label>`;
+    <label class="check-inline"><input type="checkbox" id="t-pacer" ${t?.pacer ? 'checked' : ''} /> Lo puede discar el discador automático (power y predictivo)</label>
+    <label class="check-inline"><input type="checkbox" id="t-internacional" ${t?.internacional ? 'checked' : ''} /> Es internacional (al habilitarlo en un estudio se advierte el costo)</label>
+    <label class="check-inline"><input type="checkbox" id="t-predeterminado" ${(t ? t.predeterminado : true) ? 'checked' : ''} /> Lo disca todo estudio nuevo</label>
+    <div class="field-hint">C64: cada estudio elige en sus parámetros qué tipos disca. Cambiar esto no toca los estudios que ya existen.</div>`;
   const pie = `${t ? '<button class="btn btn-ghost" data-borrar>Borrar</button>' : ''}<button class="btn btn-orange" data-ok>${t ? 'Guardar' : 'Crear'}</button>`;
   const r = await modal({ titulo: t ? `Tipo «${t.nombre}»` : 'Nuevo tipo de número', ancho: 720, cuerpo, pie }, (caja, cerrar) => {
     $('[data-borrar]', caja)?.addEventListener('click', () => cerrar({ borrar: true }));
     $('[data-ok]', caja).onclick = () => cerrar({ nombre: $('#t-nombre', caja).value, clave: $('#t-clave', caja).value, patron: $('#t-patron', caja).value,
-      ejemplo: $('#t-ejemplo', caja).value, plantilla: $('#t-plantilla', caja).value, carga_en_guia: $('#t-carga', caja).checked, pacer: $('#t-pacer', caja).checked });
+      ejemplo: $('#t-ejemplo', caja).value, plantilla: $('#t-plantilla', caja).value, carga_en_guia: $('#t-carga', caja).checked, pacer: $('#t-pacer', caja).checked,
+      internacional: $('#t-internacional', caja).checked, predeterminado: $('#t-predeterminado', caja).checked });
+    // Un internacional nuevo arranca sin ser predeterminado: marcarlo saca la marca de «todo estudio nuevo».
+    $('#t-internacional', caja).onchange = () => { if ($('#t-internacional', caja).checked && !t) $('#t-predeterminado', caja).checked = false; };
   });
   if (!r) return;
   try {

@@ -23,6 +23,7 @@ import {
 import { htmlPregunta, htmlResultados, leerPregunta, limpiarCascadas, paraGuardar, precargar, rico, rotuloVuelta, totalSuma } from './preguntas.js';
 import * as H from './editor_herramientas.js';
 import { clavesGuia, guiaElegida, htmlSelectorGuia } from './guia-simulada.js';
+import { finPrecargado, fueraDeLista, leerFin, opcionesFin, textoFin } from './disposiciones-fin.js';
 
 /** @typedef {import('./editor_modelo.js').Campo} Campo */
 /** @typedef {{tipo: 'cuestionario'} | {tipo: 'bloque', bloque: string} | {tipo: 'pantalla', pantalla: string} | {tipo: 'pregunta', pregunta: string}} Seleccion */
@@ -33,6 +34,7 @@ const S = {
   /** el borrador que se está editando, o null si todavía no hay (se partió de una publicada) */ cuestionarioId: null,
   /** C46: la revisión cargada; 0 si se partió de una versión publicada o de nada */ revision: 0,
   hist: new Historial(), sucio: false, comentarios: [], publicadas: new Map(),
+  /** C68: las disposiciones con que puede terminar una regla, de la versión del diccionario del estudio */ finales: [],
   previa: { r: {}, pantalla: null, pila: [], fin: null, semilla: 1, avisos: new Set(), /** @type {Record<string, string>} */ guia: {} },
   /** @type {Record<string, any>} los armadores del formulario abierto (C14) */ arm: {},
   /** el último campo de texto enfocado, para B/I/U y las referencias de C13 */ foco: null,
@@ -171,6 +173,8 @@ async function cargar(estudioId) {
   S.estudio = estudioId;
   if (!estudioId) return;
   S.versiones = await api('GET', `/api/estudios/${estudioId}/cuestionarios`);
+  // C68, R68.2: la lista sale de la versión del diccionario que fijó el estudio, no de la última.
+  S.finales = (await api('GET', `/api/estudios/${estudioId}/disposiciones-fin`)).disposiciones;
   S.publicadas = new Map();
   const ultima = S.versiones[0];
   const c = ultima ? await api('GET', `/api/cuestionarios/${ultima.id}`) : null;
@@ -489,7 +493,7 @@ function fijar(obj, k, v) { if (v === undefined) delete obj[k]; else obj[k] = v;
 function montarLista(caja, o) {
   /** @type {any[]} */ let items = structuredClone(o.items ?? []);
   const pantallas = S.def.bloques.flatMap((/** @type {any} */ b) => b.pantallas.map((/** @type {any} */ p) => p.id));
-  const marcas = [['otro', 'O', 'Otro: pide especificar'], ...(o.exclusiva ? [['exclusiva', 'E', 'Exclusiva: no se combina con otras']] : []), ['fija', 'F', 'Fija: no se baraja y siempre se muestra']];
+  const marcas = [['otro', 'O', 'Otro: pide especificar'], ...(o.exclusiva ? [['exclusiva', 'E', 'Exclusiva: no se combina con otras']] : []), ['fija', 'F', 'Fija: no se aleatoriza y siempre se muestra']];
   const pintar = () => {
     caja.innerHTML = `<table class="tabla-ed"><thead><tr><th>Código</th><th>Texto</th><th title="Otro, exclusiva, fija">Marcas</th>${o.padres ? '<th>Padre</th>' : ''}
         ${o.salto ? '<th>Saltar a</th>' : ''}<th></th></tr></thead><tbody>${items.map((x, i) => `<tr data-i="${i}">
@@ -771,22 +775,22 @@ function panelCuestionario(c) {
   c.innerHTML = `<div class="card-header-title mb">Cuestionario</div>${htmlCampos(campos)}
     <div class="form-group"><label>Ramas A/B (C42)</label><div id="ramas"></div><div class="field-hint">Cada caso cae en una rama según su semilla, en proporción al peso.
       La rama se usa en «Mostrar solo si» y se exporta como <span class="mono">_RAMA</span>.</div></div>
-    <div class="form-group"><label>Rotar bloques entre sí (C42)</label><textarea class="finput" id="rotar" placeholder="B2, B3&#10;B5, B6, B7"></textarea>
-      <div class="field-hint">Un grupo por línea; los bloques de un grupo se barajan entre las posiciones que ocupan. Los que no están en ningún grupo quedan en su lugar.</div></div>
+    <div class="form-group"><label>Aleatorizar bloques entre sí (C42)</label><textarea class="finput" id="aleatorizar-bloques" placeholder="B2, B3&#10;B5, B6, B7"></textarea>
+      <div class="field-hint">Un grupo por línea; el orden de los bloques de un grupo se aleatoriza entre las posiciones que ocupan. Los que no están en ningún grupo quedan en su lugar.</div></div>
     ${AYUDA_REF}<div class="row"><button class="btn btn-dark btn-sm" id="aplicar">Aplicar</button><button class="btn btn-outline btn-sm" id="mas-bloque2">+ Bloque</button></div>`;
   cargarCampos(c, campos, d);
   enlazarTexto(c);
   const ramas = montarRamas($('#ramas', c), d.ramas);
-  const rotarTexto = (/** @type {any} */ g) => (g ?? []).map((/** @type {string[]} */ x) => x.join(', ')).join('\n');
-  /** @type {HTMLTextAreaElement} */ ($('#rotar', c)).value = rotarTexto(d.aleatorizar_bloques);
+  const textoGrupos = (/** @type {any} */ g) => (g ?? []).map((/** @type {string[]} */ x) => x.join(', ')).join('\n');
+  /** @type {HTMLTextAreaElement} */ ($('#aleatorizar-bloques', c)).value = textoGrupos(d.aleatorizar_bloques);
   $('#mas-bloque2', c).onclick = () => $('#mas-bloque').click();
   $('#aplicar', c).onclick = () => intentar(() => {
     let nuevo = aplicarFormulario(c, campos, d);
     fijar(nuevo, 'ramas', ramas.valor());
-    const t = /** @type {HTMLTextAreaElement} */ ($('#rotar', c)).value;
-    if (t !== rotarTexto(d.aleatorizar_bloques)) {
+    const t = /** @type {HTMLTextAreaElement} */ ($('#aleatorizar-bloques', c)).value;
+    if (t !== textoGrupos(d.aleatorizar_bloques)) {
       const grupos = t.split('\n').map((l) => l.split(/[,;\s]+/).map((x) => x.trim()).filter(Boolean)).filter((g) => g.length);
-      for (const g of grupos) for (const b of g) if (!d.bloques.some((/** @type {any} */ x) => x.id === b)) throw new Error(`rotar bloques: no existe el bloque ${b}`);
+      for (const g of grupos) for (const b of g) if (!d.bloques.some((/** @type {any} */ x) => x.id === b)) throw new Error(`aleatorizar bloques: no existe el bloque ${b}`);
       fijar(nuevo, 'aleatorizar_bloques', grupos.length ? grupos : undefined);
     }
     const id = idNuevoDe(c);
@@ -947,7 +951,8 @@ function montarReglas(caja, mas, original, b) {
       <div class="small muted">Si se cumple</div><div data-arm-regla="${i}"></div>
       <div class="row mt"><span class="small muted">entonces</span><select class="fselect" data-destino="${i}" style="width:auto">
         <option value="ir_a" ${'fin' in r ? '' : 'selected'}>ir a la pantalla</option><option value="fin" ${'fin' in r ? 'selected' : ''}>terminar con la disposición</option></select>
-        ${'fin' in r ? `<input type="number" data-fin="${i}" value="${esc(r.fin)}" style="width:90px" title="Código de disposición de encuesta (por ejemplo, 20 filtrada)" />`
+        ${'fin' in r ? `<select class="fselect" data-fin="${i}" style="width:auto" title="Las disposiciones con que puede terminar el cuestionario, de la versión del diccionario de este estudio">${opcionesFin(S.finales, r.fin)}</select>
+            ${fueraDeLista(S.finales, r.fin) ? '<span class="badge badge-warn" title="Este código no es una de las disposiciones con que puede terminar el cuestionario en la versión del diccionario de este estudio. Se conserva como está hasta que elijas otra.">fuera de lista</span>' : ''}`
           : `<select class="fselect" data-ir-a="${i}" style="width:auto">${pantallas.map((x) => `<option ${x === r.ir_a ? 'selected' : ''}>${esc(x)}</option>`).join('')}
             ${r.ir_a && !pantallas.includes(r.ir_a) ? `<option selected>${esc(r.ir_a)}</option>` : ''}</select>`}</div></div>`).join('')
       || '<div class="muted small">Sin reglas: después de esta pantalla viene la siguiente.</div>';
@@ -968,13 +973,18 @@ function montarReglas(caja, mas, original, b) {
     if (t.dataset.destino !== undefined) {
       sincronizar();
       const r = items[Number(t.dataset.destino)];
-      if (t.value === 'fin') { delete r.ir_a; r.fin = 20; } else { delete r.fin; r.ir_a = pantallas[0]; }
+      // C68, R68.5: se precarga la primera disposición válida de la versión del estudio, no un 20 fijo.
+      if (t.value === 'fin') { delete r.ir_a; r.fin = finPrecargado(S.finales); } else { delete r.fin; r.ir_a = pantallas[0]; }
       pintar();
     } else if (t.dataset.irA !== undefined) items[Number(t.dataset.irA)].ir_a = t.value;
-  };
-  caja.oninput = (e) => {
-    const t = /** @type {HTMLInputElement} */ (e.target);
-    if (t.dataset.fin !== undefined) items[Number(t.dataset.fin)].fin = t.value === '' ? undefined : Number(t.value);
+    else if (t.dataset.fin !== undefined) {
+      // R68.4: elegir otra saca la marca de fuera de lista; el fuera de lista vuelve con su valor tal cual.
+      const r = items[Number(t.dataset.fin)];
+      const fuera = /** @type {HTMLSelectElement} */ (/** @type {unknown} */ (t)).selectedOptions[0]?.dataset.fueraDeLista !== undefined;
+      if (!fuera) r.fin = leerFin(t.value);
+      sincronizar();
+      pintar();
+    }
   };
   mas.onclick = () => { sincronizar(); items.push({ ir_a: pantallas[0] }); pintar(); };
   pintar();
@@ -1370,7 +1380,7 @@ function pintarPrevia() {
     if (pr.pantalla && !m.pantalla(pr.pantalla)) { reiniciarPrevia(); const r = m.primera(pr.r); pr.pantalla = r.pantalla ?? null; pr.fin = r.fin ?? null; }
   } catch (e) { caja.innerHTML = `${selector}${ramas}<div class="alert alert-error">${esc(/** @type {any} */ (e).message)}</div>`; return; }
   if (!pr.pantalla) {
-    caja.innerHTML = `${selector}${ramas}<div class="alert alert-success">Fin con disposición ${esc(pr.fin)}.</div>${pr.pila.length ? '<button class="btn btn-outline btn-sm" id="pv-atras">Atrás</button>' : ''}`;
+    caja.innerHTML = `${selector}${ramas}<div class="alert alert-success">Fin con disposición ${esc(((/** @type {any} */ d) => d ? textoFin(d) : pr.fin)(S.finales.find((/** @type {any} */ d) => d.codigo === pr.fin)))}.</div>${pr.pila.length ? '<button class="btn btn-outline btn-sm" id="pv-atras">Atrás</button>' : ''}`;
     enlazarPrevia(caja, m);
     return;
   }

@@ -80,8 +80,9 @@ def _periodo(cur, est: dict, desde: str | None, hasta: str | None) -> dict:
 
 
 def _franjas(cur, estudio_id: int) -> list[str]:
-    return [f["nombre"] for f in db.todos(cur, "SELECT nombre FROM invoke.franja WHERE estudio_id = %s ORDER BY desde",
-                                          (estudio_id,))]
+    # C67: la misma franja (por nombre) puede estar en varios tipos de día; va una vez, por su primer horario.
+    return [f["nombre"] for f in db.todos(cur, """SELECT nombre FROM invoke.franja WHERE estudio_id = %s
+                                                 GROUP BY nombre ORDER BY min(desde), nombre""", (estudio_id,))]
 
 
 def _sumar(filas, *campos) -> dict:

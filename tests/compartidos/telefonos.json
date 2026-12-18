@@ -27,7 +27,8 @@
     {"numero": "5123 4567", "normalizado": "51234567", "tipo": null, "carga": false},
     {"numero": "598 99 980 5351", "normalizado": "999805351", "tipo": null, "carga": false, "nota": "nueve dígitos después del 598 (test_discado)"},
     {"numero": "5982900123", "normalizado": "2900123", "tipo": null, "carga": false, "nota": "más de nueve dígitos: se quita el 598 como antes"},
-    {"numero": "+54 11 4123 4567", "normalizado": "541141234567", "tipo": null, "carga": false},
+    {"numero": "+54 11 4123 4567", "normalizado": "541141234567", "tipo": "argentina", "carga": true, "nota": "C64, R64.5: un tipo del catálogo; cada estudio decide si lo disca"},
+    {"numero": "+54 9 11 4123 4567", "normalizado": "5491141234567", "tipo": "argentina", "carga": true, "nota": "C64: celular argentino, con el 9"},
     {"numero": "abc", "normalizado": "", "tipo": null, "carga": false}
   ]
 }
