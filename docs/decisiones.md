@@ -67,6 +67,7 @@ Postgres decide; Cloud Run reacciona. Ningún componente le pregunta a Asterisk 
 - **Decisión.** SIP.js embebido. El control de llamada va en la pantalla del cuestionario. El teclado es un panel que aparece solo en modo manual.
 - **Dónde.** `web/js/telefono.js`; SIP.js 0.21.2 vendoreado como ESM en `web/vendor/sip.js`, sin build. En manual el sistema sí ve la llamada: pasa por Asterisk y su disposición se registra como en los otros modos, sin forzar "Contesta" como el `CatiControlManualMode` legacy.
 - **Codec.** G.711 (`alaw,ulaw`) en todos los puestos y en el trunk: Asterisk solo puentea. Opus se habilita **por encuestador** (`invoke.participante.opus_habilitado`), y `credenciales.rotar_sip` escribe `ps_endpoints.allow` en cada inicio de sesión: `alaw,ulaw` por defecto, `opus,alaw,ulaw` para quien lo tenga. La consola muestra el códec que negoció cada puesto y cuántos están transcodificando. Hasta la migración 0009 el valor por defecto incluía Opus en todos los puestos (encargo de cierre, D1).
+- **Orden (C63).** alaw primero en las dos patas. Al tronco lo fija `ari` con `formats=alaw,ulaw` al originar (DI-171); a los puestos, `codec_prefs_incoming_offer` de la `0032` (DI-172). Con eso, un puesto sin Opus queda en alaw de punta a punta, si el proveedor acepta alaw.
 
 ### ADR-005 — TURN propio desde el día uno
 
@@ -323,6 +324,9 @@ Lo que los documentos dejaron sin precisar y el código resolvió. Las provisori
 | DI-168 | **C60 y C62: «los estudios a los que tienen acceso».** INVOKE no tiene todavía un acceso por estudio para supervisores: la consola de supervisión ve todos los estudios. R60.5 y R62.3 se cumplen por rol, supervisión y administración, igual que la promoción de parciales. Cuando exista el acceso por estudio, estas rutas lo suman con las demás de supervisión. | `invoke/api.py`, `test_r60_5_quien_puede`, `test_r62_3_solo_supervision_y_administracion` | Tomada |
 | DI-169 | **C61: el teléfono repetido lo rechaza la base.** Un disparador en `invoke.telefono`, con el parámetro prendido, rechaza el número que ya está en otro caso del mismo estudio (comparado normalizado), con el mismo mensaje en la carga y al agregarlo a mano (R61.2 y R61.4). El resumen previo de la carga cuenta con `invoke.revisar_repetidos` lo que se va a rechazar, incluidas las líneas que se repiten dentro del mismo archivo. P-C61: el parámetro se puede cambiar con el estudio activo y rige de ahí en adelante; al prenderlo se avisa cuántos repetidos hay y no se toca ninguno. | `0030`, `test_r61_2_*`, `test_r61_4_*`, `test_r61_5_y_r61_6_ver_los_repetidos_y_avisar_al_prender` | Tomada |
 | DI-170 | **C62: el turno de hoy, y el promedio de la sala.** P-C62 queda en su valor por defecto: el panel muestra el día de hoy en la zona del estudio, lo mismo que el encuestador ve en **Mis números** sin elegir rango. El promedio es el de los encuestadores que trabajaron hoy en ese estudio. El panel es lateral y no tapa las tarjetas: los botones de la tarjeta siguen a un clic (R62.2). | `invoke/servicios/mis_numeros.py`, `test_r62_4_el_promedio_de_la_sala_en_el_turno` | Tomada |
+| DI-171 | **C63: el orden de la oferta al tronco lo fija `ari`, con `formats`.** El pedido proponía `codec_prefs_outgoing_offer=prefer: configured` en el tronco, y advertía que podía no alcanzar con una llamada originada por ARI. Se midió en laboratorio, contra el Asterisk 20.6 de Ubuntu 24.04 (`scripts/laboratorio_codecs.py`; la VM corre el 22.5.2, así que la guía lo vuelve a medir en producción, parte E1):<ul><li>sin `formats`, el INVITE sale `0 8 101`, con y sin `prefer: configured`. ARI arma el canal con todos los formatos de audio, ulaw primero, y la sesión los cruza con el `allow` del tronco conservando ese orden;</li><li>con `formats=alaw,ulaw` en el `POST /channels`, sale `8 0 101`, y un proveedor que contesta solo PCMU conecta igual.</li></ul>Se tomó el primer camino de reserva del pedido. `ari` manda `formats` al originar una llamada y una prueba de discado; la lista sale de `INVOKE_TRUNK_FORMATOS`, `alaw,ulaw` si no está. El tronco conserva `prefer: configured` (R63.1), para no depender del valor por defecto. Consecuencia: el despliegue también actualiza `ari` en Cloud Run, que el pedido no tocaba. `keep: first`, el segundo camino de reserva, no hizo falta (R63.4). | `services/ari/main.py`, `invoke/config.py`, `tests/test_c63.py`, `scripts/laboratorio_codecs.py` | Tomada |
+| DI-172 | **C63, R63.2: los puestos ya contestaban alaw primero; la columna lo fija.** En laboratorio, con la oferta de Chrome (Opus, G722, PCMU, PCMA), un puesto `alaw,ulaw` contesta `8 0` y uno con Opus `111 8 0`, con y sin `codec_prefs_incoming_offer`, en `pjsip.conf` y por realtime. La transcodificación de hoy era alaw del puesto contra ulaw del tronco, y la resuelve DI-171. La `0032` igual agrega la columna con `prefer: configured` (objetivo 4: que no cambie al actualizar Asterisk). Asterisk la lee por realtime sin reiniciar, y un NULL vuelve al valor por defecto (la salida de emergencia de la guía). Por eso no hizo falta probar primero con un participante, como sugería el pedido: la respuesta medida no cambia. | `0032`, `tests/test_c63.py` | Tomada |
+| DI-173 | **C63: lo que no entra.** Quedan en su valor por defecto, para que Equipos decida:<ul><li>R63.6 (P-C63b): la lista del tronco en una variable del PBX. `INVOKE_TRUNK_FORMATOS` ya cambia el orden sin reconstruir nada; el conjunto (`allow`) sigue en el archivo;</li><li>R63.7 (P-C63c): el rastro del códec por llamada del lado del tronco. Va mejor en un pedido propio, junto a `invoke.calidad_tronco` (C57). Hasta entonces se verifica por captura, como dice la guía;</li><li>P-C63a y P-C63d: no cambian el código.</li></ul>La guía se llama como dice el pedido, «C63 orden de códecs alaw». La imagen del PBX no lleva commit, así que `scripts/verificar_despliegues.py` suma un control `Pbx`: le pregunta al Asterisk que corre en la VM qué tiene cargado (`pjsip show endpoint trunk`). | `scripts/verificar_despliegues.py`, `docs/DESPLIEGUE - C63 orden de códecs alaw.md` | Tomada |
 
 ### Hallazgos de la validación contra Asterisk real
 
@@ -936,6 +940,29 @@ Esta tabla da el estado de los criterios de aceptación de `specs/INVOKE 2 — C
 | Manual y guía de despliegue | Cumplido | `docs/manual.md`, `docs/DESPLIEGUE - C60 a C62 reclasificar, duplicados y el atajo de la sala.md` | `tests/test_despliegue_doc.py`, `tests/test_verificar_despliegues.py` |
 
 Las decisiones DI-163 a DI-170 están en la tabla de decisiones de implementación.
+
+## C63: códec alaw de punta a punta
+
+Esta tabla da el estado de los criterios de `specs/INVOKE 2 — C63 códec alaw de punta a punta.md`. El pedido se verifica en el cable: lo que se pudo medir sin el proveedor se midió en laboratorio (`scripts/laboratorio_codecs.py`, DI-171). Lo que depende del proveedor y de los navegadores de la sala se prueba en la parte E de la guía.
+
+**Dónde están las pruebas:** `tests/test_c63.py`. Sus dos últimos tests corren el laboratorio si el paquete `asterisk` está instalado; en CI no está y se saltean. También `tests/test_base.py` (la columna) y `tests/test_verificar_despliegues.py` (el control `Pbx`).
+
+| Criterio | Estado | Dónde | Prueba |
+| --- | --- | --- | --- |
+| R63.1 El tronco impone su orden | Cumplido. En el cable, el orden lo fija `ari` (DI-171) | `infra/asterisk/pjsip.conf`, `services/ari/main.py` | `test_r63_1_el_tronco_impone_el_orden_de_su_allow`, `test_ari_origina_con_alaw_primero_tambien_en_power` |
+| R63.2 Los puestos imponen su orden | Cumplido | `0032`, DI-172 | `test_r63_2_cada_puesto_contesta_en_el_orden_de_su_allow`, `test_c63_la_columna_del_orden_de_codecs_de_los_puestos` |
+| R63.3 Opus sigue ganando donde está habilitado | Cumplido | `credenciales.py` sin cambios | `test_r63_2_cada_puesto_contesta_en_el_orden_de_su_allow`; laboratorio: «el puesto con Opus sigue en Opus» |
+| R63.4 Nada de `keep: first` | Cumplido | — | `test_r63_4_nunca_keep_first` |
+| R63.5 Sin secretos nuevos | Cumplido | `INVOKE_TRUNK_FORMATOS` no es secreto y no hace falta configurarla | `test_los_formatos_se_ajustan_sin_reconstruir` |
+| La oferta saliente lleva alaw primero | Cumplido en laboratorio; en producción, guía E1 | DI-171 | `test_en_el_cable_con_los_puestos_en_pjsip_conf`, `test_en_el_cable_con_los_puestos_por_realtime` |
+| Un puesto sin Opus no transcodifica | Cumplido en laboratorio si el proveedor elige alaw; en producción, guía E2 | — | laboratorio: «con PCMA, alaw de punta a punta» y «el puesto sin Opus contesta alaw primero» |
+| Un puesto con Opus no cambia | Cumplido en laboratorio; en producción, guía E3 | — | laboratorio: «el puesto con Opus sigue en Opus» |
+| Un par que solo habla ulaw sigue conectando | Cumplido en laboratorio, del lado del tronco y del navegador | — | laboratorio: «un proveedor que solo habla PCMU conecta», «un navegador que solo ofrece PCMU conecta» |
+| R63.6 Lista de códecs del tronco parametrizable (P1) | No entra (P-C63b) | DI-173 | — |
+| R63.7 Rastro del códec por llamada (P1) | No entra (P-C63c) | DI-173 | — |
+| Guía de despliegue | Cumplido | `docs/DESPLIEGUE - C63 orden de códecs alaw.md` | `tests/test_despliegue_doc.py`, `tests/test_verificar_despliegues.py` |
+
+Las decisiones DI-171 a DI-173 están en la tabla de decisiones de implementación.
 
 ## Trazabilidad por fase
 

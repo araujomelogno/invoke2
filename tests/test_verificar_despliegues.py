@@ -7,6 +7,7 @@ lógica se prueba con un entorno falso, sin gcloud ni red.
 from __future__ import annotations
 
 import pathlib
+import re
 import subprocess
 
 import pytest
@@ -126,6 +127,7 @@ class Falso(vd.Entorno):
         self.sin_marca = set()           # archivos de web/js sin la marca nueva
         self.recursos_faltan = set()
         self.falla_base = None
+        self.pbx_viejo = False           # el Asterisk de la VM sin la configuración nueva
 
     def migraciones_aplicadas(self):
         if self.falla_base:
@@ -155,6 +157,11 @@ class Falso(vd.Entorno):
 
     def existe(self, tipo, nombre):
         return (tipo, nombre) not in self.recursos_faltan
+
+    def pbx(self, orden):
+        if self.pbx_viejo:
+            return " codec_prefs_outgoing_offer : prefer:pending, operation:union, keep:all, transcode:allow\n"
+        return "\n".join(c.marca for _, c in _controles(vd.Pbx) if c.orden == orden)
 
 
 def _correr(ent):
@@ -300,6 +307,41 @@ def test_una_excepcion_en_un_control_no_corta_los_demas():
     assert "aplicada" in _linea(texto, "tablero de operativos")
 
 
+def test_un_pbx_sin_reiniciar_marca_su_guia():
+    ent = Falso()
+    ent.pbx_viejo = True
+    codigo, texto = _correr(ent)
+    assert codigo == 1
+    assert "FALTA" in _linea(texto, "C63 orden de códecs")
+    assert "imagen anterior" in texto
+    assert "FALTA" not in _linea(texto, "C60 a C62")
+
+
+def test_un_pbx_que_no_responde_no_es_falta():
+    ent = Falso()
+    ent.pbx = lambda orden: ""
+    codigo, texto = _correr(ent)
+    assert codigo == 2
+    assert "no respondió" in texto
+
+
+def test_sin_base_tampoco_entra_al_pbx():
+    ent = Falso(base=False)
+
+    def no(orden):
+        raise AssertionError("no debería llamarse")
+    ent.pbx = no
+    assert "--sin-base" in _linea(_correr(ent)[1], "PBX con")
+
+
+def test_cada_marca_del_pbx_esta_en_su_configuracion():
+    # Asterisk la muestra sin los espacios después de «:»: se compara sin espacios contra infra/asterisk.
+    conf = "".join(f.read_text() for f in (RAIZ / "infra" / "asterisk").glob("*.conf")).replace(" ", "")
+    for g, c in _controles(vd.Pbx):
+        assert c.marca.replace(" ", "") in conf, f"{g.archivo}: «{c.marca}» no está en infra/asterisk"
+        assert re.fullmatch(r"[a-z ]+", c.orden), f"{g.archivo}: la orden va tal cual a la CLI de Asterisk"
+
+
 # ─────────────────────────── el entorno real, sin salir de la máquina ───────────────────────────
 
 class Grabador(vd.Entorno):
@@ -326,6 +368,14 @@ def test_la_clave_de_la_base_viaja_por_la_entrada_y_no_en_los_argumentos():
     assert all("clave-secreta" not in a for a in args)
     comando = args[args.index("--command") + 1]
     assert "10.1.2.3" in comando and "invoke_meta.migracion" in comando
+
+
+def test_la_orden_del_pbx_va_entre_comillas_por_ssh():
+    ent = Grabador({"ssh": (0, " codec_prefs_outgoing_offer : prefer:configured, operation:union\n")})
+    assert "prefer:configured" in ent.pbx("pjsip show endpoint trunk")
+    args, entrada = ent.llamadas[-1]
+    assert "--tunnel-through-iap" in args and entrada is None
+    assert args[args.index("--command") + 1] == "sudo docker exec invoke-pbx asterisk -rx 'pjsip show endpoint trunk'"
 
 
 def test_una_ip_rara_no_llega_al_comando_remoto():
