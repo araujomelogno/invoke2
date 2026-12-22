@@ -104,3 +104,24 @@ def test_transferir_el_puesto_no_tiene_boton():
     pedidos = set(re.findall(r"/api/estacion/llamada/(\w+)", js))
     assert pedidos and pedidos <= set(estacion.COMANDOS_DE_LLAMADA)
     assert "transferir" not in js
+
+
+# ─────────────── C81: la plantilla institucional en la exportación (R39.5 → R81.1 a R81.3) ───────────────
+
+def _golden():
+    from tests import generar_golden_documento as g
+
+    return g
+
+
+def test_r81_3_sin_plantilla_sale_el_documento_de_hoy():
+    """Criterio 2, puro: sin plantilla, el HTML es byte a byte el de antes de C81 y el .docx tiene los mismos
+    miembros con el mismo contenido (tests/golden, fijados con el documento.py de antes de tocarlo)."""
+    g = _golden()
+    hashes = json.loads((g.GOLDEN / "documento_sin_plantilla_docx.json").read_text(encoding="utf-8"))
+    for estado, (html, zipm) in g.salidas().items():
+        assert html == (g.GOLDEN / f"documento_sin_plantilla_{estado}.html").read_bytes(), estado
+        for m in g.XML_PROPIOS:
+            assert zipm[m] == (g.GOLDEN / f"documento_sin_plantilla_{estado}_{m.split('/')[-1]}").read_bytes(), (estado, m)
+        assert {m: g.sha(b) for m, b in zipm.items()} == hashes[estado], estado
+        assert not any(m.startswith("word/media/") for m in zipm)
