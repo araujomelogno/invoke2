@@ -3,7 +3,7 @@
 // Trabajan sobre el estado del editor a través de `Ctx`; todo cambio del documento pasa por
 // `ctx.cambiar`, así que queda en el historial y se deshace como cualquier otro.
 import { $, $$, ErrorApi, api, descargar, esc, fechaHora, modal, toast } from './comun.js';
-import { comparar, propiedadesUsadas, traer, ubicarPantalla, ubicarPregunta } from './editor_modelo.js';
+import { comparar, etiquetaEstudio, propiedadesUsadas, traer, ubicarPantalla, ubicarPregunta } from './editor_modelo.js';
 import { MAX_ENTREVISTAS, MIN_ENTREVISTAS, simular as correrSimulacion } from './simulador.js';
 import { clavesGuia, cuadroInicial, desdeReal, htmlSelectorGuia, paraSimular, problemaPropiedad, reescalar } from './guia-simulada.js';
 
@@ -78,21 +78,37 @@ function insertar(ctx, elementos, destino) {
 /** R41.1. @param {Ctx} ctx */
 export async function traerDeOtroEstudio(ctx) {
   const { S } = ctx;
-  const estudios = S.estudios.filter((/** @type {any} */ e) => e.id !== S.estudio);
   await modal({ titulo: 'Traer de otro estudio', ancho: 760,
-    cuerpo: `<div class="form-row"><div class="form-group"><label>Estudio</label><select class="fselect" id="t-estudio"><option value="">Elegí…</option>
-      ${estudios.map((/** @type {any} */ e) => `<option value="${e.id}">${esc(e.codigo)} · ${esc(e.nombre)}</option>`).join('')}</select></div>
+    cuerpo: `<div class="form-row"><div class="form-group"><label>Estudio</label><input type="search" class="finput" id="t-buscar" autocomplete="off" placeholder="Código, nombre o cliente">
+        <select class="fselect mt" id="t-estudio" size="5"></select></div>
       <div class="form-group"><label>Versión publicada</label><select class="fselect" id="t-version" disabled></select></div></div>
-      <div id="t-arbol" class="arbol-traer"></div>
+      <div class="field-hint mb"><b>Dos maneras.</b> Marcar en el árbol <b>agrega</b> lo marcado al borrador, como hasta ahora.
+        <b>Traer entero</b> <b>reemplaza</b> el borrador por ese cuestionario: no se mezcla con lo que hay (C76).</div>
+      <div id="t-arbol" class="arbol-traer"></div><div id="t-confirmar"></div>
       <div class="field-hint">Un bloque trae todas sus pantallas y una pantalla todas sus preguntas. Las preguntas van a la pantalla seleccionada
         en el editor y las pantallas a su bloque; los bloques, al final.</div>`,
-    pie: '<button class="btn btn-orange" id="t-traer" disabled>Traer lo marcado</button>' },
+    pie: '<button class="btn btn-outline" id="t-entero" disabled>Traer entero (reemplaza el borrador)</button><button class="btn btn-orange" id="t-traer" disabled>Agregar lo marcado</button>' },
   (caja, cerrar) => {
     /** @type {any} */ let def = null;
     const selV = /** @type {HTMLSelectElement} */ ($('#t-version', caja));
-    $('#t-estudio', caja).onchange = async (/** @type {Event} */ ev) => {
+    const selE = /** @type {HTMLSelectElement} */ ($('#t-estudio', caja));
+    // C70: el estudio se busca en el servidor, como en el editor.
+    const buscar = async () => {
+      const q = /** @type {HTMLInputElement} */ ($('#t-buscar', caja)).value.trim();
+      const r = await api('GET', `/api/editor/estudios?${new URLSearchParams({ q })}`).catch(() => null);
+      if (!r) return;
+      const vistos = new Set();
+      selE.innerHTML = [...r.recientes, ...r.estudios].filter((/** @type {any} */ e) => e.id !== S.estudio && !vistos.has(e.id) && vistos.add(e.id))
+        .map((/** @type {any} */ e) => `<option value="${e.id}">${esc(etiquetaEstudio(e))}</option>`).join('');
+    };
+    let reloj = 0;
+    $('#t-buscar', caja).oninput = () => { clearTimeout(reloj); reloj = window.setTimeout(buscar, 200); };
+    buscar();
+    selE.onchange = async (/** @type {Event} */ ev) => {
       const id = Number(/** @type {HTMLSelectElement} */ (ev.target).value);
       selV.innerHTML = ''; selV.disabled = true; $('#t-arbol', caja).innerHTML = ''; def = null;
+      /** @type {HTMLButtonElement} */ ($('#t-entero', caja)).disabled = true;
+      $('#t-confirmar', caja).innerHTML = '';
       if (!id) return;
       const vs = (await api('GET', `/api/estudios/${id}/cuestionarios`)).filter((/** @type {any} */ v) => v.publicado_en);
       if (!vs.length) { $('#t-arbol', caja).innerHTML = '<div class="empty-state">Ese estudio no tiene versiones publicadas.</div>'; return; }
@@ -102,6 +118,7 @@ export async function traerDeOtroEstudio(ctx) {
     };
     const cargarVersion = async () => {
       def = await definicionDe(ctx, Number(selV.value));
+      /** @type {HTMLButtonElement} */ ($('#t-entero', caja)).disabled = false;
       const chk = (/** @type {string} */ tipo, /** @type {string} */ id, /** @type {string} */ txt) =>
         `<label class="check-inline"><input type="checkbox" data-tipo="${tipo}" data-id="${esc(id)}"> ${txt}</label>`;
       $('#t-arbol', caja).innerHTML = def.bloques.map((/** @type {any} */ b) => `<div class="t-bloque">${chk('bloque', b.id, `<b>Bloque ${esc(b.id)}</b>`)}
@@ -128,6 +145,20 @@ export async function traerDeOtroEstudio(ctx) {
       cerrar(true);
       insertar(ctx, elementos, destinoActual(ctx));
     };
+    // R76.2: reemplaza el borrador; es destructivo, así que pide confirmación ahí mismo.
+    $('#t-entero', caja).onclick = () => {
+      if (!def) return;
+      const v = selV.options[selV.selectedIndex]?.textContent ?? '';
+      $('#t-confirmar', caja).innerHTML = `<div class="alert alert-warn mt"><b>Se reemplaza el borrador entero</b> por el cuestionario de ${esc(selE.options[selE.selectedIndex]?.textContent ?? '')}
+        (${esc(v)}). Lo que hay ahora en el borrador no se mezcla: deja de estar. Se puede deshacer con Ctrl+Z mientras no cierres el editor.
+        <div class="row mt"><button class="btn btn-outline btn-sm" id="t-no">Cancelar</button><button class="btn btn-orange btn-sm" id="t-si">Sí, reemplazar el borrador</button></div></div>`;
+      $('#t-no', caja).onclick = () => { $('#t-confirmar', caja).innerHTML = ''; };
+      $('#t-si', caja).onclick = () => {
+        cerrar(true);
+        ctx.cambiar(structuredClone(def), { tipo: 'cuestionario' });
+        toast('El borrador es ahora el cuestionario traído. Guardá para dejarlo en el servidor.', 'ok');
+      };
+    };
   });
 }
 
@@ -150,7 +181,8 @@ export async function insertarDeLibreria(ctx) {
       if (b) q.set('buscar', b);
       if (t) q.set('tipo', t);
       if (etiqueta) q.set('etiqueta', etiqueta);
-      const lista = await api('GET', `/api/libreria?${q}`);
+      // C73: las listas de opciones se insertan desde la pregunta, no como estructura.
+      const lista = (await api('GET', `/api/libreria?${q}`)).filter((/** @type {any} */ x) => x.tipo !== 'opciones');
       const todas = [...new Set(lista.flatMap((/** @type {any} */ x) => x.etiquetas ?? []))].sort();
       $('#l-etiquetas', caja).innerHTML = (etiqueta ? [etiqueta] : todas).map((e) =>
         `<button class="chip ${e === etiqueta ? 'activa' : ''}" data-etiqueta="${esc(e)}">${esc(e)}${e === etiqueta ? ' ×' : ''}</button>`).join('');
@@ -172,14 +204,23 @@ export async function insertarDeLibreria(ctx) {
   });
 }
 
-/** R41.2: guardar el elemento seleccionado en la librería. Lo que se guarda es una copia. @param {Ctx} ctx @param {'bloque'|'pantalla'|'pregunta'} tipo @param {any} definicion */
+/**
+ * R41.2: guardar el elemento seleccionado en la librería. Lo que se guarda es una copia.
+ * C73: también la lista de opciones de una pregunta cerrada (`{id, opciones}`).
+ * @param {Ctx} ctx @param {'bloque'|'pantalla'|'pregunta'|'opciones'} tipo @param {any} definicion
+ */
 export async function guardarEnLibreria(ctx, tipo, definicion) {
-  const sugerido = tipo === 'pregunta' ? `${definicion.id} — ${String(definicion.texto ?? '').slice(0, 60)}` : `${NOMBRE_ELEMENTO[tipo]} ${definicion.id}`;
-  const datos = await modal({ titulo: `Guardar ${tipo === 'pregunta' ? 'la pregunta' : tipo === 'pantalla' ? 'la pantalla' : 'el bloque'} en la librería`, ancho: 560,
+  const sugerido = tipo === 'pregunta' ? `${definicion.id} — ${String(definicion.texto ?? '').slice(0, 60)}`
+    : tipo === 'opciones' ? `Opciones de ${definicion.id}: ${definicion.opciones.slice(0, 3).map((/** @type {any} */ o) => o.texto).join(', ')}${definicion.opciones.length > 3 ? '…' : ''}`
+    : `${NOMBRE_ELEMENTO[tipo]} ${definicion.id}`;
+  const condiciones = tipo === 'opciones' ? definicion.opciones.filter((/** @type {any} */ o) => o.mostrar_si || o.ir_a || o.padre).length : 0;
+  const datos = await modal({ titulo: `Guardar ${tipo === 'pregunta' ? 'la pregunta' : tipo === 'pantalla' ? 'la pantalla' : tipo === 'opciones' ? 'la lista de opciones' : 'el bloque'} en la librería`, ancho: 560,
     cuerpo: `<div class="form-group"><label>Nombre</label><input type="text" id="g-nombre" value="${esc(sugerido)}"></div>
       <div class="form-group"><label>Descripción</label><textarea class="finput" id="g-desc"></textarea></div>
       <div class="form-group"><label>Etiquetas</label><input type="text" id="g-etiquetas" placeholder="sociodemográficas, NSE">
         <div class="field-hint">Separadas por coma. Sirven para filtrar al insertar.</div></div>
+      ${tipo === 'opciones' ? `<div class="field-hint">Se guardan los códigos, los textos y las marcas (otro, exclusiva, fija).${condiciones
+        ? ` <b>${condiciones} ${condiciones === 1 ? 'opción tiene' : 'opciones tienen'} condición, salto o padre: eso no se guarda</b>, porque nombra preguntas de este cuestionario.` : ''}</div>` : ''}
       <div class="field-hint">Lo que está en la librería es una copia: cambiarlo después no cambia este cuestionario ni ningún otro.</div>`,
     pie: '<button class="btn btn-orange" id="g-ok">Guardar</button>' },
   (caja, cerrar) => {
@@ -191,9 +232,55 @@ export async function guardarEnLibreria(ctx, tipo, definicion) {
   });
   if (!datos) return;
   try {
-    await api('POST', '/api/libreria', { ...datos, tipo, definicion });
-    toast('Guardado en la librería.', 'ok');
+    const r = await api('POST', '/api/libreria', { ...datos, tipo, definicion });
+    toast(r.aviso ? `Guardado en la librería. ${r.aviso}` : 'Guardado en la librería.', 'ok');
   } catch (e) { toast(/** @type {Error} */ (e).message, 'err'); }
+}
+
+/**
+ * C73, R73.2: elegir una lista de opciones de la librería y cómo entra: por omisión al final; la otra
+ * manera reemplaza las que hay. El diálogo dice qué va a pasar antes de hacerlo.
+ * @param {any[]} actuales
+ * @param {(a: any[], n: any[], m: 'agregar'|'reemplazar') => {opciones: any[], agregadas: number, repetidas: string[], reemplazadas: number}} insertarOpciones
+ * @param {(a: any[], n: any[], m: 'agregar'|'reemplazar') => string} anuncio
+ * @returns {Promise<{opciones: any[], agregadas: number, repetidas: string[], reemplazadas: number}|null>}
+ */
+export async function elegirListaDeOpciones(actuales, insertarOpciones, anuncio) {
+  return modal({ titulo: 'Insertar una lista de opciones', ancho: 720,
+    cuerpo: `<input type="search" id="o-buscar" placeholder="Buscar por nombre, descripción o etiqueta" style="width:100%">
+      <div id="o-lista" class="lista-ref"></div>
+      <div class="form-group mt"><label>Cómo entra</label>
+        <label class="check-inline"><input type="radio" name="o-modo" value="agregar" checked> Agregar al final</label>
+        <label class="check-inline"><input type="radio" name="o-modo" value="reemplazar"> Reemplazar las ${actuales.length} opciones que tiene la pregunta</label></div>
+      <div id="o-anuncio" class="alert alert-info" hidden></div>
+      <div class="field-hint">Las opciones pasan a ser de esta pregunta: si después cambia la lista en la librería, esta pregunta no cambia.</div>`,
+    pie: '<button class="btn btn-orange" data-ok disabled>Insertar</button>' },
+  (caja, cerrar) => {
+    /** @type {any[]} */ let lista = [];
+    /** @type {any} */ let elegida = null;
+    const modo = () => /** @type {'agregar'|'reemplazar'} */ (/** @type {HTMLInputElement} */ ($('input[name=o-modo]:checked', caja)).value);
+    const anunciar = () => {
+      const a = $('#o-anuncio', caja);
+      a.hidden = !elegida;
+      if (elegida) a.textContent = anuncio(actuales, elegida.definicion.opciones, modo());
+      /** @type {HTMLButtonElement} */ ($('[data-ok]', caja)).disabled = !elegida;
+    };
+    const pintar = async () => {
+      const b = /** @type {HTMLInputElement} */ ($('#o-buscar', caja)).value.trim();
+      lista = await api('GET', `/api/libreria?${new URLSearchParams({ tipo: 'opciones', ...(b ? { buscar: b } : {}) })}`).catch(() => []);
+      $('#o-lista', caja).innerHTML = lista.length ? lista.map((x, i) => `<button type="button" class="item-ref ${elegida?.id === x.id ? 'activo' : ''}" data-i="${i}">
+          <b>${esc(x.nombre)}</b><span class="small muted">${x.definicion.opciones.length} opciones · ${esc(x.autor_nombre ?? '')}</span>
+          ${(x.etiquetas ?? []).map((/** @type {string} */ e) => `<span class="chip">${esc(e)}</span>`).join('')}
+          <div class="small muted" style="width:100%">${esc(x.definicion.opciones.slice(0, 6).map((/** @type {any} */ o) => `${o.codigo} ${o.texto}`).join(' · '))}${x.definicion.opciones.length > 6 ? ' …' : ''}</div></button>`).join('')
+        : '<div class="empty-state">No hay listas de opciones en la librería con ese filtro. Se guardan desde una pregunta cerrada.</div>';
+      $$('[data-i]', caja).forEach((x) => { x.onclick = () => { elegida = lista[Number(x.dataset.i)]; $$('[data-i]', caja).forEach((y) => y.classList.toggle('activo', y === x)); anunciar(); }; });
+    };
+    let reloj = 0;
+    $('#o-buscar', caja).oninput = () => { clearTimeout(reloj); reloj = window.setTimeout(pintar, 250); };
+    $$('input[name=o-modo]', caja).forEach((x) => { x.onchange = anunciar; });
+    $('[data-ok]', caja).onclick = () => cerrar(insertarOpciones(actuales, elegida.definicion.opciones, modo()));
+    pintar();
+  });
 }
 
 // ───────────────────────────── C47: armar desde un Word ─────────────────────────────
@@ -607,7 +694,7 @@ export async function simular(ctx) {
         try {
           const blob = await api('POST', `/api/cuestionarios/${id}/simulacion`, { ...ultima, formato: x.dataset.f });
           const v = S.versionVista?.version ?? '';
-          bajar(blob, `${S.estudios.find((/** @type {any} */ e) => e.id === S.estudio)?.codigo ?? 'estudio'}-v${v}-SIMULADO-${ultima.n}x${ultima.semilla}.${x.dataset.f}`);
+          bajar(blob, `${S.estudioInfo?.codigo ?? 'estudio'}-v${v}-SIMULADO-${ultima.n}x${ultima.semilla}.${x.dataset.f}`);
         } catch (e) { toast(/** @type {Error} */ (e).message, 'err'); }
       };
     });
@@ -646,8 +733,10 @@ export async function linksPrueba(ctx) {
           <div class="form-group"><label>Tope de entrevistas</label><input type="number" class="finput" id="l-tope" min="1" max="1000" value="200"></div></div>
         ${claves.length ? `<p class="small muted mb-0">Guía fijada: lo que elijas acá no se pregunta al entrar ni se muestra. Lo que quede en «sin valor» lo elige quien prueba.</p>
           <div class="form-row form-row-auto" id="l-guia">${htmlSelectorGuia(claves, S.catalogo, {})}</div>` : ''}
-        <div id="l-err"></div><div class="row"><button class="btn btn-orange btn-sm" id="l-crear">Crear link</button></div>
-        <div id="l-nuevo-link"></div></details>
+        <div id="l-err"></div><div class="row"><button class="btn btn-orange btn-sm" id="l-crear">Crear link</button></div></details>
+      <div class="row between mb"><label class="check-inline"><input type="checkbox" id="l-todos"> Ver también los de otras versiones del estudio</label>
+        <button class="btn btn-orange btn-sm" id="l-otro" title="C78: con 14 días y 200 entrevistas; los que ya existen siguen andando">Generar otro link</button></div>
+      <div id="l-nuevo-link"></div>
       <div id="l-lista"></div><div id="l-entrevistas" class="mt"></div>` },
   (caja) => {
     const id = () => S.cuestionarioId ?? S.versionVista?.id;
@@ -660,8 +749,11 @@ export async function linksPrueba(ctx) {
     /** @param {{token: string, ruta: string}} r */
     const mostrarToken = (r) => {
       const url = `${location.origin}${r.ruta}`;
-      $('#l-nuevo-link', caja).innerHTML = `<div class="alert alert-success mt"><b>Copiá el link ahora: no se vuelve a mostrar.</b>
-        <div class="row mt"><input type="text" class="finput mono" id="l-url" readonly value="${esc(url)}" style="flex:1"><button class="btn btn-dark btn-sm" id="l-copiar">Copiar</button></div></div>`;
+      // R78.3: una sola vez, con copiar bien visible y el aviso de que no se recupera.
+      $('#l-nuevo-link', caja).innerHTML = `<div class="alert alert-success mt mb"><b>Copiá el link ahora: después no se puede recuperar.</b>
+        <div class="row mt"><input type="text" class="finput mono" id="l-url" readonly value="${esc(url)}" style="flex:1"><button class="btn btn-orange" id="l-copiar">📋 Copiar el link</button></div>
+        <div class="small mt">INVOKE guarda solo una huella del link, no el link: ni vos ni un administrador lo van a poder volver a ver.
+          Si lo perdés, generá otro. Los que ya mandaste siguen andando hasta que los revoques.</div></div>`;
       const campo = /** @type {HTMLInputElement} */ ($('#l-url', caja));
       campo.onfocus = () => campo.select();
       $('#l-copiar', caja).onclick = async () => {
@@ -670,7 +762,10 @@ export async function linksPrueba(ctx) {
     };
     const pintar = async () => {
       /** @type {any[]} */ let links;
-      try { links = await api('GET', `/api/estudios/${S.estudio}/links-prueba`); } catch (e) { toast(/** @type {Error} */ (e).message, 'err'); return; }
+      // R78.1: los de este cuestionario; con la casilla, los de todo el estudio.
+      const todos = /** @type {HTMLInputElement} */ ($('#l-todos', caja)).checked;
+      try { links = todos || !id() ? await api('GET', `/api/estudios/${S.estudio}/links-prueba`) : await api('GET', `/api/cuestionarios/${id()}/links-prueba`); }
+      catch (e) { toast(/** @type {Error} */ (e).message, 'err'); return; }
       $('#l-lista', caja).innerHTML = links.length ? `<table class="tabla-sim"><tr><th>Link</th><th>Estado</th><th>Vence</th><th>Borrador</th><th>Entrevistas</th><th></th></tr>
         ${links.map((l) => `<tr><td><b>${esc(l.nombre)}</b><div class="small muted">${esc(l.creado_por_nombre)} · ${esc(fechaHora(l.creado_en))}${l.guia_fija && Object.keys(l.guia_fija).length ? `<br>fijada: ${esc(textoGuia(l.guia_fija))}` : ''}</div></td>
           <td>${esc(/** @type {any} */ (ESTADO_LINK)[l.estado] ?? l.estado)}${l.revocado_en ? `<div class="small muted">por ${esc(l.revocado_por_nombre)}</div>` : ''}</td>
@@ -681,12 +776,12 @@ export async function linksPrueba(ctx) {
             <button class="btn btn-outline btn-sm" data-dup="${l.id}">Duplicar</button>
             ${l.revocado_en ? '' : `<button class="btn btn-outline btn-sm btn-del" data-rev="${l.id}">Revocar</button>`}
             ${l.entrevistas ? `<button class="btn btn-outline btn-sm btn-del" data-borrar="${l.id}">Borrar entrevistas</button>` : ''}</div></td></tr>`).join('')}</table>`
-        : '<div class="empty-state">Todavía no hay links de prueba para este estudio.</div>';
+        : `<div class="empty-state">Todavía no hay links de prueba ${todos ? 'para este estudio' : 'de este cuestionario'}.</div>`;
       $$('[data-ver]', caja).forEach((x) => { x.onclick = () => verEntrevistas(Number(x.dataset.ver)); });
       $$('[data-x]', caja).forEach((x) => {
         x.onclick = async () => {
           const l = links.find((y) => y.id === Number(x.dataset.x));
-          const codigo = S.estudios.find((/** @type {any} */ e) => e.id === S.estudio)?.codigo ?? 'estudio';
+          const codigo = S.estudioInfo?.codigo ?? 'estudio';
           try { await descargar(`/api/links-prueba/${x.dataset.x}/exportar?formato=${x.dataset.f}`, `${codigo}-v${l.version}-PRUEBA-${l.id}.${x.dataset.f}`); }
           catch (e) { toast(/** @type {Error} */ (e).message, 'err'); }
         };
@@ -736,7 +831,8 @@ export async function linksPrueba(ctx) {
         } catch (e) { toast(/** @type {Error} */ (e).message, 'err'); }
       };
     };
-    $('#l-crear', caja).onclick = async () => {
+    /** @param {{nombre: string, dias: number, tope: number, guia_fija: Record<string, string>}} datos */
+    const crear = async (datos) => {
       $('#l-err', caja).innerHTML = '';
       // La foto es del borrador guardado: lo que está en pantalla tiene que estar guardado.
       if (S.sucio || !id()) {
@@ -744,17 +840,23 @@ export async function linksPrueba(ctx) {
         if (!(await ctx.guardar())) return;
       }
       try {
-        const r = await api('POST', `/api/cuestionarios/${id()}/links-prueba`, {
-          nombre: /** @type {HTMLInputElement} */ ($('#l-nombre', caja)).value,
-          dias: Number(/** @type {HTMLInputElement} */ ($('#l-dias', caja)).value), tope: Number(/** @type {HTMLInputElement} */ ($('#l-tope', caja)).value),
-          guia_fija: claves.length ? guiaDe($('#l-guia', caja)) : {} });
+        // R78.5: uno nuevo no revoca los anteriores.
+        const r = await api('POST', `/api/cuestionarios/${id()}/links-prueba`, datos);
         mostrarToken(r);
         await pintar();
       } catch (e) {
         // Un borrador que no se podría publicar no se comparte: se dice qué falla.
         $('#l-err', caja).innerHTML = `<div class="alert alert-error">${esc(/** @type {Error} */ (e).message)}</div>`;
+        /** @type {HTMLDetailsElement} */ ($('#l-nuevo', caja)).open = true;
       }
     };
+    $('#l-crear', caja).onclick = () => crear({
+      nombre: /** @type {HTMLInputElement} */ ($('#l-nombre', caja)).value,
+      dias: Number(/** @type {HTMLInputElement} */ ($('#l-dias', caja)).value), tope: Number(/** @type {HTMLInputElement} */ ($('#l-tope', caja)).value),
+      guia_fija: claves.length ? guiaDe($('#l-guia', caja)) : {} });
+    // R78.2: otro, en un clic.
+    $('#l-otro', caja).onclick = () => crear({ nombre: `Prueba ${fechaHora(new Date())}`, dias: 14, tope: 200, guia_fija: {} });
+    $('#l-todos', caja).onchange = () => { pintar(); };
     pintar();
   });
 }
@@ -770,7 +872,7 @@ export async function documento(ctx, formato) {
   }
   const id = S.cuestionarioId ?? S.versionVista?.id;
   if (!id) { toast('Guardá el cuestionario primero.', 'err'); return; }
-  const codigo = S.estudios.find((/** @type {any} */ e) => e.id === S.estudio)?.codigo ?? 'cuestionario';
+  const codigo = S.estudioInfo?.codigo ?? 'cuestionario';
   const v = S.versionVista?.version ?? '';
   try {
     if (formato === 'docx') { await descargar(`/api/cuestionarios/${id}/documento?formato=docx`, `${codigo}-v${v}.docx`); return; }

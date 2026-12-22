@@ -16,6 +16,7 @@ import { REFRESCO_MS, htmlObservabilidad } from './observabilidad.js';
 import { textoMarca } from './reclasificar-reglas.js';
 import { coincideBusqueda, destinoPorTexto, htmlTiposEstudio, internacionalesNuevos, textoAvisoInternacional } from './tipos-estudio.js';
 import { filaFranja, franjasParaGuardar, htmlFranjas } from './franjas.js';
+import { montarDiccionario } from './diccionario.js';
 
 /** @type {any} */
 const S = { yo: null, vista: 'estudios', estudio: null };
@@ -34,14 +35,16 @@ function pintar() {
       { id: 'exportar', icono: '⬇️', texto: 'Exportar' },
     ] : []),
     { id: 'propiedades', icono: '🏷️', texto: 'Propiedades de guía', seccion: 'Casa' },
+    { id: 'disposiciones', icono: '🗂️', texto: 'Disposiciones' },
     ...(ADMIN ? [{ id: 'usuarios', icono: '👥', texto: 'Usuarios' }, { id: 'telefonia', icono: '☎️', texto: 'Telefonía' },
+      { id: 'motivosListaNegra', icono: '⛔', texto: 'Motivos de lista negra' },
       { id: 'observabilidad', icono: '🩺', texto: 'Observabilidad' }] : []),
   ];
   clearTimeout(S.refresco);
   $('#app').innerHTML = barraLateral(S.yo, items, S.vista) + '<main class="main" id="main"></main>';
   $$('[data-nav]').forEach((b) => { b.onclick = () => { S.vista = b.dataset.nav; pintar(); }; });
   $('#salir').onclick = salir;
-  const f = /** @type {Record<string, () => Promise<void>>} */ ({ estudios, parametros, muestra, cuotas, reportes, exportar, usuarios, propiedades, telefonia, observabilidad })[S.vista];
+  const f = /** @type {Record<string, () => Promise<void>>} */ ({ estudios, parametros, muestra, cuotas, reportes, exportar, usuarios, propiedades, telefonia, observabilidad, motivosListaNegra, disposiciones })[S.vista];
   f().catch((e) => { $('#main').innerHTML += `<div class="alert alert-error">${esc(e.message)}</div>`; });
 }
 
@@ -1185,6 +1188,48 @@ async function confirmarDesactivar(u) {
 // ───────────────────────────── observabilidad (C57) ─────────────────────────────
 
 /** R57.4: se refresca sola cada 30 s mientras está a la vista (otra vista o la pestaña oculta la frenan). */
+// ───────────────────────────── C80: disposiciones ─────────────────────────────
+
+/** C80: el diccionario de disposiciones. La administración clona, edita y publica; investigación mira (R80.7). */
+async function disposiciones() {
+  await montarDiccionario($('#main'), { puedeEditar: ADMIN });
+}
+
+// ───────────────────────────── C77: motivos de lista negra ─────────────────────────────
+
+/**
+ * R77.10: el catálogo de motivos con que el encuestador reporta un número. Se dan de alta y de baja;
+ * no se renombran (los reportes guardan el nombre). Dar de baja uno no toca los reportes hechos.
+ */
+async function motivosListaNegra() {
+  const lista = await api('GET', '/api/lista-negra/motivos?todos=1');
+  $('#main').innerHTML = encabezado('Motivos', 'de lista negra', 'Lo que el encuestador elige al reportar un número desde el puesto. La supervisión ve la cola agrupada por motivo.') +
+    `<div class="card"><div class="card-body tight"><div class="table-wrap"><table><thead><tr><th>Motivo</th><th>Reportes</th><th>Alta</th><th>Estado</th><th></th></tr></thead>
+    <tbody>${!lista.length ? '<tr><td colspan="5" class="td-muted">Todavía no hay motivos.</td></tr>' : lista.map((/** @type {any} */ m) => `<tr>
+      <td class="td-strong">${esc(m.nombre)}</td><td>${m.reportes}</td><td class="td-muted">${esc(m.creado_por)} · ${fechaHora(m.creado_en)}</td>
+      <td>${m.activo ? '<span class="badge badge-on">se ofrece</span>' : `<span class="badge badge-off">de baja</span> <span class="small muted">${esc(m.baja_por || '')} · ${fechaHora(m.baja_en)}</span>`}</td>
+      <td>${m.activo ? `<button class="btn btn-outline btn-sm" data-baja-motivo="${m.id}">Dar de baja</button>` : ''}</td></tr>`).join('')}</tbody></table></div></div></div>`;
+  $('#ph-acciones').innerHTML = '<button class="btn btn-orange" id="nuevo-motivo">Nuevo motivo</button>';
+  $('#nuevo-motivo').onclick = async () => {
+    const nombre = await modal({ titulo: 'Nuevo motivo', cuerpo: `<div class="form-group"><label>Nombre</label><input class="finput" id="m-nombre" maxlength="80" />
+        <div class="field-hint">Corto y claro: es lo que lee el encuestador. Después no se renombra; se da de baja y se carga otro.</div></div>`,
+      pie: '<button class="btn btn-orange" data-ok>Agregar</button>' }, (k, cerrar) => { $('[data-ok]', k).onclick = () => cerrar($('#m-nombre', k).value.trim()); });
+    if (!nombre) return;
+    try { await api('POST', '/api/lista-negra/motivos', { nombre }); toast('Motivo agregado.', 'ok'); motivosListaNegra(); }
+    catch (e) { toast(/** @type {any} */ (e).message, 'err'); }
+  };
+  $$('[data-baja-motivo]').forEach((b) => {
+    b.onclick = async () => {
+      const m = lista.find((/** @type {any} */ x) => String(x.id) === b.dataset.bajaMotivo);
+      const ok = await modal({ titulo: `Dar de baja «${m.nombre}»`, cuerpo: '<p>Deja de ofrecerse en el puesto. Los reportes ya hechos con este motivo no cambian y siguen en la cola de la supervisión.</p>',
+        pie: '<button class="btn btn-orange" data-ok>Dar de baja</button>' }, (k, cerrar) => { $('[data-ok]', k).onclick = () => cerrar(true); });
+      if (!ok) return;
+      try { await api('DELETE', `/api/lista-negra/motivos/${m.id}`); toast('Motivo dado de baja.', 'ok'); motivosListaNegra(); }
+      catch (e) { toast(/** @type {any} */ (e).message, 'err'); }
+    };
+  });
+}
+
 async function observabilidad() {
   $('#main').innerHTML = encabezado('Observabilidad', '', 'Si el sistema está sano: servicios, base, telefonía y calidad del audio. Lo que la base sabe; la infraestructura está en Google Cloud.') +
     '<div id="obs"><div class="center-screen"><div class="spinner"></div></div></div>';

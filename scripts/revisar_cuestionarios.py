@@ -9,6 +9,13 @@ versión publicada y el borrador de cada estudio y los pasa por `validar_definic
 que la versión nueva rechazara no se podría volver a guardar en el editor. Solo lee: no escribe nada.
 
 Termina en 0 si todos pasan y en 1 si alguno no, con el estudio, la versión y el error.
+
+    python scripts/revisar_cuestionarios.py --vacias
+
+C75: lista las pantallas que, según las respuestas, pueden quedar sin preguntas visibles y sin texto
+y que el motor nuevo ya no muestra. Las marcadas «con reglas» tienen reglas de flujo que en ese caso
+no corren (R75.5), así que el recorrido puede cambiar: conviene mirarlas antes de desplegar. Solo
+informa: termina en 0.
 """
 from __future__ import annotations
 
@@ -18,7 +25,7 @@ import sys
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent.parent))
 
-from invoke.dominio.cuestionario import validar_definicion  # noqa: E402
+from invoke.dominio.cuestionario import pantallas_que_pueden_quedar_vacias, validar_definicion  # noqa: E402
 
 CONSULTA = """
 SELECT e.codigo, c.version, c.publicado_en IS NOT NULL AS publicada, c.definicion
@@ -47,10 +54,31 @@ def revisar(cur) -> tuple[int, list[str]]:
     return len(filas), problemas
 
 
+def vacias(cur) -> list[str]:
+    """C75: un renglón por pantalla que puede quedar vacía, en la última publicada y el borrador."""
+    cur.execute(CONSULTA)
+    out = []
+    for f in cur.fetchall():
+        codigo, version, publicada, definicion = (f["codigo"], f["version"], f["publicada"], f["definicion"]) \
+            if isinstance(f, dict) else f
+        cual = "publicada" if publicada else "borrador"
+        for v in pantallas_que_pueden_quedar_vacias(definicion):
+            reglas = "con reglas: el recorrido puede cambiar" if v["con_reglas"] else "sin reglas: solo se saltea"
+            out.append(f"{codigo} v{version} ({cual}): pantalla {v['pantalla']} del bloque {v['bloque']}, {reglas}")
+    return out
+
+
 def main() -> int:
     import psycopg
 
     with psycopg.connect(os.environ["DATABASE_URL"]) as conn, conn.cursor() as cur:
+        if "--vacias" in sys.argv[1:]:
+            renglones = vacias(cur)
+            for r in renglones:
+                print(r)
+            print(f"{len(renglones)} pantallas pueden quedar vacías "
+                  f"({sum('con reglas' in r for r in renglones)} con reglas de flujo)")
+            return 0
         n, problemas = revisar(cur)
     for p in problemas:
         print(p)

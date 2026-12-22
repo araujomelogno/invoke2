@@ -85,6 +85,8 @@ export function camposDe(tipo, obj) {
   if (t === 'texto') x.push(c('largo_maximo', 'Largo máximo', { tipo: 'numero' }), c('patron', 'Patrón (regex)'));
   if (t === 'formula') x.push(c('expresion', 'Expresión', { tipo: 'json' }));
   x.push(c('error', 'Mensaje de error propio'));
+  // C74: solo la mira el simulador; en la entrevista real no hace nada.
+  if (t !== 'formula') x.push(c('no_simular', 'El simulador no la responde (C74)', { tipo: 'check', porDefecto: false }));
   return x;
 }
 
@@ -725,4 +727,74 @@ export function traer(def, elementos, destino = {}) {
     for (const p of pantallasCitadas(x)) if (!pantallas.has(p)) rotas.add(p);
   }
   return { def: out, renombrados: { ...vars, ...pants, ...bloqs }, rotas: [...rotas].sort() };
+}
+
+// ───────────────────────────── C73: una lista de opciones de la librería ─────────────────────────────
+
+/**
+ * R73.2: insertar una lista de la librería en una pregunta cerrada. Por omisión se agrega al final;
+ * la otra opción reemplaza las que haya. Al agregar, un código que la pregunta ya tiene queda como
+ * está (dos opciones con el mismo código no se pueden guardar) y se cuenta para avisarlo.
+ * Es una copia (R73.5): las opciones pasan a ser de la pregunta.
+ * @param {any[]} actuales @param {any[]} nuevas @param {'agregar'|'reemplazar'} modo
+ * @returns {{opciones: any[], agregadas: number, repetidas: string[], reemplazadas: number}}
+ */
+export function insertarOpciones(actuales, nuevas, modo) {
+  const copia = structuredClone(nuevas ?? []);
+  if (modo === 'reemplazar') return { opciones: copia, agregadas: copia.length, repetidas: [], reemplazadas: (actuales ?? []).length };
+  const usados = new Set((actuales ?? []).map((o) => String(o.codigo)));
+  const repetidas = copia.filter((o) => usados.has(String(o.codigo))).map((o) => String(o.codigo));
+  const van = copia.filter((o) => !usados.has(String(o.codigo)));
+  return { opciones: [...structuredClone(actuales ?? []), ...van], agregadas: van.length, repetidas, reemplazadas: 0 };
+}
+
+/**
+ * Lo que el diálogo dice antes de insertar (R73.2: «el editor dice cuál de las dos va a hacer»).
+ * @param {any[]} actuales @param {any[]} nuevas @param {'agregar'|'reemplazar'} modo
+ */
+export function anuncioInsertarOpciones(actuales, nuevas, modo) {
+  const r = insertarOpciones(actuales, nuevas, modo);
+  const n = (/** @type {number} */ k, /** @type {string} */ s, /** @type {string} */ p) => `${k} ${k === 1 ? s : p}`;
+  if (modo === 'reemplazar') return `Se reemplazan ${n(r.reemplazadas, 'opción actual', 'opciones actuales')} por ${n(r.agregadas, 'opción', 'opciones')} de la lista.`;
+  return `Se ${r.agregadas === 1 ? 'agrega' : 'agregan'} ${n(r.agregadas, 'opción', 'opciones')} al final.` +
+    (r.repetidas.length ? ` ${n(r.repetidas.length, 'código ya estaba', 'códigos ya estaban')} en la pregunta (${r.repetidas.join(', ')}) y no se ${r.repetidas.length === 1 ? 'toca' : 'tocan'}.` : '');
+}
+
+// ───────────────────────────── C70: el estudio en el buscador ─────────────────────────────
+
+/** @param {{codigo: string, nombre: string, cliente?: string|null}} e */
+export const etiquetaEstudio = (e) => `${e.codigo} · ${e.nombre}${e.cliente ? ` · ${e.cliente}` : ''}`;
+
+// ───────────────────────────── C79: el borrador en el navegador ─────────────────────────────
+
+/** R79.3: por usuario y por estudio (cada estudio tiene un solo borrador a la vez). @param {string} uid @param {number} estudio */
+export const claveBorradorLocal = (uid, estudio) => `invoke.editor.borrador.${uid}.${estudio}`;
+
+/**
+ * R79.3 y R79.7: qué hacer con la copia del navegador al abrir un estudio.
+ * - «descartar»: no hay nada propio que recuperar (es igual a lo guardado).
+ * - «restaurar»: se hizo sobre lo mismo que hay en el servidor: se recupera.
+ * - «preguntar»: mientras tanto alguien guardó o publicó: se avisa y se deja elegir.
+ * @param {{def: any, cuestionarioId: number|null, revision: number}|null} local
+ * @param {{def: any, cuestionarioId: number|null, revision: number}} servidor
+ * @returns {'ninguna'|'descartar'|'restaurar'|'preguntar'}
+ */
+export function recuperacionLocal(local, servidor) {
+  if (!local || !local.def) return 'ninguna';
+  if (JSON.stringify(local.def) === JSON.stringify(servidor.def)) return 'descartar';
+  if ((local.cuestionarioId ?? null) === (servidor.cuestionarioId ?? null) && (local.revision ?? 0) === (servidor.revision ?? 0)) return 'restaurar';
+  return 'preguntar';
+}
+
+// ───────────────────────────── C72: quién más lo tiene abierto ─────────────────────────────
+
+/**
+ * R72.1: «También lo tiene abierto Ana (desde las 10:32).»
+ * @param {{nombre: string|null, usuario_uid: string, desde: string}[]} otros @param {(iso: string) => string} hora
+ */
+export function textoPresencia(otros, hora) {
+  if (!otros.length) return '';
+  const quienes = otros.map((o) => `${o.nombre || o.usuario_uid} (desde ${hora(o.desde)})`);
+  const lista = quienes.length === 1 ? quienes[0] : `${quienes.slice(0, -1).join(', ')} y ${quienes[quienes.length - 1]}`;
+  return `También ${otros.length === 1 ? 'lo tiene' : 'lo tienen'} abierto ${lista}.`;
 }

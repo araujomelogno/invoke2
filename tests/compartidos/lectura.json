@@ -515,6 +515,32 @@
     ]
    },
    "esperado": "EDAD = 1.5"
+  },
+  {
+   "definicion": "vacias",
+   "expr": {
+    "op": "==",
+    "args": [
+     {
+      "var": "F"
+     },
+     "1"
+    ]
+   },
+   "esperado": "F es Sí"
+  },
+  {
+   "definicion": "vacias",
+   "expr": {
+    "op": "==",
+    "args": [
+     {
+      "var": "G"
+     },
+     "1"
+    ]
+   },
+   "esperado": "G es Sí"
   }
  ]
 }

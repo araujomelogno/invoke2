@@ -11,7 +11,7 @@ from . import db
 from .auth import autenticar
 from .config import config
 from .enrutador import Enrutador, ErrorHttp, Peticion, Respuesta
-from .servicios import (agendas, cuestionarios, cuotas, descargas, desde_word, detalle_llamadas, documento, estacion, estudios, exportacion, grabaciones, libreria,
+from .servicios import (agendas, cuestionarios, cuotas, descargas, desde_word, detalle_llamadas, diccionario, documento, estacion, estudios, exportacion, grabaciones, libreria, lista_negra,
                         mis_numeros, muestra, observabilidad, propiedades, pruebas, reclasificar, simulacion,
                         reportes, sesiones, supervision, tablero, tablero_excel, telefonia, usuarios)
 
@@ -401,6 +401,12 @@ def cq_link_prueba_crear(p):
         return pruebas.crear(cur, p.usuario, p.entero("id"), p.json())
 
 
+@app.ruta("GET", "/api/cuestionarios/{id}/links-prueba", *INVEST)
+def cuestionario_links_prueba(p):
+    with db.transaccion() as cur:
+        return pruebas.listar_cuestionario(cur, p.entero("id"))
+
+
 @app.ruta("GET", "/api/estudios/{id}/links-prueba", *INVEST)
 def links_prueba_listar(p):
     with db.transaccion() as cur:
@@ -663,6 +669,12 @@ def sup_parciales(p):
 def sup_promover(p):
     with db.transaccion() as cur:
         return supervision.promover_parcial(cur, p.usuario, p.entero("id"), p.json().get("motivo", ""))
+
+
+@app.ruta("POST", "/api/supervision/casos/{id}/cerrar-no-discable", *SUPERV)
+def sup_cerrar_no_discable(p):
+    with db.transaccion() as cur:
+        return supervision.cerrar_no_discable(cur, p.usuario, p.entero("id"), (p.json() or {}).get("motivo", ""))
 
 
 @app.ruta("POST", "/api/supervision/casos/{id}/estado-extendido", *SUPERV)
@@ -1111,6 +1123,130 @@ def est_nota(p):
     d = p.json() or {}
     with db.transaccion() as cur:
         return estacion.escribir_nota(cur, p.usuario, p.entero("id"), d.get("texto", ""), d.get("llamada_id"))
+
+
+# ───────────────────────────── C70 y C72: el editor ─────────────────────────────
+# Rutas propias del editor: /api/estudios/{id} ya toma cualquier segundo tramo como un id.
+
+@app.ruta("GET", "/api/editor/estudios", *INVEST)
+def editor_buscar_estudios(p):
+    with db.transaccion() as cur:
+        texto = p.query.get("q") or ""
+        r = estudios.buscar(cur, texto, int(p.query.get("limite") or estudios.MAX_BUSQUEDA))
+        # R70.3: sin texto, primero los recientes de esa persona.
+        r["recientes"] = [] if texto.strip() else estudios.recientes(cur, p.usuario.uid)
+        return r
+
+
+@app.ruta("POST", "/api/editor/estudios/{id}/presencia", *INVEST)
+def editor_presencia(p):
+    with db.transaccion() as cur:
+        return {"otros": estudios.presencia(cur, p.entero("id"), p.usuario.uid)}
+
+
+@app.ruta("DELETE", "/api/editor/estudios/{id}/presencia", *INVEST)
+def editor_salir(p):
+    with db.transaccion() as cur:
+        estudios.salir_del_editor(cur, p.entero("id"), p.usuario.uid)
+        return {"ok": True}
+
+
+# ───────────────────────────── C80: administración de disposiciones ─────────────────────────────
+# R80.7: supervisión e investigación miran el diccionario; solo la administración lo cambia.
+
+@app.ruta("GET", "/api/diccionario", *GESTION)
+def dicc_resumen(p):
+    with db.transaccion() as cur:
+        return diccionario.resumen(cur)
+
+
+@app.ruta("GET", "/api/diccionario/versiones/{id}", *GESTION)
+def dicc_version(p):
+    with db.transaccion() as cur:
+        return diccionario.version(cur, p.entero("id"))
+
+
+@app.ruta("POST", "/api/diccionario/borrador", *ADMIN)
+def dicc_clonar(p):
+    d = p.json() or {}
+    with db.transaccion() as cur:
+        return diccionario.clonar(cur, p.usuario, int(d["version"]) if d.get("version") else None)
+
+
+@app.ruta("PATCH", "/api/diccionario/borrador", *ADMIN)
+def dicc_editar(p):
+    with db.transaccion() as cur:
+        return diccionario.editar(cur, p.usuario, p.json() or {})
+
+
+@app.ruta("DELETE", "/api/diccionario/borrador", *ADMIN)
+def dicc_descartar(p):
+    with db.transaccion() as cur:
+        return diccionario.descartar(cur)
+
+
+@app.ruta("POST", "/api/diccionario/borrador/publicar", *ADMIN)
+def dicc_publicar(p):
+    with db.transaccion() as cur:
+        return diccionario.publicar(cur, p.usuario, (p.json() or {}).get("motivo", ""))
+
+
+# ───────────────────────────── C77: lista negra reportada y validada ─────────────────────────────
+
+@app.ruta("GET", "/api/lista-negra/motivos", "encuestador", "supervisor", "administrador")
+def ln_motivos(p):
+    with db.transaccion() as cur:
+        return lista_negra.motivos(cur, todos=p.query.get("todos") == "1" and "administrador" in p.usuario.roles)
+
+
+@app.ruta("POST", "/api/lista-negra/motivos", *ADMIN)
+def ln_motivo_crear(p):
+    with db.transaccion() as cur:
+        return lista_negra.crear_motivo(cur, (p.json() or {}).get("nombre", ""), p.usuario.uid)
+
+
+@app.ruta("DELETE", "/api/lista-negra/motivos/{id}", *ADMIN)
+def ln_motivo_baja(p):
+    with db.transaccion() as cur:
+        return lista_negra.baja_motivo(cur, p.entero("id"), p.usuario.uid)
+
+
+@app.ruta("POST", "/api/estacion/casos/{id}/lista-negra", *ENC)
+def est_reportar_numero(p):
+    with db.transaccion() as cur:
+        return lista_negra.reportar(cur, p.usuario, p.entero("id"), p.json() or {})
+
+
+@app.ruta("GET", "/api/supervision/lista-negra/pendientes", *SUPERV)
+def sup_ln_pendientes(p):
+    with db.transaccion() as cur:
+        return lista_negra.pendientes(cur)
+
+
+@app.ruta("POST", "/api/supervision/lista-negra/resolver", *SUPERV)
+def sup_ln_resolver(p):
+    d = p.json() or {}
+    with db.transaccion() as cur:
+        return lista_negra.resolver(cur, p.usuario, d.get("accion", ""), d.get("numeros") or [], d.get("nota"))
+
+
+@app.ruta("GET", "/api/supervision/lista-negra", *SUPERV)
+def sup_ln_listado(p):
+    with db.transaccion() as cur:
+        return lista_negra.listado(cur, p.query.get("buscar"))
+
+
+@app.ruta("POST", "/api/supervision/lista-negra/baja", *SUPERV)
+def sup_ln_baja(p):
+    d = p.json() or {}
+    with db.transaccion() as cur:
+        return lista_negra.baja(cur, p.usuario, d.get("numero", ""), d.get("nota"))
+
+
+@app.ruta("GET", "/api/supervision/lista-negra/historial", *SUPERV)
+def sup_ln_historial(p):
+    with db.transaccion() as cur:
+        return lista_negra.historial(cur, p.query.get("numero") or "")
 
 
 @app.ruta("POST", "/api/estacion/calidad", *ENC)

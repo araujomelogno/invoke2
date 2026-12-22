@@ -116,7 +116,8 @@ export function simular(definicion, o) {
         alcanzadas[base] = (alcanzadas[base] ?? 0) + 1;
         /** @type {Record<string, string>} */ let e = {};
         for (let intento = 0; intento < INTENTOS; intento++) {
-          for (const q of m.preguntas(pid, r)) if (q.tipo !== 'formula' && !(q.id in fijadas)) generar(m, q, r, azar);
+          // C74: una pregunta marcada no se responde; si traba el flujo, queda trabado.
+          for (const q of m.preguntas(pid, r)) if (q.tipo !== 'formula' && !(q.id in fijadas) && !q.no_simular) generar(m, q, r, azar);
           r = m.calcularFormulas(pid, r);
           e = m.validarPantalla(pid, r);
           if (!Object.keys(e).length) break;

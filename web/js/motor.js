@@ -68,6 +68,9 @@ export const MAX_VUELTAS = 50;
 // Lo que arma su lista en el momento: si queda vacía, la pregunta no se muestra (C37, C48, C49).
 const DINAMICAS = ['opciones_desde', 'filas_desde', 'filas_veces', 'cascada_de'];
 
+/** C75: si la pantalla tiene texto propio para mostrar (el speech o la ayuda). @param {any} p */
+const conTextoPropio = (p) => ['texto', 'ayuda'].some((k) => String(p[k] ?? '').trim() !== '');
+
 /** «S5[3]» → ['S5', '3']; «S5» → ['S5', null]. @param {string} pid @returns {[string, string|null]} */
 export function partir(pid) {
   const m = VUELTA.exec(pid);
@@ -323,7 +326,10 @@ export class Motor {
     const p = this.pantallas[base];
     if (!(this.visible(this.bloqueDe[base], r, it) && this.visible(p, r, it))) return false;
     if (p.preguntas.length && p.preguntas.some((/** @type {any} */ q) => DINAMICAS.some((k) => k in q))) return this.preguntas(pid, r).length > 0;
-    return true;
+    // C75: una pantalla sin ninguna pregunta visible y sin texto no se muestra, y como no se visita,
+    // tampoco corren sus reglas de flujo (R75.5). Una de solo texto sí (R75.2). Una fórmula cuenta
+    // como pregunta: si la pantalla se salteara, la fórmula no se calcularía.
+    return this.preguntas(pid, r).length > 0 || conTextoPropio(p);
   }
 
   /** @param {string} pid @param {Respuestas} r @returns {any[]} */

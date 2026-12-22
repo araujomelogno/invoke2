@@ -597,7 +597,15 @@ def ficha_caso(cur, caso_id: int) -> dict:
         WHERE v.caso_id = %s ORDER BY p.orden, p.etiqueta""", (caso_id,))
     caso["guia"], caso["guia_textos"] = guia_del_caso(caso["propiedades_guia"], caso)
     caso["telefonos"] = db.todos(cur, """
-        SELECT t.id, t.numero, t.orden, EXISTS (SELECT 1 FROM invoke.lista_negra l WHERE l.numero_normalizado = t.numero_normalizado) AS bloqueado
+        SELECT t.id, t.numero, t.orden, EXISTS (SELECT 1 FROM invoke.lista_negra l WHERE l.numero_normalizado = t.numero_normalizado) AS bloqueado,
+               -- C77: reportado y sin validar todavía (sigue saliendo, R77.2). Es la vista
+               -- invoke.lista_negra_pendientes escrita sobre el log, para que la ficha también se lea en una
+               -- base anterior a la 0036 (los tests de migración la usan así).
+               EXISTS (SELECT 1 FROM invoke.evento r
+                       WHERE r.tipo = 'lista_negra_reporte' AND r.datos ->> 'numero_normalizado' = t.numero_normalizado
+                         AND NOT EXISTS (SELECT 1 FROM invoke.evento x
+                                         WHERE x.tipo IN ('lista_negra_validada', 'lista_negra_descartada')
+                                           AND x.datos ->> 'numero_normalizado' = t.numero_normalizado AND x.id > r.id)) AS reportado
         FROM invoke.telefono t WHERE t.caso_id = %s ORDER BY t.orden""", (caso_id,))
     caso["historial"] = db.todos(cur, """
         SELECT l.llamada_id, l.originada_en, l.numero, l.disp_tel, dt.etiqueta AS disp_tel_etiqueta, l.modo,

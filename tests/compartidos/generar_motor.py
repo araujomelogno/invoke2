@@ -99,6 +99,14 @@ ENTRADAS2 = [
      "respuestas": {"N": 2, "Q": "99"}},
     {"nombre": "cero vueltas", "def": "azar", "semilla": 12,
      "respuestas": {"N": 0, "Q": "99"}},
+    # C75: una pantalla sin preguntas visibles ni texto no se muestra y no corre sus reglas (V2 termina
+    # con 20 y V7 salta a V9 solo si se ven); una de solo texto o solo ayuda sí; una fórmula cuenta.
+    {"nombre": "C75: sin seguir, las vacías no se ven ni deciden el flujo", "def": "vacias", "semilla": 1,
+     "respuestas": {"F": "2", "UNA": "a"}},
+    {"nombre": "C75: siguiendo, se ven y sus reglas corren", "def": "vacias", "semilla": 1,
+     "respuestas": {"F": "1", "OC1": "x", "OC2": 3}},
+    {"nombre": "C75: la que salta, vista", "def": "vacias", "semilla": 1,
+     "respuestas": {"F": "2", "G": "1", "UNA": "a", "OC4": "d"}},
 ]
 
 

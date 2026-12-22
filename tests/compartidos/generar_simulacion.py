@@ -31,6 +31,9 @@ CORRIDAS = [
                                                  {"desde": 61, "hasta": 90, "n": 7}]},
          "nombre": {"tipo": "texto", "filas": [{"valor": "Ana", "n": 5}, {"valor": "Luis", "n": 5}, {"sin_valor": True, "n": 10}]},
      }},
+    # C74: NOTA (opcional) y TRABA (obligatoria) no se responden nunca; con A = 1 la entrevista queda
+    # trabada en S2 y cuenta como «sin terminar», con su validación en la tabla de bloqueos.
+    {"nombre": "C74: preguntas que el simulador no puebla", "definicion": "no_simular", "n": 12, "semilla": 4},
     {"nombre": "guía: otra semilla, todo Interior", "definicion": "guia", "n": 10, "semilla": 8,
      "guia": {
          "zona": {"tipo": "categorica", "filas": [{"valor": "int", "texto": "Interior", "n": 10}]},

@@ -375,7 +375,8 @@ def test_cdr_compat_sin_equivalente(cur, esc):
 def test_versiones_fijas_tras_activar(cur, esc):
     e = esc.estudio()
     with pytest.raises(psycopg.errors.RaiseException, match="versiones"):
-        cur.execute("UPDATE invoke.estudio SET version_formulas = 1, version_diccionario = 2 WHERE id = %s", (e["id"],))
+        # El estudio arranca con la última versión del diccionario (C80); se intenta volver a la 1.
+        cur.execute("UPDATE invoke.estudio SET version_formulas = 1, version_diccionario = 1 WHERE id = %s", (e["id"],))
 
 
 def test_codec_g711_por_defecto_y_opus_por_puesto(cur, esc):

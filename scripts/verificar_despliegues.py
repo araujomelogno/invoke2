@@ -249,6 +249,16 @@ GUIAS: tuple[Guia, ...] = (
         Web("estacion-reglas.js", "cambioDeEstudio"),
         Web("disposiciones-fin.js", "finPrecargado"),
     )),
+    Guia("DESPLIEGUE - C70 a C80 editor de cuestionarios, lista negra y diccionario.md", (
+        _migraciones("0035", "0036", "0037"),
+        Imagen("sala", "1a9ec1a69c94c4455fdb7855bedd6192bc46a715"),
+        Ruta("/api/editor/estudios"),
+        Ruta("/api/diccionario"),
+        Ruta("/api/supervision/lista-negra/pendientes"),
+        Web("editor_modelo.js", "recuperacionLocal"),
+        Web("lista-negra-reglas.js", "AVISO_REPORTE"),
+        Web("diccionario-reglas.js", "porQueObligatoria"),
+    )),
 )
 
 

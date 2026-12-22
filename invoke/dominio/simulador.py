@@ -108,7 +108,8 @@ def simular(definicion: Mapping[str, Any], n: int, semilla: int, fijadas: Mappin
                 e: dict[str, str] = {}
                 for _ in range(INTENTOS):
                     for q in m.preguntas(pid, r):
-                        if q["tipo"] != "formula" and q["id"] not in fijadas:
+                        # C74: una pregunta marcada no se responde; si traba el flujo, queda trabado.
+                        if q["tipo"] != "formula" and q["id"] not in fijadas and not q.get("no_simular"):
                             _generar(m, q, r, azar)
                     r = m.calcular_formulas(pid, r)
                     e = m.validar_pantalla(pid, r)

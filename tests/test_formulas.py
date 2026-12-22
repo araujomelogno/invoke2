@@ -113,7 +113,8 @@ def test_de_punta_a_punta(cur, esc, conn):
     tr = ficha["tasa_respuesta"]
     assert (tr["numerador"], tr["denominador"]) == (2, 2 + 1 + 1 + 1 + 0 + 2)
     assert ficha["completas_entregadas"] == 3 and ficha["completas_fuera_de_marco"] == 1
-    assert ficha["version_diccionario"] == 1 and ficha["aviso_corte"]
+    # Un estudio nuevo toma la última versión del diccionario (C80: la 2).
+    assert ficha["version_diccionario"] == 2 and ficha["aviso_corte"]
     # Reproducibilidad: el mismo corte en el tiempo da el mismo número aunque haya hechos nuevos.
     t = dt.datetime.now(dt.timezone.utc)
     antes = db.uno(cur, "SELECT invoke.conteo_tasas(%s, 'parcial', %s) AS c", (e["id"], t))["c"]["marco"]
@@ -123,27 +124,20 @@ def test_de_punta_a_punta(cur, esc, conn):
 
 
 def test_los_reportes_leen_el_diccionario_del_estudio(cur, esc):
-    """Encargo de cierre D5 y regla 12: un estudio con diccionario v2 se reporta con la
-    semántica de v2. En este v2 de prueba, el código 30 deja de ser abandono (AB) y pasa
-    a elegibilidad desconocida (UD); con v1 el mismo caso es AB."""
-    cur.execute("RESET ROLE")
-    cur.execute("INSERT INTO invoke.version_documento VALUES ('diccionario', 2, now(), 'v2 de prueba')")
-    cur.execute("INSERT INTO invoke.version_diccionario (version) VALUES (2)")
-    cur.execute("""INSERT INTO invoke.disposicion_telefono
-                   SELECT 2, codigo, etiqueta, comportamiento, estado, cuenta_intento, es_estado_interno,
-                          CASE WHEN codigo = 30 THEN 'UD' ELSE simbolo END, activa_sustituto, equivalente_cdr, sin_equivalente
-                   FROM invoke.disposicion_telefono WHERE version_diccionario = 1""")
-    cur.execute("""INSERT INTO invoke.disposicion_encuesta
-                   SELECT 2, codigo, etiqueta, comportamiento, final, es_estado_interno, extendido, simbolo, efecto_caso,
-                          activa_sustituto, visible_encuestador, equivalente_cdr, sin_equivalente
-                   FROM invoke.disposicion_encuesta WHERE version_diccionario = 1""")
-    cur.execute("""INSERT INTO invoke.regla_reintento_defecto
-                   SELECT 2, codigo_telefono, espera_min, tope, ventana FROM invoke.regla_reintento_defecto
-                   WHERE version_diccionario = 1""")
-    cur.execute("SET ROLE invoke_app")
+    """Encargo de cierre D5 y regla 12: un estudio con una versión nueva del diccionario se reporta
+    con la semántica de esa versión. En la versión de prueba (publicada como en C80: clonar, editar,
+    publicar), el código 30 deja de ser abandono (AB) y pasa a elegibilidad desconocida (UD); con v1
+    el mismo caso es AB."""
+    from invoke.servicios import diccionario
+
+    adm = esc.usuario("Adm", roles=("administrador",))
+    diccionario.clonar(cur, adm)
+    b = diccionario.editar(cur, adm, {"tabla": "telefono", "codigo": 30, "cambios": {"simbolo": "UD"}})
+    assert any("AB → UD" in x for x in b["avisos"]), "C80: el cambio de símbolo se avisa"
+    nueva = diccionario.publicar(cur, adm, "v de prueba: 30 pasa a UD")["version"]
 
     resultados = {}
-    for version in (1, 2):
+    for version in (1, nueva):
         e = esc.estudio(modo_discado="power", version_diccionario=version, tope_intentos_caso=1)
         c = esc.caso(e)
         ll = db.todos(cur, "SELECT * FROM invoke.reservar_casos_pacer(%s, 1)", (e["id"],))[0]["llamada_id"]
@@ -155,7 +149,7 @@ def test_los_reportes_leen_el_diccionario_del_estudio(cur, esc):
                     (e["id"],))
         resultados[version] = (conteo["AB"], conteo["UD"], ab["abandonadas"])
     assert resultados[1] == (1, 0, 1)
-    assert resultados[2] == (0, 1, 0)
+    assert resultados[nueva] == (0, 1, 0)
 
 
 def test_literales_que_quedan(cur, esc):

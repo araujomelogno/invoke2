@@ -511,9 +511,11 @@ def test_r68_3_la_lista_son_las_validas_como_fin_con_las_de_revision(cur, esc):
     lista = estudios.disposiciones_de_fin(cur, e["id"])["disposiciones"]
     # Diccionario, «Nota de implementación»: 1 Disponible y 2 En Progreso son estados internos.
     # 5 Agendada (comportamiento 22) necesita la ventana de la agenda, que un cuestionario no tiene.
-    assert [d["codigo"] for d in lista] == [3, 4, 6, 7, 8, 20, 21, 22, 50, 13, 14, 15, 16, 17, 18]
+    # C80, R80.10: desde la versión 2 del diccionario (la que toma un estudio nuevo) no están los
+    # extendidos 13 a 17; queda la 18 «Corregir» (DI-182).
+    assert [d["codigo"] for d in lista] == [3, 4, 6, 7, 8, 20, 21, 22, 50, 18]
     # P-C68a: las de revisión (estados extendidos) entran, al final y marcadas.
-    assert {d["codigo"] for d in lista if d["extendido"]} == {13, 14, 15, 16, 17, 18}
+    assert {d["codigo"] for d in lista if d["extendido"]} == {18}
     assert next(d for d in lista if d["codigo"] == 20) == {
         "codigo": 20, "etiqueta": "Filtrada", "comportamiento": 21, "extendido": False, "pide_motivo": True}
 
@@ -530,34 +532,28 @@ def test_r68_3_la_base_rechaza_lo_que_la_lista_deja_afuera(cur, esc):
 
 
 def test_r68_2_la_lista_es_de_la_version_del_estudio(cur, esc):
-    # Una versión 2 del diccionario la carga una migración (el dueño de la base), no la aplicación.
-    cur.execute("RESET ROLE")
-    cur.execute("INSERT INTO invoke.version_documento VALUES ('diccionario', 2, '2026-12-01', 'prueba C68')")
-    cur.execute("INSERT INTO invoke.version_diccionario (version) VALUES (2)")
-    cur.execute("""INSERT INTO invoke.disposicion_encuesta
-                     (version_diccionario, codigo, etiqueta, comportamiento, final, es_estado_interno, extendido,
-                      simbolo, efecto_caso, activa_sustituto, visible_encuestador)
-                   SELECT 2, codigo, CASE codigo WHEN 20 THEN 'Filtrada por la pregunta de control' ELSE etiqueta END,
-                          comportamiento, final, es_estado_interno, extendido, simbolo, efecto_caso, activa_sustituto,
-                          visible_encuestador
-                   FROM invoke.disposicion_encuesta WHERE version_diccionario = 1 AND codigo <> 50""")
-    viejo, nuevo = esc.estudio(), esc.estudio()
-    # Como si se hubiera activado con la versión 2 (una vez activo, la versión ya no cambia).
-    cur.execute("SET session_replication_role = replica")
-    cur.execute("UPDATE invoke.estudio SET version_diccionario = 2 WHERE id = %s", (nuevo["id"],))
-    cur.execute("SET session_replication_role = origin")
-    cur.execute("SET ROLE invoke_app")
+    # C80: una versión nueva se publica desde la administración de disposiciones (clonar, editar, publicar).
+    from invoke.servicios import diccionario
+
+    viejo = esc.estudio()
+    adm = _admin(esc)
+    diccionario.clonar(cur, adm)
+    diccionario.editar(cur, adm, {"tabla": "encuesta", "codigo": 20, "cambios": {"etiqueta": "Filtrada por la pregunta de control"}})
+    diccionario.editar(cur, adm, {"tabla": "encuesta", "codigo": 50, "cambios": {"incluida": False}})
+    version = diccionario.publicar(cur, adm, "prueba C68")["version"]
+    nuevo = esc.estudio()
     etiqueta = lambda e: {d["codigo"]: d["etiqueta"] for d in estudios.disposiciones_de_fin(cur, e["id"])["disposiciones"]}  # noqa: E731
     assert etiqueta(viejo)[20] == "Filtrada" and 50 in etiqueta(viejo)
     assert etiqueta(nuevo)[20] == "Filtrada por la pregunta de control" and 50 not in etiqueta(nuevo)
-    assert estudios.disposiciones_de_fin(cur, nuevo["id"])["version"] == 2
+    assert estudios.disposiciones_de_fin(cur, nuevo["id"])["version"] == version
+    assert estudios.disposiciones_de_fin(cur, viejo["id"])["version"] == version - 1
 
 
 def test_r68_ruta_por_rol(conn, esc, auth_dev):
     e = esc.estudio()
     inv, enc = esc.usuario("Inv", roles=("investigador",)), esc.usuario("Enc", roles=("encuestador",))
     estado, r = _pedir("GET", f"/api/estudios/{e['id']}/disposiciones-fin", inv.uid)
-    assert estado == 200 and r["version"] == 1 and r["disposiciones"][0]["codigo"] == 3
+    assert estado == 200 and r["version"] == 2 and r["disposiciones"][0]["codigo"] == 3
     assert _pedir("GET", f"/api/estudios/{e['id']}/disposiciones-fin", enc.uid)[0] == 403
     assert _pedir("GET", "/api/estudios/999999/disposiciones-fin", inv.uid)[0] == 404
 
