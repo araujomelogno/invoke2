@@ -285,3 +285,100 @@ test('C86: el simulador reparte el total de la columna entre las filas visibles'
     assert.equal(filas.reduce((s, f) => s + Number(r[`GASTO.${f}.pct`]), 0), 100);
   }
 });
+
+// ─────────────── C84: rotar órdenes y exportar el orden mostrado (R42.5, R42.6 → R84.1 a R84.5) ───────────────
+// P-C84: «Aleatorizar» (true) es el modo de siempre y «Rotar» ('rotar') el nuevo. La paridad exacta con Python
+// está en la batería compartida (tests/js/compartidos.test.mjs: «rotar …», «motor C34-C53: C84: …» y la
+// simulación «C84: …»).
+import { Motor as MotorC84, rotar as rotarC84, barajar as barajarC84 } from '../../web/js/motor.js';
+import { simular as simularC84 } from '../../web/js/simulador.js';
+import { AYUDA_ORDEN, MODOS_ORDEN, camposDe as camposDeC84, leerCampo as leerCampoC84, mostrar as mostrarC84,
+  quienCita as quienCitaC84, renombrar as renombrarC84 } from '../../web/js/editor_modelo.js';
+import { rotacionNueva } from '../../web/js/acciones.js';
+
+const DEF_ROTAR_JS = DEFS_C86.rotar;
+/** @param {unknown} modo */
+const cuatroOpciones = (modo) => ({ formato: 1, id: 'c84', nombre: 'C84', bloques: [{ id: 'B1', pantallas: [{ id: 'S1', preguntas: [
+  { id: 'P1', tipo: 'simple', texto: '¿Cuál?', aleatorizar_opciones: modo,
+    opciones: [...'1234'].map((c) => ({ codigo: c, texto: c })).concat([{ codigo: '99', texto: 'Ns/Nc', fija: true }]) }] }] }] });
+
+test('R84.1 (criterio 1): cien simuladas en el navegador, cada opción sale primera 25 veces', () => {
+  const d = cuatroOpciones('rotar');
+  const res = simularC84(d, { n: 100, semilla: 2026 });
+  /** @type {Record<string, number>} */ const primeras = {};
+  for (const e of res.entrevistas) {
+    assert.equal(e.rotacion, e.numero - 1);
+    const ops = new MotorC84(d, {}, e.semilla, {}, e.rotacion).opciones(d.bloques[0].pantallas[0].preguntas[0], {}).map((o) => o.codigo);
+    primeras[ops[0]] = (primeras[ops[0]] ?? 0) + 1;
+    assert.equal(ops.at(-1), '99');
+  }
+  assert.deepEqual(primeras, { 1: 25, 2: 25, 3: 25, 4: 25 });
+});
+
+test('R84.1: el corrimiento cíclico deja las fijas en su lugar', () => {
+  const fija = (/** @type {string} */ x) => x === 'F' || x === 'G';
+  assert.deepEqual([0, 1, 2, 3].map((k) => rotarC84(['a', 'F', 'b', 'c', 'G'], k, fija)),
+    [['a', 'F', 'b', 'c', 'G'], ['b', 'F', 'c', 'a', 'G'], ['c', 'F', 'a', 'b', 'G'], ['a', 'F', 'b', 'c', 'G']]);
+  assert.deepEqual(rotarC84(['a', 'b', 'c'], -1), ['c', 'a', 'b']);
+  assert.deepEqual(rotarC84(['x'], 5), ['x']);
+});
+
+test('R84.2: el modo es de cada elemento: P1 rota y P2 sigue al azar con la semilla', () => {
+  for (const [k, semilla] of [[0, 7], [1, 7], [2, 12345]]) {
+    const m = new MotorC84(DEF_ROTAR_JS, {}, semilla, {}, k);
+    const [, p1, p2] = m.preguntas('T0', {});
+    assert.deepEqual(m.opciones(p1, {}).map((o) => o.codigo), rotarC84(['1', '2', '3', '4', '99'], k, (c) => c === '99'));
+    assert.deepEqual(m.opciones(p2, {}).map((o) => o.codigo), barajarC84(['1', '2', '3', '4'], semilla, 'P2:opciones'));
+  }
+  // Sin ordinal (link de prueba, previa del editor) la semilla hace de índice, como en Python.
+  const m = new MotorC84(DEF_ROTAR_JS, {}, 6);
+  assert.deepEqual(m.opciones(m.preguntas('T0', {})[1], {}).map((o) => o.codigo), ['3', '4', '1', '2', '99']);
+  assert.deepEqual(new MotorC84(DEF_ROTAR_JS, {}, 6, {}, 1).ordenBloques, ['R0', 'R2', 'R3', 'R1', 'R4']);
+  assert.deepEqual(new MotorC84(DEF_ROTAR_JS, {}, 6, {}, 1).pantallasDe('R1'), ['T2', 'T3', 'T1']);
+});
+
+test('R84.3: el puesto rearma el motor con la rotación que fijó la base, una sola vez', () => {
+  assert.equal(rotacionNueva(null, { rotacion: 4 }), 4);              // «Acepta» o recarga: llega el ordinal
+  assert.equal(rotacionNueva(4, { rotacion: 4 }), null);              // ya está armado con ese
+  assert.equal(rotacionNueva(null, { rotacion: null }), null);        // sin entrevista empezada no cambia nada
+  assert.equal(rotacionNueva(null, null), null);
+  assert.equal(rotacionNueva(null, { rotacion: 0 }), 0);              // el 0 también es un ordinal
+  const fuente = fuenteWeb('js/estacion.js');
+  assert.match(fuente, /fijarIntento\(it\);/);
+  assert.match(fuente, /if \(r\.intento\) \{ fijarIntento\(r\.intento\); return r; \}/);
+  assert.match(fuente, /new Motor\(S\.cuestionario\.definicion, caso\.guia \|\| \{\}, caso\.id, caso\.guia_textos \|\| \{\}, r\)/);
+});
+
+test('P-C84: el editor ofrece «Aleatorizar» y «Rotar» en cada elemento que se ordena', () => {
+  assert.deepEqual(MODOS_ORDEN.map(([, t]) => t), ['Como está escrito', 'Aleatorizar', 'Rotar']);
+  const campos = [...camposDeC84('bloque', {}), ...camposDeC84('pantalla', {}), ...camposDeC84('pregunta', { tipo: 'grilla' }),
+    ...camposDeC84('pregunta', { tipo: 'simple' })];
+  const orden = campos.filter((c) => c.tipo === 'orden').map((c) => c.k);
+  assert.deepEqual(orden, ['aleatorizar', 'aleatorizar', 'aleatorizar_filas', 'aleatorizar_opciones']);
+  assert.ok(campos.filter((c) => c.tipo === 'orden').every((c) => c.ayuda === AYUDA_ORDEN && c.opciones === MODOS_ORDEN));
+});
+
+test('R84.1: el campo de orden va y vuelve: true ↔ Aleatorizar, "rotar" ↔ Rotar, sin el campo ↔ como está escrito', () => {
+  const campo = camposDeC84('pregunta', { tipo: 'simple' }).find((c) => c.k === 'aleatorizar_opciones');
+  assert.ok(campo);
+  if (!campo) return;
+  assert.equal(mostrarC84(campo, { aleatorizar_opciones: true }), 'aleatorizar');
+  assert.equal(mostrarC84(campo, { aleatorizar_opciones: 'rotar' }), 'rotar');
+  assert.equal(mostrarC84(campo, {}), '');
+  assert.equal(leerCampoC84(campo, 'aleatorizar'), true);
+  assert.equal(leerCampoC84(campo, 'rotar'), 'rotar');
+  assert.equal(leerCampoC84(campo, ''), undefined);
+});
+
+test('C84: renombrar un bloque actualiza rotar_bloques, y borrarlo avisa que lo cita', () => {
+  const d = renombrarC84(DEF_ROTAR_JS, 'bloque', 'R2', 'R2B');
+  assert.deepEqual(d.rotar_bloques, [['R1', 'R2B', 'R3']]);
+  assert.deepEqual(quienCitaC84(DEF_ROTAR_JS, { bloque: 'R2' }), [{ lugar: 'Cuestionario', campo: 'Rotar bloques' }]);
+});
+
+test('C84: el editor tiene el grupo de bloques que rotan y marca 🔄 lo que rota', () => {
+  const ed = fuenteWeb('js/editor.js');
+  assert.match(ed, /<label>Rotar bloques entre sí \(C84\)<\/label><textarea class="finput" id="rotar-bloques"/);
+  assert.match(ed, /\['#rotar-bloques', 'rotar_bloques', 'Rotar bloques'\]/);
+  assert.match(ed, /const marcaOrden = \(\/\*\* @type \{unknown\} \*\/ v\) => \(v === 'rotar' \? '🔄' : v \? '🔀' : ''\);/);
+});

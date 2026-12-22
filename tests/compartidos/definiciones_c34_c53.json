@@ -99,5 +99,36 @@
       "columnas": [{"id": "pct", "texto": "Porcentaje", "tipo": "numero", "total": 100},
                    {"id": "veces", "texto": "Veces por mes", "tipo": "numero", "obligatoria": false, "maximo": 60}]}]},
     {"id": "K3", "preguntas": [{"id": "FIN", "tipo": "texto", "texto": "Comentario", "obligatoria": false}]}]}]
+ },
+ "rotar": {
+  "formato": 1, "id": "rotar", "nombre": "C84: rotar y aleatorizar, elegido por elemento",
+  "rotar_bloques": [["R1", "R2", "R3"]],
+  "bloques": [
+   {"id": "R0", "pantallas": [
+    {"id": "T0", "preguntas": [
+     {"id": "N", "tipo": "numero", "texto": "¿Cuántas vueltas?", "minimo": 0, "maximo": 5},
+     {"id": "P1", "tipo": "simple", "texto": "Rota", "aleatorizar_opciones": "rotar",
+      "opciones": [{"codigo": "1", "texto": "Uno"}, {"codigo": "2", "texto": "Dos"}, {"codigo": "3", "texto": "Tres"},
+                   {"codigo": "4", "texto": "Cuatro"}, {"codigo": "99", "texto": "Ns/Nc", "fija": true}]},
+     {"id": "P2", "tipo": "simple", "texto": "Al azar", "aleatorizar_opciones": true,
+      "opciones": [{"codigo": "1", "texto": "Uno"}, {"codigo": "2", "texto": "Dos"}, {"codigo": "3", "texto": "Tres"},
+                   {"codigo": "4", "texto": "Cuatro"}]}]}]},
+   {"id": "R1", "aleatorizar": "rotar", "pantallas": [
+    {"id": "T1", "texto": "Pantalla T1", "preguntas": []},
+    {"id": "T2", "texto": "Pantalla T2", "preguntas": []},
+    {"id": "T3", "texto": "Pantalla T3", "preguntas": []}]},
+   {"id": "R2", "pantallas": [
+    {"id": "T4", "aleatorizar": "rotar", "preguntas": [
+     {"id": "Q1", "tipo": "texto", "texto": "Q1", "obligatoria": false},
+     {"id": "Q2", "tipo": "texto", "texto": "Q2", "obligatoria": false},
+     {"id": "Q3", "tipo": "texto", "texto": "Q3", "obligatoria": false}]}]},
+   {"id": "R3", "pantallas": [
+    {"id": "T5", "preguntas": [
+     {"id": "G", "tipo": "grilla", "texto": "Grilla", "aleatorizar_filas": "rotar",
+      "filas": [{"codigo": "a", "texto": "A"}, {"codigo": "b", "texto": "B"}, {"codigo": "c", "texto": "C"},
+                {"codigo": "z", "texto": "Otra", "fija": true}],
+      "opciones": [{"codigo": "1", "texto": "Sí"}, {"codigo": "2", "texto": "No"}]}]}]},
+   {"id": "R4", "repetir": {"veces": {"var": "N"}}, "aleatorizar": "rotar", "pantallas": [
+    {"id": "T6", "texto": "Vuelta {iter.codigo}", "preguntas": [{"id": "V", "tipo": "numero", "texto": "Valor {iter.texto}", "obligatoria": false}]}]}]
  }
 }

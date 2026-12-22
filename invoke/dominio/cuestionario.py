@@ -8,6 +8,11 @@ aceptarla como completa. Un agente de IA sería otro consumidor del mismo motor.
 
 La aleatorización es reproducible: la semilla es el id del caso, así que retomar
 una entrevista muestra el mismo orden. FNV-1a + mulberry32, idénticos en JS.
+
+C84: cada elemento que se ordena elige su modo. `true` es «Aleatorizar» (barajar con la semilla) y
+"rotar" es «Rotar»: un corrimiento cíclico según el ordinal de rotación del caso dentro del estudio
+(lo asigna la base en su primer `encuesta_iniciada`), así que con n ítems cada uno sale primero en uno
+de cada n casos. Sin ordinal (el link de prueba, la previa del editor) se usa la semilla.
 """
 from __future__ import annotations
 
@@ -64,6 +69,26 @@ def barajar(items: list, semilla: int, clave: str, fijo=lambda x: False) -> list
     for pos, v in zip(movibles, valores):
         resultado[pos] = v
     return resultado
+
+
+def rotar(items: list, indice: int, fijo=lambda x: False) -> list:
+    """C84, R84.1: corrimiento cíclico de los movibles, `indice mod n` lugares. Los fijos no se mueven.
+
+    Con n movibles, los casos con índice 0, 1, …, n-1 ven cada ítem primero exactamente una vez."""
+    movibles = [i for i, x in enumerate(items) if not fijo(x)]
+    resultado = list(items)
+    n = len(movibles)
+    if n < 2:
+        return resultado
+    k = indice % n
+    valores = [items[i] for i in movibles]
+    valores = valores[k:] + valores[:k]
+    for pos, v in zip(movibles, valores):
+        resultado[pos] = v
+    return resultado
+
+
+ROTAR = "rotar"
 
 
 # ───────────────────────────── validación de esquema ─────────────────────────────
@@ -189,13 +214,15 @@ def validar_definicion(definicion: Mapping[str, Any]) -> list[str]:
                                    f"pantalla del mismo bloque ({d} es de otro)")
     vistos: set[str] = set()
     bloques = {b["id"] for b in definicion["bloques"]}
-    for grupo in definicion.get("aleatorizar_bloques", []):
-        for x in grupo:
-            if x not in bloques:
-                errores.append(f"aleatorizar_bloques: el bloque {x} no existe")
-            elif x in vistos:
-                errores.append(f"aleatorizar_bloques: el bloque {x} está en más de un grupo")
-            vistos.add(x)
+    # C84: un bloque está a lo sumo en un grupo, sea para aleatorizar o para rotar.
+    for clave in ("aleatorizar_bloques", "rotar_bloques"):
+        for grupo in definicion.get(clave, []):
+            for x in grupo:
+                if x not in bloques:
+                    errores.append(f"{clave}: el bloque {x} no existe")
+                elif x in vistos:
+                    errores.append(f"{clave}: el bloque {x} está en más de un grupo")
+                vistos.add(x)
     ramas = [r["id"] for r in definicion.get("ramas", [])]
     if len(ramas) != len(set(ramas)):
         errores.append("ramas: ids repetidos")
@@ -306,6 +333,13 @@ def avisos_definicion(definicion: Mapping[str, Any]) -> list[str]:
                     if previo[0] != x["texto"]:
                         avisos.append(f"{qid}: el código {x['codigo']} es «{previo[0]}» en {previo[1]} y «{x['texto']}» "
                                       f"en {o['pregunta']}; se muestra el primero")
+        # C84: Rotar reparte parejo una lista fija; si la lista cambia de largo según el caso, deja de ser exacto.
+        variables = [k for k in ("opciones_desde", "cascada_de", "opciones_al_azar") if k in q] \
+            if q.get("aleatorizar_opciones") == ROTAR else []
+        variables += [k for k in ("filas_desde", "filas_veces") if k in q] if q.get("aleatorizar_filas") == ROTAR else []
+        if variables:
+            avisos.append(f"{qid}: rota una lista que cambia según el caso ({', '.join(variables)}); "
+                          "el reparto entre los casos no va a ser exacto")
     return avisos
 
 
@@ -665,6 +699,17 @@ class Motor:
     semilla: int = 0
     # Lo que se muestra de cada propiedad en un texto: la etiqueta de la categoría, no su clave.
     guia_textos: Mapping[str, str] = field(default_factory=dict)
+    # C84: el ordinal de rotación del caso en su estudio. None: se usa la semilla.
+    rotacion: int | None = None
+
+    def _ordenar(self, items: list, modo: Any, clave: str, fijo=lambda x: False) -> list:
+        """C84, R84.2: el modo es del elemento. "rotar" corre en forma cíclica; cualquier otro valor
+        verdadero baraja con la semilla, igual que antes de C84; falso deja el orden escrito."""
+        if modo == ROTAR:
+            return rotar(items, self.semilla if self.rotacion is None else self.rotacion, fijo)
+        if modo:
+            return barajar(items, self.semilla, clave, fijo)
+        return list(items)
 
     def __post_init__(self) -> None:
         self._pantallas: dict[str, dict] = {}
@@ -682,10 +727,14 @@ class Motor:
             pos = sorted(indice[x] for x in dict.fromkeys(grupo) if x in indice)
             for i, b in zip(pos, barajar([bloques[i] for i in pos], self.semilla, f"bloques:{g}")):
                 bloques[i] = b
+        # C84: los grupos de rotar_bloques se corren en forma cíclica entre las posiciones que ocupan.
+        for grupo in self.definicion.get("rotar_bloques", []):
+            pos = sorted(indice[x] for x in dict.fromkeys(grupo) if x in indice)
+            for i, b in zip(pos, self._ordenar([bloques[i] for i in pos], ROTAR, "")):
+                bloques[i] = b
+        self.orden_bloques: list[str] = [b["id"] for b in bloques]
         for b in bloques:
-            pantallas = list(b["pantallas"])
-            if b.get("aleatorizar"):
-                pantallas = barajar(pantallas, self.semilla, b["id"])
+            pantallas = self._ordenar(list(b["pantallas"]), b.get("aleatorizar"), b["id"])
             if b.get("mostrar_al_azar"):
                 # C42, R42.3: k de las pantallas; las otras quedan en la secuencia pero no se muestran.
                 elegidas = {p["id"] for p in barajar(list(b["pantallas"]), self.semilla, b["id"] + ":al_azar")[: b["mostrar_al_azar"]]}
@@ -753,9 +802,7 @@ class Motor:
         else:
             items = [{"codigo": o["codigo"], "texto": self.texto(o.get("texto"), r)}
                      for o in self._de_origen({"pregunta": rep["por"], "tomar": rep.get("tomar", "elegidas")}, r)]
-        if bloque.get("aleatorizar"):
-            items = barajar(items, self.semilla, bloque["id"] + ":vueltas")
-        return items
+        return self._ordenar(items, bloque.get("aleatorizar"), bloque["id"] + ":vueltas")
 
     def iteracion(self, pid: str, r: Mapping[str, Any]) -> dict | None:
         """La vuelta de una pantalla «S5[3]»: {bloque, codigo, texto, n, de}; None fuera de un bloque que se repite."""
@@ -791,6 +838,13 @@ class Motor:
             else:
                 out.extend(pids)
         return out
+
+    def pantallas_de(self, bid: str) -> list[str]:
+        """C84, R84.4: las pantallas de un bloque en el orden del caso, sin las que el k de n dejó fuera."""
+        for b, pids in self._por_bloque:
+            if b["id"] == bid:
+                return [pid for pid in pids if pid not in self._excluidas]
+        return []
 
     def pantalla(self, pid: str) -> dict:
         """La definición de una pantalla, también de una vuelta («S5[3]» → S5)."""
@@ -860,15 +914,15 @@ class Motor:
     def opciones(self, pregunta: Mapping[str, Any], respuestas: Mapping[str, Any]) -> list[dict]:
         it = pregunta.get("iteracion")
         ops = self._opciones_base(pregunta, respuestas)
-        if pregunta.get("aleatorizar_opciones"):
-            ops = barajar(ops, self.semilla, pregunta["id"] + ":opciones", fijo=lambda o: o.get("fija", False))
+        ops = self._ordenar(ops, pregunta.get("aleatorizar_opciones"), pregunta["id"] + ":opciones",
+                            fijo=lambda o: o.get("fija", False))
         return [self._con_texto(o, respuestas, it) for o in ops if self._visible(o, respuestas, it)]
 
     def filas(self, pregunta: Mapping[str, Any], respuestas: Mapping[str, Any]) -> list[dict]:
         it = pregunta.get("iteracion")
         fs = self._filas_base(pregunta, respuestas)
-        if pregunta.get("aleatorizar_filas"):
-            fs = barajar(fs, self.semilla, pregunta["id"] + ":filas", fijo=lambda o: o.get("fija", False))
+        fs = self._ordenar(fs, pregunta.get("aleatorizar_filas"), pregunta["id"] + ":filas",
+                           fijo=lambda o: o.get("fija", False))
         return [self._con_texto(f, respuestas, it) for f in fs if self._visible(f, respuestas, it)]
 
     def columnas(self, pregunta: Mapping[str, Any], respuestas: Mapping[str, Any]) -> list[dict]:
@@ -912,9 +966,7 @@ class Motor:
         base, _ = partir(pid)
         p = self._pantallas[base]
         it = self.iteracion(pid, respuestas)
-        qs = list(p["preguntas"])
-        if p.get("aleatorizar"):
-            qs = barajar(qs, self.semilla, pid + ":preguntas")
+        qs = self._ordenar(list(p["preguntas"]), p.get("aleatorizar"), pid + ":preguntas")
         out = []
         for q in qs:
             qi = self._instancia(q, it)

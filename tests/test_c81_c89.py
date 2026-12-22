@@ -989,3 +989,335 @@ def test_r85_conservar_recorre_con_la_guia_del_caso(cur, esc):
     c = _completa_c85(esc, e, {**ENTERA_C85, "PB": "comentario"}, ((nombre["id"], None, "Pepe"),))
     fila = next(f for f in exportacion.datos(cur, e["id"])[1] if f["caso_id"] == c["id"])
     assert fila["PB"] == "comentario" and fila["fuera_de_recorrido"] is None
+
+
+# ─────────────── C84: rotar órdenes y exportar el orden mostrado (R42.5, R42.6 → R84.1 a R84.5) ───────────────
+# «Aleatorizar» (true) es el modo de siempre; «Rotar» ("rotar") es el nuevo (P-C84). El ordinal de rotación del
+# caso lo fija la base en su primer encuesta_iniciada (0041). Los dos motores se prueban además con la batería
+# compartida: definición `rotar` de definiciones_c34_c53.json, casos «C84: …» de motor_c34_c53.json, la lista
+# `rotar` de cuestionario.json y la corrida «C84: …» de simulacion.json.
+
+from invoke.dominio import cuestionario as cq_c84  # noqa: E402
+
+DEF_ROTAR = DEFS_C34["rotar"]
+_ROTAR_COMPLETA = {"N": 2, "P1": "1", "P2": "1", "G.a": "1", "G.b": "2", "G.c": "1", "G.z": "2", "V[1]": 1, "V[2]": 2}
+
+
+def _cuatro_opciones(modo):
+    return {"formato": 1, "id": "c84", "nombre": "C84", "bloques": [{"id": "B1", "pantallas": [{"id": "S1", "preguntas": [
+        {"id": "P1", "tipo": "simple", "texto": "¿Cuál prefiere?", "aleatorizar_opciones": modo,
+         "opciones": [{"codigo": c, "texto": f"Opción {c}"} for c in "1234"] + [{"codigo": "99", "texto": "Ns/Nc", "fija": True}]}]}]}]}
+
+
+def test_r84_1_criterio_cien_simuladas_cada_opcion_sale_primera_25_veces():
+    """Criterio 1: con «Rotar» y cien casos simulados, el reparto de la primera opción es parejo por
+    construcción (25 y 25 y 25 y 25), y la fija sigue última."""
+    from invoke.dominio.simulador import simular
+    from invoke.servicios import simulacion
+
+    d = _cuatro_opciones("rotar")
+    assert cq_c84.validar_definicion(d) == []
+    res = simular(d, 100, 2026)
+    primeras, ultimas = {}, set()
+    for e in res["entrevistas"]:
+        ops = [o["codigo"] for o in cq_c84.Motor(d, {}, e["semilla"], rotacion=e["rotacion"]).opciones(d["bloques"][0]["pantallas"][0]["preguntas"][0], {})]
+        primeras[ops[0]] = primeras.get(ops[0], 0) + 1
+        ultimas.add(ops[-1])
+    assert primeras == {"1": 25, "2": 25, "3": 25, "4": 25} and ultimas == {"99"}
+    # Lo mismo leído de la exportación simulada (R84.4): la columna del orden mostrado.
+    columnas, filas, _ = simulacion.tabla(d, 1, res)
+    assert "_ORDEN_OPCIONES_P1" in columnas
+    conteo = {}
+    for f in filas:
+        primera = f["_ORDEN_OPCIONES_P1"].split(",")[0]
+        conteo[primera] = conteo.get(primera, 0) + 1
+        assert f["_ORDEN_OPCIONES_P1"].endswith(",99")
+    assert conteo == {"1": 25, "2": 25, "3": 25, "4": 25}
+    # «Aleatorizar» no lo garantiza: con la misma corrida, el reparto queda desparejo.
+    al_azar = _cuatro_opciones(True)
+    cuenta = {}
+    for e in simular(al_azar, 100, 2026)["entrevistas"]:
+        p = cq_c84.Motor(al_azar, {}, e["semilla"], rotacion=e["rotacion"]).opciones(al_azar["bloques"][0]["pantallas"][0]["preguntas"][0], {})[0]["codigo"]
+        cuenta[p] = cuenta.get(p, 0) + 1
+    assert sorted(cuenta.values()) != [25, 25, 25, 25]
+
+
+def test_r84_1_rotar_es_un_corrimiento_ciclico_con_las_fijas_quietas():
+    fija = lambda x: x in ("F", "G")  # noqa: E731
+    items = ["a", "F", "b", "c", "G"]
+    assert [cq_c84.rotar(items, k, fija) for k in range(4)] == [
+        ["a", "F", "b", "c", "G"], ["b", "F", "c", "a", "G"], ["c", "F", "a", "b", "G"], ["a", "F", "b", "c", "G"]]
+    assert cq_c84.rotar(["x"], 5) == ["x"] and cq_c84.rotar([], 3) == []
+    assert cq_c84.rotar(list("abc"), -1) == list("cab") == cq_c84.rotar(list("abc"), 2)
+
+
+def test_r84_1_cada_elemento_rota_parejo_en_n_casos_seguidos():
+    """Bloques, pantallas, vueltas, preguntas, opciones y filas: con n ítems, n casos seguidos ven n
+    órdenes distintos y cada ítem sale primero exactamente una vez."""
+    r = {"N": 3}
+    vistos = {k: [] for k in ("bloques", "pantallas", "vueltas", "preguntas", "opciones", "filas")}
+    for k in range(3):
+        m = cq_c84.Motor(DEF_ROTAR, {}, 99, rotacion=k)
+        vistos["bloques"].append([b for b in m.orden_bloques if b in ("R1", "R2", "R3")])
+        vistos["pantallas"].append(m.pantallas_de("R1"))
+        vistos["vueltas"].append([v["codigo"] for v in m.vueltas(DEF_ROTAR["bloques"][4], r)])
+        vistos["preguntas"].append([q["id"] for q in m.preguntas("T4", r)])
+        vistos["filas"].append([f["codigo"] for f in m.filas(m.preguntas("T5", r)[0], r)])
+    for k in range(4):
+        m = cq_c84.Motor(DEF_ROTAR, {}, 99, rotacion=k)
+        vistos["opciones"].append([o["codigo"] for o in m.opciones(m.preguntas("T0", r)[1], r)])
+    for que, ordenes in vistos.items():
+        assert len({tuple(o) for o in ordenes}) == len(ordenes), que           # n órdenes distintos
+        movibles = [x for x in ordenes[0] if x not in ("99", "z")]
+        assert sorted(o[0] for o in ordenes) == sorted(movibles), que          # cada uno, primero una vez
+    assert {tuple(o[-1:]) for o in vistos["opciones"]} == {("99",)} and {o[-1] for o in vistos["filas"]} == {"z"}
+
+
+def test_r84_2_el_modo_se_elige_por_elemento():
+    """Las opciones de P1 rotan y las de P2 siguen al azar con la semilla del caso, igual que antes de C84."""
+    for k, semilla in ((0, 7), (1, 7), (2, 12345)):
+        m = cq_c84.Motor(DEF_ROTAR, {}, semilla, rotacion=k)
+        p1, p2 = m.preguntas("T0", {})[1:3]
+        assert [o["codigo"] for o in m.opciones(p1, {})] == cq_c84.rotar(["1", "2", "3", "4", "99"], k, lambda c: c == "99")
+        assert [o["codigo"] for o in m.opciones(p2, {})] == cq_c84.barajar(["1", "2", "3", "4"], semilla, "P2:opciones")
+    # Sin ordinal (el link de prueba, la previa del editor) la semilla hace de índice.
+    m = cq_c84.Motor(DEF_ROTAR, {}, 6)
+    assert [o["codigo"] for o in m.opciones(m.preguntas("T0", {})[1], {})] == ["3", "4", "1", "2", "99"]
+
+
+def _aceptar_c84(esc, a, e, caso=None):
+    from tests.test_c24_c33 import CONTESTA, _caso_en_mano, _d, _llamada
+
+    c = caso or _caso_en_mano(esc, a, e)
+    if caso is not None:
+        db.evento(esc.cur, "caso_asignado", caso_id=c["id"], participante_id=a.participante_id)
+    ll = _llamada(esc, a, c)
+    estacion.calificar_llamada(esc.cur, a, _d(c, ll, codigo=CONTESTA))
+    r = estacion.calificar_encuesta(esc.cur, a, _d(c, ll, salida="acepta"))
+    return c, ll, r["intento"]
+
+
+def _rotaciones(cur, caso_id):
+    return [x["datos"].get("rotacion") for x in db.todos(
+        cur, "SELECT datos FROM invoke.evento WHERE caso_id = %s AND tipo = 'encuesta_iniciada' ORDER BY id", (caso_id,))]
+
+
+def test_r84_3_la_rotacion_la_asigna_la_base(cur, esc):
+    e = esc.estudio(cuestionario=DEF_ROTAR, modo_discado="preview")
+    otro = esc.estudio(cuestionario=DEF_ROTAR, modo_discado="preview")
+    a, b = esc.usuario("Ana"), esc.usuario("Beto")
+    ordinales = [_aceptar_c84(esc, x, e)[2]["rotacion"] for x in (a, b, esc.usuario("Caro"))]
+    assert ordinales == [0, 1, 2]
+    assert _aceptar_c84(esc, esc.usuario("Dani"), otro)[2]["rotacion"] == 0        # cada estudio cuenta desde 0
+    # Lo que mande la aplicación no cuenta: la base pisa datos.rotacion.
+    from tests.test_c24_c33 import CONTESTA, _caso_en_mano, _llamada
+
+    u = esc.usuario("Eva")
+    c = _caso_en_mano(esc, u, e)
+    ll = _llamada(esc, u, c)
+    estacion.calificar_llamada(cur, u, {"caso_id": c["id"], "llamada_id": ll, "codigo": CONTESTA})
+    db.evento(cur, "encuesta_iniciada", caso_id=c["id"], participante_id=u.participante_id, llamada_id=ll, datos={"rotacion": 99})
+    assert _rotaciones(cur, c["id"]) == [3]
+
+
+def test_r84_3_criterio_el_mismo_caso_ve_el_mismo_orden_al_reabrirlo(cur, esc):
+    """Criterio 2: se acepta, se agenda, se vuelve a entregar y se acepta en otra llamada: el ordinal es el
+    mismo, estado_intento lo devuelve igual y el motor arma las mismas pantallas."""
+    from tests.test_c24_c33 import _d, _t
+
+    e = esc.estudio(cuestionario=DEF_ROTAR, modo_discado="preview")
+    _aceptar_c84(esc, esc.usuario("Primera"), e)                                  # otro caso toma el 0
+    a = esc.usuario("Ana")
+    c, ll, it1 = _aceptar_c84(esc, a, e)
+    assert it1["rotacion"] == 1
+    m1 = cq_c84.Motor(DEF_ROTAR, {}, c["id"], rotacion=it1["rotacion"])
+    pantallas1 = [m1.describir_pantalla(pid, _ROTAR_COMPLETA) for pid in m1.recorrer(_ROTAR_COMPLETA)["visitadas"]]
+    estacion.agendar(cur, a, _d(c, ll, agenda={"desde": _t(cur, 60).isoformat(), "hasta": _t(cur, 120).isoformat(),
+                                                 "preservar_encuestador": True, "clase": "soft"}))
+    db.evento(cur, "llamada_finalizada", caso_id=c["id"], llamada_id=ll, participante_id=a.participante_id, datos={"causa": 16})
+    _aceptar_c84(esc, esc.usuario("Otra"), e)                                     # mientras tanto, otro caso toma el 2
+    c2, ll2, it2 = _aceptar_c84(esc, a, e, caso=c)
+    assert ll2 != ll and it2["rotacion"] == 1 and _rotaciones(cur, c["id"]) == [1, 1]
+    assert estacion.estado_intento(cur, a.participante_id, c["id"], ll2)["rotacion"] == 1
+    m2 = cq_c84.Motor(DEF_ROTAR, {}, c2["id"], rotacion=it2["rotacion"])
+    assert m2.secuencia == m1.secuencia and m2.orden_bloques == ["R0", "R2", "R3", "R1", "R4"]
+    assert [m2.describir_pantalla(pid, _ROTAR_COMPLETA) for pid in m2.recorrer(_ROTAR_COMPLETA)["visitadas"]] == pantallas1
+
+
+def _corta(modo="rotar"):
+    """Dos pantallas que rotan y terminan la entrevista: el caso con ordinal par contesta QA, el impar QB."""
+    return {"formato": 1, "id": "c84corta", "nombre": "C84", "bloques": [{"id": "B1", "aleatorizar": modo, "pantallas": [
+        {"id": "SA", "preguntas": [{"id": "QA", "tipo": "texto", "texto": "A"}], "siguiente": [{"fin": 3}]},
+        {"id": "SB", "preguntas": [{"id": "QB", "tipo": "texto", "texto": "B"}], "siguiente": [{"fin": 3}]}]}]}
+
+
+def test_r84_5_el_servidor_acepta_la_completa_con_pantallas_rotadas(cur, esc):
+    """R84.5: el servidor rehace el recorrido con el mismo ordinal que el puesto. Con otro ordinal pediría
+    QA, que este caso nunca vio, y rechazaría una completa válida."""
+    from tests.test_c24_c33 import COMPLETA, _d
+
+    d = _corta()
+    e = esc.estudio(cuestionario=d, modo_discado="preview")
+    a = esc.usuario("Ana")
+    c0, ll0, it0 = _aceptar_c84(esc, a, e)
+    estacion.guardar_respuestas(cur, a, c0["id"], {"QA": "a"}, ll0)
+    estacion.terminar_encuesta(cur, a, _d(c0, ll0, codigo=COMPLETA))
+    b = esc.usuario("Beto")
+    c1, ll1, it1 = _aceptar_c84(esc, b, e)
+    assert (it0["rotacion"], it1["rotacion"]) == (0, 1)
+    puesto = cq_c84.Motor(d, {}, c1["id"], rotacion=it1["rotacion"])
+    assert puesto.primera({}).pantalla == "SB"
+    assert cq_c84.Motor(d, {}, c1["id"], rotacion=0).recorrer({"QB": "b"})["errores"]     # otro ordinal: incompleta
+    estacion.guardar_respuestas(cur, b, c1["id"], {"QB": "b"}, ll1)
+    estacion.terminar_encuesta(cur, b, _d(c1, ll1, codigo=COMPLETA))
+    assert db.uno(cur, "SELECT datos FROM invoke.evento WHERE caso_id = %s AND tipo = 'disposicion_encuesta'",
+                  (c1["id"],))["datos"]["codigo"] == COMPLETA
+
+
+def test_r84_4_criterio_la_exportacion_trae_el_orden_mostrado(cur, esc):
+    """Criterio 3: una variable por elemento aleatorizado, en los dos modos, con el orden que vio el caso
+    (el del motor con el ordinal de su encuesta_iniciada). CSV, Excel y SPSS."""
+    import io
+    import os
+    import tempfile
+
+    import pyreadstat
+    from openpyxl import load_workbook
+
+    from invoke.servicios import exportacion
+    from tests.test_c24_c33 import COMPLETA, _d
+
+    e = esc.estudio(cuestionario=DEF_ROTAR, modo_discado="preview")
+    casos = []
+    for nombre in ("Ana", "Beto", "Caro"):
+        u = esc.usuario(nombre)
+        c, ll, it = _aceptar_c84(esc, u, e)
+        estacion.guardar_respuestas(cur, u, c["id"], _ROTAR_COMPLETA, ll)
+        estacion.terminar_encuesta(cur, u, _d(c, ll, codigo=COMPLETA))
+        casos.append((c, it["rotacion"]))
+    columnas, filas, meta = exportacion.datos(cur, e["id"])
+    orden = [v for v in columnas if v.startswith("_ORDEN_")]
+    assert orden == ["_ORDEN_BLOQUES_R1", "_ORDEN_OPCIONES_P1", "_ORDEN_OPCIONES_P2", "_ORDEN_PANTALLAS_R1",
+                     "_ORDEN_PREGUNTAS_T4", "_ORDEN_FILAS_G", "_ORDEN_PANTALLAS_R4", "_ORDEN_VUELTAS_R4"]
+    assert "rotar" in meta["_ORDEN_OPCIONES_P1"]["texto"] and "aleatorizar" in meta["_ORDEN_OPCIONES_P2"]["texto"]
+    por_caso = {f["caso_id"]: f for f in filas}
+    for c, k in casos:
+        m = cq_c84.Motor(DEF_ROTAR, {}, c["id"], rotacion=k)
+        q = {x["id"]: x for x in m.preguntas("T0", _ROTAR_COMPLETA)}
+        f = por_caso[c["id"]]
+        assert f["_ORDEN_OPCIONES_P1"] == ",".join(o["codigo"] for o in m.opciones(q["P1"], _ROTAR_COMPLETA))
+        assert f["_ORDEN_OPCIONES_P2"] == ",".join(o["codigo"] for o in m.opciones(q["P2"], _ROTAR_COMPLETA))
+        assert f["_ORDEN_BLOQUES_R1"] == ",".join(b for b in m.orden_bloques if b in ("R1", "R2", "R3"))
+        assert f["_ORDEN_PANTALLAS_R1"] == ",".join(m.pantallas_de("R1"))
+        assert f["_ORDEN_PREGUNTAS_T4"] == ",".join(x["id"] for x in m.preguntas("T4", _ROTAR_COMPLETA))
+        assert f["_ORDEN_FILAS_G"] == ",".join(x["codigo"] for x in m.filas(m.preguntas("T5", _ROTAR_COMPLETA)[0], _ROTAR_COMPLETA))
+        assert f["_ORDEN_VUELTAS_R4"] == ",".join(v["codigo"] for v in m.vueltas(DEF_ROTAR["bloques"][4], _ROTAR_COMPLETA))
+    assert [por_caso[c["id"]]["_ORDEN_OPCIONES_P1"] for c, _ in casos] == ["1,2,3,4,99", "2,3,4,1,99", "3,4,1,2,99"]
+    assert [por_caso[c["id"]]["_ORDEN_VUELTAS_R4"] for c, _ in casos] == ["1,2", "2,1", "1,2"]
+    # CSV: el orden como texto, igual que una múltiple.
+    assert "_ORDEN_OPCIONES_P1" in exportacion.exportar(cur, e["id"], "csv")[0].decode("utf-8-sig").splitlines()[0]
+    # Excel: en el diccionario, con su texto.
+    libro = load_workbook(io.BytesIO(exportacion.exportar(cur, e["id"], "xlsx")[0]))
+    assert any(r[0] == "_ORDEN_FILAS_G" and "filas de G" in r[1] for r in libro["diccionario"].iter_rows(values_only=True))
+    # SPSS: V_ORDEN_…, de texto.
+    with tempfile.TemporaryDirectory() as dd:
+        ruta = os.path.join(dd, "x.sav")
+        with open(ruta, "wb") as fh:
+            fh.write(exportacion.exportar(cur, e["id"], "sav")[0])
+        df, m = pyreadstat.read_sav(ruta)
+    assert "V_ORDEN_OPCIONES_P1" in df.columns and sorted(df["V_ORDEN_OPCIONES_P1"]) == ["1,2,3,4,99", "2,3,4,1,99", "3,4,1,2,99"]
+
+
+def test_r84_4_una_columna_por_vuelta_y_vacia_si_no_se_mostro():
+    from invoke.servicios import exportacion
+
+    d = {"formato": 1, "id": "c84v", "nombre": "C84", "bloques": [
+        {"id": "B1", "pantallas": [{"id": "S1", "preguntas": [
+            {"id": "F", "tipo": "simple", "texto": "¿Sigue?", "opciones": [{"codigo": "1", "texto": "Sí"}, {"codigo": "2", "texto": "No"}]}],
+            "siguiente": [{"si": {"op": "==", "args": [{"var": "F"}, "2"]}, "fin": 3}]}]},
+        {"id": "B2", "repetir": {"veces": 2}, "pantallas": [{"id": "S2", "preguntas": [
+            {"id": "P", "tipo": "simple", "texto": "Elija", "aleatorizar_opciones": "rotar",
+             "opciones": [{"codigo": c, "texto": c} for c in "abc"]}]}]}]}
+    assert cq_c84.validar_definicion(d) == []
+    variables, meta = exportacion._variables(d)
+    assert [v for v in variables if v.startswith("_ORDEN")] == ["_ORDEN_OPCIONES_P[1]", "_ORDEN_OPCIONES_P[2]"]
+    assert exportacion._nombre_spss("_ORDEN_OPCIONES_P[2]", set()) == "V_ORDEN_OPCIONES_P_2"
+    sigue = exportacion.valores(variables, meta, {"F": "1", "P[1]": "a", "P[2]": "b"}, d, 1, rotacion=1)
+    assert (sigue["_ORDEN_OPCIONES_P[1]"], sigue["_ORDEN_OPCIONES_P[2]"]) == ("b,c,a", "b,c,a")
+    corta = exportacion.valores(variables, meta, {"F": "2"}, d, 1, rotacion=1)
+    assert (corta["_ORDEN_OPCIONES_P[1]"], corta["_ORDEN_OPCIONES_P[2]"]) == (None, None)
+
+
+def test_r84_4_sin_aleatorizados_no_hay_columnas_de_orden():
+    from invoke.servicios import exportacion
+
+    variables, _ = exportacion._variables(DEFS_C34["total_columna"])
+    assert not [v for v in variables if v.startswith("_ORDEN")]
+    # Un k de n también es un orden mostrado (cuáles y en qué orden), aunque no se aleatorice.
+    variables, meta = exportacion._variables(DEFS_C34["azar"])
+    assert "_ORDEN_OPCIONES_Q" in variables and "2 al azar" not in meta["_ORDEN_OPCIONES_Q"]["texto"]
+    assert "_ORDEN_PANTALLAS_X3" in variables and "1 al azar" in meta["_ORDEN_PANTALLAS_X3"]["texto"]
+
+
+def test_r84_4_la_simulacion_exporta_el_orden_de_cada_entrevista():
+    from invoke.dominio.simulador import simular
+    from invoke.servicios import simulacion
+
+    res = simular(DEF_ROTAR, 12, 3)
+    assert [e["rotacion"] for e in res["entrevistas"]] == list(range(12))
+    columnas, filas, _ = simulacion.tabla(DEF_ROTAR, 1, res)
+    assert [f["_ORDEN_PREGUNTAS_T4"] for f in filas] == ["Q1,Q2,Q3", "Q2,Q3,Q1", "Q3,Q1,Q2"] * 4
+
+
+def test_r84_validar_rotar_bloques():
+    import copy
+
+    d = copy.deepcopy(DEF_ROTAR)
+    d["rotar_bloques"] = [["R1", "R9"]]
+    assert "rotar_bloques: el bloque R9 no existe" in cq_c84.validar_definicion(d)
+    d["rotar_bloques"] = [["R1", "R2"]]
+    d["aleatorizar_bloques"] = [["R2", "R3"]]
+    assert "rotar_bloques: el bloque R2 está en más de un grupo" in cq_c84.validar_definicion(d)
+    d["aleatorizar_bloques"] = [["R3", "R4"]]
+    assert cq_c84.validar_definicion(d) == []
+
+
+def test_r84_esquema_acepta_rotar_y_rechaza_otro_texto():
+    import copy
+
+    from invoke.servicios import desde_word
+
+    d = copy.deepcopy(DEF_ROTAR)
+    assert cq_c84.validar_definicion(d) == []
+    d["bloques"][0]["pantallas"][0]["preguntas"][1]["aleatorizar_opciones"] = "ciclico"
+    assert any("aleatorizar_opciones" in x for x in cq_c84.validar_definicion(d))
+    # El importador de Word sigue armando su esquema, con el modo nuevo, y sabe que «ROTAR» viejo es aleatorizar.
+    assert "rotar" in json.dumps(desde_word.esquema_de_salida())
+    assert "aleatorizar_opciones\": true" in desde_word.INSTRUCCIONES
+
+
+def test_r84_documento_dice_que_rotan():
+    from invoke.servicios import documento
+
+    texto = documento.a_html(documento.armar_definicion(DEF_ROTAR, []),
+                             {"codigo": "X", "estudio": "X", "version": 1, "definicion": DEF_ROTAR}).decode()
+    assert "Los bloques R1, R2, R3 rotan entre sí de un caso al siguiente." in texto
+    assert "Sus pantallas rotan de un caso al siguiente." in texto
+    assert "Sus preguntas rotan de un caso al siguiente." in texto
+    assert "Las opciones rotan de un caso al siguiente (las fijas quedan en su lugar)." in texto
+    assert "Las opciones se muestran en orden al azar (las fijas quedan en su lugar)." in texto   # P2 sigue al azar
+    assert "Las filas rotan de un caso al siguiente" in texto
+
+
+def test_r84_avisa_si_rota_una_lista_que_cambia_segun_el_caso():
+    import copy
+
+    d = copy.deepcopy(DEFS_C34["avanzado"])
+    for b in d["bloques"]:
+        for p in b["pantallas"]:
+            for q in p["preguntas"]:
+                if "opciones_desde" in q:
+                    q["aleatorizar_opciones"] = "rotar"
+                    qid = q["id"]
+    assert any(a.startswith(f"{qid}: rota una lista que cambia según el caso (opciones_desde") for a in cq_c84.avisos_definicion(d))
+    assert not any("rota una lista" in a for a in cq_c84.avisos_definicion(DEF_ROTAR))

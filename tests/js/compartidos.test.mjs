@@ -4,7 +4,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { evaluar } from '../../web/js/expresiones.js';
-import { Motor, barajar } from '../../web/js/motor.js';
+import { Motor, barajar, rotar } from '../../web/js/motor.js';
 
 const raiz = new URL('../../', import.meta.url);
 const leer = (p) => JSON.parse(readFileSync(new URL(p, raiz), 'utf8'));
@@ -53,6 +53,12 @@ for (const b of cq.barajar) {
     assert.deepEqual(barajar([...Array(10).keys()], b.semilla, b.clave), b.orden);
   });
 }
+// C84, R84.5: el corrimiento cíclico, igual que en Python.
+for (const r of cq.rotar) {
+  test(`rotar ${r.indice}`, () => {
+    assert.deepEqual(rotar([...Array(10).keys()], r.indice, (x) => x === 0 || x === 9), r.orden);
+  });
+}
 
 // C34 a C53: lo nuevo del motor (vueltas, listas desde otra pregunta, avisos, aleatorización, ranking,
 // suma, tabla, precarga y cascada). La salida la calcula Python; JS tiene que dar exactamente lo mismo.
@@ -60,7 +66,7 @@ const c2 = leer('tests/compartidos/motor_c34_c53.json');
 const defs2 = leer(c2.definiciones);
 for (const c of c2.casos) {
   test(`motor C34-C53: ${c.nombre}`, () => {
-    const m = new Motor(defs2[c.def], c2.guia, c.semilla, c2.guia_textos);
+    const m = new Motor(defs2[c.def], c2.guia, c.semilla, c2.guia_textos, c.rotacion ?? null);
     const res = m.recorrer(c.respuestas);
     const e = c.esperado;
     assert.deepEqual(res.visitadas, e.visitadas);

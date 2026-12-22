@@ -6308,6 +6308,1135 @@
     "rama": null,
     "fuera_de_recorrido": []
    }
+  },
+  {
+   "nombre": "C84: rotación 0",
+   "def": "rotar",
+   "semilla": 31,
+   "rotacion": 0,
+   "respuestas": {
+    "N": 2,
+    "P1": "1",
+    "P2": "1",
+    "G.a": "1",
+    "G.b": "2",
+    "G.c": "1",
+    "G.z": "2",
+    "V[1]": 1,
+    "V[2]": 2
+   },
+   "esperado": {
+    "visitadas": [
+     "T0",
+     "T1",
+     "T2",
+     "T3",
+     "T4",
+     "T5",
+     "T6[1]",
+     "T6[2]"
+    ],
+    "fin": 3,
+    "errores": {},
+    "respuestas": {
+     "N": 2,
+     "P1": "1",
+     "P2": "1",
+     "G.a": "1",
+     "G.b": "2",
+     "G.c": "1",
+     "G.z": "2",
+     "V[1]": 1,
+     "V[2]": 2
+    },
+    "secuencia": [
+     "T0",
+     "T1",
+     "T2",
+     "T3",
+     "T4",
+     "T5",
+     "T6"
+    ],
+    "secuencia_de": [
+     "T0",
+     "T1",
+     "T2",
+     "T3",
+     "T4",
+     "T5",
+     "T6[1]",
+     "T6[2]"
+    ],
+    "pantallas": [
+     {
+      "pantalla": "T0",
+      "texto": "",
+      "preguntas": [
+       {
+        "id": "N",
+        "tipo": "numero",
+        "texto": "¿Cuántas vueltas?"
+       },
+       {
+        "id": "P1",
+        "tipo": "simple",
+        "texto": "Rota",
+        "opciones": [
+         [
+          "1",
+          "Uno"
+         ],
+         [
+          "2",
+          "Dos"
+         ],
+         [
+          "3",
+          "Tres"
+         ],
+         [
+          "4",
+          "Cuatro"
+         ],
+         [
+          "99",
+          "Ns/Nc"
+         ]
+        ]
+       },
+       {
+        "id": "P2",
+        "tipo": "simple",
+        "texto": "Al azar",
+        "opciones": [
+         [
+          "4",
+          "Cuatro"
+         ],
+         [
+          "2",
+          "Dos"
+         ],
+         [
+          "3",
+          "Tres"
+         ],
+         [
+          "1",
+          "Uno"
+         ]
+        ]
+       }
+      ]
+     },
+     {
+      "pantalla": "T1",
+      "texto": "Pantalla T1",
+      "preguntas": []
+     },
+     {
+      "pantalla": "T2",
+      "texto": "Pantalla T2",
+      "preguntas": []
+     },
+     {
+      "pantalla": "T3",
+      "texto": "Pantalla T3",
+      "preguntas": []
+     },
+     {
+      "pantalla": "T4",
+      "texto": "",
+      "preguntas": [
+       {
+        "id": "Q1",
+        "tipo": "texto",
+        "texto": "Q1"
+       },
+       {
+        "id": "Q2",
+        "tipo": "texto",
+        "texto": "Q2"
+       },
+       {
+        "id": "Q3",
+        "tipo": "texto",
+        "texto": "Q3"
+       }
+      ]
+     },
+     {
+      "pantalla": "T5",
+      "texto": "",
+      "preguntas": [
+       {
+        "id": "G",
+        "tipo": "grilla",
+        "texto": "Grilla",
+        "opciones": [
+         [
+          "1",
+          "Sí"
+         ],
+         [
+          "2",
+          "No"
+         ]
+        ],
+        "filas": [
+         [
+          "a",
+          "A"
+         ],
+         [
+          "b",
+          "B"
+         ],
+         [
+          "c",
+          "C"
+         ],
+         [
+          "z",
+          "Otra"
+         ]
+        ]
+       }
+      ]
+     },
+     {
+      "pantalla": "T6[1]",
+      "texto": "Vuelta 1",
+      "preguntas": [
+       {
+        "id": "V[1]",
+        "tipo": "numero",
+        "texto": "Valor 1"
+       }
+      ],
+      "vuelta": "1 (1 de 2)"
+     },
+     {
+      "pantalla": "T6[2]",
+      "texto": "Vuelta 2",
+      "preguntas": [
+       {
+        "id": "V[2]",
+        "tipo": "numero",
+        "texto": "Valor 2"
+       }
+      ],
+      "vuelta": "2 (2 de 2)"
+     }
+    ],
+    "avisos": {},
+    "rama": null,
+    "fuera_de_recorrido": []
+   }
+  },
+  {
+   "nombre": "C84: rotación 1",
+   "def": "rotar",
+   "semilla": 31,
+   "rotacion": 1,
+   "respuestas": {
+    "N": 2,
+    "P1": "1",
+    "P2": "1",
+    "G.a": "1",
+    "G.b": "2",
+    "G.c": "1",
+    "G.z": "2",
+    "V[1]": 1,
+    "V[2]": 2
+   },
+   "esperado": {
+    "visitadas": [
+     "T0",
+     "T4",
+     "T5",
+     "T2",
+     "T3",
+     "T1",
+     "T6[2]",
+     "T6[1]"
+    ],
+    "fin": 3,
+    "errores": {},
+    "respuestas": {
+     "N": 2,
+     "P1": "1",
+     "P2": "1",
+     "G.a": "1",
+     "G.b": "2",
+     "G.c": "1",
+     "G.z": "2",
+     "V[1]": 1,
+     "V[2]": 2
+    },
+    "secuencia": [
+     "T0",
+     "T4",
+     "T5",
+     "T2",
+     "T3",
+     "T1",
+     "T6"
+    ],
+    "secuencia_de": [
+     "T0",
+     "T4",
+     "T5",
+     "T2",
+     "T3",
+     "T1",
+     "T6[2]",
+     "T6[1]"
+    ],
+    "pantallas": [
+     {
+      "pantalla": "T0",
+      "texto": "",
+      "preguntas": [
+       {
+        "id": "N",
+        "tipo": "numero",
+        "texto": "¿Cuántas vueltas?"
+       },
+       {
+        "id": "P1",
+        "tipo": "simple",
+        "texto": "Rota",
+        "opciones": [
+         [
+          "2",
+          "Dos"
+         ],
+         [
+          "3",
+          "Tres"
+         ],
+         [
+          "4",
+          "Cuatro"
+         ],
+         [
+          "1",
+          "Uno"
+         ],
+         [
+          "99",
+          "Ns/Nc"
+         ]
+        ]
+       },
+       {
+        "id": "P2",
+        "tipo": "simple",
+        "texto": "Al azar",
+        "opciones": [
+         [
+          "4",
+          "Cuatro"
+         ],
+         [
+          "2",
+          "Dos"
+         ],
+         [
+          "3",
+          "Tres"
+         ],
+         [
+          "1",
+          "Uno"
+         ]
+        ]
+       }
+      ]
+     },
+     {
+      "pantalla": "T4",
+      "texto": "",
+      "preguntas": [
+       {
+        "id": "Q2",
+        "tipo": "texto",
+        "texto": "Q2"
+       },
+       {
+        "id": "Q3",
+        "tipo": "texto",
+        "texto": "Q3"
+       },
+       {
+        "id": "Q1",
+        "tipo": "texto",
+        "texto": "Q1"
+       }
+      ]
+     },
+     {
+      "pantalla": "T5",
+      "texto": "",
+      "preguntas": [
+       {
+        "id": "G",
+        "tipo": "grilla",
+        "texto": "Grilla",
+        "opciones": [
+         [
+          "1",
+          "Sí"
+         ],
+         [
+          "2",
+          "No"
+         ]
+        ],
+        "filas": [
+         [
+          "b",
+          "B"
+         ],
+         [
+          "c",
+          "C"
+         ],
+         [
+          "a",
+          "A"
+         ],
+         [
+          "z",
+          "Otra"
+         ]
+        ]
+       }
+      ]
+     },
+     {
+      "pantalla": "T2",
+      "texto": "Pantalla T2",
+      "preguntas": []
+     },
+     {
+      "pantalla": "T3",
+      "texto": "Pantalla T3",
+      "preguntas": []
+     },
+     {
+      "pantalla": "T1",
+      "texto": "Pantalla T1",
+      "preguntas": []
+     },
+     {
+      "pantalla": "T6[2]",
+      "texto": "Vuelta 2",
+      "preguntas": [
+       {
+        "id": "V[2]",
+        "tipo": "numero",
+        "texto": "Valor 2"
+       }
+      ],
+      "vuelta": "2 (1 de 2)"
+     },
+     {
+      "pantalla": "T6[1]",
+      "texto": "Vuelta 1",
+      "preguntas": [
+       {
+        "id": "V[1]",
+        "tipo": "numero",
+        "texto": "Valor 1"
+       }
+      ],
+      "vuelta": "1 (2 de 2)"
+     }
+    ],
+    "avisos": {},
+    "rama": null,
+    "fuera_de_recorrido": []
+   }
+  },
+  {
+   "nombre": "C84: rotación 2",
+   "def": "rotar",
+   "semilla": 31,
+   "rotacion": 2,
+   "respuestas": {
+    "N": 2,
+    "P1": "1",
+    "P2": "1",
+    "G.a": "1",
+    "G.b": "2",
+    "G.c": "1",
+    "G.z": "2",
+    "V[1]": 1,
+    "V[2]": 2
+   },
+   "esperado": {
+    "visitadas": [
+     "T0",
+     "T5",
+     "T3",
+     "T1",
+     "T2",
+     "T4",
+     "T6[1]",
+     "T6[2]"
+    ],
+    "fin": 3,
+    "errores": {},
+    "respuestas": {
+     "N": 2,
+     "P1": "1",
+     "P2": "1",
+     "G.a": "1",
+     "G.b": "2",
+     "G.c": "1",
+     "G.z": "2",
+     "V[1]": 1,
+     "V[2]": 2
+    },
+    "secuencia": [
+     "T0",
+     "T5",
+     "T3",
+     "T1",
+     "T2",
+     "T4",
+     "T6"
+    ],
+    "secuencia_de": [
+     "T0",
+     "T5",
+     "T3",
+     "T1",
+     "T2",
+     "T4",
+     "T6[1]",
+     "T6[2]"
+    ],
+    "pantallas": [
+     {
+      "pantalla": "T0",
+      "texto": "",
+      "preguntas": [
+       {
+        "id": "N",
+        "tipo": "numero",
+        "texto": "¿Cuántas vueltas?"
+       },
+       {
+        "id": "P1",
+        "tipo": "simple",
+        "texto": "Rota",
+        "opciones": [
+         [
+          "3",
+          "Tres"
+         ],
+         [
+          "4",
+          "Cuatro"
+         ],
+         [
+          "1",
+          "Uno"
+         ],
+         [
+          "2",
+          "Dos"
+         ],
+         [
+          "99",
+          "Ns/Nc"
+         ]
+        ]
+       },
+       {
+        "id": "P2",
+        "tipo": "simple",
+        "texto": "Al azar",
+        "opciones": [
+         [
+          "4",
+          "Cuatro"
+         ],
+         [
+          "2",
+          "Dos"
+         ],
+         [
+          "3",
+          "Tres"
+         ],
+         [
+          "1",
+          "Uno"
+         ]
+        ]
+       }
+      ]
+     },
+     {
+      "pantalla": "T5",
+      "texto": "",
+      "preguntas": [
+       {
+        "id": "G",
+        "tipo": "grilla",
+        "texto": "Grilla",
+        "opciones": [
+         [
+          "1",
+          "Sí"
+         ],
+         [
+          "2",
+          "No"
+         ]
+        ],
+        "filas": [
+         [
+          "c",
+          "C"
+         ],
+         [
+          "a",
+          "A"
+         ],
+         [
+          "b",
+          "B"
+         ],
+         [
+          "z",
+          "Otra"
+         ]
+        ]
+       }
+      ]
+     },
+     {
+      "pantalla": "T3",
+      "texto": "Pantalla T3",
+      "preguntas": []
+     },
+     {
+      "pantalla": "T1",
+      "texto": "Pantalla T1",
+      "preguntas": []
+     },
+     {
+      "pantalla": "T2",
+      "texto": "Pantalla T2",
+      "preguntas": []
+     },
+     {
+      "pantalla": "T4",
+      "texto": "",
+      "preguntas": [
+       {
+        "id": "Q3",
+        "tipo": "texto",
+        "texto": "Q3"
+       },
+       {
+        "id": "Q1",
+        "tipo": "texto",
+        "texto": "Q1"
+       },
+       {
+        "id": "Q2",
+        "tipo": "texto",
+        "texto": "Q2"
+       }
+      ]
+     },
+     {
+      "pantalla": "T6[1]",
+      "texto": "Vuelta 1",
+      "preguntas": [
+       {
+        "id": "V[1]",
+        "tipo": "numero",
+        "texto": "Valor 1"
+       }
+      ],
+      "vuelta": "1 (1 de 2)"
+     },
+     {
+      "pantalla": "T6[2]",
+      "texto": "Vuelta 2",
+      "preguntas": [
+       {
+        "id": "V[2]",
+        "tipo": "numero",
+        "texto": "Valor 2"
+       }
+      ],
+      "vuelta": "2 (2 de 2)"
+     }
+    ],
+    "avisos": {},
+    "rama": null,
+    "fuera_de_recorrido": []
+   }
+  },
+  {
+   "nombre": "C84: rotación 7",
+   "def": "rotar",
+   "semilla": 31,
+   "rotacion": 7,
+   "respuestas": {
+    "N": 2,
+    "P1": "1",
+    "P2": "1",
+    "G.a": "1",
+    "G.b": "2",
+    "G.c": "1",
+    "G.z": "2",
+    "V[1]": 1,
+    "V[2]": 2
+   },
+   "esperado": {
+    "visitadas": [
+     "T0",
+     "T4",
+     "T5",
+     "T2",
+     "T3",
+     "T1",
+     "T6[2]",
+     "T6[1]"
+    ],
+    "fin": 3,
+    "errores": {},
+    "respuestas": {
+     "N": 2,
+     "P1": "1",
+     "P2": "1",
+     "G.a": "1",
+     "G.b": "2",
+     "G.c": "1",
+     "G.z": "2",
+     "V[1]": 1,
+     "V[2]": 2
+    },
+    "secuencia": [
+     "T0",
+     "T4",
+     "T5",
+     "T2",
+     "T3",
+     "T1",
+     "T6"
+    ],
+    "secuencia_de": [
+     "T0",
+     "T4",
+     "T5",
+     "T2",
+     "T3",
+     "T1",
+     "T6[2]",
+     "T6[1]"
+    ],
+    "pantallas": [
+     {
+      "pantalla": "T0",
+      "texto": "",
+      "preguntas": [
+       {
+        "id": "N",
+        "tipo": "numero",
+        "texto": "¿Cuántas vueltas?"
+       },
+       {
+        "id": "P1",
+        "tipo": "simple",
+        "texto": "Rota",
+        "opciones": [
+         [
+          "4",
+          "Cuatro"
+         ],
+         [
+          "1",
+          "Uno"
+         ],
+         [
+          "2",
+          "Dos"
+         ],
+         [
+          "3",
+          "Tres"
+         ],
+         [
+          "99",
+          "Ns/Nc"
+         ]
+        ]
+       },
+       {
+        "id": "P2",
+        "tipo": "simple",
+        "texto": "Al azar",
+        "opciones": [
+         [
+          "4",
+          "Cuatro"
+         ],
+         [
+          "2",
+          "Dos"
+         ],
+         [
+          "3",
+          "Tres"
+         ],
+         [
+          "1",
+          "Uno"
+         ]
+        ]
+       }
+      ]
+     },
+     {
+      "pantalla": "T4",
+      "texto": "",
+      "preguntas": [
+       {
+        "id": "Q2",
+        "tipo": "texto",
+        "texto": "Q2"
+       },
+       {
+        "id": "Q3",
+        "tipo": "texto",
+        "texto": "Q3"
+       },
+       {
+        "id": "Q1",
+        "tipo": "texto",
+        "texto": "Q1"
+       }
+      ]
+     },
+     {
+      "pantalla": "T5",
+      "texto": "",
+      "preguntas": [
+       {
+        "id": "G",
+        "tipo": "grilla",
+        "texto": "Grilla",
+        "opciones": [
+         [
+          "1",
+          "Sí"
+         ],
+         [
+          "2",
+          "No"
+         ]
+        ],
+        "filas": [
+         [
+          "b",
+          "B"
+         ],
+         [
+          "c",
+          "C"
+         ],
+         [
+          "a",
+          "A"
+         ],
+         [
+          "z",
+          "Otra"
+         ]
+        ]
+       }
+      ]
+     },
+     {
+      "pantalla": "T2",
+      "texto": "Pantalla T2",
+      "preguntas": []
+     },
+     {
+      "pantalla": "T3",
+      "texto": "Pantalla T3",
+      "preguntas": []
+     },
+     {
+      "pantalla": "T1",
+      "texto": "Pantalla T1",
+      "preguntas": []
+     },
+     {
+      "pantalla": "T6[2]",
+      "texto": "Vuelta 2",
+      "preguntas": [
+       {
+        "id": "V[2]",
+        "tipo": "numero",
+        "texto": "Valor 2"
+       }
+      ],
+      "vuelta": "2 (1 de 2)"
+     },
+     {
+      "pantalla": "T6[1]",
+      "texto": "Vuelta 1",
+      "preguntas": [
+       {
+        "id": "V[1]",
+        "tipo": "numero",
+        "texto": "Valor 1"
+       }
+      ],
+      "vuelta": "1 (2 de 2)"
+     }
+    ],
+    "avisos": {},
+    "rama": null,
+    "fuera_de_recorrido": []
+   }
+  },
+  {
+   "nombre": "C84: sin rotación, la semilla hace de índice",
+   "def": "rotar",
+   "semilla": 31,
+   "respuestas": {
+    "N": 2,
+    "P1": "1",
+    "P2": "1",
+    "G.a": "1",
+    "G.b": "2",
+    "G.c": "1",
+    "G.z": "2",
+    "V[1]": 1,
+    "V[2]": 2
+   },
+   "esperado": {
+    "visitadas": [
+     "T0",
+     "T4",
+     "T5",
+     "T2",
+     "T3",
+     "T1",
+     "T6[2]",
+     "T6[1]"
+    ],
+    "fin": 3,
+    "errores": {},
+    "respuestas": {
+     "N": 2,
+     "P1": "1",
+     "P2": "1",
+     "G.a": "1",
+     "G.b": "2",
+     "G.c": "1",
+     "G.z": "2",
+     "V[1]": 1,
+     "V[2]": 2
+    },
+    "secuencia": [
+     "T0",
+     "T4",
+     "T5",
+     "T2",
+     "T3",
+     "T1",
+     "T6"
+    ],
+    "secuencia_de": [
+     "T0",
+     "T4",
+     "T5",
+     "T2",
+     "T3",
+     "T1",
+     "T6[2]",
+     "T6[1]"
+    ],
+    "pantallas": [
+     {
+      "pantalla": "T0",
+      "texto": "",
+      "preguntas": [
+       {
+        "id": "N",
+        "tipo": "numero",
+        "texto": "¿Cuántas vueltas?"
+       },
+       {
+        "id": "P1",
+        "tipo": "simple",
+        "texto": "Rota",
+        "opciones": [
+         [
+          "4",
+          "Cuatro"
+         ],
+         [
+          "1",
+          "Uno"
+         ],
+         [
+          "2",
+          "Dos"
+         ],
+         [
+          "3",
+          "Tres"
+         ],
+         [
+          "99",
+          "Ns/Nc"
+         ]
+        ]
+       },
+       {
+        "id": "P2",
+        "tipo": "simple",
+        "texto": "Al azar",
+        "opciones": [
+         [
+          "4",
+          "Cuatro"
+         ],
+         [
+          "2",
+          "Dos"
+         ],
+         [
+          "3",
+          "Tres"
+         ],
+         [
+          "1",
+          "Uno"
+         ]
+        ]
+       }
+      ]
+     },
+     {
+      "pantalla": "T4",
+      "texto": "",
+      "preguntas": [
+       {
+        "id": "Q2",
+        "tipo": "texto",
+        "texto": "Q2"
+       },
+       {
+        "id": "Q3",
+        "tipo": "texto",
+        "texto": "Q3"
+       },
+       {
+        "id": "Q1",
+        "tipo": "texto",
+        "texto": "Q1"
+       }
+      ]
+     },
+     {
+      "pantalla": "T5",
+      "texto": "",
+      "preguntas": [
+       {
+        "id": "G",
+        "tipo": "grilla",
+        "texto": "Grilla",
+        "opciones": [
+         [
+          "1",
+          "Sí"
+         ],
+         [
+          "2",
+          "No"
+         ]
+        ],
+        "filas": [
+         [
+          "b",
+          "B"
+         ],
+         [
+          "c",
+          "C"
+         ],
+         [
+          "a",
+          "A"
+         ],
+         [
+          "z",
+          "Otra"
+         ]
+        ]
+       }
+      ]
+     },
+     {
+      "pantalla": "T2",
+      "texto": "Pantalla T2",
+      "preguntas": []
+     },
+     {
+      "pantalla": "T3",
+      "texto": "Pantalla T3",
+      "preguntas": []
+     },
+     {
+      "pantalla": "T1",
+      "texto": "Pantalla T1",
+      "preguntas": []
+     },
+     {
+      "pantalla": "T6[2]",
+      "texto": "Vuelta 2",
+      "preguntas": [
+       {
+        "id": "V[2]",
+        "tipo": "numero",
+        "texto": "Valor 2"
+       }
+      ],
+      "vuelta": "2 (1 de 2)"
+     },
+     {
+      "pantalla": "T6[1]",
+      "texto": "Vuelta 1",
+      "preguntas": [
+       {
+        "id": "V[1]",
+        "tipo": "numero",
+        "texto": "Valor 1"
+       }
+      ],
+      "vuelta": "1 (2 de 2)"
+     }
+    ],
+    "avisos": {},
+    "rama": null,
+    "fuera_de_recorrido": []
+   }
   }
  ],
  "ramas": [

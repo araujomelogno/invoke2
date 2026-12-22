@@ -22,7 +22,7 @@ from typing import Any
 
 from .. import db
 from ..dominio import comparar, formato, lectura
-from ..dominio.cuestionario import filas_estaticas, opciones_estaticas
+from ..dominio.cuestionario import ROTAR, filas_estaticas, opciones_estaticas
 from ..enrutador import ErrorHttp
 from . import plantilla_documento, propiedades
 
@@ -95,6 +95,8 @@ def armar_definicion(d: dict, catalogo: list[dict]) -> _Doc:
                    + ", ".join(f"{r['id']} ({round(100 * r['peso'] / total)} %)" for r in d["ramas"]) + ". Se exporta como _RAMA.")
     for g in d.get("aleatorizar_bloques", []):
         doc.logica(f"Los bloques {', '.join(g)} se muestran en orden al azar entre sí.")
+    for g in d.get("rotar_bloques", []):                # C84
+        doc.logica(f"Los bloques {', '.join(g)} rotan entre sí de un caso al siguiente.")
     if d.get("fuera_de_recorrido") == "conservar":
         doc.logica("Las respuestas que quedan fuera del recorrido se conservan y se marcan en la exportación.")
     for b in d["bloques"]:
@@ -110,7 +112,8 @@ def armar_definicion(d: dict, catalogo: list[dict]) -> _Doc:
                 v = rep["veces"]
                 doc.logica(f"Se repite {v if isinstance(v, int) else leer(v)} veces.")
         if b.get("aleatorizar"):
-            doc.logica("Sus pantallas se muestran en orden al azar.")
+            doc.logica("Sus pantallas rotan de un caso al siguiente." if b["aleatorizar"] == ROTAR
+                       else "Sus pantallas se muestran en orden al azar.")
         if b.get("mostrar_al_azar"):
             doc.logica(f"Se muestran {b['mostrar_al_azar']} de sus pantallas, elegidas al azar.")
         for p in b["pantallas"]:
@@ -118,7 +121,8 @@ def armar_definicion(d: dict, catalogo: list[dict]) -> _Doc:
             if p.get("mostrar_si") is not None:
                 doc.logica(f"Mostrar solo si {leer(p['mostrar_si'])}.")
             if p.get("aleatorizar"):
-                doc.logica("Sus preguntas se muestran en orden al azar.")
+                doc.logica("Sus preguntas rotan de un caso al siguiente." if p["aleatorizar"] == ROTAR
+                           else "Sus preguntas se muestran en orden al azar.")
             doc.texto(p.get("texto"), "speech")
             doc.texto(p.get("ayuda"), "ayuda")
             for q in p["preguntas"]:
@@ -156,7 +160,8 @@ def _pregunta(doc: _Doc, d: dict, q: dict, leer) -> None:
     if q.get("cascada_de"):
         doc.logica(f"En cascada de {q['cascada_de']}: se muestran las opciones cuyo padre es la respuesta.")
     if q.get("aleatorizar_opciones"):
-        doc.logica("Las opciones se muestran en orden al azar (las fijas quedan en su lugar).")
+        doc.logica("Las opciones rotan de un caso al siguiente (las fijas quedan en su lugar)." if q["aleatorizar_opciones"] == ROTAR
+                   else "Las opciones se muestran en orden al azar (las fijas quedan en su lugar).")
     if q.get("opciones_al_azar"):
         doc.logica(f"Se muestran {q['opciones_al_azar']} opciones al azar, más las fijas.")
     if q.get("buscar") is True or (q.get("buscar") is None and t == "simple" and len(opciones_estaticas(d, q["id"])) > 30):
@@ -176,7 +181,8 @@ def _pregunta(doc: _Doc, d: dict, q: dict, leer) -> None:
             v = q["filas_veces"]
             doc.logica(f"Filas: {v if isinstance(v, int) else leer(v)}, numeradas desde 1.")
         if q.get("aleatorizar_filas"):
-            doc.logica("Las filas se muestran en orden al azar.")
+            doc.logica("Las filas rotan de un caso al siguiente (las fijas quedan en su lugar)." if q["aleatorizar_filas"] == ROTAR
+                       else "Las filas se muestran en orden al azar.")
         filas = q.get("filas", []) if q.get("filas_desde") or "filas_veces" in q else (filas_estaticas(d, q) or [])
         doc.tabla(["Código", "Fila", "Marcas y lógica"], [[str(f["codigo"]), f.get("texto", ""), _marcas(f, leer)] for f in filas])
     if t == "tabla":

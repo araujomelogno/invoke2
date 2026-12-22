@@ -5,7 +5,7 @@ import pathlib
 import pytest
 
 from invoke.dominio import expresiones as ex
-from invoke.dominio.cuestionario import Motor, barajar, validar_definicion
+from invoke.dominio.cuestionario import Motor, barajar, rotar, validar_definicion
 
 RAIZ = pathlib.Path(__file__).resolve().parent.parent
 EXPR = json.loads((RAIZ / "tests/compartidos/expresiones.json").read_text())
@@ -43,6 +43,12 @@ def test_motor(caso):
 @pytest.mark.parametrize("b", CQ["barajar"], ids=lambda b: f"{b['semilla']}-{b['clave']}")
 def test_barajar(b):
     assert barajar(list(range(10)), b["semilla"], b["clave"]) == b["orden"]
+
+
+@pytest.mark.parametrize("r", CQ["rotar"], ids=lambda r: str(r["indice"]))
+def test_rotar(r):
+    """C84, R84.5: el corrimiento cíclico es el mismo en tests/js/compartidos.test.mjs."""
+    assert rotar(list(range(10)), r["indice"], lambda x: x in (0, 9)) == r["orden"]
 
 
 def test_semantica_motor():
@@ -91,7 +97,7 @@ FORMATO = json.loads((RAIZ / "tests/compartidos/formato.json").read_text())
 @pytest.mark.parametrize("caso", C2["casos"], ids=lambda c: c["nombre"])
 def test_motor_c34_c53(caso):
     """La batería que corre también en tests/js/compartidos.test.mjs: si Python cambia sin regenerarla, falla."""
-    m = Motor(DEFS2[caso["def"]], C2["guia"], caso["semilla"], C2["guia_textos"])
+    m = Motor(DEFS2[caso["def"]], C2["guia"], caso["semilla"], C2["guia_textos"], rotacion=caso.get("rotacion"))
     res = m.recorrer(caso["respuestas"])
     r = res.get("respuestas", caso["respuestas"])
     esp = caso["esperado"]

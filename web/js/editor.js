@@ -490,11 +490,13 @@ function pintarArbol() {
     const texto = activo && !fuera && q.texto ? `<span class="preg-texto">${marca(q.texto)}</span>` : '';
     return `<button class="item preg ${s?.tipo === 'pregunta' && s.pregunta === q.id ? 'activo' : ''} ${fuera ? 'fuera' : ''}" data-pregunta="${esc(q.id)}">${fuera ? esc(q.id) : marca(q.id)} · ${esc(q.tipo)}${q.mostrar_si ? ' ⓘ' : ''}${marcaComentario(q.id)}${texto}</button>`;
   };
-  const marcasBloque = (/** @type {any} */ b) => [b.aleatorizar ? '🔀' : '', b.repetir ? '🔁' : '', b.mostrar_al_azar ? `🎲${b.mostrar_al_azar}` : '', b.mostrar_si ? 'ⓘ' : ''].filter(Boolean).join(' ');
+  // C84: 🔀 aleatoriza, 🔄 rota.
+  const marcaOrden = (/** @type {unknown} */ v) => (v === 'rotar' ? '🔄' : v ? '🔀' : '');
+  const marcasBloque = (/** @type {any} */ b) => [marcaOrden(b.aleatorizar), b.repetir ? '🔁' : '', b.mostrar_al_azar ? `🎲${b.mostrar_al_azar}` : '', b.mostrar_si ? 'ⓘ' : ''].filter(Boolean).join(' ');
   $('#arbol').innerHTML = `<button class="item ${s?.tipo === 'cuestionario' ? 'activo' : ''}" data-sel="cuestionario">📄 ${esc(d.nombre)}</button>` +
     (activo && !bloques.length ? f.vacio() : bloques.map(({ b, ps }) => `<div class="bloque">
       <button class="item b-item ${s?.tipo === 'bloque' && s.bloque === b.id ? 'activo' : ''}" data-bloque="${esc(b.id)}">Bloque ${esc(b.id)} ${marcasBloque(b)}${marcaComentario(b.id)}</button>
-      ${ps.map((/** @type {any} */ p) => `<button class="item ${s?.tipo === 'pantalla' && s.pantalla === p.id ? 'activo' : ''}" data-pantalla="${esc(p.id)}">▸ ${esc(p.id)}${p.mostrar_si ? ' ⓘ' : ''}${p.aleatorizar ? ' 🔀' : ''}${marcaComentario(p.id)}</button>
+      ${ps.map((/** @type {any} */ p) => `<button class="item ${s?.tipo === 'pantalla' && s.pantalla === p.id ? 'activo' : ''}" data-pantalla="${esc(p.id)}">▸ ${esc(p.id)}${p.mostrar_si ? ' ⓘ' : ''}${p.aleatorizar ? ` ${marcaOrden(p.aleatorizar)}` : ''}${marcaComentario(p.id)}</button>
         ${p.preguntas.map(pregunta).join('')}`).join('')}</div>`).join(''));
   const arbol = $('#arbol');
   $('[data-sel=cuestionario]', arbol).onclick = () => seleccionar({ tipo: 'cuestionario' });
@@ -622,7 +624,7 @@ function htmlCampo(x) {
   const d = `data-k="${esc(x.k)}"`;
   if (x.tipo === 'check') return `<label class="check-inline mb"><input type="checkbox" ${d} /> ${esc(x.etiqueta)}</label> `;
   let control;
-  if (x.tipo === 'select' || x.tipo === 'tri') control = `<select class="fselect" ${d}>${(x.opciones ?? []).map(([v, t]) => `<option value="${esc(v)}">${esc(t)}</option>`).join('')}</select>`;
+  if (x.tipo === 'select' || x.tipo === 'tri' || x.tipo === 'orden') control = `<select class="fselect" ${d}>${(x.opciones ?? []).map(([v, t]) => `<option value="${esc(v)}">${esc(t)}</option>`).join('')}</select>`;
   else if (x.tipo === 'area' || x.tipo === 'json') control = `<textarea class="finput${x.tipo === 'json' ? ' json-area' : ''}" ${d}></textarea>`;
   else if (x.tipo === 'numero') control = `<input type="number" step="any" ${d} />`;
   else control = `<input type="text" ${d} />`;
@@ -630,7 +632,7 @@ function htmlCampo(x) {
     return `<div class="form-group"><div class="row between"><label>${esc(x.etiqueta)}</label>${barraTexto(`[data-k="${x.k}"]`)}</div>${control}
       <div class="vista-fmt" data-vista="${esc(x.k)}"></div></div>`;
   }
-  return `<div class="form-group"><label>${esc(x.etiqueta)}</label>${control}</div>`;
+  return `<div class="form-group"><label>${esc(x.etiqueta)}</label>${control}${x.ayuda ? `<div class="field-hint">${esc(x.ayuda)}</div>` : ''}</div>`;
 }
 
 /** Los campos en una grilla de a dos los cortos y de a uno los largos. @param {Campo[]} campos */
@@ -1075,21 +1077,25 @@ function panelCuestionario(c) {
       La rama se usa en «Mostrar solo si» y se exporta como <span class="mono">_RAMA</span>.</div></div>
     <div class="form-group"><label>Aleatorizar bloques entre sí (C42)</label><textarea class="finput" id="aleatorizar-bloques" placeholder="B2, B3&#10;B5, B6, B7"></textarea>
       <div class="field-hint">Un grupo por línea; el orden de los bloques de un grupo se aleatoriza entre las posiciones que ocupan. Los que no están en ningún grupo quedan en su lugar.</div></div>
+    <div class="form-group"><label>Rotar bloques entre sí (C84)</label><textarea class="finput" id="rotar-bloques" placeholder="B2, B3, B4"></textarea>
+      <div class="field-hint">Un grupo por línea; los bloques de un grupo se corren un lugar de un caso al siguiente, así cada uno sale primero en uno de cada n casos. Un bloque va en un solo grupo, de Aleatorizar o de Rotar.</div></div>
     ${AYUDA_REF}<div class="row"><button class="btn btn-outline btn-sm" id="mas-bloque2">+ Bloque</button></div>`;
   cargarCampos(c, campos, d);
   enlazarTexto(c);
   const ramas = montarRamas($('#ramas', c), d.ramas);
   const textoGrupos = (/** @type {any} */ g) => (g ?? []).map((/** @type {string[]} */ x) => x.join(', ')).join('\n');
   /** @type {HTMLTextAreaElement} */ ($('#aleatorizar-bloques', c)).value = textoGrupos(d.aleatorizar_bloques);
+  /** @type {HTMLTextAreaElement} */ ($('#rotar-bloques', c)).value = textoGrupos(d.rotar_bloques);
   $('#mas-bloque2', c).onclick = () => $('#mas-bloque').click();
   enVivo(c, () => {
     let nuevo = aplicarFormulario(c, campos, d);
     fijar(nuevo, 'ramas', ramas.valor());
-    const t = /** @type {HTMLTextAreaElement} */ ($('#aleatorizar-bloques', c)).value;
-    if (t !== textoGrupos(d.aleatorizar_bloques)) {
+    for (const [sel, clave, nombre] of [['#aleatorizar-bloques', 'aleatorizar_bloques', 'Aleatorizar bloques'], ['#rotar-bloques', 'rotar_bloques', 'Rotar bloques']]) {
+      const t = /** @type {HTMLTextAreaElement} */ ($(sel, c)).value;
+      if (t === textoGrupos(d[clave])) continue;
       const grupos = t.split('\n').map((l) => l.split(/[,;\s]+/).map((x) => x.trim()).filter(Boolean)).filter((g) => g.length);
-      for (const g of grupos) for (const b of g) if (!d.bloques.some((/** @type {any} */ x) => x.id === b)) throw new Error(`aleatorizar bloques: no existe el bloque ${b}`);
-      fijar(nuevo, 'aleatorizar_bloques', grupos.length ? grupos : undefined);
+      for (const g of grupos) for (const b of g) if (!d.bloques.some((/** @type {any} */ x) => x.id === b)) throw new Error(`${nombre}: no existe el bloque ${b}`);
+      fijar(nuevo, clave, grupos.length ? grupos : undefined);
     }
     const id = idNuevoDe(c);
     if (!id) throw new Error('Identificador: no puede quedar vacío');

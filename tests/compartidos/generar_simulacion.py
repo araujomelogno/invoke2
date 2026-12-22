@@ -41,6 +41,8 @@ CORRIDAS = [
      }},
     # C86: la columna con total se reparte como la suma, con la fila «Auto» visible o no según AUTO.
     {"nombre": "C86: tabla con total por columna", "definicion": "total_columna", "n": 12, "semilla": 2},
+    # C84: la entrevista k es el k-ésimo caso de la rotación; las opciones de P2 siguen al azar.
+    {"nombre": "C84: rotar y aleatorizar por elemento", "definicion": "rotar", "n": 8, "semilla": 6},
 ]
 
 

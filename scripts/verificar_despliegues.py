@@ -265,6 +265,7 @@ GUIAS: tuple[Guia, ...] = (
         Web("plantilla-documento.js", "TIPOGRAFIAS"),
         Web("editor_herramientas.js", "documentoConCambios"),
         Web("preguntas.js", "conTotales"),
+        Web("motor.js", "export function rotar"),
     )),
 )
 

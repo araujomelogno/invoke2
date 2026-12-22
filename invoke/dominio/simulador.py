@@ -2,7 +2,8 @@
 dan el mismo informe y las mismas respuestas (batería tests/compartidos/simulacion.json).
 
 Cada entrevista k usa la semilla de caso fnv1a(«semilla:k») y su propio generador de respuestas,
-mulberry32(fnv1a(«semilla:k:respuestas»)). Las respuestas son válidas para cada tipo. Si una pantalla
+mulberry32(fnv1a(«semilla:k:respuestas»)). C84: la entrevista k es el k-ésimo caso de la rotación
+(ordinal k), así que con n opciones que rotan cada una sale primera en n entrevistas seguidas. Las respuestas son válidas para cada tipo. Si una pantalla
 no valida después de tres intentos, la entrevista se corta y la validación cuenta como bloqueo. No
 escribe nada en ningún lado: el servidor la usa para la exportación simulada (R40.3).
 """
@@ -88,7 +89,7 @@ def simular(definicion: Mapping[str, Any], n: int, semilla: int, fijadas: Mappin
     for k in range(n):
         semilla_caso = fnv1a(f"{semilla}:{k}")
         valores, textos_guia, filas_guia = guias[k] if guias else ({}, {}, {})
-        m = Motor(definicion, valores, semilla_caso, textos_guia)
+        m = Motor(definicion, valores, semilla_caso, textos_guia, rotacion=k)
         azar = mulberry32(fnv1a(f"{semilla}:{k}:respuestas"))
         if m.rama is not None:
             ramas[m.rama] = ramas.get(m.rama, 0) + 1
@@ -136,7 +137,8 @@ def simular(definicion: Mapping[str, Any], n: int, semilla: int, fijadas: Mappin
         else:
             fines[str(fin)] = fines.get(str(fin), 0) + 1
         largos.append(largo)
-        e_k = {"numero": k + 1, "semilla": semilla_caso, "rama": m.rama, "fin": fin, "visitadas": visitadas, "respuestas": r}
+        e_k = {"numero": k + 1, "semilla": semilla_caso, "rotacion": k, "rama": m.rama, "fin": fin, "visitadas": visitadas,
+               "respuestas": r}
         if guias:
             e_k["guia"] = {clave: valores.get(clave) for clave in sorted(guia)}
             for clave, i in filas_guia.items():

@@ -18,12 +18,13 @@ import { variables as variablesExpr } from './expresiones.js';
 /**
  * @typedef {object} Campo
  * @property {string} k ruta en el objeto («presentacion.texto»)
- * @property {'texto'|'area'|'numero'|'check'|'select'|'tri'|'json'} tipo
+ * @property {'texto'|'area'|'numero'|'check'|'select'|'tri'|'json'|'orden'} tipo
  * @property {string} etiqueta
  * @property {[string, string][]} [opciones] para select: [valor, etiqueta]
  * @property {unknown} [porDefecto] lo que vale cuando no está (check y select): ese valor no se escribe
  * @property {boolean} [rico] admite referencias (C13) y formato (C51)
  * @property {boolean} [requerido]
+ * @property {string} [ayuda] una línea debajo del control
  */
 
 export const TIPOS_PREGUNTA = ['simple', 'multiple', 'ranking', 'grilla', 'suma', 'tabla', 'texto', 'numero', 'fecha', 'hora', 'codigo', 'formula'];
@@ -36,6 +37,15 @@ export const CON_FILAS = ['grilla', 'suma', 'tabla'];
 
 /** @param {string} k @param {string} etiqueta @param {Partial<Campo>} [x] @returns {Campo} */
 const c = (k, etiqueta, x = {}) => ({ k, etiqueta, tipo: 'texto', ...x });
+
+/**
+ * P-C84: los dos modos de orden. «Aleatorizar» es el de siempre (true en el JSON) y «Rotar» el nuevo
+ * ("rotar"): reparte los órdenes en forma cíclica entre los casos del estudio.
+ */
+export const MODOS_ORDEN = /** @type {[string, string][]} */ ([['', 'Como está escrito'], ['aleatorizar', 'Aleatorizar'], ['rotar', 'Rotar']]);
+export const AYUDA_ORDEN = 'Aleatorizar: cada caso ve un orden al azar. Rotar: los órdenes se reparten en forma cíclica entre los casos; con n elementos, cada uno sale primero en uno de cada n casos.';
+/** @param {string} k @param {string} etiqueta @returns {Campo} */
+const orden = (k, etiqueta) => c(k, etiqueta, { tipo: 'orden', opciones: MODOS_ORDEN, ayuda: AYUDA_ORDEN });
 
 /**
  * Los campos simples que muestra el formulario de cada elemento. Lo que tiene su propio editor
@@ -52,12 +62,12 @@ export function camposDe(tipo, obj) {
         opciones: [['descartar', 'Se descartan al completar'], ['conservar', 'Se conservan y se marcan en la exportación']] })];
   }
   if (tipo === 'bloque') {
-    return [c('id', 'Identificador', { requerido: true }), c('aleatorizar', 'Aleatorizar el orden de sus pantallas', { tipo: 'check', porDefecto: false }),
+    return [c('id', 'Identificador', { requerido: true }), orden('aleatorizar', 'Orden de sus pantallas'),
       c('mostrar_al_azar', 'Mostrar solo k de sus pantallas, al azar (C42)', { tipo: 'numero' })];
   }
   if (tipo === 'pantalla') {
     return [c('id', 'Identificador', { requerido: true }), c('texto', 'Speech', { tipo: 'area', rico: true }), c('ayuda', 'Ayuda', { tipo: 'area', rico: true }),
-      c('aleatorizar', 'Aleatorizar el orden de sus preguntas (C42)', { tipo: 'check', porDefecto: false })];
+      orden('aleatorizar', 'Orden de sus preguntas (C42)')];
   }
   if (tipo === 'columna') {
     const x = [c('id', 'Identificador', { requerido: true }), c('texto', 'Encabezado'),
@@ -74,14 +84,14 @@ export function camposDe(tipo, obj) {
     c('texto', 'Texto', { tipo: 'area', rico: true }), c('ayuda', 'Ayuda', { tipo: 'area', rico: true }),
     c('obligatoria', 'Obligatoria', { tipo: 'check', porDefecto: true })];
   if (['simple', 'multiple', 'ranking'].includes(t)) {
-    x.push(c('aleatorizar_opciones', 'Aleatorizar opciones', { tipo: 'check', porDefecto: false }),
+    x.push(orden('aleatorizar_opciones', 'Orden de las opciones: Aleatorizar opciones o Rotar'),
       c('opciones_al_azar', 'Mostrar solo k opciones al azar, más las fijas (C42)', { tipo: 'numero' }));
   }
   if (t === 'simple') x.push(c('buscar', 'Buscador en el puesto (C48)', { tipo: 'tri', opciones: [['', 'Automático (más de 30 opciones)'], ['si', 'Siempre'], ['no', 'Nunca']] }));
   if (t === 'multiple') x.push(c('min_respuestas', 'Mínimo de respuestas', { tipo: 'numero' }), c('max_respuestas', 'Máximo de respuestas', { tipo: 'numero' }));
   if (t === 'ranking') x.push(c('posiciones', 'Posiciones a ordenar (k)', { tipo: 'numero' }));
   if (t === 'grilla') x.push(c('tipo_celda', 'Respuesta por fila', { tipo: 'select', porDefecto: 'simple', opciones: TIPOS_CELDA.map((y) => [y, y]) }));
-  if (CON_FILAS.includes(t)) x.push(c('aleatorizar_filas', 'Aleatorizar filas', { tipo: 'check', porDefecto: false }));
+  if (CON_FILAS.includes(t)) x.push(orden('aleatorizar_filas', 'Orden de las filas'));
   if (t === 'suma') x.push(c('total', 'Tienen que sumar', { tipo: 'numero' }), c('maximo', 'Máximo por ítem', { tipo: 'numero' }), c('decimales', 'Decimales', { tipo: 'numero' }));
   if (t === 'numero' || t === 'codigo') x.push(c('minimo', 'Mínimo', { tipo: 'numero' }), c('maximo', 'Máximo', { tipo: 'numero' }), c('decimales', 'Decimales', { tipo: 'numero' }));
   if (t === 'texto') x.push(c('largo_maximo', 'Largo máximo', { tipo: 'numero' }), c('patron', 'Patrón (regex)'));
@@ -125,6 +135,7 @@ export function mostrar(campo, obj) {
   const v = obtener(obj, campo.k);
   if (campo.tipo === 'check') return v === undefined ? !!campo.porDefecto : !!v;
   if (campo.tipo === 'tri') return v === true ? 'si' : v === false ? 'no' : '';
+  if (campo.tipo === 'orden') return v === 'rotar' ? 'rotar' : v ? 'aleatorizar' : '';
   if (campo.tipo === 'json') return v === undefined ? '' : JSON.stringify(v);
   if (campo.tipo === 'select') return v === undefined ? String(campo.porDefecto ?? '') : String(v);
   return v == null ? '' : String(v);
@@ -137,6 +148,7 @@ export function mostrar(campo, obj) {
 export function leerCampo(campo, crudo) {
   if (campo.tipo === 'check') return crudo === !!campo.porDefecto ? undefined : !!crudo;
   if (campo.tipo === 'tri') return crudo === 'si' ? true : crudo === 'no' ? false : undefined;
+  if (campo.tipo === 'orden') return crudo === 'rotar' ? 'rotar' : crudo === 'aleatorizar' ? true : undefined;
   const t = String(crudo);
   if (campo.tipo === 'select') return t === '' || t === String(campo.porDefecto ?? '') ? undefined : t;
   if (campo.tipo === 'json') {
@@ -198,7 +210,7 @@ const TEXTOS = ['texto', 'ayuda', 'error'];
 /** @type {Record<string, string>} */
 const NOMBRE_CAMPO = { mostrar_si: 'Mostrar solo si', expresion: 'Fórmula', texto: 'Texto', ayuda: 'Ayuda', error: 'Mensaje', ir_a: 'Saltar a',
   cascada_de: 'En cascada de', opciones_desde: 'Opciones de otra pregunta', filas_desde: 'Filas de otra pregunta', filas_veces: 'Cantidad de filas',
-  precargar: 'Precargar', repetir: 'Repetir', aleatorizar_bloques: 'Aleatorizar bloques' };
+  precargar: 'Precargar', repetir: 'Repetir', aleatorizar_bloques: 'Aleatorizar bloques', rotar_bloques: 'Rotar bloques' };
 
 /** La pregunta de una variable: «G.a» → G, «P6[3].otro» → P6. @param {string} v */
 export const baseDe = (v) => v.split(/[.[]/, 1)[0];
@@ -267,7 +279,7 @@ export function reescribir(nodo, m, lugar = 'Cuestionario', padre = '') {
       out[k] = { ...v };
       if ('por' in v) out[k].por = m.variable(v.por, lugar, campo);
       if ('veces' in v) out[k].veces = reescribirExpr(v.veces, fv);
-    } else if (k === 'aleatorizar_bloques' && Array.isArray(v)) out[k] = v.map((g) => g.map((/** @type {string} */ b) => m.bloque(b, lugar, campo)));
+    } else if ((k === 'aleatorizar_bloques' || k === 'rotar_bloques') && Array.isArray(v)) out[k] = v.map((g) => g.map((/** @type {string} */ b) => m.bloque(b, lugar, campo)));
     else out[k] = reescribir(v, m, lugar, k);
   }
   return out;

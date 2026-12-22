@@ -579,6 +579,8 @@ def estado_intento(cur, pid: int, caso_id: int, llamada_id: str | None) -> dict:
                   AND tipo = 'amd_resultado' ORDER BY id DESC LIMIT 1) AS amd,
                EXISTS (SELECT 1 FROM invoke.evento WHERE llamada_id = %(l)s AND tipo = 'encuesta_iniciada') AS encuesta_iniciada,
                EXISTS (SELECT 1 FROM invoke.evento WHERE llamada_id = %(l)s AND tipo = 'disposicion_encuesta') AS con_disp_enc,
+               (SELECT (datos ->> 'rotacion')::int FROM invoke.evento WHERE caso_id = %(c)s AND tipo = 'encuesta_iniciada'
+                  AND datos ? 'rotacion' ORDER BY id LIMIT 1) AS rotacion,
                (SELECT asignado_a FROM invoke.caso_estado WHERE caso_id = %(c)s) = %(p)s AS propio""",
                  {"l": llamada_id, "c": caso_id, "p": pid})
     # P-C29: en power y predictivo, con el detector diciendo que atendió una persona, la línea ya
@@ -588,7 +590,18 @@ def estado_intento(cur, pid: int, caso_id: int, llamada_id: str | None) -> dict:
                     and f["disp_tel"] in (None, CONTESTA))
     return {"llamada_id": llamada_id, "en_curso": en_curso, "conectada": f["conectada"], "terminada": f["terminada"],
             "disp_tel": f["disp_tel"] if f["disp_tel"] is not None else (CONTESTA if amd_humano else None),
-            "disp_tel_sistema": amd_humano, "encuesta_iniciada": f["encuesta_iniciada"]}
+            "disp_tel_sistema": amd_humano, "encuesta_iniciada": f["encuesta_iniciada"],
+            # C84, R84.3: el ordinal de rotación del caso, que la base fijó en su primer encuesta_iniciada.
+            # El puesto arma el motor con él, y _validar_fin también: el mismo orden en los dos.
+            "rotacion": f["rotacion"]}
+
+
+def _rotacion(cur, caso_id: int) -> int | None:
+    """C84: el ordinal de rotación del caso (0041); None si nunca empezó una entrevista."""
+    f = db.uno(cur, """SELECT (datos ->> 'rotacion')::int AS r FROM invoke.evento
+                       WHERE caso_id = %s AND tipo = 'encuesta_iniciada' AND datos ? 'rotacion'
+                       ORDER BY id LIMIT 1""", (caso_id,))
+    return f["r"] if f else None
 
 
 def _en_curso(cur, pid: int, datos: dict, accion: str) -> tuple[int, str, dict]:
@@ -776,7 +789,7 @@ def _validar_fin(cur, caso_id: int, codigo: int, *, descartar: bool = False, pid
     guia, guia_textos = muestra.guia_del_caso(muestra.propiedades_del_caso(cur, caso_id), c)
     vigentes = respuestas_vigentes(cur, caso_id)
     try:
-        m = Motor(c["definicion"], guia, caso_id, guia_textos)
+        m = Motor(c["definicion"], guia, caso_id, guia_textos, rotacion=_rotacion(cur, caso_id))
         res = m.recorrer(vigentes)
     except ErrorExpresion as e:
         raise ErrorHttp(422, f"el cuestionario tiene una expresión inválida: {e}") from e

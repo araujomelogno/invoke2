@@ -36,6 +36,7 @@
      {
       "numero": 1,
       "semilla": 1663353798,
+      "rotacion": 0,
       "rama": null,
       "fin": 20,
       "visitadas": [
@@ -48,6 +49,7 @@
      {
       "numero": 2,
       "semilla": 1680131417,
+      "rotacion": 1,
       "rama": null,
       "fin": 20,
       "visitadas": [
@@ -60,6 +62,7 @@
      {
       "numero": 3,
       "semilla": 1629798560,
+      "rotacion": 2,
       "rama": null,
       "fin": 20,
       "visitadas": [
@@ -72,6 +75,7 @@
      {
       "numero": 4,
       "semilla": 1646576179,
+      "rotacion": 3,
       "rama": null,
       "fin": 20,
       "visitadas": [
@@ -84,6 +88,7 @@
      {
       "numero": 5,
       "semilla": 1730464274,
+      "rotacion": 4,
       "rama": null,
       "fin": 20,
       "visitadas": [
@@ -96,6 +101,7 @@
      {
       "numero": 6,
       "semilla": 1747241893,
+      "rotacion": 5,
       "rama": null,
       "fin": 3,
       "visitadas": [
@@ -124,6 +130,7 @@
      {
       "numero": 7,
       "semilla": 1696909036,
+      "rotacion": 6,
       "rama": null,
       "fin": 3,
       "visitadas": [
@@ -154,6 +161,7 @@
      {
       "numero": 8,
       "semilla": 1713686655,
+      "rotacion": 7,
       "rama": null,
       "fin": 20,
       "visitadas": [
@@ -167,6 +175,7 @@
      {
       "numero": 9,
       "semilla": 1797574750,
+      "rotacion": 8,
       "rama": null,
       "fin": 3,
       "visitadas": [
@@ -200,6 +209,7 @@
      {
       "numero": 10,
       "semilla": 1814352369,
+      "rotacion": 9,
       "rama": null,
       "fin": 20,
       "visitadas": [
@@ -213,6 +223,7 @@
      {
       "numero": 11,
       "semilla": 249742411,
+      "rotacion": 10,
       "rama": null,
       "fin": 20,
       "visitadas": [
@@ -226,6 +237,7 @@
      {
       "numero": 12,
       "semilla": 232964792,
+      "rotacion": 11,
       "rama": null,
       "fin": 20,
       "visitadas": [
@@ -275,6 +287,7 @@
      {
       "numero": 1,
       "semilla": 2206847109,
+      "rotacion": 0,
       "rama": null,
       "fin": 20,
       "visitadas": [
@@ -288,6 +301,7 @@
      {
       "numero": 2,
       "semilla": 2190069490,
+      "rotacion": 1,
       "rama": null,
       "fin": 20,
       "visitadas": [
@@ -300,6 +314,7 @@
      {
       "numero": 3,
       "semilla": 2173291871,
+      "rotacion": 2,
       "rama": null,
       "fin": 20,
       "visitadas": [
@@ -313,6 +328,7 @@
      {
       "numero": 4,
       "semilla": 2156514252,
+      "rotacion": 3,
       "rama": null,
       "fin": 20,
       "visitadas": [
@@ -326,6 +342,7 @@
      {
       "numero": 5,
       "semilla": 2139736633,
+      "rotacion": 4,
       "rama": null,
       "fin": 20,
       "visitadas": [
@@ -338,6 +355,7 @@
      {
       "numero": 6,
       "semilla": 2122959014,
+      "rotacion": 5,
       "rama": null,
       "fin": 20,
       "visitadas": [
@@ -350,6 +368,7 @@
      {
       "numero": 7,
       "semilla": 2106181395,
+      "rotacion": 6,
       "rama": null,
       "fin": 20,
       "visitadas": [
@@ -362,6 +381,7 @@
      {
       "numero": 8,
       "semilla": 2089403776,
+      "rotacion": 7,
       "rama": null,
       "fin": 3,
       "visitadas": [
@@ -390,6 +410,7 @@
      {
       "numero": 9,
       "semilla": 2341068061,
+      "rotacion": 8,
       "rama": null,
       "fin": 3,
       "visitadas": [
@@ -422,6 +443,7 @@
      {
       "numero": 10,
       "semilla": 2324290442,
+      "rotacion": 9,
       "rama": null,
       "fin": 20,
       "visitadas": [
@@ -434,6 +456,7 @@
      {
       "numero": 11,
       "semilla": 1089502054,
+      "rotacion": 10,
       "rama": null,
       "fin": 20,
       "visitadas": [
@@ -446,6 +469,7 @@
      {
       "numero": 12,
       "semilla": 1106279673,
+      "rotacion": 11,
       "rama": null,
       "fin": 20,
       "visitadas": [
@@ -506,6 +530,7 @@
      {
       "numero": 1,
       "semilla": 1230963208,
+      "rotacion": 0,
       "rama": "A",
       "fin": 3,
       "visitadas": [
@@ -589,6 +614,7 @@
      {
       "numero": 2,
       "semilla": 1247740827,
+      "rotacion": 1,
       "rama": "A",
       "fin": 3,
       "visitadas": [
@@ -658,6 +684,7 @@
      {
       "numero": 3,
       "semilla": 1264518446,
+      "rotacion": 2,
       "rama": "B",
       "fin": 3,
       "visitadas": [
@@ -709,6 +736,7 @@
      {
       "numero": 4,
       "semilla": 1281296065,
+      "rotacion": 3,
       "rama": "A",
       "fin": 3,
       "visitadas": [
@@ -767,6 +795,7 @@
      {
       "numero": 5,
       "semilla": 1298073684,
+      "rotacion": 4,
       "rama": "B",
       "fin": 3,
       "visitadas": [
@@ -842,6 +871,7 @@
      {
       "numero": 6,
       "semilla": 1314851303,
+      "rotacion": 5,
       "rama": "A",
       "fin": 3,
       "visitadas": [
@@ -917,6 +947,7 @@
      {
       "numero": 7,
       "semilla": 1331628922,
+      "rotacion": 6,
       "rama": "B",
       "fin": 3,
       "visitadas": [
@@ -1003,6 +1034,7 @@
      {
       "numero": 8,
       "semilla": 1348406541,
+      "rotacion": 7,
       "rama": "B",
       "fin": 3,
       "visitadas": [
@@ -1076,6 +1108,7 @@
      {
       "numero": 9,
       "semilla": 1096742256,
+      "rotacion": 8,
       "rama": "B",
       "fin": 3,
       "visitadas": [
@@ -1144,6 +1177,7 @@
      {
       "numero": 10,
       "semilla": 1113519875,
+      "rotacion": 9,
       "rama": "A",
       "fin": 3,
       "visitadas": [
@@ -1217,6 +1251,7 @@
      {
       "numero": 11,
       "semilla": 3197290033,
+      "rotacion": 10,
       "rama": "A",
       "fin": 3,
       "visitadas": [
@@ -1273,6 +1308,7 @@
      {
       "numero": 12,
       "semilla": 3180512414,
+      "rotacion": 11,
       "rama": "B",
       "fin": 3,
       "visitadas": [
@@ -1336,6 +1372,7 @@
      {
       "numero": 13,
       "semilla": 3163734795,
+      "rotacion": 12,
       "rama": "B",
       "fin": 3,
       "visitadas": [
@@ -1391,6 +1428,7 @@
      {
       "numero": 14,
       "semilla": 3146957176,
+      "rotacion": 13,
       "rama": "A",
       "fin": 3,
       "visitadas": [
@@ -1437,6 +1475,7 @@
      {
       "numero": 15,
       "semilla": 3264400509,
+      "rotacion": 14,
       "rama": "B",
       "fin": 3,
       "visitadas": [
@@ -1560,6 +1599,7 @@
      {
       "numero": 1,
       "semilla": 1230963208,
+      "rotacion": 0,
       "rama": "A",
       "fin": 3,
       "visitadas": [
@@ -1623,6 +1663,7 @@
      {
       "numero": 2,
       "semilla": 1247740827,
+      "rotacion": 1,
       "rama": "A",
       "fin": 3,
       "visitadas": [
@@ -1682,6 +1723,7 @@
      {
       "numero": 3,
       "semilla": 1264518446,
+      "rotacion": 2,
       "rama": "B",
       "fin": 3,
       "visitadas": [
@@ -1741,6 +1783,7 @@
      {
       "numero": 4,
       "semilla": 1281296065,
+      "rotacion": 3,
       "rama": "A",
       "fin": 3,
       "visitadas": [
@@ -1792,6 +1835,7 @@
      {
       "numero": 5,
       "semilla": 1298073684,
+      "rotacion": 4,
       "rama": "B",
       "fin": 3,
       "visitadas": [
@@ -1870,6 +1914,7 @@
      {
       "numero": 6,
       "semilla": 1314851303,
+      "rotacion": 5,
       "rama": "A",
       "fin": 3,
       "visitadas": [
@@ -1922,6 +1967,7 @@
      {
       "numero": 7,
       "semilla": 1331628922,
+      "rotacion": 6,
       "rama": "B",
       "fin": 3,
       "visitadas": [
@@ -1980,6 +2026,7 @@
      {
       "numero": 8,
       "semilla": 1348406541,
+      "rotacion": 7,
       "rama": "B",
       "fin": 3,
       "visitadas": [
@@ -2046,6 +2093,7 @@
      {
       "numero": 9,
       "semilla": 1096742256,
+      "rotacion": 8,
       "rama": "B",
       "fin": 3,
       "visitadas": [
@@ -2110,6 +2158,7 @@
      {
       "numero": 10,
       "semilla": 1113519875,
+      "rotacion": 9,
       "rama": "A",
       "fin": 3,
       "visitadas": [
@@ -2212,6 +2261,7 @@
      {
       "numero": 1,
       "semilla": 3350306090,
+      "rotacion": 0,
       "rama": null,
       "fin": 3,
       "visitadas": [
@@ -2245,6 +2295,7 @@
      {
       "numero": 2,
       "semilla": 3367083709,
+      "rotacion": 1,
       "rama": null,
       "fin": 3,
       "visitadas": [
@@ -2276,6 +2327,7 @@
      {
       "numero": 3,
       "semilla": 3316750852,
+      "rotacion": 2,
       "rama": null,
       "fin": 3,
       "visitadas": [
@@ -2301,6 +2353,7 @@
      {
       "numero": 4,
       "semilla": 3333528471,
+      "rotacion": 3,
       "rama": null,
       "fin": 3,
       "visitadas": [
@@ -2330,6 +2383,7 @@
      {
       "numero": 5,
       "semilla": 3283195614,
+      "rotacion": 4,
       "rama": null,
       "fin": 3,
       "visitadas": [
@@ -2347,6 +2401,7 @@
      {
       "numero": 6,
       "semilla": 3299973233,
+      "rotacion": 5,
       "rama": null,
       "fin": 3,
       "visitadas": [
@@ -2362,6 +2417,7 @@
      {
       "numero": 7,
       "semilla": 3249640376,
+      "rotacion": 6,
       "rama": null,
       "fin": 3,
       "visitadas": [
@@ -2383,6 +2439,7 @@
      {
       "numero": 8,
       "semilla": 3266417995,
+      "rotacion": 7,
       "rama": null,
       "fin": 3,
       "visitadas": [
@@ -2404,6 +2461,7 @@
      {
       "numero": 9,
       "semilla": 3216085138,
+      "rotacion": 8,
       "rama": null,
       "fin": 3,
       "visitadas": [
@@ -2425,6 +2483,7 @@
      {
       "numero": 10,
       "semilla": 3232862757,
+      "rotacion": 9,
       "rama": null,
       "fin": 3,
       "visitadas": [
@@ -2452,6 +2511,7 @@
      {
       "numero": 11,
       "semilla": 2090637303,
+      "rotacion": 10,
       "rama": null,
       "fin": 3,
       "visitadas": [
@@ -2469,6 +2529,7 @@
      {
       "numero": 12,
       "semilla": 2073859684,
+      "rotacion": 11,
       "rama": null,
       "fin": 3,
       "visitadas": [
@@ -2586,6 +2647,7 @@
      {
       "numero": 1,
       "semilla": 215371132,
+      "rotacion": 0,
       "rama": null,
       "fin": 3,
       "visitadas": [
@@ -2605,6 +2667,7 @@
      {
       "numero": 2,
       "semilla": 232148751,
+      "rotacion": 1,
       "rama": null,
       "fin": 3,
       "visitadas": [
@@ -2624,6 +2687,7 @@
      {
       "numero": 3,
       "semilla": 248926370,
+      "rotacion": 2,
       "rama": null,
       "fin": 3,
       "visitadas": [
@@ -2643,6 +2707,7 @@
      {
       "numero": 4,
       "semilla": 265703989,
+      "rotacion": 3,
       "rama": null,
       "fin": 3,
       "visitadas": [
@@ -2662,6 +2727,7 @@
      {
       "numero": 5,
       "semilla": 148260656,
+      "rotacion": 4,
       "rama": null,
       "fin": 3,
       "visitadas": [
@@ -2681,6 +2747,7 @@
      {
       "numero": 6,
       "semilla": 165038275,
+      "rotacion": 5,
       "rama": null,
       "fin": 3,
       "visitadas": [
@@ -2700,6 +2767,7 @@
      {
       "numero": 7,
       "semilla": 181815894,
+      "rotacion": 6,
       "rama": null,
       "fin": 3,
       "visitadas": [
@@ -2719,6 +2787,7 @@
      {
       "numero": 8,
       "semilla": 198593513,
+      "rotacion": 7,
       "rama": null,
       "fin": 3,
       "visitadas": [
@@ -2738,6 +2807,7 @@
      {
       "numero": 9,
       "semilla": 349592084,
+      "rotacion": 8,
       "rama": null,
       "fin": 3,
       "visitadas": [
@@ -2757,6 +2827,7 @@
      {
       "numero": 10,
       "semilla": 366369703,
+      "rotacion": 9,
       "rama": null,
       "fin": 3,
       "visitadas": [
@@ -2776,6 +2847,7 @@
      {
       "numero": 11,
       "semilla": 123650093,
+      "rotacion": 10,
       "rama": null,
       "fin": 3,
       "visitadas": [
@@ -2795,6 +2867,7 @@
      {
       "numero": 12,
       "semilla": 106872474,
+      "rotacion": 11,
       "rama": null,
       "fin": 3,
       "visitadas": [
@@ -2816,6 +2889,7 @@
      {
       "numero": 13,
       "semilla": 90094855,
+      "rotacion": 12,
       "rama": null,
       "fin": 3,
       "visitadas": [
@@ -2837,6 +2911,7 @@
      {
       "numero": 14,
       "semilla": 73317236,
+      "rotacion": 13,
       "rama": null,
       "fin": 3,
       "visitadas": [
@@ -2856,6 +2931,7 @@
      {
       "numero": 15,
       "semilla": 56539617,
+      "rotacion": 14,
       "rama": null,
       "fin": 3,
       "visitadas": [
@@ -2877,6 +2953,7 @@
      {
       "numero": 16,
       "semilla": 39761998,
+      "rotacion": 15,
       "rama": null,
       "fin": 3,
       "visitadas": [
@@ -2896,6 +2973,7 @@
      {
       "numero": 17,
       "semilla": 22984379,
+      "rotacion": 16,
       "rama": null,
       "fin": 3,
       "visitadas": [
@@ -2915,6 +2993,7 @@
      {
       "numero": 18,
       "semilla": 6206760,
+      "rotacion": 17,
       "rama": null,
       "fin": 3,
       "visitadas": [
@@ -2934,6 +3013,7 @@
      {
       "numero": 19,
       "semilla": 4284396437,
+      "rotacion": 18,
       "rama": null,
       "fin": 3,
       "visitadas": [
@@ -2955,6 +3035,7 @@
      {
       "numero": 20,
       "semilla": 4267618818,
+      "rotacion": 19,
       "rama": null,
       "fin": 3,
       "visitadas": [
@@ -3067,6 +3148,7 @@
      {
       "numero": 1,
       "semilla": 2923370929,
+      "rotacion": 0,
       "rama": null,
       "fin": 3,
       "visitadas": [
@@ -3082,6 +3164,7 @@
      {
       "numero": 2,
       "semilla": 2906593310,
+      "rotacion": 1,
       "rama": null,
       "fin": null,
       "visitadas": [
@@ -3096,6 +3179,7 @@
      {
       "numero": 3,
       "semilla": 2889815691,
+      "rotacion": 2,
       "rama": null,
       "fin": null,
       "visitadas": [
@@ -3110,6 +3194,7 @@
      {
       "numero": 4,
       "semilla": 2873038072,
+      "rotacion": 3,
       "rama": null,
       "fin": 3,
       "visitadas": [
@@ -3125,6 +3210,7 @@
      {
       "numero": 5,
       "semilla": 2990481405,
+      "rotacion": 4,
       "rama": null,
       "fin": 3,
       "visitadas": [
@@ -3140,6 +3226,7 @@
      {
       "numero": 6,
       "semilla": 2973703786,
+      "rotacion": 5,
       "rama": null,
       "fin": 3,
       "visitadas": [
@@ -3155,6 +3242,7 @@
      {
       "numero": 7,
       "semilla": 2956926167,
+      "rotacion": 6,
       "rama": null,
       "fin": 3,
       "visitadas": [
@@ -3170,6 +3258,7 @@
      {
       "numero": 8,
       "semilla": 2940148548,
+      "rotacion": 7,
       "rama": null,
       "fin": 3,
       "visitadas": [
@@ -3185,6 +3274,7 @@
      {
       "numero": 9,
       "semilla": 2789149977,
+      "rotacion": 8,
       "rama": null,
       "fin": 3,
       "visitadas": [
@@ -3200,6 +3290,7 @@
      {
       "numero": 10,
       "semilla": 2772372358,
+      "rotacion": 9,
       "rama": null,
       "fin": 3,
       "visitadas": [
@@ -3215,6 +3306,7 @@
      {
       "numero": 11,
       "semilla": 3897757802,
+      "rotacion": 10,
       "rama": null,
       "fin": 3,
       "visitadas": [
@@ -3230,6 +3322,7 @@
      {
       "numero": 12,
       "semilla": 3914535421,
+      "rotacion": 11,
       "rama": null,
       "fin": 3,
       "visitadas": [
@@ -3305,6 +3398,7 @@
      {
       "numero": 1,
       "semilla": 1101942229,
+      "rotacion": 0,
       "rama": null,
       "fin": 3,
       "visitadas": [
@@ -3325,6 +3419,7 @@
      {
       "numero": 2,
       "semilla": 1085164610,
+      "rotacion": 1,
       "rama": null,
       "fin": 3,
       "visitadas": [
@@ -3343,6 +3438,7 @@
      {
       "numero": 3,
       "semilla": 1068386991,
+      "rotacion": 2,
       "rama": null,
       "fin": 3,
       "visitadas": [
@@ -3361,6 +3457,7 @@
      {
       "numero": 4,
       "semilla": 1051609372,
+      "rotacion": 3,
       "rama": null,
       "fin": 3,
       "visitadas": [
@@ -3379,6 +3476,7 @@
      {
       "numero": 5,
       "semilla": 1034831753,
+      "rotacion": 4,
       "rama": null,
       "fin": 3,
       "visitadas": [
@@ -3397,6 +3495,7 @@
      {
       "numero": 6,
       "semilla": 1018054134,
+      "rotacion": 5,
       "rama": null,
       "fin": 3,
       "visitadas": [
@@ -3415,6 +3514,7 @@
      {
       "numero": 7,
       "semilla": 1001276515,
+      "rotacion": 6,
       "rama": null,
       "fin": 3,
       "visitadas": [
@@ -3435,6 +3535,7 @@
      {
       "numero": 8,
       "semilla": 984498896,
+      "rotacion": 7,
       "rama": null,
       "fin": 3,
       "visitadas": [
@@ -3455,6 +3556,7 @@
      {
       "numero": 9,
       "semilla": 1236163181,
+      "rotacion": 8,
       "rama": null,
       "fin": 3,
       "visitadas": [
@@ -3475,6 +3577,7 @@
      {
       "numero": 10,
       "semilla": 1219385562,
+      "rotacion": 9,
       "rama": null,
       "fin": 3,
       "visitadas": [
@@ -3545,6 +3648,7 @@
      {
       "numero": 1,
       "semilla": 1073749879,
+      "rotacion": 0,
       "rama": null,
       "fin": 3,
       "visitadas": [
@@ -3564,6 +3668,7 @@
      {
       "numero": 2,
       "semilla": 1056972260,
+      "rotacion": 1,
       "rama": null,
       "fin": 3,
       "visitadas": [
@@ -3583,6 +3688,7 @@
      {
       "numero": 3,
       "semilla": 1107305117,
+      "rotacion": 2,
       "rama": null,
       "fin": 3,
       "visitadas": [
@@ -3604,6 +3710,7 @@
      {
       "numero": 4,
       "semilla": 1090527498,
+      "rotacion": 3,
       "rama": null,
       "fin": 3,
       "visitadas": [
@@ -3623,6 +3730,7 @@
      {
       "numero": 5,
       "semilla": 1006639403,
+      "rotacion": 4,
       "rama": null,
       "fin": 3,
       "visitadas": [
@@ -3644,6 +3752,7 @@
      {
       "numero": 6,
       "semilla": 989861784,
+      "rotacion": 5,
       "rama": null,
       "fin": 3,
       "visitadas": [
@@ -3665,6 +3774,7 @@
      {
       "numero": 7,
       "semilla": 1040194641,
+      "rotacion": 6,
       "rama": null,
       "fin": 3,
       "visitadas": [
@@ -3686,6 +3796,7 @@
      {
       "numero": 8,
       "semilla": 1023417022,
+      "rotacion": 7,
       "rama": null,
       "fin": 3,
       "visitadas": [
@@ -3705,6 +3816,7 @@
      {
       "numero": 9,
       "semilla": 939528927,
+      "rotacion": 8,
       "rama": null,
       "fin": 3,
       "visitadas": [
@@ -3724,6 +3836,7 @@
      {
       "numero": 10,
       "semilla": 922751308,
+      "rotacion": 9,
       "rama": null,
       "fin": 3,
       "visitadas": [
@@ -3745,6 +3858,7 @@
      {
       "numero": 11,
       "semilla": 19854524,
+      "rotacion": 10,
       "rama": null,
       "fin": 3,
       "visitadas": [
@@ -3766,6 +3880,7 @@
      {
       "numero": 12,
       "semilla": 36632143,
+      "rotacion": 11,
       "rama": null,
       "fin": 3,
       "visitadas": [
@@ -3780,6 +3895,351 @@
        "GASTO.b.pct": "50",
        "GASTO.b.veces": "53",
        "FIN": "respuesta simulada"
+      }
+     }
+    ]
+   }
+  },
+  {
+   "nombre": "C84: rotar y aleatorizar por elemento",
+   "definicion": "rotar",
+   "n": 8,
+   "semilla": 6,
+   "esperado": {
+    "n": 10,
+    "semilla": 6,
+    "fines": {
+     "3": 10
+    },
+    "sin_fin": 0,
+    "alcanzadas": {
+     "T0": 10,
+     "T1": 10,
+     "T2": 10,
+     "T3": 10,
+     "T4": 10,
+     "T5": 10,
+     "T6": 20
+    },
+    "nunca": [],
+    "bloqueos": [],
+    "avisos": [],
+    "largo": {
+     "media": 9.0,
+     "minimo": 7,
+     "maximo": 12
+    },
+    "ramas": {},
+    "errores": [],
+    "entrevistas": [
+     {
+      "numero": 1,
+      "semilla": 76386299,
+      "rotacion": 0,
+      "rama": null,
+      "fin": 3,
+      "visitadas": [
+       "T0",
+       "T1",
+       "T2",
+       "T3",
+       "T4",
+       "T5",
+       "T6[1]"
+      ],
+      "respuestas": {
+       "N": "1",
+       "P1": "2",
+       "P2": "1",
+       "Q1": "respuesta simulada",
+       "Q2": "respuesta simulada",
+       "Q3": "respuesta simulada",
+       "G.a": "1",
+       "G.b": "2",
+       "G.c": "1",
+       "G.z": "2",
+       "V[1]": "27"
+      }
+     },
+     {
+      "numero": 2,
+      "semilla": 59608680,
+      "rotacion": 1,
+      "rama": null,
+      "fin": 3,
+      "visitadas": [
+       "T0",
+       "T4",
+       "T5",
+       "T2",
+       "T3",
+       "T1",
+       "T6[2]",
+       "T6[3]",
+       "T6[4]",
+       "T6[5]",
+       "T6[1]"
+      ],
+      "respuestas": {
+       "N": "5",
+       "P1": "99",
+       "P2": "2",
+       "Q2": "respuesta simulada",
+       "Q3": "respuesta simulada",
+       "Q1": "respuesta simulada",
+       "G.b": "2",
+       "G.c": "1",
+       "G.a": "1",
+       "G.z": "2",
+       "V[2]": "28",
+       "V[3]": "57",
+       "V[4]": "19",
+       "V[5]": "92",
+       "V[1]": "91"
+      }
+     },
+     {
+      "numero": 3,
+      "semilla": 109941537,
+      "rotacion": 2,
+      "rama": null,
+      "fin": 3,
+      "visitadas": [
+       "T0",
+       "T5",
+       "T3",
+       "T1",
+       "T2",
+       "T4",
+       "T6[1]"
+      ],
+      "respuestas": {
+       "N": "1",
+       "P1": "99",
+       "P2": "4",
+       "G.c": "2",
+       "G.a": "2",
+       "G.b": "1",
+       "G.z": "2",
+       "Q3": "respuesta simulada",
+       "Q1": "respuesta simulada",
+       "Q2": "respuesta simulada",
+       "V[1]": "54"
+      }
+     },
+     {
+      "numero": 4,
+      "semilla": 93163918,
+      "rotacion": 3,
+      "rama": null,
+      "fin": 3,
+      "visitadas": [
+       "T0",
+       "T1",
+       "T2",
+       "T3",
+       "T4",
+       "T5",
+       "T6[4]",
+       "T6[1]",
+       "T6[2]",
+       "T6[3]"
+      ],
+      "respuestas": {
+       "N": "4",
+       "P1": "99",
+       "P2": "1",
+       "Q1": "respuesta simulada",
+       "Q2": "respuesta simulada",
+       "Q3": "respuesta simulada",
+       "G.a": "2",
+       "G.b": "1",
+       "G.c": "2",
+       "G.z": "1",
+       "V[4]": "100",
+       "V[1]": "63",
+       "V[2]": "44",
+       "V[3]": "32"
+      }
+     },
+     {
+      "numero": 5,
+      "semilla": 143496775,
+      "rotacion": 4,
+      "rama": null,
+      "fin": 3,
+      "visitadas": [
+       "T0",
+       "T4",
+       "T5",
+       "T2",
+       "T3",
+       "T1",
+       "T6[1]",
+       "T6[2]"
+      ],
+      "respuestas": {
+       "N": "2",
+       "P1": "2",
+       "P2": "1",
+       "Q2": "respuesta simulada",
+       "Q3": "respuesta simulada",
+       "Q1": "respuesta simulada",
+       "G.b": "2",
+       "G.c": "2",
+       "G.a": "1",
+       "G.z": "1",
+       "V[1]": "77",
+       "V[2]": "98"
+      }
+     },
+     {
+      "numero": 6,
+      "semilla": 126719156,
+      "rotacion": 5,
+      "rama": null,
+      "fin": 3,
+      "visitadas": [
+       "T0",
+       "T5",
+       "T3",
+       "T1",
+       "T2",
+       "T4"
+      ],
+      "respuestas": {
+       "N": "0",
+       "P1": "4",
+       "P2": "2",
+       "G.c": "1",
+       "G.a": "1",
+       "G.b": "1",
+       "G.z": "1",
+       "Q3": "respuesta simulada",
+       "Q1": "respuesta simulada",
+       "Q2": "respuesta simulada"
+      }
+     },
+     {
+      "numero": 7,
+      "semilla": 177052013,
+      "rotacion": 6,
+      "rama": null,
+      "fin": 3,
+      "visitadas": [
+       "T0",
+       "T1",
+       "T2",
+       "T3",
+       "T4",
+       "T5",
+       "T6[1]",
+       "T6[2]",
+       "T6[3]"
+      ],
+      "respuestas": {
+       "N": "3",
+       "P1": "2",
+       "P2": "3",
+       "Q1": "respuesta simulada",
+       "Q2": "respuesta simulada",
+       "Q3": "respuesta simulada",
+       "G.a": "2",
+       "G.b": "2",
+       "G.c": "2",
+       "G.z": "1",
+       "V[1]": "35",
+       "V[2]": "58",
+       "V[3]": "83"
+      }
+     },
+     {
+      "numero": 8,
+      "semilla": 160274394,
+      "rotacion": 7,
+      "rama": null,
+      "fin": 3,
+      "visitadas": [
+       "T0",
+       "T4",
+       "T5",
+       "T2",
+       "T3",
+       "T1"
+      ],
+      "respuestas": {
+       "N": "0",
+       "P1": "2",
+       "P2": "4",
+       "Q2": "respuesta simulada",
+       "Q3": "respuesta simulada",
+       "Q1": "respuesta simulada",
+       "G.b": "1",
+       "G.c": "2",
+       "G.a": "1",
+       "G.z": "1"
+      }
+     },
+     {
+      "numero": 9,
+      "semilla": 4237132643,
+      "rotacion": 8,
+      "rama": null,
+      "fin": 3,
+      "visitadas": [
+       "T0",
+       "T5",
+       "T3",
+       "T1",
+       "T2",
+       "T4"
+      ],
+      "respuestas": {
+       "N": "0",
+       "P1": "3",
+       "P2": "1",
+       "G.c": "1",
+       "G.a": "2",
+       "G.b": "2",
+       "G.z": "2",
+       "Q3": "respuesta simulada",
+       "Q1": "respuesta simulada",
+       "Q2": "respuesta simulada"
+      }
+     },
+     {
+      "numero": 10,
+      "semilla": 4220355024,
+      "rotacion": 9,
+      "rama": null,
+      "fin": 3,
+      "visitadas": [
+       "T0",
+       "T1",
+       "T2",
+       "T3",
+       "T4",
+       "T5",
+       "T6[2]",
+       "T6[3]",
+       "T6[4]",
+       "T6[1]"
+      ],
+      "respuestas": {
+       "N": "4",
+       "P1": "2",
+       "P2": "1",
+       "Q1": "respuesta simulada",
+       "Q2": "respuesta simulada",
+       "Q3": "respuesta simulada",
+       "G.a": "2",
+       "G.b": "1",
+       "G.c": "1",
+       "G.z": "1",
+       "V[2]": "95",
+       "V[3]": "21",
+       "V[4]": "62",
+       "V[1]": "26"
       }
      }
     ]

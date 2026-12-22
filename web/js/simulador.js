@@ -5,7 +5,8 @@
  * tests/compartidos/simulacion.json desde los dos lados.
  *
  * Cada entrevista k usa la semilla de caso fnv1a(«semilla:k») (aleatorizaciones y rama, como un caso
- * real) y su propio generador de respuestas, mulberry32(fnv1a(«semilla:k:respuestas»)). Las respuestas
+ * real) y su propio generador de respuestas, mulberry32(fnv1a(«semilla:k:respuestas»)). C84: la entrevista k
+ * es el k-ésimo caso de la rotación (ordinal k). Las respuestas
  * son válidas para cada tipo: dentro del rango, respetando exclusivas, mínimos y máximos y patrones.
  * Si una pantalla no valida después de tres intentos, la entrevista se corta y la validación queda
  * en el informe como «la que más bloquea». No escribe nada en ningún lado.
@@ -99,7 +100,7 @@ export function simular(definicion, o) {
   for (let k = 0; k < n; k++) {
     const semillaCaso = fnv1a(`${semilla}:${k}`);
     const [valores, textosGuia, filasGuia] = guias ? guias[k] : [{}, {}, {}];
-    const m = new Motor(definicion, valores, semillaCaso, textosGuia);
+    const m = new Motor(definicion, valores, semillaCaso, textosGuia, k);
     const azar = mulberry32(fnv1a(`${semilla}:${k}:respuestas`));
     if (m.rama !== null) ramas[m.rama] = (ramas[m.rama] ?? 0) + 1;
     /** @type {Record<string, any>} */ let r = { ...fijadas };
@@ -148,7 +149,7 @@ export function simular(definicion, o) {
     else fines[String(fin)] = (fines[String(fin)] ?? 0) + 1;
     largos.push(largo);
     /** @type {any} */
-    const ek = { numero: k + 1, semilla: semillaCaso, rama: m.rama, fin, visitadas, respuestas: r };
+    const ek = { numero: k + 1, semilla: semillaCaso, rotacion: k, rama: m.rama, fin, visitadas, respuestas: r };
     if (guia) {
       ek.guia = Object.fromEntries(Object.keys(guia).sort(porTexto).map((c) => [c, valores[c] ?? null]));
       for (const [clave, i] of Object.entries(filasGuia)) {
