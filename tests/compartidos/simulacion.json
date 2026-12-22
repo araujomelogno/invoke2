@@ -3513,6 +3513,277 @@
      ]
     }
    }
+  },
+  {
+   "nombre": "C86: tabla con total por columna",
+   "definicion": "total_columna",
+   "n": 12,
+   "semilla": 2,
+   "esperado": {
+    "n": 12,
+    "semilla": 2,
+    "fines": {
+     "3": 12
+    },
+    "sin_fin": 0,
+    "alcanzadas": {
+     "K1": 12,
+     "K2": 12,
+     "K3": 12
+    },
+    "nunca": [],
+    "bloqueos": [],
+    "avisos": [],
+    "largo": {
+     "media": 3.0,
+     "minimo": 3,
+     "maximo": 3
+    },
+    "ramas": {},
+    "errores": [],
+    "entrevistas": [
+     {
+      "numero": 1,
+      "semilla": 1073749879,
+      "rama": null,
+      "fin": 3,
+      "visitadas": [
+       "K1",
+       "K2",
+       "K3"
+      ],
+      "respuestas": {
+       "AUTO": "2",
+       "GASTO.a.pct": "6",
+       "GASTO.a.veces": "45",
+       "GASTO.b.pct": "94",
+       "GASTO.b.veces": "9",
+       "FIN": "respuesta simulada"
+      }
+     },
+     {
+      "numero": 2,
+      "semilla": 1056972260,
+      "rama": null,
+      "fin": 3,
+      "visitadas": [
+       "K1",
+       "K2",
+       "K3"
+      ],
+      "respuestas": {
+       "AUTO": "2",
+       "GASTO.a.pct": "24",
+       "GASTO.a.veces": "49",
+       "GASTO.b.pct": "76",
+       "GASTO.b.veces": "46",
+       "FIN": "respuesta simulada"
+      }
+     },
+     {
+      "numero": 3,
+      "semilla": 1107305117,
+      "rama": null,
+      "fin": 3,
+      "visitadas": [
+       "K1",
+       "K2",
+       "K3"
+      ],
+      "respuestas": {
+       "AUTO": "1",
+       "GASTO.a.pct": "8",
+       "GASTO.a.veces": "21",
+       "GASTO.b.pct": "28",
+       "GASTO.b.veces": "4",
+       "GASTO.c.pct": "64",
+       "GASTO.c.veces": "59",
+       "FIN": "respuesta simulada"
+      }
+     },
+     {
+      "numero": 4,
+      "semilla": 1090527498,
+      "rama": null,
+      "fin": 3,
+      "visitadas": [
+       "K1",
+       "K2",
+       "K3"
+      ],
+      "respuestas": {
+       "AUTO": "2",
+       "GASTO.a.pct": "5",
+       "GASTO.a.veces": "1",
+       "GASTO.b.pct": "95",
+       "GASTO.b.veces": "28",
+       "FIN": "respuesta simulada"
+      }
+     },
+     {
+      "numero": 5,
+      "semilla": 1006639403,
+      "rama": null,
+      "fin": 3,
+      "visitadas": [
+       "K1",
+       "K2",
+       "K3"
+      ],
+      "respuestas": {
+       "AUTO": "1",
+       "GASTO.a.pct": "79",
+       "GASTO.a.veces": "39",
+       "GASTO.b.pct": "0",
+       "GASTO.b.veces": "48",
+       "GASTO.c.pct": "21",
+       "GASTO.c.veces": "49",
+       "FIN": "respuesta simulada"
+      }
+     },
+     {
+      "numero": 6,
+      "semilla": 989861784,
+      "rama": null,
+      "fin": 3,
+      "visitadas": [
+       "K1",
+       "K2",
+       "K3"
+      ],
+      "respuestas": {
+       "AUTO": "1",
+       "GASTO.a.pct": "45",
+       "GASTO.a.veces": "2",
+       "GASTO.b.pct": "35",
+       "GASTO.b.veces": "9",
+       "GASTO.c.pct": "20",
+       "GASTO.c.veces": "33",
+       "FIN": "respuesta simulada"
+      }
+     },
+     {
+      "numero": 7,
+      "semilla": 1040194641,
+      "rama": null,
+      "fin": 3,
+      "visitadas": [
+       "K1",
+       "K2",
+       "K3"
+      ],
+      "respuestas": {
+       "AUTO": "1",
+       "GASTO.a.pct": "71",
+       "GASTO.a.veces": "42",
+       "GASTO.b.pct": "20",
+       "GASTO.b.veces": "42",
+       "GASTO.c.pct": "9",
+       "GASTO.c.veces": "21",
+       "FIN": "respuesta simulada"
+      }
+     },
+     {
+      "numero": 8,
+      "semilla": 1023417022,
+      "rama": null,
+      "fin": 3,
+      "visitadas": [
+       "K1",
+       "K2",
+       "K3"
+      ],
+      "respuestas": {
+       "AUTO": "2",
+       "GASTO.a.pct": "24",
+       "GASTO.a.veces": "35",
+       "GASTO.b.pct": "76",
+       "GASTO.b.veces": "44",
+       "FIN": "respuesta simulada"
+      }
+     },
+     {
+      "numero": 9,
+      "semilla": 939528927,
+      "rama": null,
+      "fin": 3,
+      "visitadas": [
+       "K1",
+       "K2",
+       "K3"
+      ],
+      "respuestas": {
+       "AUTO": "2",
+       "GASTO.a.pct": "0",
+       "GASTO.a.veces": "49",
+       "GASTO.b.pct": "100",
+       "GASTO.b.veces": "48",
+       "FIN": "respuesta simulada"
+      }
+     },
+     {
+      "numero": 10,
+      "semilla": 922751308,
+      "rama": null,
+      "fin": 3,
+      "visitadas": [
+       "K1",
+       "K2",
+       "K3"
+      ],
+      "respuestas": {
+       "AUTO": "1",
+       "GASTO.a.pct": "98",
+       "GASTO.a.veces": "58",
+       "GASTO.b.pct": "2",
+       "GASTO.b.veces": "55",
+       "GASTO.c.pct": "0",
+       "GASTO.c.veces": "0",
+       "FIN": "respuesta simulada"
+      }
+     },
+     {
+      "numero": 11,
+      "semilla": 19854524,
+      "rama": null,
+      "fin": 3,
+      "visitadas": [
+       "K1",
+       "K2",
+       "K3"
+      ],
+      "respuestas": {
+       "AUTO": "1",
+       "GASTO.a.pct": "54",
+       "GASTO.a.veces": "37",
+       "GASTO.b.pct": "38",
+       "GASTO.b.veces": "59",
+       "GASTO.c.pct": "8",
+       "GASTO.c.veces": "57",
+       "FIN": "respuesta simulada"
+      }
+     },
+     {
+      "numero": 12,
+      "semilla": 36632143,
+      "rama": null,
+      "fin": 3,
+      "visitadas": [
+       "K1",
+       "K2",
+       "K3"
+      ],
+      "respuestas": {
+       "AUTO": "2",
+       "GASTO.a.pct": "50",
+       "GASTO.a.veces": "15",
+       "GASTO.b.pct": "50",
+       "GASTO.b.veces": "53",
+       "FIN": "respuesta simulada"
+      }
+     }
+    ]
+   }
   }
  ]
 }

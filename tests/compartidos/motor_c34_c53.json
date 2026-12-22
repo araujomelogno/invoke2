@@ -5670,6 +5670,644 @@
     "rama": null,
     "fuera_de_recorrido": []
    }
+  },
+  {
+   "nombre": "C86: la columna suma 90 y no avanza",
+   "def": "total_columna",
+   "semilla": 1,
+   "respuestas": {
+    "AUTO": "2",
+    "GASTO.a.pct": "50",
+    "GASTO.b.pct": "40"
+   },
+   "esperado": {
+    "visitadas": [
+     "K1",
+     "K2"
+    ],
+    "fin": null,
+    "errores": {
+     "K2": {
+      "GASTO": "Columna «Porcentaje»: La suma tiene que dar 100 (da 90)"
+     }
+    },
+    "secuencia": [
+     "K1",
+     "K2",
+     "K3"
+    ],
+    "secuencia_de": [
+     "K1",
+     "K2",
+     "K3"
+    ],
+    "pantallas": [
+     {
+      "pantalla": "K1",
+      "texto": "",
+      "preguntas": [
+       {
+        "id": "AUTO",
+        "tipo": "simple",
+        "texto": "¿Tiene auto?",
+        "opciones": [
+         [
+          "1",
+          "Sí"
+         ],
+         [
+          "2",
+          "No"
+         ]
+        ]
+       }
+      ]
+     },
+     {
+      "pantalla": "K2",
+      "texto": "",
+      "preguntas": [
+       {
+        "id": "GASTO",
+        "tipo": "tabla",
+        "texto": "Reparta su gasto",
+        "filas": [
+         [
+          "a",
+          "Comida"
+         ],
+         [
+          "b",
+          "Vivienda"
+         ]
+        ],
+        "columnas": [
+         "pct",
+         "veces"
+        ]
+       }
+      ]
+     }
+    ],
+    "avisos": {},
+    "rama": null,
+    "fuera_de_recorrido": []
+   }
+  },
+  {
+   "nombre": "C86: la columna suma 100 y avanza",
+   "def": "total_columna",
+   "semilla": 1,
+   "respuestas": {
+    "AUTO": "2",
+    "GASTO.a.pct": "60",
+    "GASTO.b.pct": "40",
+    "GASTO.a.veces": "7",
+    "GASTO.b.veces": "9"
+   },
+   "esperado": {
+    "visitadas": [
+     "K1",
+     "K2",
+     "K3"
+    ],
+    "fin": 3,
+    "errores": {},
+    "respuestas": {
+     "AUTO": "2",
+     "GASTO.a.pct": "60",
+     "GASTO.b.pct": "40",
+     "GASTO.a.veces": "7",
+     "GASTO.b.veces": "9"
+    },
+    "secuencia": [
+     "K1",
+     "K2",
+     "K3"
+    ],
+    "secuencia_de": [
+     "K1",
+     "K2",
+     "K3"
+    ],
+    "pantallas": [
+     {
+      "pantalla": "K1",
+      "texto": "",
+      "preguntas": [
+       {
+        "id": "AUTO",
+        "tipo": "simple",
+        "texto": "¿Tiene auto?",
+        "opciones": [
+         [
+          "1",
+          "Sí"
+         ],
+         [
+          "2",
+          "No"
+         ]
+        ]
+       }
+      ]
+     },
+     {
+      "pantalla": "K2",
+      "texto": "",
+      "preguntas": [
+       {
+        "id": "GASTO",
+        "tipo": "tabla",
+        "texto": "Reparta su gasto",
+        "filas": [
+         [
+          "a",
+          "Comida"
+         ],
+         [
+          "b",
+          "Vivienda"
+         ]
+        ],
+        "columnas": [
+         "pct",
+         "veces"
+        ]
+       }
+      ]
+     },
+     {
+      "pantalla": "K3",
+      "texto": "",
+      "preguntas": [
+       {
+        "id": "FIN",
+        "tipo": "texto",
+        "texto": "Comentario"
+       }
+      ]
+     }
+    ],
+    "avisos": {},
+    "rama": null,
+    "fuera_de_recorrido": []
+   }
+  },
+  {
+   "nombre": "C86: la fila oculta no cuenta",
+   "def": "total_columna",
+   "semilla": 1,
+   "respuestas": {
+    "AUTO": "2",
+    "GASTO.a.pct": "60",
+    "GASTO.b.pct": "40",
+    "GASTO.c.pct": "30"
+   },
+   "esperado": {
+    "visitadas": [
+     "K1",
+     "K2",
+     "K3"
+    ],
+    "fin": 3,
+    "errores": {},
+    "respuestas": {
+     "AUTO": "2",
+     "GASTO.a.pct": "60",
+     "GASTO.b.pct": "40",
+     "GASTO.c.pct": "30"
+    },
+    "secuencia": [
+     "K1",
+     "K2",
+     "K3"
+    ],
+    "secuencia_de": [
+     "K1",
+     "K2",
+     "K3"
+    ],
+    "pantallas": [
+     {
+      "pantalla": "K1",
+      "texto": "",
+      "preguntas": [
+       {
+        "id": "AUTO",
+        "tipo": "simple",
+        "texto": "¿Tiene auto?",
+        "opciones": [
+         [
+          "1",
+          "Sí"
+         ],
+         [
+          "2",
+          "No"
+         ]
+        ]
+       }
+      ]
+     },
+     {
+      "pantalla": "K2",
+      "texto": "",
+      "preguntas": [
+       {
+        "id": "GASTO",
+        "tipo": "tabla",
+        "texto": "Reparta su gasto",
+        "filas": [
+         [
+          "a",
+          "Comida"
+         ],
+         [
+          "b",
+          "Vivienda"
+         ]
+        ],
+        "columnas": [
+         "pct",
+         "veces"
+        ]
+       }
+      ]
+     },
+     {
+      "pantalla": "K3",
+      "texto": "",
+      "preguntas": [
+       {
+        "id": "FIN",
+        "tipo": "texto",
+        "texto": "Comentario"
+       }
+      ]
+     }
+    ],
+    "avisos": {},
+    "rama": null,
+    "fuera_de_recorrido": []
+   }
+  },
+  {
+   "nombre": "C86: la fila visible sí cuenta",
+   "def": "total_columna",
+   "semilla": 1,
+   "respuestas": {
+    "AUTO": "1",
+    "GASTO.a.pct": "60",
+    "GASTO.b.pct": "40",
+    "GASTO.c.pct": "30"
+   },
+   "esperado": {
+    "visitadas": [
+     "K1",
+     "K2"
+    ],
+    "fin": null,
+    "errores": {
+     "K2": {
+      "GASTO": "Columna «Porcentaje»: La suma tiene que dar 100 (da 130)"
+     }
+    },
+    "secuencia": [
+     "K1",
+     "K2",
+     "K3"
+    ],
+    "secuencia_de": [
+     "K1",
+     "K2",
+     "K3"
+    ],
+    "pantallas": [
+     {
+      "pantalla": "K1",
+      "texto": "",
+      "preguntas": [
+       {
+        "id": "AUTO",
+        "tipo": "simple",
+        "texto": "¿Tiene auto?",
+        "opciones": [
+         [
+          "1",
+          "Sí"
+         ],
+         [
+          "2",
+          "No"
+         ]
+        ]
+       }
+      ]
+     },
+     {
+      "pantalla": "K2",
+      "texto": "",
+      "preguntas": [
+       {
+        "id": "GASTO",
+        "tipo": "tabla",
+        "texto": "Reparta su gasto",
+        "filas": [
+         [
+          "a",
+          "Comida"
+         ],
+         [
+          "b",
+          "Vivienda"
+         ],
+         [
+          "c",
+          "Auto"
+         ]
+        ],
+        "columnas": [
+         "pct",
+         "veces"
+        ]
+       }
+      ]
+     }
+    ],
+    "avisos": {},
+    "rama": null,
+    "fuera_de_recorrido": []
+   }
+  },
+  {
+   "nombre": "C86: con la fila visible da 100",
+   "def": "total_columna",
+   "semilla": 1,
+   "respuestas": {
+    "AUTO": "1",
+    "GASTO.a.pct": "50",
+    "GASTO.b.pct": "30",
+    "GASTO.c.pct": "20"
+   },
+   "esperado": {
+    "visitadas": [
+     "K1",
+     "K2",
+     "K3"
+    ],
+    "fin": 3,
+    "errores": {},
+    "respuestas": {
+     "AUTO": "1",
+     "GASTO.a.pct": "50",
+     "GASTO.b.pct": "30",
+     "GASTO.c.pct": "20"
+    },
+    "secuencia": [
+     "K1",
+     "K2",
+     "K3"
+    ],
+    "secuencia_de": [
+     "K1",
+     "K2",
+     "K3"
+    ],
+    "pantallas": [
+     {
+      "pantalla": "K1",
+      "texto": "",
+      "preguntas": [
+       {
+        "id": "AUTO",
+        "tipo": "simple",
+        "texto": "¿Tiene auto?",
+        "opciones": [
+         [
+          "1",
+          "Sí"
+         ],
+         [
+          "2",
+          "No"
+         ]
+        ]
+       }
+      ]
+     },
+     {
+      "pantalla": "K2",
+      "texto": "",
+      "preguntas": [
+       {
+        "id": "GASTO",
+        "tipo": "tabla",
+        "texto": "Reparta su gasto",
+        "filas": [
+         [
+          "a",
+          "Comida"
+         ],
+         [
+          "b",
+          "Vivienda"
+         ],
+         [
+          "c",
+          "Auto"
+         ]
+        ],
+        "columnas": [
+         "pct",
+         "veces"
+        ]
+       }
+      ]
+     },
+     {
+      "pantalla": "K3",
+      "texto": "",
+      "preguntas": [
+       {
+        "id": "FIN",
+        "tipo": "texto",
+        "texto": "Comentario"
+       }
+      ]
+     }
+    ],
+    "avisos": {},
+    "rama": null,
+    "fuera_de_recorrido": []
+   }
+  },
+  {
+   "nombre": "C86: negativo en una columna con total",
+   "def": "total_columna",
+   "semilla": 1,
+   "respuestas": {
+    "AUTO": "2",
+    "GASTO.a.pct": "-10",
+    "GASTO.b.pct": "110"
+   },
+   "esperado": {
+    "visitadas": [
+     "K1",
+     "K2"
+    ],
+    "fin": null,
+    "errores": {
+     "K2": {
+      "GASTO": "Columna «Porcentaje»: Valor inválido en «Comida»"
+     }
+    },
+    "secuencia": [
+     "K1",
+     "K2",
+     "K3"
+    ],
+    "secuencia_de": [
+     "K1",
+     "K2",
+     "K3"
+    ],
+    "pantallas": [
+     {
+      "pantalla": "K1",
+      "texto": "",
+      "preguntas": [
+       {
+        "id": "AUTO",
+        "tipo": "simple",
+        "texto": "¿Tiene auto?",
+        "opciones": [
+         [
+          "1",
+          "Sí"
+         ],
+         [
+          "2",
+          "No"
+         ]
+        ]
+       }
+      ]
+     },
+     {
+      "pantalla": "K2",
+      "texto": "",
+      "preguntas": [
+       {
+        "id": "GASTO",
+        "tipo": "tabla",
+        "texto": "Reparta su gasto",
+        "filas": [
+         [
+          "a",
+          "Comida"
+         ],
+         [
+          "b",
+          "Vivienda"
+         ]
+        ],
+        "columnas": [
+         "pct",
+         "veces"
+        ]
+       }
+      ]
+     }
+    ],
+    "avisos": {},
+    "rama": null,
+    "fuera_de_recorrido": []
+   }
+  },
+  {
+   "nombre": "C86: una celda fuera de rango va antes que el total",
+   "def": "total_columna",
+   "semilla": 1,
+   "respuestas": {
+    "AUTO": "2",
+    "GASTO.a.pct": "50",
+    "GASTO.b.pct": "40",
+    "GASTO.a.veces": "99"
+   },
+   "esperado": {
+    "visitadas": [
+     "K1",
+     "K2"
+    ],
+    "fin": null,
+    "errores": {
+     "K2": {
+      "GASTO": "Fila «Comida», Veces por mes: Valor numérico inválido"
+     }
+    },
+    "secuencia": [
+     "K1",
+     "K2",
+     "K3"
+    ],
+    "secuencia_de": [
+     "K1",
+     "K2",
+     "K3"
+    ],
+    "pantallas": [
+     {
+      "pantalla": "K1",
+      "texto": "",
+      "preguntas": [
+       {
+        "id": "AUTO",
+        "tipo": "simple",
+        "texto": "¿Tiene auto?",
+        "opciones": [
+         [
+          "1",
+          "Sí"
+         ],
+         [
+          "2",
+          "No"
+         ]
+        ]
+       }
+      ]
+     },
+     {
+      "pantalla": "K2",
+      "texto": "",
+      "preguntas": [
+       {
+        "id": "GASTO",
+        "tipo": "tabla",
+        "texto": "Reparta su gasto",
+        "filas": [
+         [
+          "a",
+          "Comida"
+         ],
+         [
+          "b",
+          "Vivienda"
+         ]
+        ],
+        "columnas": [
+         "pct",
+         "veces"
+        ]
+       }
+      ]
+     }
+    ],
+    "avisos": {},
+    "rama": null,
+    "fuera_de_recorrido": []
+   }
   }
  ],
  "ramas": [

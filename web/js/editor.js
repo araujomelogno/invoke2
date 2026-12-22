@@ -26,7 +26,7 @@ import {
   importarOpciones, mover, moverEn, origenes, quienCita, referenciasAdelante, renombrar, ubicarPantalla, ubicarPregunta,
   anuncioInsertarOpciones, claveBorradorLocal, etiquetaEstudio, insertarOpciones, recuperacionLocal, textoPresencia,
 } from './editor_modelo.js';
-import { htmlPregunta, htmlResultados, leerPregunta, limpiarCascadas, paraGuardar, precargar, rico, rotuloVuelta, totalSuma } from './preguntas.js';
+import { htmlPregunta, htmlResultados, leerPregunta, limpiarCascadas, paraGuardar, precargar, rico, rotuloVuelta, conTotales, pintarTotales } from './preguntas.js';
 import * as H from './editor_herramientas.js';
 import { clavesGuia, guiaElegida, htmlSelectorGuia } from './guia-simulada.js';
 import { finPrecargado, fueraDeLista, leerFin, opcionesFin, textoFin } from './disposiciones-fin.js';
@@ -915,7 +915,7 @@ function montarColumnas(caja, cols, bloque) {
   let items = structuredClone(cols ?? []);
   const pintar = () => {
     caja.innerHTML = `<table class="tabla-ed"><thead><tr><th>Id</th><th>Encabezado</th><th>Tipo</th><th></th></tr></thead><tbody>${items.map((x, i) => `<tr data-i="${i}">
-        <td class="mono">${esc(x.id)}</td><td>${esc(x.texto ?? '')}</td><td>${esc(x.tipo)}${x.opciones ? ` · ${x.opciones.length} opciones` : ''}${x.mostrar_si ? ' ⓘ' : ''}</td>
+        <td class="mono">${esc(x.id)}</td><td>${esc(x.texto ?? '')}</td><td>${esc(x.tipo)}${x.opciones ? ` · ${x.opciones.length} opciones` : ''}${x.total !== undefined ? ` · suman ${esc(x.total)}` : ''}${x.mostrar_si ? ' ⓘ' : ''}</td>
         <td class="nowrap"><button type="button" class="btn btn-ghost btn-sm" data-edita="${i}">Editar…</button><button type="button" class="btn btn-ghost btn-sm" data-sube="${i}">↑</button><button
           type="button" class="btn btn-ghost btn-sm" data-baja="${i}">↓</button><button type="button" class="btn btn-ghost btn-sm btn-del" data-quita="${i}">×</button></td></tr>`).join('')}</tbody></table>
       <button type="button" class="btn btn-outline btn-sm mt" data-mas>+ Columna</button>`;
@@ -952,7 +952,7 @@ function editarColumna(col, otros, bloque) {
       cargarCampos(caja, campos, actual);
       lista = ['simple', 'multiple'].includes(actual.tipo) ? montarLista($('#col-ops', caja), { items: actual.opciones ?? [], nombre: 'opción', exclusiva: actual.tipo === 'multiple', bloque }) : null;
       S.arm['col-mostrar'] = montarArmador($('[data-armador="col-mostrar"]', caja), { expr: actual.mostrar_si, operandos: operandosEditor(bloque), vacio: 'Sin condición: se muestra siempre.' });
-      $('[data-k="tipo"]', caja).onchange = () => { try { actual = leerColumna(); if (['simple', 'multiple'].includes(actual.tipo) && !actual.opciones) actual.opciones = [{ codigo: '1', texto: 'Opción 1' }]; pintar(); } catch (e) { toast(/** @type {any} */ (e).message, 'err'); } };
+      $('[data-k="tipo"]', caja).onchange = () => { try { actual = leerColumna(); if (['simple', 'multiple'].includes(actual.tipo) && !actual.opciones) actual.opciones = [{ codigo: '1', texto: 'Opción 1' }]; if (actual.tipo !== 'numero') delete actual.total; pintar(); } catch (e) { toast(/** @type {any} */ (e).message, 'err'); } };
     };
     const leerColumna = () => {
       const campos = camposDe('columna', actual);
@@ -1744,11 +1744,10 @@ function enlazarPrevia(caja, m) {
   };
   zona.oninput = (e) => {
     const t = /** @type {HTMLInputElement} */ (e.target);
-    const q = m.preguntas(pr.pantalla, pr.r).find((/** @type {any} */ x) => x.tipo === 'suma' && t.name?.startsWith(x.id + '.'));
+    const q = m.preguntas(pr.pantalla, pr.r).find((/** @type {any} */ x) => conTotales(x) && t.name?.startsWith(x.id + '.'));
     if (!q) return;
     leerTodo();
-    const total = $(`[data-total="${CSS.escape(q.id)}"]`, zona);
-    if (total) total.textContent = String(totalSuma(m, q, pr.r));
+    pintarTotales(zona, m, q, pr.r);
   };
   zona.onchange = (e) => {
     const t = /** @type {HTMLInputElement} */ (e.target);

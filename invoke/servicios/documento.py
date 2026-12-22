@@ -183,6 +183,8 @@ def _pregunta(doc: _Doc, d: dict, q: dict, leer) -> None:
         cols = []
         for c in q.get("columnas", []):
             det = [c["tipo"]] + [f"{k} {c[k]}" for k in ("minimo", "maximo", "decimales", "largo_maximo") if k in c]
+            if "total" in c:
+                det.append(f"suman {c['total']}")  # C86: la misma etiqueta que la pregunta suma
             if c.get("opciones"):
                 det.append("; ".join(f"{o['codigo']} {o.get('texto', '')}" for o in c["opciones"]))
             if c.get("mostrar_si") is not None:

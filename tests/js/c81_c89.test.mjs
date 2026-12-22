@@ -169,3 +169,119 @@ test('C82 R82.1: el editor tiene «Con cambios…» junto al Word y el PDF, y se
   assert.match(fn, /El estudio no tiene otra versión para comparar\./);
   assert.match(fn, /await documento\(ctx, r\.formato, r\.desde\)/);
 });
+
+// ─────────────── C86: total por columna en una tabla (R49.6 → R86.1 a R86.4) ───────────────
+// La «grilla» del pedido es la `tabla` de C49. La validación gemela se prueba con la batería compartida
+// (casos «C86: …» de motor_c34_c53.json); acá, lo que se ve en el puesto, el link y la vista previa.
+import { Motor as MotorC86 } from '../../web/js/motor.js';
+import { conTotales, htmlPregunta as htmlPreguntaC86, pintarTotales, totales, totalSuma as totalSumaC86 } from '../../web/js/preguntas.js';
+import { camposDe as camposDeC86 } from '../../web/js/editor_modelo.js';
+import { simular as simularC86 } from '../../web/js/simulador.js';
+
+const DEFS_C86 = JSON.parse(readFileSync(new URL('../compartidos/definiciones_c34_c53.json', import.meta.url), 'utf8'));
+/** @param {any} m @param {string} id */
+const preguntaC86 = (m, id) => {
+  for (const p of Object.values(m.pantallas)) for (const x of /** @type {any} */ (p).preguntas) if (x.id === id) return x;
+  throw new Error(id);
+};
+
+test('R86.2: la tabla muestra el total parcial de la columna, y con 90 no avanza', () => {
+  const m = new MotorC86(DEFS_C86.total_columna, {}, 1);
+  const g = preguntaC86(m, 'GASTO');
+  const r = { AUTO: '2', 'GASTO.a.pct': '50', 'GASTO.b.pct': '40' };
+  const html = htmlPreguntaC86(m, g, r);
+  assert.match(html, /<tfoot><tr><td><b>Total<\/b><\/td><td><b data-total="GASTO\.pct">90<\/b> de 100<\/td><td><\/td><\/tr><\/tfoot>/);
+  assert.doesNotMatch(html, /data-total="GASTO\.veces"/);
+  assert.equal(m.validarPregunta(g, r), 'Columna «Porcentaje»: La suma tiene que dar 100 (da 90)');
+  assert.equal(m.validarPregunta(g, { ...r, 'GASTO.a.pct': '60' }), null);
+  // Coma decimal: el parcial la acepta, como el de la suma (R43.3).
+  assert.equal(totalSumaC86(m, g, { ...r, 'GASTO.a.pct': '49,5' }, 'pct'), 89.5);
+});
+
+test('R86.2: mientras se carga, el parcial se reescribe en su data-total', () => {
+  const m = new MotorC86(DEFS_C86.total_columna, {}, 1);
+  const g = preguntaC86(m, 'GASTO');
+  /** @type {Record<string, {textContent: string}>} */ const els = { 'GASTO.pct': { textContent: '0' } };
+  const zona = /** @type {any} */ ({ querySelector: (/** @type {string} */ s) => els[/data-total="(.*)"/.exec(s)?.[1] ?? ''] ?? null });
+  const css = globalThis.CSS;
+  /** @type {any} */ (globalThis).CSS = { escape: (/** @type {string} */ x) => x };
+  try {
+    pintarTotales(zona, m, g, { AUTO: '2', 'GASTO.a.pct': '70', 'GASTO.b.pct': '5' });
+  } finally {
+    /** @type {any} */ (globalThis).CSS = css;
+  }
+  assert.equal(els['GASTO.pct'].textContent, '75');
+  // Los tres puestos que pintan una pregunta (puesto, link de prueba y vista previa) usan lo mismo.
+  for (const f of ['js/estacion.js', 'js/prueba.js', 'js/editor.js']) {
+    const fuente = fuenteWeb(f);
+    assert.match(fuente, /conTotales\(x\) && t\.name\?\.startsWith\(x\.id \+ '\.'\)/, f);
+    assert.match(fuente, /pintarTotales\(/, f);
+    assert.doesNotMatch(fuente, /x\.tipo === 'suma' && t\.name/, f);
+  }
+});
+
+test('R86.4: el parcial no cuenta la fila oculta', () => {
+  const m = new MotorC86(DEFS_C86.total_columna, {}, 1);
+  const g = preguntaC86(m, 'GASTO');
+  const r = { AUTO: '2', 'GASTO.a.pct': '60', 'GASTO.b.pct': '40', 'GASTO.c.pct': '30' };
+  assert.deepEqual(totales(m, g, r), [['GASTO.pct', 100]]);
+  assert.equal(m.validarPregunta(g, r), null);
+  assert.deepEqual(totales(m, g, { ...r, AUTO: '1' }), [['GASTO.pct', 130]]);
+  assert.match(m.validarPregunta(g, { ...r, AUTO: '1' }) ?? '', /\(da 130\)$/);
+  // Una columna oculta tampoco muestra ni exige su total.
+  const d = structuredClone(DEFS_C86.total_columna);
+  d.bloques[0].pantallas[1].preguntas[0].columnas[0].mostrar_si = { op: '==', args: [{ var: 'AUTO' }, '1'] };
+  const m2 = new MotorC86(d, {}, 1);
+  const g2 = preguntaC86(m2, 'GASTO');
+  assert.deepEqual(totales(m2, g2, { AUTO: '2' }), []);
+  assert.doesNotMatch(htmlPreguntaC86(m2, g2, { AUTO: '2' }), /<tfoot>/);
+  assert.equal(m2.validarPregunta(g2, { AUTO: '2' }), null);
+});
+
+test('R86.1: sin total, la tabla se pinta y se valida igual', () => {
+  const m = new MotorC86(DEFS_C86.avanzado, { ciudad: 'mvd' }, 1);
+  const t = preguntaC86(m, 'T');
+  const r = { NPERS: 2, 'T.1.edad': '40', 'T.1.sexo': '1', 'T.2.edad': '8', 'T.2.sexo': '2' };
+  const html = htmlPreguntaC86(m, t, r);
+  assert.doesNotMatch(html, /<tfoot>|data-total/);
+  assert.ok(html.includes('</tbody></table></div>'), 'el cuerpo cierra como antes, sin pie');
+  assert.equal(conTotales(t), false);
+  assert.deepEqual(totales(m, t, r), []);
+  assert.equal(conTotales(preguntaC86(m, 'SUMA')), true);
+  assert.equal(conTotales(preguntaC86(new MotorC86(DEFS_C86.total_columna, {}, 1), 'GASTO')), true);
+  // Sin total, una columna numérica no exige suma ni mínimo 0.
+  const d = structuredClone(DEFS_C86.total_columna);
+  delete d.bloques[0].pantallas[1].preguntas[0].columnas[0].total;
+  const m2 = new MotorC86(d, {}, 1);
+  assert.equal(m2.validarPregunta(preguntaC86(m2, 'GASTO'), { AUTO: '2', 'GASTO.a.pct': '-5', 'GASTO.b.pct': '1' }), null);
+});
+
+test('R86.3: la columna usa la validación de la suma (una sola función)', () => {
+  const fuente = fuenteWeb('js/motor.js');
+  assert.equal(fuente.split('La suma tiene que dar').length - 1, 1);
+  assert.equal(fuente.split('Motor.sumaConstante(').length - 1, 2);
+  const items = /** @type {Array<[string, unknown]>} */ ([['Comida', '-10'], ['Vivienda', '110']]);
+  assert.equal(MotorC86.sumaConstante({ total: 100 }, items, null), 'Valor inválido en «Comida»');
+  assert.equal(MotorC86.sumaConstante({ total: 100 }, [['Comida', '50'], ['Vivienda', '40']], null), 'La suma tiene que dar 100 (da 90)');
+  assert.equal(MotorC86.sumaConstante({ total: 100 }, [['Comida', '50'], ['Vivienda', '40']], 'propio'), 'propio');
+});
+
+test('C86: el editor ofrece el total solo en columnas numéricas', () => {
+  assert.ok(camposDeC86('columna', { id: 'c', tipo: 'numero' }).some((c) => c.k === 'total'));
+  assert.ok(!camposDeC86('columna', { id: 'c', tipo: 'texto' }).some((c) => c.k === 'total'));
+  const ed = fuenteWeb('js/editor.js');
+  assert.match(ed, /if \(actual\.tipo !== 'numero'\) delete actual\.total;/);
+  assert.match(ed, / · suman \$\{esc\(x\.total\)\}/);
+});
+
+test('C86: el simulador reparte el total de la columna entre las filas visibles', () => {
+  const res = simularC86(DEFS_C86.total_columna, { n: 20, semilla: 4 });
+  assert.equal(res.sin_fin, 0);
+  assert.equal(res.entrevistas.length, 20);
+  assert.ok(res.entrevistas.some((/** @type {any} */ e) => e.respuestas.AUTO === '1') && res.entrevistas.some((/** @type {any} */ e) => e.respuestas.AUTO === '2'));
+  for (const e of res.entrevistas) {
+    const r = e.respuestas;
+    const filas = r.AUTO === '1' ? ['a', 'b', 'c'] : ['a', 'b'];
+    assert.equal(filas.reduce((s, f) => s + Number(r[`GASTO.${f}.pct`]), 0), 100);
+  }
+});

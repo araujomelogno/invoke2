@@ -4,7 +4,7 @@
 // cada pantalla con el motor gemelo y guarda aparte, nunca como un caso. No pide nombre ni correo (R59.6).
 import { Motor } from './motor.js';
 import { escapar as esc } from './formato.js';
-import { htmlPregunta, htmlResultados, leerPregunta, limpiarCascadas, precargar, rico, rotuloVuelta, totalSuma } from './preguntas.js';
+import { htmlPregunta, htmlResultados, leerPregunta, limpiarCascadas, precargar, rico, rotuloVuelta, conTotales, pintarTotales } from './preguntas.js';
 import { htmlSelectorGuia } from './guia-simulada.js';
 import { MOTIVOS, cabecera, llaveEntrevista, motivoDe, tokenDeHash } from './prueba-reglas.js';
 
@@ -161,11 +161,10 @@ function enlazar() {
   };
   zona.oninput = (ev) => {
     const t = /** @type {HTMLInputElement} */ (ev.target);
-    const q = m.preguntas(pid, S.r).find((/** @type {any} */ x) => x.tipo === 'suma' && t.name?.startsWith(x.id + '.'));
+    const q = m.preguntas(pid, S.r).find((/** @type {any} */ x) => conTotales(x) && t.name?.startsWith(x.id + '.'));
     if (!q) return;
     leerTodo();
-    const total = zona.querySelector(`[data-total="${CSS.escape(q.id)}"]`);
-    if (total) total.textContent = String(totalSuma(m, q, S.r));
+    pintarTotales(zona, m, q, S.r);
   };
   zona.onchange = (ev) => {
     const t = /** @type {HTMLInputElement} */ (ev.target);

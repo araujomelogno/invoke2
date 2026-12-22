@@ -12,7 +12,7 @@
  */
 import { $, $$, ErrorApi, api, conectarSala, crearFiltro, duracion, esc, exigir, fechaHora, hora, modal, salir, toast } from './comun.js';
 import { Motor, FUERA_DE_CUOTA } from './motor.js';
-import { htmlPregunta, htmlResultados, leerPregunta, limpiarCascadas, paraGuardar, precargar, rico, rotuloVuelta, totalSuma } from './preguntas.js';
+import { htmlPregunta, htmlResultados, leerPregunta, limpiarCascadas, paraGuardar, precargar, rico, rotuloVuelta, conTotales, pintarTotales } from './preguntas.js';
 import { vigilar } from './calidad.js';
 import { DESACTIVADO, ESPERA_AUTO_MS, NO_ATENDIO, NO_DISCABLE, avisoCierre, cuerpoSalteo, esAuto, puedeLlamar,
   textoCierre, tipoDeCierre, CLASES_AGENDA, agendaCompleta, hastaSugerido, textoNoSeDisca, cambioDeEstudio, estudiosParaCambiar,
@@ -1267,11 +1267,10 @@ function enlazarPreguntas() {
   };
   $('#preguntas').oninput = (/** @type {Event} */ e) => {
     const t = /** @type {HTMLInputElement} */ (e.target);
-    const q = m.preguntas(S.pantalla, S.respuestas).find((/** @type {any} */ x) => x.tipo === 'suma' && t.name?.startsWith(x.id + '.'));
+    const q = m.preguntas(S.pantalla, S.respuestas).find((/** @type {any} */ x) => conTotales(x) && t.name?.startsWith(x.id + '.'));
     if (!q) return;
     leerPantalla();
-    const total = $(`[data-total="${CSS.escape(q.id)}"]`);
-    if (total) total.textContent = String(totalSuma(m, q, S.respuestas));
+    pintarTotales($('#preguntas'), m, q, S.respuestas);
   };
   $('#preguntas').onchange = (/** @type {Event} */ e) => {
     const t = /** @type {HTMLInputElement} */ (e.target);

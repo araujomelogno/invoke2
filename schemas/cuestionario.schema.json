@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://invoke2.equipos.com.uy/schemas/cuestionario.schema.json",
   "title": "Cuestionario INVOKE 2",
-  "description": "ADR-006: el cuestionario es un documento JSON validado contra este esquema; es a la vez fuente de verdad y formato de ejecución. Cubre el piso funcional del DTD legacy: opciones simples y múltiples, grillas, cajas de texto y código, fórmulas, validaciones por tipo, saltos condicionales, randomización de bloques, opciones y filas, y sustitución de texto desde la guía. C34 a C53: validación blanda, listas desde otra pregunta, bloques que se repiten, más aleatorización, ranking, suma, tabla, precarga y cascada.",
+  "description": "ADR-006: el cuestionario es un documento JSON validado contra este esquema; es a la vez fuente de verdad y formato de ejecución. Cubre el piso funcional del DTD legacy: opciones simples y múltiples, grillas, cajas de texto y código, fórmulas, validaciones por tipo, saltos condicionales, randomización de bloques, opciones y filas, y sustitución de texto desde la guía. C34 a C53: validación blanda, listas desde otra pregunta, bloques que se repiten, más aleatorización, ranking, suma, tabla, precarga y cascada. C86: total por columna en una tabla.",
   "type": "object",
   "required": ["formato", "id", "nombre", "bloques"],
   "additionalProperties": false,
@@ -371,7 +371,8 @@
                                         "decimales": {"type": "integer", "minimum": 0},
                                         "largo_maximo": {"type": "integer", "minimum": 1},
                                         "patron": {"type": "string"},
-                                        "error": {"type": "string"}
+                                        "error": {"type": "string"},
+                                        "total": {"type": "number", "description": "C86, R49.6: en una columna numérica, lo que tienen que sumar sus filas visibles, con la validación de la suma constante (R43.3)."}
                                       }
                       }
           }

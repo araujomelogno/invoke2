@@ -107,6 +107,22 @@ ENTRADAS2 = [
      "respuestas": {"F": "1", "OC1": "x", "OC2": 3}},
     {"nombre": "C75: la que salta, vista", "def": "vacias", "semilla": 1,
      "respuestas": {"F": "2", "G": "1", "UNA": "a", "OC4": "d"}},
+    # C86 (R49.6): una columna numérica con total 100 se valida como la suma de R43.3 y solo sobre
+    # las filas visibles; «Auto» se ve solo con AUTO = 1.
+    {"nombre": "C86: la columna suma 90 y no avanza", "def": "total_columna", "semilla": 1,
+     "respuestas": {"AUTO": "2", "GASTO.a.pct": "50", "GASTO.b.pct": "40"}},
+    {"nombre": "C86: la columna suma 100 y avanza", "def": "total_columna", "semilla": 1,
+     "respuestas": {"AUTO": "2", "GASTO.a.pct": "60", "GASTO.b.pct": "40", "GASTO.a.veces": "7", "GASTO.b.veces": "9"}},
+    {"nombre": "C86: la fila oculta no cuenta", "def": "total_columna", "semilla": 1,
+     "respuestas": {"AUTO": "2", "GASTO.a.pct": "60", "GASTO.b.pct": "40", "GASTO.c.pct": "30"}},
+    {"nombre": "C86: la fila visible sí cuenta", "def": "total_columna", "semilla": 1,
+     "respuestas": {"AUTO": "1", "GASTO.a.pct": "60", "GASTO.b.pct": "40", "GASTO.c.pct": "30"}},
+    {"nombre": "C86: con la fila visible da 100", "def": "total_columna", "semilla": 1,
+     "respuestas": {"AUTO": "1", "GASTO.a.pct": "50", "GASTO.b.pct": "30", "GASTO.c.pct": "20"}},
+    {"nombre": "C86: negativo en una columna con total", "def": "total_columna", "semilla": 1,
+     "respuestas": {"AUTO": "2", "GASTO.a.pct": "-10", "GASTO.b.pct": "110"}},
+    {"nombre": "C86: una celda fuera de rango va antes que el total", "def": "total_columna", "semilla": 1,
+     "respuestas": {"AUTO": "2", "GASTO.a.pct": "50", "GASTO.b.pct": "40", "GASTO.a.veces": "99"}},
 ]
 
 

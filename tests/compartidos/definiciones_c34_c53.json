@@ -87,5 +87,17 @@
     {"id": "V7", "preguntas": [{"id": "OC4", "tipo": "texto", "texto": "Oculta 4", "mostrar_si": {"op": "==", "args": [{"var": "G"}, "1"]}}], "siguiente": [{"ir_a": "V9"}]},
     {"id": "V8", "texto": "Se saltea cuando V7 se muestra", "preguntas": []},
     {"id": "V9", "preguntas": []}]}]
+ },
+ "total_columna": {
+  "formato": 1, "id": "total_columna", "nombre": "C86: total por columna",
+  "bloques": [
+   {"id": "B1", "pantallas": [
+    {"id": "K1", "preguntas": [{"id": "AUTO", "tipo": "simple", "texto": "¿Tiene auto?", "opciones": [{"codigo": "1", "texto": "Sí"}, {"codigo": "2", "texto": "No"}]}]},
+    {"id": "K2", "preguntas": [{"id": "GASTO", "tipo": "tabla", "texto": "Reparta su gasto",
+      "filas": [{"codigo": "a", "texto": "Comida"}, {"codigo": "b", "texto": "Vivienda"},
+                {"codigo": "c", "texto": "Auto", "mostrar_si": {"op": "==", "args": [{"var": "AUTO"}, "1"]}}],
+      "columnas": [{"id": "pct", "texto": "Porcentaje", "tipo": "numero", "total": 100},
+                   {"id": "veces", "texto": "Veces por mes", "tipo": "numero", "obligatoria": false, "maximo": 60}]}]},
+    {"id": "K3", "preguntas": [{"id": "FIN", "tipo": "texto", "texto": "Comentario", "obligatoria": false}]}]}]
  }
 }

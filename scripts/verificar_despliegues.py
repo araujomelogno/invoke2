@@ -264,6 +264,7 @@ GUIAS: tuple[Guia, ...] = (
         Ruta("/api/plantilla-documento"),
         Web("plantilla-documento.js", "TIPOGRAFIAS"),
         Web("editor_herramientas.js", "documentoConCambios"),
+        Web("preguntas.js", "conTotales"),
     )),
 )
 

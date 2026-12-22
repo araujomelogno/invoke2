@@ -211,6 +211,15 @@ def _elegidas(ops: list[dict], q: Mapping[str, Any], azar) -> list[str]:
     return [o["codigo"] for o in xs]
 
 
+def _parte(spec: Mapping[str, Any], resto: int, ultima: bool, azar) -> int:
+    """Lo que le toca a un ítem al repartir un total (la suma de C43 y la columna con total de C86):
+    la última fila se lleva lo que falta; las demás, al azar entre 0 y lo que queda (tope `maximo`)."""
+    if ultima:
+        return resto
+    tope = min(resto, math.floor(spec["maximo"])) if "maximo" in spec else resto
+    return _entero(azar, max(tope, 0) + 1)
+
+
 def _generar(m: Motor, q: Mapping[str, Any], r: dict[str, Any], azar) -> None:
     t = q["tipo"]
     if t == "simple":
@@ -253,16 +262,15 @@ def _generar(m: Motor, q: Mapping[str, Any], r: dict[str, Any], azar) -> None:
         filas = m.filas(q, r)
         resto = math.floor(q.get("total", 100))
         for i, f in enumerate(filas):
-            if i == len(filas) - 1:
-                v = resto
-            else:
-                tope = min(resto, math.floor(q["maximo"])) if "maximo" in q else resto
-                v = _entero(azar, max(tope, 0) + 1)
+            v = _parte(q, resto, i == len(filas) - 1, azar)
             resto -= v
             r[f"{q['id']}.{f['codigo']}"] = str(v)
     elif t == "tabla":
         cols = m.columnas(q, r)
-        for f in m.filas(q, r):
+        filas = m.filas(q, r)
+        # C86: una columna con total se reparte como la suma; lo que falta va a la última fila visible.
+        restos = {c["id"]: math.floor(c["total"]) for c in cols if c["tipo"] == "numero" and "total" in c}
+        for i, f in enumerate(filas):
             for c in cols:
                 v = f"{q['id']}.{f['codigo']}.{c['id']}"
                 ops = c.get("opciones") or []
@@ -272,6 +280,10 @@ def _generar(m: Motor, q: Mapping[str, Any], r: dict[str, Any], azar) -> None:
                 elif c["tipo"] == "multiple":
                     if ops:
                         r[v] = _elegidas(ops, c, azar)
+                elif c["tipo"] == "numero" and c["id"] in restos:
+                    x = _parte(c, restos[c["id"]], i == len(filas) - 1, azar)
+                    restos[c["id"]] -= x
+                    r[v] = str(x)
                 elif c["tipo"] == "numero":
                     r[v] = _numero(c, azar)
                 elif c["tipo"] == "fecha":

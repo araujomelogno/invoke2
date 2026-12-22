@@ -63,7 +63,9 @@ export function camposDe(tipo, obj) {
     const x = [c('id', 'Identificador', { requerido: true }), c('texto', 'Encabezado'),
       c('tipo', 'Tipo', { tipo: 'select', opciones: TIPOS_COLUMNA.map((t) => [t, t]) }),
       c('obligatoria', 'Obligatoria', { tipo: 'check', porDefecto: true })];
-    if (obj.tipo === 'numero') x.push(c('minimo', 'Mínimo', { tipo: 'numero' }), c('maximo', 'Máximo', { tipo: 'numero' }), c('decimales', 'Decimales', { tipo: 'numero' }));
+    // C86, R49.6: el total de la columna, con la misma etiqueta que la suma.
+    if (obj.tipo === 'numero') x.push(c('minimo', 'Mínimo', { tipo: 'numero' }), c('maximo', 'Máximo', { tipo: 'numero' }), c('decimales', 'Decimales', { tipo: 'numero' }),
+      c('total', 'Tienen que sumar', { tipo: 'numero' }));
     if (obj.tipo === 'texto') x.push(c('largo_maximo', 'Largo máximo', { tipo: 'numero' }), c('patron', 'Patrón (regex)'));
     return x;
   }

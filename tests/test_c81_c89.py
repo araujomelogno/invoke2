@@ -603,3 +603,164 @@ def test_r82_desde_acepta_v_y_la_misma_version_no_tiene_diferencias(cur, esc):
     v1 = db.uno(cur, "SELECT id FROM invoke.cuestionario WHERE estudio_id = %s AND version = 1", (c["estudio_id"],))["id"]
     t = documento.documento(cur, v1, "html", desde="2")[0].decode()
     assert "De v2 a v1:" in t
+
+
+# ─────────────── C86: total por columna en una tabla (R49.6 → R86.1 a R86.4) ───────────────
+# La «grilla» del pedido es la `tabla` de C49: es la única con `columnas`. Los dos motores se prueban
+# además con la batería compartida (definición `total_columna` de tests/compartidos/definiciones_c34_c53.json,
+# casos «C86: …» de motor_c34_c53.json y la corrida «C86: …» de simulacion.json).
+
+DEFS_C34 = json.loads((RAIZ / "tests" / "compartidos" / "definiciones_c34_c53.json").read_text())
+
+
+def _gasto(**cambios):
+    """La tabla GASTO de `total_columna`, con cambios en la columna pct."""
+    import copy
+
+    d = copy.deepcopy(DEFS_C34["total_columna"])
+    q = d["bloques"][0]["pantallas"][1]["preguntas"][0]
+    q["columnas"][0].update(cambios)
+    return d, q
+
+
+def _error_k2(d, r):
+    from invoke.dominio.cuestionario import Motor
+
+    return Motor(d, {}, 1).recorrer(r)["errores"].get("K2", {}).get("GASTO")
+
+
+def test_r86_1_total_solo_en_una_columna_numerica():
+    from invoke.dominio.cuestionario import validar_definicion
+
+    d, _ = _gasto()
+    assert validar_definicion(d) == []
+    d, _ = _gasto(tipo="texto")
+    assert "GASTO: la columna pct tiene total y no es numérica" in validar_definicion(d)
+    # El esquema lo acepta solo en la columna: un total que no es número se rechaza.
+    d, _ = _gasto(total="cien")
+    assert validar_definicion(d)
+
+
+def test_r86_1_sin_total_la_tabla_valida_igual():
+    from invoke.dominio.cuestionario import Motor
+
+    d, q = _gasto()
+    del q["columnas"][0]["total"]
+    # 50 + 40 no suma nada en particular: sin total no hay nada que exigir.
+    res = Motor(d, {}, 1).recorrer({"AUTO": "2", "GASTO.a.pct": "50", "GASTO.b.pct": "40"})
+    assert res["errores"] == {} and res["fin"] == 3
+    # Y sin total un negativo sigue valiendo, como antes: el mínimo 0 es de la suma constante.
+    res = Motor(d, {}, 1).recorrer({"AUTO": "2", "GASTO.a.pct": "-5", "GASTO.b.pct": "40"})
+    assert res["errores"] == {}
+    # La tabla T de «avanzado» (sin total) da el mismo mensaje de celda que antes.
+    av = DEFS_C34["avanzado"]
+    base = {"DEPTO": "1", "LOC": "11", "CIUDAD": "mvd", "EDAD": 40, "RK": ["2", "1"], "SUMA.a": 60, "SUMA.b": 40, "P4": []}
+    res = Motor(av, {"ciudad": "mvd"}, 1).recorrer({**base, "NPERS": 1, "T.1.edad": 140, "T.1.sexo": "1"})
+    assert any(v.startswith("Fila «1», Edad: ") for errs in res["errores"].values() for v in errs.values())
+
+
+def test_r86_2_r86_criterio_90_no_avanza_y_100_avanza():
+    d, _ = _gasto()
+    assert _error_k2(d, {"AUTO": "2", "GASTO.a.pct": "50", "GASTO.b.pct": "40"}) == "Columna «Porcentaje»: La suma tiene que dar 100 (da 90)"
+    assert _error_k2(d, {"AUTO": "2", "GASTO.a.pct": "60", "GASTO.b.pct": "40"}) is None
+
+
+def test_r86_3_la_columna_usa_la_validacion_de_la_suma(monkeypatch):
+    from invoke.dominio.cuestionario import Motor
+
+    d, _ = _gasto()
+    suma = {"formato": 1, "id": "s", "nombre": "s", "bloques": [{"id": "B", "pantallas": [{"id": "S", "preguntas": [
+        {"id": "SU", "tipo": "suma", "texto": "Reparta", "total": 100,
+         "filas": [{"codigo": "a", "texto": "Comida"}, {"codigo": "b", "texto": "Vivienda"}]}]}]}]}
+    for a, b in (("50", "40"), ("-10", "110"), ("60", "40"), ("12", "88")):
+        de_suma = Motor(suma, {}, 1).recorrer({"SU.a": a, "SU.b": b})["errores"].get("S", {}).get("SU")
+        de_columna = _error_k2(d, {"AUTO": "2", "GASTO.a.pct": a, "GASTO.b.pct": b})
+        assert (de_columna or "").removeprefix("Columna «Porcentaje»: ") == (de_suma or ""), (a, b)
+    # Una sola función: las dos ramas la llaman.
+    llamadas = []
+    original = Motor._suma_constante
+
+    def espia(self, spec, items, msg):
+        llamadas.append((spec.get("id"), [t for t, _ in items]))
+        return original(self, spec, items, msg)
+
+    monkeypatch.setattr(Motor, "_suma_constante", espia)
+    Motor(suma, {}, 1).recorrer({"SU.a": "50", "SU.b": "50"})
+    Motor(d, {}, 1).recorrer({"AUTO": "2", "GASTO.a.pct": "50", "GASTO.b.pct": "50"})
+    assert ("SU", ["Comida", "Vivienda"]) in llamadas and ("pct", ["Comida", "Vivienda"]) in llamadas
+    # Una sola implementación en cada gemelo: motor.js tampoco tiene una segunda.
+    js = (RAIZ / "web" / "js" / "motor.js").read_text()
+    assert js.count("La suma tiene que dar") == 1 and js.count("Motor.sumaConstante(") == 2
+    py = (RAIZ / "invoke" / "dominio" / "cuestionario.py").read_text()
+    assert py.count("La suma tiene que dar") == 1 and py.count("self._suma_constante(") == 2
+
+
+def test_r86_4_la_fila_oculta_no_cuenta_aunque_tenga_un_valor_viejo():
+    d, _ = _gasto()
+    # «Auto» se ve solo con AUTO = 1: con 2 su 30 viejo no entra en la cuenta.
+    assert _error_k2(d, {"AUTO": "2", "GASTO.a.pct": "60", "GASTO.b.pct": "40", "GASTO.c.pct": "30"}) is None
+    assert _error_k2(d, {"AUTO": "1", "GASTO.a.pct": "60", "GASTO.b.pct": "40", "GASTO.c.pct": "30"}).endswith("(da 130)")
+    assert _error_k2(d, {"AUTO": "1", "GASTO.a.pct": "50", "GASTO.b.pct": "30", "GASTO.c.pct": "20"}) is None
+
+
+def test_r86_4_una_columna_oculta_no_exige_su_total():
+    d, _ = _gasto(mostrar_si={"op": "==", "args": [{"var": "AUTO"}, "1"]})
+    assert _error_k2(d, {"AUTO": "2", "GASTO.a.veces": "1", "GASTO.b.veces": "2"}) is None
+    assert _error_k2(d, {"AUTO": "1", "GASTO.a.pct": "10", "GASTO.b.pct": "10", "GASTO.c.pct": "10"}).endswith("(da 30)")
+
+
+def test_r86_el_error_de_celda_va_antes_que_el_del_total():
+    d, _ = _gasto(maximo=80)
+    # 90 en una fila: la celda está fuera de rango y eso se dice primero, no «da 130».
+    assert _error_k2(d, {"AUTO": "2", "GASTO.a.pct": "90", "GASTO.b.pct": "40"}).startswith("Fila «Comida», Porcentaje: ")
+    # El `error` propio de la columna es de la celda; el del total sigue siendo el de la suma.
+    d, _ = _gasto(error="Poné un porcentaje")
+    assert _error_k2(d, {"AUTO": "2", "GASTO.a.pct": "50", "GASTO.b.pct": "40"}) == "Columna «Porcentaje»: La suma tiene que dar 100 (da 90)"
+
+
+def test_r86_el_simulador_completa_tablas_con_total():
+    from invoke.dominio.simulador import simular
+
+    for semilla in (1, 2, 3):
+        res = simular(DEFS_C34["total_columna"], 20, semilla)
+        assert res["sin_fin"] == 0 and res["bloqueos"] == [] and res["fines"] == {"3": 20}
+        for e in res["entrevistas"]:
+            r = e["respuestas"]
+            filas = ["a", "b"] + (["c"] if r["AUTO"] == "1" else [])
+            assert sum(int(r[f"GASTO.{f}.pct"]) for f in filas) == 100
+            if r["AUTO"] == "2":
+                assert "GASTO.c.pct" not in r
+
+
+def test_r86_el_documento_dice_cuanto_suma_la_columna():
+    from invoke.servicios import documento
+
+    d, _ = _gasto()
+    doc = documento.armar_definicion(d, [])
+    html = documento.a_html(doc, {"codigo": "X", "estudio": "X", "version": 1, "definicion": d}).decode()
+    assert "numero, suman 100" in html
+    assert "suman" not in html.split("veces", 1)[1].split("</tr>", 1)[0]
+
+
+def _encuesta_c86(esc, respuestas):
+    from tests.test_c24_c33 import COMPLETA, CONTESTA, _caso_en_mano, _d, _llamada
+
+    e = esc.estudio(cuestionario=DEFS_C34["total_columna"], modo_discado="preview")
+    a = esc.usuario("Ana")
+    c = _caso_en_mano(esc, a, e)
+    ll = _llamada(esc, a, c)
+    estacion.calificar_llamada(esc.cur, a, _d(c, ll, codigo=CONTESTA))
+    estacion.calificar_encuesta(esc.cur, a, _d(c, ll, salida="acepta"))
+    estacion.guardar_respuestas(esc.cur, a, c["id"], respuestas, ll)
+    return a, c, ll, lambda: estacion.terminar_encuesta(esc.cur, a, _d(c, ll, codigo=COMPLETA))
+
+
+def test_r86_terminar_rechaza_una_tabla_que_no_suma(cur, esc):
+    _, c, _, terminar = _encuesta_c86(esc, {"AUTO": "2", "GASTO.a.pct": "50", "GASTO.b.pct": "40"})
+    with pytest.raises(ErrorHttp) as x:
+        terminar()
+    assert x.value.estado == 422 and "K2: GASTO: Columna «Porcentaje»: La suma tiene que dar 100 (da 90)" in x.value.mensaje
+    _, c, _, terminar = _encuesta_c86(esc, {"AUTO": "2", "GASTO.a.pct": "60", "GASTO.b.pct": "40", "GASTO.c.pct": "30"})
+    antes = db.uno(cur, "SELECT max(id) AS id FROM invoke.evento WHERE caso_id = %s", (c["id"],))["id"]
+    terminar()   # la fila oculta no cuenta (R86.4): con 60 + 40 termina
+    assert db.todos(cur, "SELECT tipo FROM invoke.evento WHERE caso_id = %s AND id > %s", (c["id"], antes))

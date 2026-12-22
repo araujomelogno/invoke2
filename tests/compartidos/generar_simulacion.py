@@ -39,6 +39,8 @@ CORRIDAS = [
          "zona": {"tipo": "categorica", "filas": [{"valor": "int", "texto": "Interior", "n": 10}]},
          "edad": {"tipo": "numerica", "filas": [{"desde": 70, "hasta": 70, "n": 4}, {"sin_valor": True, "n": 6}]},
      }},
+    # C86: la columna con total se reparte como la suma, con la fila «Auto» visible o no según AUTO.
+    {"nombre": "C86: tabla con total por columna", "definicion": "total_columna", "n": 12, "semilla": 2},
 ]
 
 

@@ -233,6 +233,17 @@ function elegidas(ops, q, azar) {
   return (excl && xs.length > 1 ? xs.filter((o) => !o.exclusiva) : xs).map((o) => o.codigo);
 }
 
+/**
+ * Lo que le toca a un ítem al repartir un total (la suma de C43 y la columna con total de C86):
+ * la última fila se lleva lo que falta; las demás, al azar entre 0 y lo que queda (tope `maximo`).
+ * @param {any} spec @param {number} resto @param {boolean} ultima @param {() => number} azar @returns {number}
+ */
+function parte(spec, resto, ultima, azar) {
+  if (ultima) return resto;
+  const tope = spec.maximo !== undefined ? Math.min(resto, Math.floor(spec.maximo)) : resto;
+  return entero(azar, Math.max(tope, 0) + 1);
+}
+
 /** Carga en `r` una respuesta al azar para la pregunta. @param {Motor} m @param {any} q @param {Record<string, any>} r @param {() => number} azar */
 function generar(m, q, r, azar) {
   const t = q.tipo;
@@ -266,25 +277,32 @@ function generar(m, q, r, azar) {
     const filas = m.filas(q, r);
     let resto = Math.floor(q.total ?? 100);
     filas.forEach((/** @type {any} */ f, /** @type {number} */ i) => {
-      let v;
-      if (i === filas.length - 1) v = resto;
-      else { const tope = q.maximo !== undefined ? Math.min(resto, Math.floor(q.maximo)) : resto; v = entero(azar, Math.max(tope, 0) + 1); }
+      const v = parte(q, resto, i === filas.length - 1, azar);
       resto -= v;
       r[`${q.id}.${f.codigo}`] = String(v);
     });
   } else if (t === 'tabla') {
     const cols = m.columnas(q, r);
-    for (const f of m.filas(q, r)) {
+    const filas = m.filas(q, r);
+    // C86: una columna con total se reparte como la suma; lo que falta va a la última fila visible.
+    /** @type {Map<string, number>} */ const restos = new Map();
+    for (const c of cols) if (c.tipo === 'numero' && 'total' in c) restos.set(c.id, Math.floor(c.total));
+    filas.forEach((/** @type {any} */ f, /** @type {number} */ i) => {
       for (const c of cols) {
         const v = `${q.id}.${f.codigo}.${c.id}`;
         const ops = c.opciones ?? [];
         if (c.tipo === 'simple') { if (ops.length) r[v] = ops[entero(azar, ops.length)].codigo; }
         else if (c.tipo === 'multiple') { if (ops.length) r[v] = elegidas(ops, c, azar); }
-        else if (c.tipo === 'numero') r[v] = numeroPara(c, azar);
+        else if (c.tipo === 'numero' && restos.has(c.id)) {
+          const resto = /** @type {number} */ (restos.get(c.id));
+          const x = parte(c, resto, i === filas.length - 1, azar);
+          restos.set(c.id, resto - x);
+          r[v] = String(x);
+        } else if (c.tipo === 'numero') r[v] = numeroPara(c, azar);
         else if (c.tipo === 'fecha') r[v] = fecha(azar);
         else r[v] = textoPara(m, { ...c, id: v, tipo: 'texto' }, r);
       }
-    }
+    });
   } else if (t === 'numero' || t === 'codigo') r[q.id] = numeroPara(q, azar);
   else if (t === 'fecha') r[q.id] = fecha(azar);
   else if (t === 'hora') r[q.id] = hora(azar);

@@ -53,14 +53,48 @@ export function rico(m, t, r, it = null) {
 /** @param {unknown} v */
 const lista = (v) => (Array.isArray(v) ? v.map(String) : v == null ? [] : [String(v)]);
 
-/** Total parcial de una suma (C43, R43.3). @param {any} m @param {any} q @param {any} r */
-export function totalSuma(m, q, r) {
+/**
+ * Total parcial de una suma (C43, R43.3) o, con `columna`, de esa columna de una tabla (C86, R86.2).
+ * Solo cuenta las filas visibles (R86.4).
+ * @param {any} m @param {any} q @param {any} r @param {string|null} [columna]
+ */
+export function totalSuma(m, q, r, columna = null) {
   let t = 0;
   for (const f of m.filas(q, r)) {
-    const n = Number(String(r[`${q.id}.${f.codigo}`] ?? '').replace(',', '.'));
+    const n = Number(String(r[columna === null ? `${q.id}.${f.codigo}` : `${q.id}.${f.codigo}.${columna}`] ?? '').replace(',', '.'));
     if (Number.isFinite(n)) t += n;
   }
   return Math.round(t * 1e6) / 1e6;
+}
+
+/** C86: una columna de tabla que tiene que sumar un total. @param {any} c */
+const conTotal = (c) => c.tipo === 'numero' && 'total' in c;
+
+/** C86: la pregunta muestra un total parcial que se actualiza mientras se carga (una suma, o una tabla con total por columna). @param {any} q */
+export function conTotales(q) {
+  return q.tipo === 'suma' || (q.tipo === 'tabla' && (q.columnas ?? []).some(conTotal));
+}
+
+/**
+ * C86: los totales parciales de una pregunta, como pares [clave de `data-total`, valor].
+ * Una suma da uno; una tabla, uno por cada columna visible con total.
+ * @param {any} m @param {any} q @param {any} r @returns {Array<[string, number]>}
+ */
+export function totales(m, q, r) {
+  if (q.tipo === 'suma') return [[q.id, totalSuma(m, q, r)]];
+  if (q.tipo !== 'tabla') return [];
+  return m.columnas(q, r).filter(conTotal).map((/** @type {any} */ c) => /** @type {[string, number]} */ ([`${q.id}.${c.id}`, totalSuma(m, q, r, c.id)]));
+}
+
+/**
+ * C86: escribe los totales parciales de una pregunta en su `data-total`, dentro de `zona`.
+ * @param {ParentNode} zona @param {any} m @param {any} q @param {any} r
+ */
+export function pintarTotales(zona, m, q, r) {
+  for (const [k, v] of totales(m, q, r)) {
+    const el = zona.querySelector(`[data-total="${CSS.escape(k)}"]`);
+    if (el) el.textContent = String(v);
+  }
 }
 
 /** @param {any} m @param {any} q @param {any} r @param {any[]} ops @param {string} name @param {'radio'|'checkbox'} tipo */
@@ -155,9 +189,12 @@ export function htmlPregunta(m, q, r) {
   } else if (q.tipo === 'tabla') {
     // C49, R49.4: fila por fila; el orden del DOM es el del teclado (Tab entre celdas de la misma fila).
     const cols = m.columnas(q, r);
+    // C86, R86.2: si alguna columna tiene total, el parcial de las filas visibles queda al pie. Sin total, igual que antes (R86.1).
+    const pie = cols.some(conTotal) ? `<tfoot><tr><td><b>Total</b></td>${cols.map((/** @type {any} */ c) => conTotal(c)
+      ? `<td><b data-total="${esc(q.id)}.${esc(c.id)}">${totalSuma(m, q, r, c.id)}</b> de ${esc(c.total)}</td>` : '<td></td>').join('')}</tr></tfoot>` : '';
     cuerpo = `<div class="tabla table-wrap"><table><thead><tr><th></th>${cols.map((/** @type {any} */ c) => `<th>${rico(m, c.texto || c.id, r, it)}</th>`).join('')}</tr></thead><tbody>
       ${m.filas(q, r).map((/** @type {any} */ f) => `<tr><td>${rico(m, f.texto, r, it)}</td>${cols.map((/** @type {any} */ c) =>
-        `<td>${celda(c, `${q.id}.${f.codigo}.${c.id}`, r)}</td>`).join('')}</tr>`).join('')}</tbody></table></div>`;
+        `<td>${celda(c, `${q.id}.${f.codigo}.${c.id}`, r)}</td>`).join('')}</tr>`).join('')}</tbody>${pie}</table></div>`;
   } else {
     const tipo = q.tipo === 'fecha' ? 'date' : q.tipo === 'hora' ? 'time' : 'text';
     const modo = q.tipo === 'numero' || q.tipo === 'codigo' ? 'inputmode="decimal"' : '';

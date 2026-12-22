@@ -476,27 +476,28 @@ export class Motor {
       return null;
     }
     if (q.tipo === 'suma') {
-      let total = 0;
-      for (const f of this.filas(q, r)) {
-        const v = r[`${q.id}.${f.codigo}`];
-        if (vacio(v)) continue;
-        if (Motor.numeroInvalido({ minimo: 0, ...q }, v)) return msg || `Valor inválido en «${f.texto}»`;
-        total += /** @type {number} */ (numero(v));
-      }
-      if ('total' in q && Math.abs(total - q.total) > 1e-9) return msg || `La suma tiene que dar ${normal(q.total)} (da ${normal(total)})`;
-      return null;
+      return Motor.sumaConstante(q, this.filas(q, r).map((f) => /** @type {[string, unknown]} */ ([f.texto, r[`${q.id}.${f.codigo}`]])), msg);
     }
     if (q.tipo === 'tabla') {
       const cols = this.columnas(q, r);
-      for (const f of this.filas(q, r)) {
+      const filas = this.filas(q, r);
+      for (const f of filas) {
         for (const c of cols) {
           /** @type {any} */ const celda = {};
-          for (const [k, x] of Object.entries(c)) if (!['id', 'texto', 'mostrar_si'].includes(k)) celda[k] = x;
+          for (const [k, x] of Object.entries(c)) if (!['id', 'texto', 'mostrar_si', 'total'].includes(k)) celda[k] = x;
           celda.id = `${q.id}.${f.codigo}.${c.id}`;
           celda.obligatoria = c.obligatoria ?? obligatoria;
           if (q.iteracion) celda.iteracion = q.iteracion;
           const e = this.validarPregunta(celda, r);
           if (e) return `Fila «${f.texto}», ${c.texto || c.id}: ${e}`;
+        }
+      }
+      // C86, R49.6: el total de una columna numérica, con la misma validación que la suma (R86.3)
+      // y solo sobre las filas y columnas visibles (R86.4). Va después de las celdas.
+      for (const c of cols) {
+        if (c.tipo === 'numero' && 'total' in c) {
+          const e = Motor.sumaConstante(c, filas.map((f) => /** @type {[string, unknown]} */ ([f.texto, r[`${q.id}.${f.codigo}.${c.id}`]])), null);
+          if (e) return `Columna «${c.texto || c.id}»: ${e}`;
         }
       }
       return null;
@@ -559,6 +560,24 @@ export class Motor {
   /** @param {any} q */
   static rango(q) {
     return 'minimo' in q && 'maximo' in q ? `Ingresá un valor entre ${normal(q.minimo)} y ${normal(q.maximo)}` : 'Valor numérico inválido';
+  }
+
+  /**
+   * R43.3 y R86.3, la única validación de una suma constante: la usan la pregunta `suma` y la columna
+   * numérica de una `tabla` con `total`. Cada ítem cargado es un número válido (desde 0 si no dice otro
+   * mínimo) y, si hay `total`, lo suman. Solo llegan los ítems visibles (R86.4).
+   * @param {any} spec @param {Array<[string, unknown]>} items @param {string | null | undefined} msg
+   * @returns {string | null}
+   */
+  static sumaConstante(spec, items, msg) {
+    let total = 0;
+    for (const [texto, v] of items) {
+      if (vacio(v)) continue;
+      if (Motor.numeroInvalido({ minimo: 0, ...spec }, v)) return msg || `Valor inválido en «${texto}»`;
+      total += /** @type {number} */ (numero(v));
+    }
+    if ('total' in spec && Math.abs(total - spec.total) > 1e-9) return msg || `La suma tiene que dar ${normal(spec.total)} (da ${normal(total)})`;
+    return null;
   }
 
   /** @param {any} q @param {unknown} v */

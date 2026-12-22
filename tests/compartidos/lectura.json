@@ -541,6 +541,19 @@
     ]
    },
    "esperado": "G es Sí"
+  },
+  {
+   "definicion": "total_columna",
+   "expr": {
+    "op": "==",
+    "args": [
+     {
+      "var": "AUTO"
+     },
+     "1"
+    ]
+   },
+   "esperado": "AUTO es Sí"
   }
  ]
 }

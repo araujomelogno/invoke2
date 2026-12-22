@@ -162,6 +162,8 @@ def validar_definicion(definicion: Mapping[str, Any]) -> list[str]:
                 for c in q.get("columnas", []):
                     if c["tipo"] in ("simple", "multiple") and not c.get("opciones"):
                         errores.append(f"{q['id']}: la columna {c['id']} necesita opciones")
+                    if "total" in c and c["tipo"] != "numero":
+                        errores.append(f"{q['id']}: la columna {c['id']} tiene total y no es numérica")
                     codigos = [o["codigo"] for o in c.get("opciones", [])]
                     if len(codigos) != len(set(codigos)):
                         errores.append(f"{q['id']}: códigos repetidos en la columna {c['id']}")
@@ -1053,28 +1055,26 @@ class Motor:
                     return msg or f"Valor fuera de rango en «{f['texto']}»"
             return None
         if tipo == "suma":
-            total = 0.0
-            for f in self.filas(q, r):
-                v = r.get(f"{q['id']}.{f['codigo']}")
-                if _vacio(v):
-                    continue
-                if self._numero_invalido({"minimo": 0, **q}, v):
-                    return msg or f"Valor inválido en «{f['texto']}»"
-                total += ex._numero(v)
-            if "total" in q and abs(total - q["total"]) > 1e-9:
-                return msg or f"La suma tiene que dar {ex._normalizar(q['total'])} (da {ex._normalizar(total)})"
-            return None
+            return self._suma_constante(q, [(f["texto"], r.get(f"{q['id']}.{f['codigo']}")) for f in self.filas(q, r)], msg)
         if tipo == "tabla":
             cols = self.columnas(q, r)
-            for f in self.filas(q, r):
+            filas = self.filas(q, r)
+            for f in filas:
                 for c in cols:
-                    celda = {k: x for k, x in c.items() if k not in ("id", "texto", "mostrar_si")}
+                    celda = {k: x for k, x in c.items() if k not in ("id", "texto", "mostrar_si", "total")}
                     celda.update(id=f"{q['id']}.{f['codigo']}.{c['id']}", obligatoria=c.get("obligatoria", obligatoria))
                     if q.get("iteracion"):
                         celda["iteracion"] = q["iteracion"]
                     e = self._validar_pregunta(celda, r)
                     if e:
                         return f"Fila «{f['texto']}», {c.get('texto') or c['id']}: {e}"
+            # C86, R49.6: el total de una columna numérica, con la misma validación que la suma (R86.3)
+            # y solo sobre las filas y columnas visibles (R86.4). Va después de las celdas.
+            for c in cols:
+                if c["tipo"] == "numero" and "total" in c:
+                    e = self._suma_constante(c, [(f["texto"], r.get(f"{q['id']}.{f['codigo']}.{c['id']}")) for f in filas], None)
+                    if e:
+                        return f"Columna «{c.get('texto') or c['id']}»: {e}"
             return None
 
         v = r.get(q["id"])
@@ -1141,6 +1141,21 @@ class Motor:
         if "minimo" in q and "maximo" in q:
             return f"Ingresá un valor entre {ex._normalizar(q['minimo'])} y {ex._normalizar(q['maximo'])}"
         return "Valor numérico inválido"
+
+    def _suma_constante(self, spec: Mapping[str, Any], items: list[tuple[str, Any]], msg: str | None) -> str | None:
+        """R43.3 y R86.3, la única validación de una suma constante: la usan la pregunta `suma` y la columna
+        numérica de una `tabla` con `total`. Cada ítem cargado es un número válido (desde 0 si no dice otro
+        mínimo) y, si hay `total`, lo suman. Solo llegan los ítems visibles (R86.4)."""
+        total = 0.0
+        for texto, v in items:
+            if _vacio(v):
+                continue
+            if self._numero_invalido({"minimo": 0, **spec}, v):
+                return msg or f"Valor inválido en «{texto}»"
+            total += ex._numero(v)
+        if "total" in spec and abs(total - spec["total"]) > 1e-9:
+            return msg or f"La suma tiene que dar {ex._normalizar(spec['total'])} (da {ex._normalizar(total)})"
+        return None
 
     @staticmethod
     def _numero_invalido(q: Mapping[str, Any], v: Any) -> bool:
