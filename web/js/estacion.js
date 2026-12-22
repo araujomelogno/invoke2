@@ -21,6 +21,7 @@ import { AVISO_DISPARO, CALIFICAR_LLAMADA, CASO_CERRADO, ERROR_INESPERADO, MOMEN
   atajo, contadorNota, cuerpoInterrupcion, despuesDeCerrar, fila, momento, pideMotivo, textoDisparo, textoLiberados,
   tituloNotas } from './acciones.js';
 import { textoAgendasHoy } from './agendas-reglas.js';
+import { AVISO_REPORTE, reportable } from './lista-negra-reglas.js';
 import { abrirMisNumeros, porQueApagado } from './mis-numeros.js';
 
 /** @type {any} */
@@ -667,8 +668,11 @@ function pintarFicha() {
       ${c.agenda_desde ? `<dt>Agenda</dt><dd>${fechaHora(c.agenda_desde)} – ${fechaHora(c.agenda_hasta)}</dd>` : ''}</dl>
     <div class="tel-list mt">${c.telefonos.map((/** @type {any} */ t) => `<div class="tel"><span class="num">${esc(t.numero)}</span>
       ${t.bloqueado ? '<span class="badge badge-err">No llamar</span>'
-        : !conBoton ? '' : `<button class="btn btn-green btn-sm" data-tel="${t.id}" ${S.llamada ? 'disabled' : ''}>Llamar</button>`}</div>`).join('')}</div>`;
+        : !conBoton ? '' : `<button class="btn btn-green btn-sm" data-tel="${t.id}" ${S.llamada ? 'disabled' : ''}>Llamar</button>`}
+      ${t.reportado && !t.bloqueado ? '<span class="badge badge-warn" title="Lo valida la supervisión; mientras tanto sigue saliendo.">Reportado</span>' : ''}
+      ${reportable(t).ok ? `<button class="btn btn-outline btn-sm" data-reportar="${t.id}" title="Reportar el número para la lista negra">Reportar</button>` : ''}</div>`).join('')}</div>`;
   $$('[data-tel]').forEach((b) => { b.onclick = () => llamar(Number(b.dataset.tel)); });
+  $$('[data-reportar]').forEach((b) => { b.onclick = () => reportarNumero(Number(b.dataset.reportar)); });
   $('#reintentar-disparo') && ($('#reintentar-disparo').onclick = reintentarDisparo);
   $('#historial').innerHTML = c.historial?.length
     ? `<ul>${c.historial.map((/** @type {any} */ h) => `<li><b>${fechaHora(h.originada_en)}</b> · ${esc(h.disp_tel_etiqueta || 'en curso')}
@@ -713,6 +717,32 @@ function pintarNotas() {
   t.oninput = cuenta;
   cuenta();
   $('#nota-guardar').onclick = guardarNota;
+}
+
+/**
+ * C77, R77.1: el encuestador reporta el número que está viendo, con un motivo de la lista (no hay
+ * texto libre). No bloquea: lo valida la supervisión (R77.2).
+ * @param {number} telefonoId
+ */
+async function reportarNumero(telefonoId) {
+  if (sinCaso()) return;
+  const caso = S.caso.id;
+  const tel = S.caso.telefonos.find((/** @type {any} */ t) => t.id === telefonoId);
+  let motivos;
+  try { motivos = await api('GET', '/api/lista-negra/motivos'); } catch (e) { return alFallar(e); }
+  if (!motivos.length) return toast('No hay motivos cargados: pedíselos a la administración.', 'err');
+  const motivo = await modal({ titulo: `Reportar ${tel?.numero ?? 'el número'}`, cuerpo: `<p class="small">${esc(AVISO_REPORTE)}</p>
+      <div class="form-group"><label>Motivo</label><div id="ln-motivos">${motivos.map((/** @type {any} */ m, /** @type {number} */ i) =>
+        `<label class="row" style="gap:8px"><input type="radio" name="ln-motivo" value="${m.id}" ${i === 0 ? 'checked' : ''} /> ${esc(m.nombre)}</label>`).join('')}</div></div>`,
+    pie: '<button class="btn btn-orange" data-ok>Reportar</button>' }, (k, cerrar) => {
+    $('[data-ok]', k).onclick = () => cerrar(Number(/** @type {HTMLInputElement} */ ($('input[name="ln-motivo"]:checked', k)).value));
+  });
+  if (!motivo) return;
+  try {
+    const r = await api('POST', `/api/estacion/casos/${caso}/lista-negra`, { telefono_id: telefonoId, motivo_id: motivo, llamada_id: S.llamada });
+    if (S.caso?.id === caso && tel) { tel.reportado = true; pintarFicha(); }
+    toast(r.texto, 'ok');
+  } catch (e) { alFallar(e); }
 }
 
 async function guardarNota() {

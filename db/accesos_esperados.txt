@@ -18,6 +18,7 @@ funcion invoke_app EXECUTE invoke.caso_tiene_telefono(bigint,boolean)
 funcion invoke_app EXECUTE invoke.cierre_de_operacion(bigint,timestamp with time zone)
 funcion invoke_app EXECUTE invoke.clasificar_casos(bigint,text,timestamp with time zone)
 funcion invoke_app EXECUTE invoke.clasificar_numero(bigint,text,bigint)
+funcion invoke_app EXECUTE invoke.clonar_diccionario(text,integer)
 funcion invoke_app EXECUTE invoke.condicion_error(jsonb)
 funcion invoke_app EXECUTE invoke.condicion_error_nodo(jsonb,integer,integer)
 funcion invoke_app EXECUTE invoke.condicion_eval(jsonb,jsonb,jsonb)
@@ -40,6 +41,7 @@ funcion invoke_app EXECUTE invoke.descarga_lista(bigint,jsonb,integer)
 funcion invoke_app EXECUTE invoke.detalle_llamadas(bigint,jsonb)
 funcion invoke_app EXECUTE invoke.detalle_llamadas_cdr(bigint,jsonb)
 funcion invoke_app EXECUTE invoke.detalle_llamadas_sistema(text,jsonb)
+funcion invoke_app EXECUTE invoke.disposiciones_obligatorias()
 funcion invoke_app EXECUTE invoke.ejemplos_telefono()
 funcion invoke_app EXECUTE invoke.ejemplos_telefono(bigint)
 funcion invoke_app EXECUTE invoke.enlace_descarga(bigint,text,integer)
@@ -59,6 +61,7 @@ funcion invoke_app EXECUTE invoke.latir_servicio(text,text,text,jsonb)
 funcion invoke_app EXECUTE invoke.liberar_no_discable(bigint,bigint)
 funcion invoke_app EXECUTE invoke.liberar_reserva(bigint,text)
 funcion invoke_app EXECUTE invoke.liberar_reservas_guia(bigint,text)
+funcion invoke_app EXECUTE invoke.lista_negra_historial(text)
 funcion invoke_app EXECUTE invoke.llamadas_para_descarga(bigint,jsonb)
 funcion invoke_app EXECUTE invoke.medir_base()
 funcion invoke_app EXECUTE invoke.mis_estudios(bigint,date,date,bigint)
@@ -85,8 +88,11 @@ funcion invoke_app EXECUTE invoke.pool_elegible(bigint,timestamp with time zone)
 funcion invoke_app EXECUTE invoke.por_que_no_discable(bigint)
 funcion invoke_app EXECUTE invoke.posicion_disp_enc(bigint,jsonb)
 funcion invoke_app EXECUTE invoke.pregunta_de_variable(text)
+funcion invoke_app EXECUTE invoke.presencia_editor_latir(bigint,text)
 funcion invoke_app EXECUTE invoke.problema_link_prueba(invoke.link_prueba)
+funcion invoke_app EXECUTE invoke.problemas_diccionario(bigint)
 funcion invoke_app EXECUTE invoke.productividad(bigint,timestamp with time zone,timestamp with time zone)
+funcion invoke_app EXECUTE invoke.publicar_diccionario(bigint,text,text)
 funcion invoke_app EXECUTE invoke.puede_descargar(text,bigint)
 funcion invoke_app EXECUTE invoke.puede_descargar_detalle(text,bigint)
 funcion invoke_app EXECUTE invoke.registrar_detalle_llamadas(bigint,text,jsonb,text,integer)
@@ -117,7 +123,9 @@ funcion invoke_app EXECUTE invoke.tipo_en_regla(bigint,text)
 funcion invoke_app EXECUTE invoke.tipo_habilitado(bigint,text)
 funcion invoke_app EXECUTE invoke.tomar_descarga()
 funcion invoke_app EXECUTE invoke.tomar_participante_para(uuid,interval)
+funcion invoke_app EXECUTE invoke.ultima_version_diccionario()
 funcion invoke_app EXECUTE invoke.vencer_reservas(bigint)
+funcion invoke_app EXECUTE invoke.vencimiento_presencia_editor()
 funcion invoke_lectura EXECUTE invoke.caso_cumple(jsonb,bigint,jsonb)
 funcion invoke_lectura EXECUTE invoke.caso_en_cuota(invoke.cuota,invoke.caso)
 funcion invoke_lectura EXECUTE invoke.caso_guia(bigint)
@@ -148,11 +156,13 @@ secuencia invoke_app USAGE invoke.comando_telefonia_id_seq
 secuencia invoke_app USAGE invoke.comentario_cuestionario_id_seq
 secuencia invoke_app USAGE invoke.cuestionario_id_seq
 secuencia invoke_app USAGE invoke.cuota_id_seq
+secuencia invoke_app USAGE invoke.diccionario_borrador_id_seq
 secuencia invoke_app USAGE invoke.estudio_id_seq
 secuencia invoke_app USAGE invoke.evento_id_seq
 secuencia invoke_app USAGE invoke.guia_id_seq
 secuencia invoke_app USAGE invoke.libreria_elemento_id_seq
 secuencia invoke_app USAGE invoke.link_prueba_id_seq
+secuencia invoke_app USAGE invoke.motivo_lista_negra_id_seq
 secuencia invoke_app USAGE invoke.participante_id_seq
 secuencia invoke_app USAGE invoke.propiedad_categoria_id_seq
 secuencia invoke_app USAGE invoke.propiedad_guia_id_seq
@@ -162,11 +172,13 @@ tabla asterisk_rt SELECT asterisk.ps_aors
 tabla asterisk_rt SELECT asterisk.ps_auths
 tabla asterisk_rt SELECT asterisk.ps_endpoints
 tabla invoke_app DELETE invoke.cuota
+tabla invoke_app DELETE invoke.diccionario_borrador
 tabla invoke_app DELETE invoke.entrevista_prueba
 tabla invoke_app DELETE invoke.estudio_tipo_numero
 tabla invoke_app DELETE invoke.estudio_usuario
 tabla invoke_app DELETE invoke.franja
 tabla invoke_app DELETE invoke.numero_prohibido
+tabla invoke_app DELETE invoke.presencia_editor
 tabla invoke_app DELETE invoke.propiedad_categoria
 tabla invoke_app DELETE invoke.propiedad_guia
 tabla invoke_app DELETE invoke.tipo_numero
@@ -181,6 +193,7 @@ tabla invoke_app INSERT invoke.comando_telefonia
 tabla invoke_app INSERT invoke.comentario_cuestionario
 tabla invoke_app INSERT invoke.cuestionario
 tabla invoke_app INSERT invoke.cuota
+tabla invoke_app INSERT invoke.diccionario_borrador
 tabla invoke_app INSERT invoke.estudio
 tabla invoke_app INSERT invoke.estudio_tipo_numero
 tabla invoke_app INSERT invoke.estudio_usuario
@@ -190,8 +203,10 @@ tabla invoke_app INSERT invoke.guia
 tabla invoke_app INSERT invoke.latido
 tabla invoke_app INSERT invoke.libreria_elemento
 tabla invoke_app INSERT invoke.link_prueba
+tabla invoke_app INSERT invoke.motivo_lista_negra
 tabla invoke_app INSERT invoke.numero_prohibido
 tabla invoke_app INSERT invoke.participante
+tabla invoke_app INSERT invoke.presencia_editor
 tabla invoke_app INSERT invoke.propiedad_categoria
 tabla invoke_app INSERT invoke.propiedad_guia
 tabla invoke_app INSERT invoke.regla_reintento
@@ -222,6 +237,7 @@ tabla invoke_app SELECT invoke.cuota
 tabla invoke_app SELECT invoke.cuota_avance
 tabla invoke_app SELECT invoke.cuota_llena
 tabla invoke_app SELECT invoke.descarga
+tabla invoke_app SELECT invoke.diccionario_borrador
 tabla invoke_app SELECT invoke.disposicion_encuesta
 tabla invoke_app SELECT invoke.disposicion_telefono
 tabla invoke_app SELECT invoke.entrevista_prueba
@@ -239,12 +255,15 @@ tabla invoke_app SELECT invoke.latido_servicio
 tabla invoke_app SELECT invoke.libreria_elemento
 tabla invoke_app SELECT invoke.link_prueba
 tabla invoke_app SELECT invoke.lista_negra
+tabla invoke_app SELECT invoke.lista_negra_pendientes
 tabla invoke_app SELECT invoke.llamada
 tabla invoke_app SELECT invoke.medicion_base
 tabla invoke_app SELECT invoke.motivo_interrupcion
+tabla invoke_app SELECT invoke.motivo_lista_negra
 tabla invoke_app SELECT invoke.numero_prohibido
 tabla invoke_app SELECT invoke.participante
 tabla invoke_app SELECT invoke.participante_estado
+tabla invoke_app SELECT invoke.presencia_editor
 tabla invoke_app SELECT invoke.propiedad_categoria
 tabla invoke_app SELECT invoke.propiedad_guia
 tabla invoke_app SELECT invoke.propiedad_guia_cambio
@@ -269,6 +288,7 @@ tabla invoke_app UPDATE invoke.comando_telefonia
 tabla invoke_app UPDATE invoke.comentario_cuestionario
 tabla invoke_app UPDATE invoke.cuestionario
 tabla invoke_app UPDATE invoke.cuota
+tabla invoke_app UPDATE invoke.diccionario_borrador
 tabla invoke_app UPDATE invoke.entrevista_prueba
 tabla invoke_app UPDATE invoke.estudio
 tabla invoke_app UPDATE invoke.franja
@@ -276,7 +296,9 @@ tabla invoke_app UPDATE invoke.guia
 tabla invoke_app UPDATE invoke.latido
 tabla invoke_app UPDATE invoke.libreria_elemento
 tabla invoke_app UPDATE invoke.link_prueba
+tabla invoke_app UPDATE invoke.motivo_lista_negra
 tabla invoke_app UPDATE invoke.participante
+tabla invoke_app UPDATE invoke.presencia_editor
 tabla invoke_app UPDATE invoke.propiedad_categoria
 tabla invoke_app UPDATE invoke.propiedad_guia
 tabla invoke_app UPDATE invoke.regla_reintento

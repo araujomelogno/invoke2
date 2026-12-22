@@ -9,7 +9,11 @@ from __future__ import annotations
 from .. import db
 from ..enrutador import ErrorHttp
 
-TIPOS = ("pregunta", "pantalla", "bloque")
+TIPOS = ("pregunta", "pantalla", "bloque", "opciones")
+# C73, R73.3 y R73.4: de una opción viaja lo que es de la lista (código, texto y marcas); lo que nombra
+# al cuestionario de origen (su condición, un salto, el padre de una cascada) no tiene sentido en otro.
+CAMPOS_OPCION = ("codigo", "texto", "otro", "exclusiva", "fija")
+NO_VIAJAN = ("mostrar_si", "ir_a", "padre")
 
 
 def listar(cur, buscar: str | None = None, tipo: str | None = None, etiqueta: str | None = None) -> list[dict]:
@@ -37,11 +41,13 @@ def _validar(datos: dict) -> tuple[str, str | None, str, dict, list[str]]:
         raise ErrorHttp(400, "falta el nombre")
     tipo = datos.get("tipo")
     if tipo not in TIPOS:
-        raise ErrorHttp(400, "el tipo es pregunta, pantalla o bloque")
+        raise ErrorHttp(400, "el tipo es pregunta, pantalla, bloque u opciones")
     definicion = datos.get("definicion")
     if not isinstance(definicion, dict) or not definicion.get("id"):
         raise ErrorHttp(400, "falta la definición del elemento")
-    hijos = {"pantalla": "preguntas", "bloque": "pantallas"}.get(tipo)
+    if tipo == "opciones":
+        definicion, _ = limpiar_opciones(definicion)
+    hijos = {"pantalla": "preguntas", "bloque": "pantallas", "opciones": "opciones"}.get(tipo)
     if hijos and not isinstance(definicion.get(hijos), list):
         raise ErrorHttp(400, f"una {tipo} lleva {hijos}")
     if tipo == "pregunta" and not definicion.get("tipo"):
@@ -51,11 +57,35 @@ def _validar(datos: dict) -> tuple[str, str | None, str, dict, list[str]]:
     return nombre, descripcion, tipo, definicion, etiquetas
 
 
+def limpiar_opciones(definicion: dict) -> tuple[dict, int]:
+    """C73: una lista de opciones para la librería. Devuelve la definición limpia y cuántas opciones
+    perdieron una condición, un salto o un padre (el editor lo avisa, R73.4)."""
+    opciones = definicion.get("opciones")
+    if not isinstance(opciones, list) or not opciones:
+        raise ErrorHttp(400, "una lista de opciones lleva al menos una opción")
+    limpias, descartadas, codigos = [], 0, set()
+    for o in opciones:
+        if not isinstance(o, dict) or str(o.get("codigo", "")).strip() == "" or not str(o.get("texto", "")).strip():
+            raise ErrorHttp(400, "cada opción lleva código y texto")
+        if str(o["codigo"]) in codigos:
+            raise ErrorHttp(400, f"el código {o['codigo']} está dos veces en la lista")
+        codigos.add(str(o["codigo"]))
+        descartadas += any(k in o for k in NO_VIAJAN)
+        limpias.append({k: o[k] for k in CAMPOS_OPCION if k in o and (k in ("codigo", "texto") or o[k])})
+    # El id es el de la pregunta de la que salió (como en las demás piezas de la librería); no se usa al insertar.
+    return {"id": str(definicion.get("id") or "OPCIONES"), "opciones": limpias}, descartadas
+
+
 def guardar(cur, datos: dict, autor: str) -> dict:
     nombre, descripcion, tipo, definicion, etiquetas = _validar(datos)
-    return db.uno(cur, """INSERT INTO invoke.libreria_elemento (nombre, descripcion, tipo, definicion, etiquetas, autor)
-                          VALUES (%s, %s, %s, %s, %s, %s) RETURNING *""",
-                  (nombre, descripcion, tipo, db.Jsonb(definicion), etiquetas, autor))
+    descartadas = limpiar_opciones(datos["definicion"])[1] if tipo == "opciones" else 0
+    e = db.uno(cur, """INSERT INTO invoke.libreria_elemento (nombre, descripcion, tipo, definicion, etiquetas, autor)
+                       VALUES (%s, %s, %s, %s, %s, %s) RETURNING *""",
+               (nombre, descripcion, tipo, db.Jsonb(definicion), etiquetas, autor))
+    if descartadas:
+        e["aviso"] = (f"{descartadas} {'opción tenía' if descartadas == 1 else 'opciones tenían'} condición, salto o padre: "
+                      "no se guardó, porque nombra preguntas de este cuestionario.")
+    return e
 
 
 def editar(cur, elemento_id: int, datos: dict) -> dict:

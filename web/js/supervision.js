@@ -10,6 +10,8 @@ import { GENERAL, NOTA_MAX, OPCIONES_CLASE, OPCIONES_ENTREGA, OPCIONES_FECHA, en
   textoAlertaHard, textoNoSeEntregan, ventana } from './agendas-reglas.js';
 import { htmlNumeros } from './mis-numeros-reglas.js';
 import { AVISO_CERRADO, avisosCorreccion, disposicionDe, resumenLote } from './reclasificar-reglas.js';
+import { montarDiccionario } from './diccionario.js';
+import { TIPOS_HISTORIAL, confirmacionResolver, numerosElegidos, resumenGrupo, textoOrigen } from './lista-negra-reglas.js';
 import { LIMITE_PARTE, avisoSinGrabacion, duracionTotal, estadoPedido, hayEnCurso, partesEstimadas, quedan, rangoPorDefecto, tamano, textoFiltro }
   from './descargas-reglas.js';
 
@@ -50,13 +52,15 @@ function pintar() {
     { id: 'amd', icono: '🤖', texto: 'Revisión de AMD' },
     { id: 'fuera', icono: '🔗', texto: 'Fuera de marco' },
     { id: 'nodiscables', icono: '☎️', texto: 'Teléfonos no discables' },
+    { id: 'listanegra', icono: '⛔', texto: 'Lista negra' },
+    { id: 'disposiciones', icono: '🗂️', texto: 'Disposiciones' },
     { id: 'descargas', icono: '⬇️', texto: 'Descargar grabaciones' },
     { id: 'detalle', icono: '📞', texto: 'Detalle de llamadas' },
   ].filter((x) => S.superv || x.id === 'detalle');
   $('#app').innerHTML = barraLateral(S.yo, items, S.vista) + '<main class="main" id="main"></main>';
   $$('[data-nav]').forEach((b) => { b.onclick = () => { S.vista = b.dataset.nav; cerrarPanelPuesto(); pintar(); }; });
   $('#salir').onclick = salir;
-  ({ sala: pintarSala, agendas: pintarAgendas, parciales: pintarParciales, correcciones: pintarCorrecciones, amd: pintarAmd, fuera: pintarFuera, nodiscables: pintarNoDiscables, descargas: pintarDescargas, detalle: pintarDetalle })[S.vista]();
+  ({ sala: pintarSala, agendas: pintarAgendas, parciales: pintarParciales, correcciones: pintarCorrecciones, amd: pintarAmd, fuera: pintarFuera, nodiscables: pintarNoDiscables, listanegra: pintarListaNegra, disposiciones: () => montarDiccionario($('#main'), { puedeEditar: false }), descargas: pintarDescargas, detalle: pintarDetalle })[S.vista]();
 }
 
 function selectorEstudio(lista = S.estudios) {
@@ -992,9 +996,7 @@ async function pintarNoDiscables() {
     '<div class="card"><div class="card-body tight" id="tabla"></div></div>';
   $('#ph-acciones').innerHTML = selectorEstudio();
   enlazarSelector(pintarNoDiscables);
-  const [filas, cat] = await Promise.all([api('GET', `/api/supervision/estudios/${S.estudio}/no-discables`),
-    api('GET', `/api/estudios/${S.estudio}/catalogo`)]);
-  const cierres = cat.encuesta.filter((/** @type {any} */ d) => d.extendido && d.efecto_caso === 'cerrar');
+  const filas = await api('GET', `/api/supervision/estudios/${S.estudio}/no-discables`);
   const fnd = crearFiltro({ id: 'sup-no-discables', placeholder: 'Buscar por caso, teléfono o encuestador',
     buscarEn: (x) => [x.identificador, x.caso_id, x.encuestador, ...x.telefonos.map((/** @type {any} */ t) => t.numero)], alCambiar: () => tabla() });
   $('#tabla').insertAdjacentHTML('beforebegin', `<div class="card-header">${fnd.barra()}</div>`);
@@ -1007,14 +1009,13 @@ async function pintarNoDiscables() {
       <td>${fechaHora(f.reportado_en)}${f.reportes > 1 ? ` <span class="badge badge-warn">${f.reportes} veces</span>` : ''}</td>
       <td>${esc(f.encuestador || '—')}</td><td class="td-muted">${esc(f.detalle || '')}</td>
       <td><div class="row" style="flex-wrap:nowrap"><button class="btn btn-orange btn-sm" data-corregir="${f.caso_id}">Agregar teléfono</button>
-        ${cierres.length ? `<button class="btn btn-outline btn-sm" data-cerrar="${f.caso_id}">Cerrar caso</button>` : ''}</div></td></tr>`).join('')}</tbody></table></div>`;
-    enlazarNoDiscables(cierres);
+        <button class="btn btn-outline btn-sm" data-cerrar="${f.caso_id}">Cerrar caso</button></div></td></tr>`).join('')}</tbody></table></div>`;
+    enlazarNoDiscables();
   };
   tabla();
 }
 
-/** @param {any[]} cierres */
-function enlazarNoDiscables(cierres) {
+function enlazarNoDiscables() {
   $$('[data-corregir]').forEach((b) => {
     b.onclick = async () => {
       const numero = await modal({ titulo: 'Agregar el teléfono correcto', cuerpo: `<div class="form-group"><label>Número</label><input class="finput" id="num" placeholder="099 123 456" />
@@ -1027,17 +1028,130 @@ function enlazarNoDiscables(cierres) {
   });
   $$('[data-cerrar]').forEach((b) => {
     b.onclick = async () => {
-      const r = await modal({ titulo: 'Cerrar el caso', cuerpo: `<div class="form-group"><label>Estado extendido</label>
-          <select class="fselect" id="cod">${cierres.map((/** @type {any} */ d) => `<option value="${d.codigo}">${d.codigo} · ${esc(d.etiqueta)}</option>`).join('')}</select></div>
+      // C80, R80.10: se cierra con la 20 «Filtrada» (antes, con un estado extendido que cerraba).
+      const r = await modal({ titulo: 'Cerrar el caso', cuerpo: `<p>El caso se cierra como <b>20 · Filtrada</b>: no se puede llamar porque no tiene un teléfono discable.</p>
           <div class="form-group"><label>Motivo (queda registrado con tu nombre y la hora)</label><textarea class="finput" id="mot"></textarea></div>`,
         pie: '<button class="btn btn-orange" data-ok>Cerrar caso</button>' }, (caja, cerrar) => {
-        $('[data-ok]', caja).onclick = () => cerrar({ codigo: Number($('#cod', caja).value), motivo: $('#mot', caja).value.trim() });
+        $('[data-ok]', caja).onclick = () => cerrar({ motivo: $('#mot', caja).value.trim() });
       });
       if (!r) return;
-      try { await api('POST', `/api/supervision/casos/${b.dataset.cerrar}/estado-extendido`, r); toast('Caso cerrado.', 'ok'); pintarNoDiscables(); }
+      try { await api('POST', `/api/supervision/casos/${b.dataset.cerrar}/cerrar-no-discable`, r); toast('Caso cerrado.', 'ok'); pintarNoDiscables(); }
       catch (e) { toast(/** @type {any} */ (e).message, 'err'); }
     };
   });
+}
+
+// ───────────────────────────── C77: lista negra ─────────────────────────────
+
+/**
+ * R77.3 y R77.5: la cola de números reportados, agrupada por motivo, para validar o descartar de a
+ * uno o varios; y los números que están en la lista, para darlos de baja. La lista negra es de toda
+ * la casa: esta pantalla no depende del estudio elegido.
+ */
+async function pintarListaNegra() {
+  S.ln ??= { pestana: 'pendientes', marcados: new Set(), buscar: '' };
+  $('#main').innerHTML = encabezado('Lista negra', 'reportes y bajas', 'Un número reportado sigue saliendo hasta que lo validás. Validado, no se disca en ningún estudio. La baja lo devuelve a la muestra.') +
+    `<div class="row" id="ln-tabs" style="margin-bottom:12px">
+      <button class="btn btn-sm ${S.ln.pestana === 'pendientes' ? 'btn-orange' : 'btn-outline'}" data-ln="pendientes">Pendientes</button>
+      <button class="btn btn-sm ${S.ln.pestana === 'lista' ? 'btn-orange' : 'btn-outline'}" data-ln="lista">En la lista</button></div>
+    <div id="ln-cuerpo"></div>`;
+  $$('[data-ln]').forEach((b) => { b.onclick = () => { S.ln.pestana = b.dataset.ln; pintarListaNegra(); }; });
+  if (S.ln.pestana === 'pendientes') await pendientesListaNegra(); else await enListaNegra();
+}
+
+async function pendientesListaNegra() {
+  const r = await api('GET', '/api/supervision/lista-negra/pendientes');
+  const vigentes = new Set(r.grupos.flatMap((/** @type {any} */ g) => g.numeros.map((/** @type {any} */ n) => n.numero_normalizado)));
+  S.ln.marcados = new Set([...S.ln.marcados].filter((n) => vigentes.has(n)));
+  const caja = $('#ln-cuerpo');
+  if (!r.grupos.length) {
+    caja.innerHTML = '<div class="card"><div class="card-body"><div class="empty-state"><span class="ei">✅</span>No hay números reportados esperando.</div></div></div>';
+    return;
+  }
+  caja.innerHTML = `<div class="card"><div class="card-header"><span class="card-header-title" id="ln-elegidos"></span>
+      <div class="row"><button class="btn btn-orange btn-sm" id="ln-validar">Validar</button>
+      <button class="btn btn-outline btn-sm" id="ln-descartar">Descartar</button></div></div></div>
+    ${r.grupos.map((/** @type {any} */ g, /** @type {number} */ i) => `<div class="card mt"><div class="card-header">
+      <label class="row" style="gap:8px"><input type="checkbox" data-grupo="${i}" /> <span class="card-header-title">${esc(g.motivo)}</span></label>
+      <span class="muted small">${esc(resumenGrupo(g))}</span></div>
+      <div class="card-body tight"><div class="table-wrap"><table><thead><tr><th></th><th>Número</th><th>Reportes</th></tr></thead><tbody>
+      ${g.numeros.map((/** @type {any} */ n) => `<tr><td><input type="checkbox" data-num="${esc(n.numero_normalizado)}" data-de="${i}" /></td>
+        <td class="mono td-strong">${esc(n.numero)}</td>
+        <td>${n.reportes.map((/** @type {any} */ x) => `${esc(x.encuestador || '—')} · ${fechaHora(x.ocurrido_en)} · ${esc(x.estudio || '')} caso ${esc(x.identificador || x.caso_id)}`).join('<br>')}</td></tr>`).join('')}
+      </tbody></table></div></div></div>`).join('')}`;
+  const contar = () => {
+    const n = S.ln.marcados.size;
+    $('#ln-elegidos').textContent = n ? `${n} ${n === 1 ? 'número elegido' : 'números elegidos'}` : `${r.numeros} ${r.numeros === 1 ? 'número' : 'números'} esperando`;
+    $('#ln-validar').disabled = $('#ln-descartar').disabled = !n;
+    $$('[data-num]').forEach((c) => { c.checked = S.ln.marcados.has(c.dataset.num); });
+  };
+  $$('[data-num]').forEach((c) => {
+    c.onchange = () => { if (c.checked) S.ln.marcados.add(c.dataset.num); else S.ln.marcados.delete(c.dataset.num); contar(); };
+  });
+  $$('[data-grupo]').forEach((c) => {
+    c.onchange = () => {
+      $$(`[data-de="${c.dataset.grupo}"]`).forEach((x) => { if (c.checked) S.ln.marcados.add(x.dataset.num); else S.ln.marcados.delete(x.dataset.num); });
+      contar();
+    };
+  });
+  /** @param {'validar'|'descartar'} accion */
+  const resolver = async (accion) => {
+    const numeros = numerosElegidos(S.ln.marcados);
+    const nota = await modal({ titulo: accion === 'validar' ? 'Validar' : 'Descartar', cuerpo: `<p>${esc(confirmacionResolver(accion, numeros.length))}</p>
+        <div class="form-group"><label>Nota (opcional; queda con tu nombre y la hora)</label><textarea class="finput" id="ln-nota"></textarea></div>`,
+      pie: `<button class="btn btn-orange" data-ok>${accion === 'validar' ? 'Validar' : 'Descartar'}</button>` }, (k, cerrar) => {
+      $('[data-ok]', k).onclick = () => cerrar({ texto: $('#ln-nota', k).value.trim() });
+    });
+    if (!nota) return;
+    try {
+      const x = await api('POST', '/api/supervision/lista-negra/resolver', { accion, numeros, nota: nota.texto });
+      toast(`${x.numeros} ${x.numeros === 1 ? 'número' : 'números'} ${accion === 'validar' ? 'validados' : 'descartados'}.`, 'ok');
+      S.ln.marcados.clear();
+      pendientesListaNegra();
+    } catch (e) { toast(/** @type {any} */ (e).message, 'err'); }
+  };
+  $('#ln-validar').onclick = () => resolver('validar');
+  $('#ln-descartar').onclick = () => resolver('descartar');
+  contar();
+}
+
+async function enListaNegra() {
+  const caja = $('#ln-cuerpo');
+  caja.innerHTML = `<div class="card"><div class="card-header"><input class="finput" id="ln-buscar" placeholder="Buscar un número" value="${esc(S.ln.buscar)}" style="max-width:260px" /></div>
+    <div class="card-body tight" id="ln-tabla"></div></div>`;
+  const cargar = async () => {
+    const r = await api('GET', `/api/supervision/lista-negra?buscar=${encodeURIComponent(S.ln.buscar)}`);
+    $('#ln-tabla').innerHTML = !r.filas.length ? '<div class="empty-state"><span class="ei">📭</span>No hay números en la lista con esa búsqueda.</div>'
+      : `<div class="table-wrap"><table><thead><tr><th>Número</th><th>Desde</th><th>Origen</th><th>Motivo</th><th>Por</th><th></th></tr></thead><tbody>
+      ${r.filas.map((/** @type {any} */ f) => `<tr><td class="mono td-strong">${esc(f.numero_normalizado)}</td><td>${fechaHora(f.desde)}</td>
+        <td>${esc(textoOrigen(f.origen))}${f.estudio ? ` <span class="muted small">${esc(f.estudio)}</span>` : ''}</td><td>${esc(f.motivo || '—')}</td><td>${esc(f.por || '—')}</td>
+        <td><div class="row" style="flex-wrap:nowrap"><button class="btn btn-outline btn-sm" data-hist="${esc(f.numero_normalizado)}">Historial</button>
+          <button class="btn btn-outline btn-sm" data-baja="${esc(f.numero_normalizado)}">Dar de baja</button></div></td></tr>`).join('')}</tbody></table></div>
+      ${r.hay_mas ? '<p class="small muted" style="padding:8px 12px">Se muestran los más recientes. Buscá el número para encontrar uno más viejo.</p>' : ''}`;
+    $$('[data-hist]').forEach((b) => { b.onclick = () => historialListaNegra(b.dataset.hist); });
+    $$('[data-baja]').forEach((b) => {
+      b.onclick = async () => {
+        const nota = await modal({ titulo: `Dar de baja ${b.dataset.baja}`, cuerpo: `<p>El número vuelve a discarse en todos los estudios. Queda la baja con tu nombre.</p>
+            <div class="form-group"><label>Nota (opcional)</label><textarea class="finput" id="ln-nota"></textarea></div>`,
+          pie: '<button class="btn btn-orange" data-ok>Dar de baja</button>' }, (k, cerrar) => { $('[data-ok]', k).onclick = () => cerrar({ texto: $('#ln-nota', k).value.trim() }); });
+        if (!nota) return;
+        try { await api('POST', '/api/supervision/lista-negra/baja', { numero: b.dataset.baja, nota: nota.texto }); toast('Número dado de baja.', 'ok'); cargar(); }
+        catch (e) { toast(/** @type {any} */ (e).message, 'err'); }
+      };
+    });
+  };
+  let t = 0;
+  $('#ln-buscar').oninput = (/** @type {any} */ ev) => { S.ln.buscar = ev.target.value; clearTimeout(t); t = window.setTimeout(cargar, 300); };
+  await cargar();
+}
+
+/** R77.8: todo lo que pasó con un número. @param {string} numero */
+async function historialListaNegra(numero) {
+  const h = await api('GET', `/api/supervision/lista-negra/historial?numero=${encodeURIComponent(numero)}`);
+  await modal({ titulo: `Historial de ${numero}`, cuerpo: !h.length ? '<p class="muted">Sin movimientos.</p>'
+    : `<ul class="notas-lista">${h.map((/** @type {any} */ x) => `<li class="nota-item"><b>${esc(TIPOS_HISTORIAL[x.tipo] || x.tipo)}</b>${x.motivo ? ` · ${esc(x.motivo)}` : ''}
+        <br><span class="small muted">${esc(x.autor_nombre || '')} · ${fechaHora(x.ocurrido_en)}${x.estudio ? ` · ${esc(x.estudio)}` : ''}${x.caso_id ? ` · caso ${esc(x.caso_id)}` : ''}</span></li>`).join('')}</ul>`,
+    pie: '<button class="btn btn-outline" data-ok>Cerrar</button>' }, (k, cerrar) => { $('[data-ok]', k).onclick = () => cerrar(null); });
 }
 
 S.fotoEn = Date.now();

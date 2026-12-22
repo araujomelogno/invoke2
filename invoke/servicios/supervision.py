@@ -147,6 +147,19 @@ def aplicar_estado_extendido(cur, u: Usuario, caso_id: int, codigo: int, motivo:
     return {"ok": True}
 
 
+FILTRADA = 20
+
+
+def cerrar_no_discable(cur, u: Usuario, caso_id: int, motivo: str) -> dict:
+    """C11 con C80 (R80.10): un caso de la lista de teléfonos no discables se cierra con la 20
+    «Filtrada». La base valida que esté en la lista, con autor y motivo (origen `no_discable`)."""
+    if not str(motivo or "").strip():
+        raise ErrorHttp(400, "contá por qué se cierra el caso")
+    db.evento(cur, "disposicion_encuesta", caso_id=caso_id, autor=u.uid,
+              datos={"codigo": FILTRADA, "origen": "no_discable", "motivo": str(motivo).strip()})
+    return {"ok": True}
+
+
 def parciales(cur, estudio_id: int) -> list[dict]:
     from .notas import ultima_por_caso
 

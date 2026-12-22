@@ -37,6 +37,57 @@ def listar(cur, solo_activos: bool = False) -> list[dict]:
         ORDER BY e.estado = 'cerrado', e.creado_en DESC""")
 
 
+MAX_BUSQUEDA = 20
+MAX_RECIENTES = 8
+_CAMPOS_BUSQUEDA = "e.id, e.codigo, e.nombre, e.cliente, e.estado, e.creado_en"
+
+
+def buscar(cur, texto: str | None, limite: int = MAX_BUSQUEDA) -> dict:
+    """C70, R70.1 y R70.2: los estudios cuyo código, nombre o cliente contienen el texto, sin
+    distinguir tildes, con tope. Los mismos que lista `listar` (sin filtro por persona), sin los
+    conteos: el editor no espera a contar casos para abrir."""
+    limite = max(1, min(int(limite or MAX_BUSQUEDA), 100))
+    t = (texto or "").strip()
+    filtro, params = "", []
+    if t:
+        filtro = """WHERE translate(lower(e.codigo || ' ' || e.nombre || ' ' || coalesce(e.cliente, '')), 'áéíóúüñ', 'aeiouun')
+                    LIKE '%%' || translate(lower(%s), 'áéíóúüñ', 'aeiouun') || '%%'"""
+        params.append(t)
+    filas = db.todos(cur, f"""SELECT {_CAMPOS_BUSQUEDA} FROM invoke.estudio e {filtro}
+                              ORDER BY lower(e.codigo) = lower(%s) DESC, e.estado = 'cerrado', e.creado_en DESC, e.id DESC
+                              LIMIT %s""", (*params, t, limite + 1))
+    return {"estudios": filas[:limite], "hay_mas": len(filas) > limite}
+
+
+def recientes(cur, uid: str, limite: int = MAX_RECIENTES) -> list[dict]:
+    """C70, R70.3: los estudios que esa persona abrió en el editor o cuyo borrador guardó, el último
+    primero. Sale de la presencia del editor (C72) y de quién guardó cada borrador."""
+    return db.todos(cur, f"""
+        SELECT {_CAMPOS_BUSQUEDA}, r.cuando FROM (
+          SELECT estudio_id, max(cuando) AS cuando FROM (
+            SELECT estudio_id, visto_en AS cuando FROM invoke.presencia_editor WHERE usuario_uid = %s
+            UNION ALL
+            SELECT estudio_id, guardado_en FROM invoke.cuestionario WHERE creado_por = %s
+          ) x GROUP BY estudio_id
+        ) r JOIN invoke.estudio e ON e.id = r.estudio_id
+        ORDER BY r.cuando DESC LIMIT %s""", (uid, uid, limite))
+
+
+def presencia(cur, estudio_id: int, uid: str) -> list[dict]:
+    """C72: late (la persona tiene el editor abierto) y devuelve quién más lo tiene abierto, con
+    nombre y desde cuándo. No es un hecho: no va al log (R72.4). No reserva nada (R72.3)."""
+    if not db.uno(cur, "SELECT 1 FROM invoke.estudio WHERE id = %s", (estudio_id,)):
+        raise ErrorHttp(404, "estudio inexistente")
+    return db.todos(cur, "SELECT * FROM invoke.presencia_editor_latir(%s, %s)", (estudio_id, uid))
+
+
+def salir_del_editor(cur, estudio_id: int, uid: str) -> None:
+    """Al cerrar la pestaña o cambiar de estudio: deja de figurar para los demás enseguida. La fila
+    queda (vencida) porque es lo que dice qué estudios abrió la persona (R70.3)."""
+    cur.execute("""UPDATE invoke.presencia_editor SET visto_en = now() - invoke.vencimiento_presencia_editor() - interval '1 second'
+                   WHERE estudio_id = %s AND usuario_uid = %s""", (estudio_id, uid))
+
+
 def obtener(cur, estudio_id: int) -> dict:
     e = db.uno(cur, "SELECT * FROM invoke.estudio WHERE id = %s", (estudio_id,))
     if not e:

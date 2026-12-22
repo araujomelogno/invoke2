@@ -5069,12 +5069,12 @@
      },
      {
       "pantalla": "A3",
-      "texto": "",
+      "texto": "Pantalla A3",
       "preguntas": []
      },
      {
       "pantalla": "A2",
-      "texto": "",
+      "texto": "Pantalla A2",
       "preguntas": []
      },
      {
@@ -5189,12 +5189,12 @@
      },
      {
       "pantalla": "A2",
-      "texto": "",
+      "texto": "Pantalla A2",
       "preguntas": []
      },
      {
       "pantalla": "A4",
-      "texto": "",
+      "texto": "Pantalla A4",
       "preguntas": []
      },
      {
@@ -5293,13 +5293,377 @@
      },
      {
       "pantalla": "A2",
-      "texto": "",
+      "texto": "Pantalla A2",
       "preguntas": []
      },
      {
       "pantalla": "A4",
+      "texto": "Pantalla A4",
+      "preguntas": []
+     }
+    ],
+    "avisos": {},
+    "rama": null,
+    "fuera_de_recorrido": []
+   }
+  },
+  {
+   "nombre": "C75: sin seguir, las vacías no se ven ni deciden el flujo",
+   "def": "vacias",
+   "semilla": 1,
+   "respuestas": {
+    "F": "2",
+    "UNA": "a"
+   },
+   "esperado": {
+    "visitadas": [
+     "V1",
+     "V3",
+     "V4",
+     "V5",
+     "V6",
+     "V8"
+    ],
+    "fin": 3,
+    "errores": {},
+    "respuestas": {
+     "F": "2",
+     "UNA": "a",
+     "CALC": 2
+    },
+    "secuencia": [
+     "V1",
+     "V2",
+     "V3",
+     "V4",
+     "V5",
+     "V6",
+     "V7",
+     "V8",
+     "V9"
+    ],
+    "secuencia_de": [
+     "V1",
+     "V2",
+     "V3",
+     "V4",
+     "V5",
+     "V6",
+     "V7",
+     "V8",
+     "V9"
+    ],
+    "pantallas": [
+     {
+      "pantalla": "V1",
+      "texto": "",
+      "preguntas": [
+       {
+        "id": "F",
+        "tipo": "simple",
+        "texto": "¿Sigue?",
+        "opciones": [
+         [
+          "1",
+          "Sí"
+         ],
+         [
+          "2",
+          "No"
+         ]
+        ]
+       },
+       {
+        "id": "G",
+        "tipo": "simple",
+        "texto": "¿Salta?",
+        "opciones": [
+         [
+          "1",
+          "Sí"
+         ],
+         [
+          "2",
+          "No"
+         ]
+        ]
+       }
+      ]
+     },
+     {
+      "pantalla": "V3",
+      "texto": "Solo texto, Pepe.",
+      "preguntas": []
+     },
+     {
+      "pantalla": "V4",
+      "texto": "",
+      "preguntas": [
+       {
+        "id": "UNA",
+        "tipo": "texto",
+        "texto": "Se ve"
+       }
+      ]
+     },
+     {
+      "pantalla": "V5",
       "texto": "",
       "preguntas": []
+     },
+     {
+      "pantalla": "V6",
+      "texto": "",
+      "preguntas": [
+       {
+        "id": "CALC",
+        "tipo": "formula",
+        "texto": ""
+       }
+      ]
+     },
+     {
+      "pantalla": "V8",
+      "texto": "Se saltea cuando V7 se muestra",
+      "preguntas": []
+     }
+    ],
+    "avisos": {},
+    "rama": null,
+    "fuera_de_recorrido": []
+   }
+  },
+  {
+   "nombre": "C75: siguiendo, se ven y sus reglas corren",
+   "def": "vacias",
+   "semilla": 1,
+   "respuestas": {
+    "F": "1",
+    "OC1": "x",
+    "OC2": 3
+   },
+   "esperado": {
+    "visitadas": [
+     "V1",
+     "V2"
+    ],
+    "fin": 20,
+    "errores": {},
+    "respuestas": {
+     "F": "1",
+     "OC1": "x",
+     "OC2": 3
+    },
+    "secuencia": [
+     "V1",
+     "V2",
+     "V3",
+     "V4",
+     "V5",
+     "V6",
+     "V7",
+     "V8",
+     "V9"
+    ],
+    "secuencia_de": [
+     "V1",
+     "V2",
+     "V3",
+     "V4",
+     "V5",
+     "V6",
+     "V7",
+     "V8",
+     "V9"
+    ],
+    "pantallas": [
+     {
+      "pantalla": "V1",
+      "texto": "",
+      "preguntas": [
+       {
+        "id": "F",
+        "tipo": "simple",
+        "texto": "¿Sigue?",
+        "opciones": [
+         [
+          "1",
+          "Sí"
+         ],
+         [
+          "2",
+          "No"
+         ]
+        ]
+       },
+       {
+        "id": "G",
+        "tipo": "simple",
+        "texto": "¿Salta?",
+        "opciones": [
+         [
+          "1",
+          "Sí"
+         ],
+         [
+          "2",
+          "No"
+         ]
+        ]
+       }
+      ]
+     },
+     {
+      "pantalla": "V2",
+      "texto": "",
+      "preguntas": [
+       {
+        "id": "OC1",
+        "tipo": "texto",
+        "texto": "Oculta 1"
+       },
+       {
+        "id": "OC2",
+        "tipo": "numero",
+        "texto": "Oculta 2"
+       }
+      ]
+     }
+    ],
+    "avisos": {},
+    "rama": null,
+    "fuera_de_recorrido": []
+   }
+  },
+  {
+   "nombre": "C75: la que salta, vista",
+   "def": "vacias",
+   "semilla": 1,
+   "respuestas": {
+    "F": "2",
+    "G": "1",
+    "UNA": "a",
+    "OC4": "d"
+   },
+   "esperado": {
+    "visitadas": [
+     "V1",
+     "V3",
+     "V4",
+     "V5",
+     "V6",
+     "V7"
+    ],
+    "fin": 3,
+    "errores": {},
+    "respuestas": {
+     "F": "2",
+     "G": "1",
+     "UNA": "a",
+     "OC4": "d",
+     "CALC": 2
+    },
+    "secuencia": [
+     "V1",
+     "V2",
+     "V3",
+     "V4",
+     "V5",
+     "V6",
+     "V7",
+     "V8",
+     "V9"
+    ],
+    "secuencia_de": [
+     "V1",
+     "V2",
+     "V3",
+     "V4",
+     "V5",
+     "V6",
+     "V7",
+     "V8",
+     "V9"
+    ],
+    "pantallas": [
+     {
+      "pantalla": "V1",
+      "texto": "",
+      "preguntas": [
+       {
+        "id": "F",
+        "tipo": "simple",
+        "texto": "¿Sigue?",
+        "opciones": [
+         [
+          "1",
+          "Sí"
+         ],
+         [
+          "2",
+          "No"
+         ]
+        ]
+       },
+       {
+        "id": "G",
+        "tipo": "simple",
+        "texto": "¿Salta?",
+        "opciones": [
+         [
+          "1",
+          "Sí"
+         ],
+         [
+          "2",
+          "No"
+         ]
+        ]
+       }
+      ]
+     },
+     {
+      "pantalla": "V3",
+      "texto": "Solo texto, Pepe.",
+      "preguntas": []
+     },
+     {
+      "pantalla": "V4",
+      "texto": "",
+      "preguntas": [
+       {
+        "id": "UNA",
+        "tipo": "texto",
+        "texto": "Se ve"
+       }
+      ]
+     },
+     {
+      "pantalla": "V5",
+      "texto": "",
+      "preguntas": []
+     },
+     {
+      "pantalla": "V6",
+      "texto": "",
+      "preguntas": [
+       {
+        "id": "CALC",
+        "tipo": "formula",
+        "texto": ""
+       }
+      ]
+     },
+     {
+      "pantalla": "V7",
+      "texto": "",
+      "preguntas": [
+       {
+        "id": "OC4",
+        "tipo": "texto",
+        "texto": "Oculta 4"
+       }
+      ]
      }
     ],
     "avisos": {},

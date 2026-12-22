@@ -590,6 +590,27 @@ MAX_VUELTAS = 50
 _DINAMICAS = ("opciones_desde", "filas_desde", "filas_veces", "cascada_de")
 
 
+def _con_texto(p: Mapping[str, Any]) -> bool:
+    """C75: si la pantalla tiene texto propio para mostrar (el speech o la ayuda)."""
+    return any(str(p.get(k) or "").strip() for k in ("texto", "ayuda"))
+
+
+def pantallas_que_pueden_quedar_vacias(definicion: Mapping[str, Any]) -> list[dict]:
+    """C75: las pantallas que, según las respuestas, pueden quedar sin preguntas visibles y sin texto,
+    y entonces no se muestran. `con_reglas` dice si tienen reglas de flujo, que en ese caso no corren
+    (R75.5): son las que pueden cambiar el recorrido de un cuestionario ya publicado."""
+    out = []
+    for b in definicion.get("bloques", []):
+        for p in b.get("pantallas", []):
+            if _con_texto(p):
+                continue
+            # Una pregunta sin condición ni lista que se arme en el momento siempre se ve.
+            if any("mostrar_si" not in q and not any(k in q for k in _DINAMICAS) for q in p.get("preguntas", [])):
+                continue
+            out.append({"bloque": b["id"], "pantalla": p["id"], "con_reglas": bool(p.get("siguiente"))})
+    return out
+
+
 def partir(pid: str) -> tuple[str, str | None]:
     """«S5[3]» → («S5», «3»); «S5» → («S5», None). Lo mismo para variables: «P6[3].otro» → («P6», «3»)."""
     m = _VUELTA.match(pid)
@@ -854,7 +875,10 @@ class Motor:
             return False
         if p["preguntas"] and any(k in q for q in p["preguntas"] for k in _DINAMICAS):
             return bool(self.preguntas(pid, respuestas))
-        return True
+        # C75: una pantalla sin ninguna pregunta visible y sin texto no se muestra, y como no se
+        # visita, tampoco corren sus reglas de flujo (R75.5). Una de solo texto sí (R75.2). Una
+        # fórmula cuenta como pregunta: si la pantalla se salteara, la fórmula no se calcularía.
+        return bool(self.preguntas(pid, respuestas)) or _con_texto(p)
 
     def preguntas(self, pid: str, respuestas: Mapping[str, Any]) -> list[dict]:
         base, _ = partir(pid)

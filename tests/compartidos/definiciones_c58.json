@@ -144,5 +144,111 @@
     ]
    }
   ]
+ },
+ "no_simular": {
+  "formato": 1,
+  "id": "no_simular",
+  "nombre": "C74: preguntas que el simulador no puebla",
+  "bloques": [
+   {
+    "id": "N1",
+    "pantallas": [
+     {
+      "id": "S1",
+      "preguntas": [
+       {
+        "id": "A",
+        "tipo": "simple",
+        "texto": "¿A?",
+        "opciones": [
+         {
+          "codigo": "1",
+          "texto": "Sí"
+         },
+         {
+          "codigo": "2",
+          "texto": "No"
+         }
+        ]
+       },
+       {
+        "id": "NOTA",
+        "tipo": "texto",
+        "texto": "Comentario",
+        "obligatoria": false,
+        "no_simular": true
+       },
+       {
+        "id": "B",
+        "tipo": "numero",
+        "texto": "¿B?",
+        "minimo": 0,
+        "maximo": 9
+       }
+      ]
+     },
+     {
+      "id": "S2",
+      "mostrar_si": {
+       "op": "==",
+       "args": [
+        {
+         "var": "A"
+        },
+        "1"
+       ]
+      },
+      "preguntas": [
+       {
+        "id": "TRABA",
+        "tipo": "simple",
+        "texto": "¿Traba?",
+        "no_simular": true,
+        "opciones": [
+         {
+          "codigo": "1",
+          "texto": "Sí"
+         },
+         {
+          "codigo": "2",
+          "texto": "No"
+         }
+        ]
+       }
+      ],
+      "siguiente": [
+       {
+        "fin": 3
+       }
+      ]
+     },
+     {
+      "id": "S3",
+      "preguntas": [
+       {
+        "id": "C",
+        "tipo": "simple",
+        "texto": "¿C?",
+        "opciones": [
+         {
+          "codigo": "1",
+          "texto": "Sí"
+         },
+         {
+          "codigo": "2",
+          "texto": "No"
+         }
+        ]
+       }
+      ],
+      "siguiente": [
+       {
+        "fin": 3
+       }
+      ]
+     }
+    ]
+   }
+  ]
  }
 }

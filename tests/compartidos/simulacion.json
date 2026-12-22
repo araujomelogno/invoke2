@@ -3030,6 +3030,222 @@
    }
   },
   {
+   "nombre": "C74: preguntas que el simulador no puebla",
+   "definicion": "no_simular",
+   "n": 12,
+   "semilla": 4,
+   "esperado": {
+    "n": 12,
+    "semilla": 4,
+    "fines": {
+     "3": 10
+    },
+    "sin_fin": 2,
+    "alcanzadas": {
+     "S1": 12,
+     "S2": 2,
+     "S3": 10
+    },
+    "nunca": [],
+    "bloqueos": [
+     {
+      "pantalla": "S2",
+      "variable": "TRABA",
+      "mensaje": "Respuesta obligatoria",
+      "veces": 2
+     }
+    ],
+    "avisos": [],
+    "largo": {
+     "media": 3.83,
+     "minimo": 3,
+     "maximo": 4
+    },
+    "ramas": {},
+    "errores": [],
+    "entrevistas": [
+     {
+      "numero": 1,
+      "semilla": 2923370929,
+      "rama": null,
+      "fin": 3,
+      "visitadas": [
+       "S1",
+       "S3"
+      ],
+      "respuestas": {
+       "A": "2",
+       "B": "3",
+       "C": "2"
+      }
+     },
+     {
+      "numero": 2,
+      "semilla": 2906593310,
+      "rama": null,
+      "fin": null,
+      "visitadas": [
+       "S1",
+       "S2"
+      ],
+      "respuestas": {
+       "A": "1",
+       "B": "9"
+      }
+     },
+     {
+      "numero": 3,
+      "semilla": 2889815691,
+      "rama": null,
+      "fin": null,
+      "visitadas": [
+       "S1",
+       "S2"
+      ],
+      "respuestas": {
+       "A": "1",
+       "B": "7"
+      }
+     },
+     {
+      "numero": 4,
+      "semilla": 2873038072,
+      "rama": null,
+      "fin": 3,
+      "visitadas": [
+       "S1",
+       "S3"
+      ],
+      "respuestas": {
+       "A": "2",
+       "B": "9",
+       "C": "2"
+      }
+     },
+     {
+      "numero": 5,
+      "semilla": 2990481405,
+      "rama": null,
+      "fin": 3,
+      "visitadas": [
+       "S1",
+       "S3"
+      ],
+      "respuestas": {
+       "A": "2",
+       "B": "8",
+       "C": "1"
+      }
+     },
+     {
+      "numero": 6,
+      "semilla": 2973703786,
+      "rama": null,
+      "fin": 3,
+      "visitadas": [
+       "S1",
+       "S3"
+      ],
+      "respuestas": {
+       "A": "2",
+       "B": "4",
+       "C": "1"
+      }
+     },
+     {
+      "numero": 7,
+      "semilla": 2956926167,
+      "rama": null,
+      "fin": 3,
+      "visitadas": [
+       "S1",
+       "S3"
+      ],
+      "respuestas": {
+       "A": "2",
+       "B": "7",
+       "C": "1"
+      }
+     },
+     {
+      "numero": 8,
+      "semilla": 2940148548,
+      "rama": null,
+      "fin": 3,
+      "visitadas": [
+       "S1",
+       "S3"
+      ],
+      "respuestas": {
+       "A": "2",
+       "B": "7",
+       "C": "2"
+      }
+     },
+     {
+      "numero": 9,
+      "semilla": 2789149977,
+      "rama": null,
+      "fin": 3,
+      "visitadas": [
+       "S1",
+       "S3"
+      ],
+      "respuestas": {
+       "A": "2",
+       "B": "8",
+       "C": "1"
+      }
+     },
+     {
+      "numero": 10,
+      "semilla": 2772372358,
+      "rama": null,
+      "fin": 3,
+      "visitadas": [
+       "S1",
+       "S3"
+      ],
+      "respuestas": {
+       "A": "2",
+       "B": "8",
+       "C": "2"
+      }
+     },
+     {
+      "numero": 11,
+      "semilla": 3897757802,
+      "rama": null,
+      "fin": 3,
+      "visitadas": [
+       "S1",
+       "S3"
+      ],
+      "respuestas": {
+       "A": "2",
+       "B": "7",
+       "C": "2"
+      }
+     },
+     {
+      "numero": 12,
+      "semilla": 3914535421,
+      "rama": null,
+      "fin": 3,
+      "visitadas": [
+       "S1",
+       "S3"
+      ],
+      "respuestas": {
+       "A": "2",
+       "B": "0",
+       "C": "2"
+      }
+     }
+    ]
+   }
+  },
+  {
    "nombre": "guía: otra semilla, todo Interior",
    "definicion": "guia",
    "n": 10,

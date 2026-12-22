@@ -63,9 +63,29 @@
      {"id": "Q", "tipo": "simple", "texto": "Elija", "opciones_al_azar": 2, "aleatorizar_opciones": true,
       "opciones": [{"codigo": "1", "texto": "Uno"}, {"codigo": "2", "texto": "Dos"}, {"codigo": "3", "texto": "Tres"},
                    {"codigo": "4", "texto": "Cuatro"}, {"codigo": "99", "texto": "Ns/Nc", "fija": true}]}]}]},
-   {"id": "X2", "pantallas": [{"id": "A2", "preguntas": []}]},
-   {"id": "X3", "mostrar_al_azar": 1, "pantallas": [{"id": "A3", "preguntas": []}, {"id": "A4", "preguntas": []}]},
+   {"id": "X2", "pantallas": [{"id": "A2", "texto": "Pantalla A2", "preguntas": []}]},
+   {"id": "X3", "mostrar_al_azar": 1, "pantallas": [{"id": "A3", "texto": "Pantalla A3", "preguntas": []}, {"id": "A4", "texto": "Pantalla A4", "preguntas": []}]},
    {"id": "X4", "repetir": {"veces": {"var": "N"}}, "aleatorizar": true, "pantallas": [
      {"id": "A5", "texto": "Vuelta {iter.codigo}", "preguntas": [{"id": "V", "tipo": "numero", "texto": "Valor {iter.texto}", "obligatoria": false}]}]}]
+ },
+ "vacias": {
+  "formato": 1, "id": "vacias", "nombre": "C75: pantallas vacías",
+  "bloques": [
+   {"id": "Y1", "pantallas": [
+    {"id": "V1", "preguntas": [{"id": "F", "tipo": "simple", "texto": "¿Sigue?", "opciones": [{"codigo": "1", "texto": "Sí"}, {"codigo": "2", "texto": "No"}]},
+     {"id": "G", "tipo": "simple", "texto": "¿Salta?", "obligatoria": false, "opciones": [{"codigo": "1", "texto": "Sí"}, {"codigo": "2", "texto": "No"}]}]},
+    {"id": "V2", "preguntas": [
+     {"id": "OC1", "tipo": "texto", "texto": "Oculta 1", "mostrar_si": {"op": "==", "args": [{"var": "F"}, "1"]}},
+     {"id": "OC2", "tipo": "numero", "texto": "Oculta 2", "mostrar_si": {"op": "==", "args": [{"var": "F"}, "1"]}}],
+     "siguiente": [{"fin": 20}]},
+    {"id": "V3", "texto": "Solo texto, {guia.nombre}.", "preguntas": []},
+    {"id": "V4", "preguntas": [
+     {"id": "UNA", "tipo": "texto", "texto": "Se ve", "obligatoria": false},
+     {"id": "OTRA", "tipo": "texto", "texto": "Se ve si sigue", "mostrar_si": {"op": "==", "args": [{"var": "F"}, "1"]}}]},
+    {"id": "V5", "ayuda": "Solo la ayuda", "preguntas": [{"id": "OC3", "tipo": "texto", "texto": "Oculta 3", "mostrar_si": {"op": "==", "args": [{"var": "F"}, "1"]}}]},
+    {"id": "V6", "preguntas": [{"id": "CALC", "tipo": "formula", "expresion": {"op": "+", "args": [1, 1]}}]},
+    {"id": "V7", "preguntas": [{"id": "OC4", "tipo": "texto", "texto": "Oculta 4", "mostrar_si": {"op": "==", "args": [{"var": "G"}, "1"]}}], "siguiente": [{"ir_a": "V9"}]},
+    {"id": "V8", "texto": "Se saltea cuando V7 se muestra", "preguntas": []},
+    {"id": "V9", "preguntas": []}]}]
  }
 }

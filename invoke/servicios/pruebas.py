@@ -185,6 +185,16 @@ def listar(cur, estudio_id: int) -> list[dict]:
     return db.todos(cur, _LISTA.format(donde="l.estudio_id = %s"), (estudio_id,))
 
 
+def listar_cuestionario(cur, cuestionario_id: int) -> list[dict]:
+    """C78, R78.1: los links de ese cuestionario (de cualquier revisión de su borrador), con estado y
+    contadores. Nunca el token: de él solo se guarda el hash (R78.4)."""
+    c = db.uno(cur, "SELECT estudio_id FROM invoke.cuestionario WHERE id = %s", (cuestionario_id,))
+    if not c:
+        raise ErrorHttp(404, "cuestionario inexistente")
+    cur.execute("SELECT invoke.abandonar_entrevistas_prueba(id) FROM invoke.link_prueba WHERE cuestionario_id = %s", (cuestionario_id,))
+    return db.todos(cur, _LISTA.format(donde="l.cuestionario_id = %s"), (cuestionario_id,))
+
+
 def obtener(cur, link_id: int) -> dict:
     l = db.uno(cur, _LISTA.format(donde="l.id = %s"), (link_id,))
     if not l:

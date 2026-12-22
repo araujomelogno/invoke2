@@ -246,6 +246,8 @@
                                           "texto": {"type": "string"},
                                           "ayuda": {"type": "string"},
                                           "obligatoria": {"type": "boolean", "default": true},
+                                          "no_simular": {"type": "boolean", "default": false,
+                                                         "description": "C74: el simulador no la responde. Fuera de la simulación no hace nada."},
                                           "mostrar_si": {"$ref": "#/$defs/expresion"},
                                           "opciones": {"type": "array", "items": {"$ref": "#/$defs/opcion"}},
                                           "aleatorizar_opciones": {"type": "boolean", "default": false},

@@ -309,7 +309,7 @@ def test_r60_2_lo_que_la_base_no_deja(monkeypatch, cur, esc):
     # Sin disposición de teléfono 4: 409, y lo dice.
     estado, d = _pedir(sup.uid, "POST", f"/api/supervision/llamadas/{sin_contacto}/corregir", {"codigo": 3, "motivo": "x"})
     assert estado == 409 and "4 (Contesta)" in d["error"]
-    casos = [({"codigo": 99, "motivo": "x"}, "no está en la versión 1 del diccionario"),
+    casos = [({"codigo": 99, "motivo": "x"}, "no está en la versión 2 del diccionario"),
              ({"codigo": 1, "motivo": "x"}, "no sirve para corregir"),            # estado interno
              ({"codigo": 5, "motivo": "x"}, "no agenda"),                          # lleva ventana
              ({"codigo": 4, "motivo": "x"}, "ya dice «Rechazada»"),
@@ -318,11 +318,12 @@ def test_r60_2_lo_que_la_base_no_deja(monkeypatch, cur, esc):
         estado, d = _pedir(sup.uid, "POST", ruta, cuerpo)
         assert estado == 409 and texto in d["error"], (cuerpo, d)
     assert _pedir(sup.uid, "POST", "/api/supervision/llamadas/no-es-una-llamada/corregir", {"codigo": 3, "motivo": "x"})[0] == 404
-    # Un estado extendido (habilitado para supervisión) sí: Recall reabre el caso.
-    estado, d = _pedir(sup.uid, "POST", ruta, {"codigo": 15, "motivo": "pidió que lo llamen de nuevo"})
+    # Un estado extendido (habilitado para supervisión) sí: Corregir reabre el caso. (Era Recall, 15,
+    # hasta que la versión 2 del diccionario dio de baja los extendidos 13 a 17, C80.)
+    estado, d = _pedir(sup.uid, "POST", ruta, {"codigo": 18, "motivo": "pidió que lo llamen de nuevo"})
     assert estado == 200
     ce = esc.caso_estado(caso["id"])
-    assert ce["estado"] == "pendiente" and ce["cerrado_en"] is None and ce["ultima_disp_enc"] == 15
+    assert ce["estado"] == "pendiente" and ce["cerrado_en"] is None and ce["ultima_disp_enc"] == 18
     _reconstruye_igual(cur, caso["id"])
     # Con el caso en uso, no: se corrige cuando lo suelten.
     db.evento(cur, "caso_asignado", caso_id=caso["id"], participante_id=a.participante_id)
@@ -393,9 +394,9 @@ def test_r60_3_la_busqueda_por_telefono_escrito_como_sea(cur, esc):
     assert reclasificar.buscar(cur, e["id"], {"desde": "2001-01-01", "hasta": "2001-01-02"})["intentos"] == []
     assert len(reclasificar.buscar(cur, e["id"], {"desde": hoy, "hasta": hoy})["intentos"]) == 2
     # Lo que se avisa antes de confirmar.
-    c = reclasificar.consecuencias(cur, str(llamada), 15)
+    c = reclasificar.consecuencias(cur, str(llamada), 18)
     assert (c["desde"], c["a"], c["desde_efecto"], c["a_efecto"], c["decide_caso"], c["caso_estado"]) == \
-        (3, 15, "cerrar", "reabrir", True, "cerrado")
+        (3, 18, "cerrar", "reabrir", True, "cerrado")
     assert [o["codigo"] for o in reclasificar.opciones(cur, e["id"])][:3] == [3, 4, 6]
     assert 5 not in [o["codigo"] for o in reclasificar.opciones(cur, e["id"])]
 

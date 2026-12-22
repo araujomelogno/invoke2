@@ -135,7 +135,8 @@ def test_cerrar_desde_la_lista_lo_saca(cur, esc):
     sup = esc.usuario("Sup", roles=("supervisor",))
     caso = estacion.siguiente_caso(cur, a)
     estacion.saltar_caso(cur, a, caso["id"], estacion.NO_DISCABLE)
-    supervision.aplicar_estado_extendido(cur, sup, caso["id"], 14, "sin teléfono, va a presencial")
+    # C80, R80.10: con la 20 «Filtrada» (antes, con el extendido 14, que la versión 2 ya no tiene).
+    supervision.cerrar_no_discable(cur, sup, caso["id"], "sin teléfono, va a presencial")
     assert supervision.no_discables(cur, e["id"]) == []
     assert esc.caso_estado(caso["id"])["estado"] == "cerrado"
 

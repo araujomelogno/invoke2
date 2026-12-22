@@ -6,9 +6,14 @@
  *
  * Lo que decide (cómo un formulario vuelve al objeto, renombrar, duplicar, mover, deshacer, pegar
  * opciones, comparar) vive sin DOM en editor_modelo.js y se prueba en tests/js/editor_modelo.test.mjs.
- * La regla de C34: Aplicar parte del objeto que ya existe y solo pisa lo que el formulario cambió.
+ * La regla de C34: el formulario parte del objeto que ya existe y solo pisa lo que cambió.
+ *
+ * C79: no hay «Aplicar» en el formulario del elemento: cada cambio entra al borrador al editarse
+ * (enVivo) y queda también en el navegador, por persona y estudio, hasta que Guardar lo manda al
+ * servidor. C71: la estructura vive en la barra lateral. C70: el estudio se busca. C72: se ve quién
+ * más tiene abierto el cuestionario.
  */
-import { $, $$, api, barraLateral, crearFiltro, encabezado, esc, exigir, fechaHora, modal, salir, toast } from './comun.js';
+import { $, $$, api, barraLateral, crearFiltro, encabezado, esc, exigir, fechaHora, hora, modal as modalBase, salir, toast } from './comun.js';
 import { resaltar } from './filtro.js';
 import { Motor } from './motor.js';
 import { marcar } from './formato.js';
@@ -19,6 +24,7 @@ import { opcionesEstaticas, preguntasEnOrden } from './estructura.js';
 import {
   CON_FILAS, CON_OPCIONES, Historial, TIPOS_COLUMNA, aplicarCampos, camposDe, condicionAplicada, crudosDe, duplicar, idNuevo, idsUsados,
   importarOpciones, mover, moverEn, origenes, quienCita, referenciasAdelante, renombrar, ubicarPantalla, ubicarPregunta,
+  anuncioInsertarOpciones, claveBorradorLocal, etiquetaEstudio, insertarOpciones, recuperacionLocal, textoPresencia,
 } from './editor_modelo.js';
 import { htmlPregunta, htmlResultados, leerPregunta, limpiarCascadas, paraGuardar, precargar, rico, rotuloVuelta, totalSuma } from './preguntas.js';
 import * as H from './editor_herramientas.js';
@@ -30,7 +36,7 @@ import { finPrecargado, fueraDeLista, leerFin, opcionesFin, textoFin } from './d
 
 /** @type {any} */
 const S = {
-  yo: null, estudios: [], estudio: null, def: null, /** @type {Seleccion|null} */ sel: null, versiones: [], catalogo: [],
+  yo: null, estudio: null, /** C70: código, nombre y cliente del estudio abierto */ estudioInfo: null, def: null, /** @type {Seleccion|null} */ sel: null, versiones: [], catalogo: [],
   /** el borrador que se está editando, o null si todavía no hay (se partió de una publicada) */ cuestionarioId: null,
   /** C46: la revisión cargada; 0 si se partió de una versión publicada o de nada */ revision: 0,
   hist: new Historial(), sucio: false, comentarios: [], publicadas: new Map(),
@@ -38,13 +44,28 @@ const S = {
   previa: { r: {}, pantalla: null, pila: [], fin: null, semilla: 1, avisos: new Set(), /** @type {Record<string, string>} */ guia: {} },
   /** @type {Record<string, any>} los armadores del formulario abierto (C14) */ arm: {},
   /** el último campo de texto enfocado, para B/I/U y las referencias de C13 */ foco: null,
+  /** C79: desde cuándo hay cambios sin guardar en el servidor */ sucioDesde: null,
+  /** C79: el cambio del formulario que espera su turno (se escribe con una pausa) @type {(() => void)|null} */ pendiente: null,
+  /** C72 */ relojPresencia: 0,
 };
+
+/**
+ * Los diálogos del formulario (condición, columna, pegar opciones) cambian el elemento después de
+ * cerrarse: al cerrar cualquiera se avisa, y el formulario abierto vuelca lo que tenga (C79).
+ * @type {typeof modalBase}
+ */
+const modal = (o, alAbrir) => modalBase(o, alAbrir).finally(() => { setTimeout(() => document.dispatchEvent(new Event('ed-dialogo')), 0); });
+
 S.yo = await exigir(['administrador', 'investigador']);
-S.estudios = await api('GET', '/api/estudios');
 // C13: las propiedades activas del catálogo, para «Insertar propiedad de guía» y la vista previa.
 S.catalogo = await api('GET', '/api/propiedades?activas=1');
 pintarMarco();
-addEventListener('beforeunload', (e) => { if (S.sucio) e.preventDefault(); });
+addEventListener('beforeunload', (e) => { volcar(); if (S.sucio) e.preventDefault(); });
+// C72: al irse, deja de figurar para los demás enseguida (si no llega, vence solo a los 45 segundos).
+addEventListener('pagehide', () => { volcar(); dejarPresencia(S.estudio); });
+addEventListener('pageshow', (e) => { if (e.persisted && S.estudio) empezarPresencia(); });
+// R70.3: los recientes de esa persona, sin escribir nada.
+abrirBuscador();
 
 function nuevoCuestionario() {
   return { formato: 1, id: 'cuestionario', nombre: 'Nuevo cuestionario', presentacion: { texto: 'Buenas tardes, le llamo de Equipos Consultores…' },
@@ -61,11 +82,43 @@ function cambiar(def, sel) {
   if (JSON.stringify(def) === JSON.stringify(S.def)) { if (sel !== undefined) S.sel = sel; pintarEditor(); return; }
   S.hist.registrar(S.def);
   S.def = def;
-  S.sucio = true;
+  marcarSucio();
   if (sel !== undefined) S.sel = sel;
   if (!existe(S.sel)) S.sel = { tipo: 'cuestionario' };
   pintarEditor();
   validarLocal();
+}
+
+/**
+ * C79, R79.1: lo que se edita en el formulario entra al borrador en el momento, sin volver a pintar
+ * el formulario (no se pierde el foco ni lo que se está escribiendo). Se repintan la estructura y la
+ * vista previa.
+ * @param {any} def
+ */
+function cambiarEnVivo(def) {
+  if (JSON.stringify(def) === JSON.stringify(S.def)) return;
+  S.hist.registrar(S.def);
+  S.def = def;
+  marcarSucio();
+  pintarArbol();
+  pintarPrevia();
+  botones();
+  validarLocal();
+}
+
+/** C79, R79.3 y R79.4: hay cambios que no están en el servidor; quedan en el navegador. */
+function marcarSucio() {
+  S.sucio = true;
+  S.sucioDesde ||= new Date().toISOString();
+  guardarLocal();
+  pintarSinGuardar();
+}
+
+/** Lo que el formulario tenga a medio escribir entra ya (antes de cambiar de elemento, guardar o irse). */
+function volcar() {
+  const f = S.pendiente;
+  S.pendiente = null;
+  if (f) f();
 }
 
 /** @param {Seleccion|null} s */
@@ -78,17 +131,19 @@ function existe(s) {
 }
 
 function deshacer() {
+  volcar();
   const d = S.hist.deshacer(S.def);
   if (!d) return;
-  S.def = d; S.sucio = true;
+  S.def = d; marcarSucio();
   if (!existe(S.sel)) S.sel = { tipo: 'cuestionario' };
   pintarEditor(); validarLocal();
 }
 
 function rehacer() {
+  volcar();
   const d = S.hist.rehacer(S.def);
   if (!d) return;
-  S.def = d; S.sucio = true;
+  S.def = d; marcarSucio();
   if (!existe(S.sel)) S.sel = { tipo: 'cuestionario' };
   pintarEditor(); validarLocal();
 }
@@ -107,14 +162,23 @@ addEventListener('keydown', (e) => {
 function pintarMarco() {
   $('#app').innerHTML = barraLateral(S.yo, [{ id: 'editor', icono: '✏️', texto: 'Editor', seccion: 'Cuestionario' }], 'editor') + '<main class="main" id="main"></main>';
   $('#salir').onclick = salir;
+  // C71: la estructura va a la barra lateral, debajo de la navegación; el editor se queda con el resto.
+  const app = $('#app');
+  app.classList.add('con-estructura');
+  if (matchMedia('(max-width: 1100px)').matches) app.classList.add('estructura-plegada');
+  $('.sidebar-footer', app).insertAdjacentHTML('beforebegin', '<div class="ed-estructura" id="estructura"><div class="small ed-vacia">Elegí un estudio para ver su estructura.</div></div>');
+  $('.sidebar-top', app).insertAdjacentHTML('beforeend', '<button class="ed-plegar-lateral" id="plegar-lateral" title="Plegar la barra lateral">«</button>');
+  $('#plegar-lateral').onclick = () => app.classList.add('estructura-plegada');
   const b = (/** @type {string} */ id, /** @type {string} */ t, /** @type {string} */ titulo = '', clase = 'btn-outline') =>
     `<button class="btn ${clase} btn-sm" id="${id}" title="${esc(titulo)}" disabled>${t}</button>`;
   $('#main').innerHTML = encabezado('Editor', 'de cuestionario', 'El JSON que se guarda acá es la fuente de verdad y el formato de ejecución.') +
     `<div class="card mb"><div class="card-body">
-      <div class="row between"><div class="row"><select class="fselect" id="estudio" style="width:auto"><option value="">Elegí un estudio…</option>${S.estudios.map((/** @type {any} */ e) =>
-        `<option value="${e.id}">${esc(e.codigo)} · ${esc(e.nombre)}</option>`).join('')}</select><span id="version" class="small muted"></span></div>
-        <div class="row">${b('deshacer', '↶ Deshacer', 'Ctrl+Z')}${b('rehacer', '↷ Rehacer', 'Ctrl+Shift+Z')}
-          ${b('guardar', 'Guardar borrador', '', 'btn-dark')}${b('publicar', 'Publicar', '', 'btn-orange')}</div></div>
+      <div class="row between"><div class="row"><button class="btn btn-outline btn-sm" id="plegar" title="C71: mostrar u ocultar la estructura en la barra lateral">☰ Estructura</button>
+          <div class="ed-buscador"><input type="search" class="finput" id="estudio-buscar" autocomplete="off" placeholder="Buscar estudio por código, nombre o cliente"
+            title="C70: escribí parte del código, del nombre o del cliente. Sin escribir, tus estudios recientes."><div class="ed-resultados" id="estudio-resultados" hidden></div></div>
+          <span id="version" class="small muted"></span></div>
+        <div class="row"><span class="badge badge-warn ed-sin-guardar" id="sin-guardar" hidden></span>${b('deshacer', '↶ Deshacer', 'Ctrl+Z')}${b('rehacer', '↷ Rehacer', 'Ctrl+Shift+Z')}
+          ${b('guardar', 'Guardar', 'C79: manda al servidor todos los cambios juntos', 'btn-dark')}${b('publicar', 'Publicar', '', 'btn-orange')}</div></div>
       <div class="row ed-barra mt">
         ${b('importar', 'Importar JSON')}${b('exportar', 'Exportar JSON')}${b('json', 'Ver JSON')}
         <span class="ed-sep"></span>${b('traer', 'Traer de otro estudio', 'C41: copiar bloques, pantallas o preguntas de una versión publicada')}
@@ -122,8 +186,9 @@ function pintarMarco() {
         <span class="ed-sep"></span>${b('comparar', 'Comparar con…', 'C45: qué cambió entre dos versiones')}${b('comentarios', 'Comentarios', 'C45: observaciones de revisión')}
         ${b('simular', 'Simular', 'C40: entrevistas al azar antes de publicar')}${b('links', 'Links de prueba', 'C59: compartir el borrador para que lo recorran sin usuario')}${b('docx', 'Documento Word', 'C39')}${b('pdf', 'Descargar PDF', 'C39: se abre para imprimir')}
       </div></div></div>
-    <div id="errores"></div><div class="editor" id="editor"></div>`;
-  $('#estudio').onchange = () => cargar(Number($('#estudio').value));
+    <div id="presencia"></div><div id="errores"></div><div class="editor" id="editor"></div>`;
+  montarBuscador();
+  $('#plegar').onclick = () => app.classList.toggle('estructura-plegada');
   $('#guardar').onclick = () => guardar();
   $('#publicar').onclick = publicar;
   $('#json').onclick = verJson;
@@ -152,7 +217,7 @@ function pintarMarco() {
 function contexto() {
   return {
     S, cambiar, operandos: () => operandosEditor(), leerCond,
-    recargar: () => cargar(S.estudio), guardar: () => guardar(),
+    recargar: async () => { await cargar(S.estudio); }, guardar: () => guardar(),
     pintar: () => pintarEditor(),
     elemento: () => elementoSel(),
   };
@@ -167,11 +232,20 @@ function botones() {
   $('#comentarios').textContent = n ? `Comentarios (${n})` : 'Comentarios';
 }
 
-/** @param {number} estudioId */
-async function cargar(estudioId) {
-  if (S.sucio && S.def && !confirm('Hay cambios sin guardar. ¿Los descartás?')) { $('#estudio').value = S.estudio ?? ''; return; }
+/**
+ * @param {number} estudioId
+ * @param {any} [info] código, nombre y cliente, si viene del buscador
+ * @returns {Promise<boolean>} false si la persona eligió quedarse con sus cambios sin guardar
+ */
+async function cargar(estudioId, info) {
+  volcar();
+  // R70.4 y R79.5: cambiar de estudio con cambios pendientes pregunta antes.
+  if (S.sucio && S.def && !confirm('Hay cambios sin guardar. ¿Los descartás?')) { pintarEstudioElegido(); return false; }
+  if (S.sucio) borrarLocal();
+  if (estudioId !== S.estudio) dejarPresencia(S.estudio);
   S.estudio = estudioId;
-  if (!estudioId) return;
+  if (info) S.estudioInfo = info;
+  if (!estudioId) return true;
   S.versiones = await api('GET', `/api/estudios/${estudioId}/cuestionarios`);
   // C68, R68.2: la lista sale de la versión del diccionario que fijó el estudio, no de la última.
   S.finales = (await api('GET', `/api/estudios/${estudioId}/disposiciones-fin`)).disposiciones;
@@ -185,13 +259,167 @@ async function cargar(estudioId) {
   S.versionVista = c;
   S.hist = new Historial();
   S.sucio = false;
+  S.sucioDesde = null;
+  await recuperarLocal();
   S.sel = { tipo: 'cuestionario' };
   S.previa = { r: {}, pantalla: null, pila: [], fin: null, semilla: 1, avisos: new Set(), guia: {} };
   S.cuadroGuia = null;
   pintarVersion();
+  pintarEstudioElegido();
+  pintarSinGuardar();
+  empezarPresencia();
   await cargarComentarios();
   pintarEditor();
   validarLocal();
+  contarLinks();
+  return true;
+}
+
+// ───────────────────────────── C70: buscar el estudio ─────────────────────────────
+
+/** @param {any[]} l @param {string} titulo */
+const htmlEstudios = (l, titulo) => (titulo ? `<div class="ed-res-titulo">${esc(titulo)}</div>` : '') +
+  l.map((/** @type {any} */ e) => `<button type="button" class="ed-res" data-estudio="${e.id}">${esc(etiquetaEstudio(e))}${e.estado === 'cerrado' ? ' <span class="badge badge-user">cerrado</span>' : ''}</button>`).join('');
+
+function montarBuscador() {
+  const campo = /** @type {HTMLInputElement} */ ($('#estudio-buscar'));
+  const caja = $('#estudio-resultados');
+  let reloj = 0;
+  /** @type {any[]} */ let vistos = [];
+  const buscar = async () => {
+    const q = campo.value.trim();
+    // R70.2: va contra el servidor, con tope; abrir el editor no depende de cuántos estudios hay.
+    const r = await api('GET', `/api/editor/estudios?${new URLSearchParams({ q })}`).catch((e) => { toast(e.message, 'err'); return null; });
+    if (!r || campo.value.trim() !== q) return;
+    vistos = [...r.recientes, ...r.estudios];
+    const recientes = new Set(r.recientes.map((/** @type {any} */ e) => e.id));
+    const resto = r.estudios.filter((/** @type {any} */ e) => !recientes.has(e.id));
+    caja.innerHTML = (r.recientes.length ? htmlEstudios(r.recientes, 'Tus recientes') : '') +
+      (resto.length ? htmlEstudios(resto, q ? '' : 'Los demás') : '') +
+      (!vistos.length ? '<div class="ed-res-titulo">Ningún estudio con ese código, nombre o cliente.</div>' : '') +
+      (r.hay_mas ? '<div class="ed-res-titulo">Hay más: escribí un poco más para acotar.</div>' : '');
+    caja.hidden = false;
+  };
+  campo.onfocus = () => { campo.select(); buscar(); };
+  campo.oninput = () => { clearTimeout(reloj); reloj = window.setTimeout(buscar, 200); };
+  campo.onkeydown = (e) => {
+    if (e.key === 'Escape') { caja.hidden = true; pintarEstudioElegido(); campo.blur(); }
+    if (e.key === 'Enter') { const b = /** @type {HTMLElement|null} */ ($('[data-estudio]', caja)); b?.click(); }
+  };
+  caja.onmousedown = (e) => e.preventDefault();
+  caja.onclick = async (e) => {
+    const b = /** @type {HTMLElement|null} */ (/** @type {HTMLElement} */ (e.target).closest('[data-estudio]'));
+    if (!b) return;
+    caja.hidden = true;
+    campo.blur();
+    const id = Number(b.dataset.estudio);
+    await cargar(id, vistos.find((x) => x.id === id));
+  };
+  campo.onblur = () => { setTimeout(() => { caja.hidden = true; pintarEstudioElegido(); }, 150); };
+}
+
+/** Sin estudio abierto, el buscador arranca abierto con los recientes (R70.3). */
+function abrirBuscador() { if (!S.estudio) /** @type {HTMLInputElement} */ ($('#estudio-buscar')).focus(); }
+
+function pintarEstudioElegido() {
+  const campo = /** @type {HTMLInputElement|null} */ ($('#estudio-buscar'));
+  if (campo && document.activeElement !== campo) campo.value = S.estudioInfo ? etiquetaEstudio(S.estudioInfo) : '';
+}
+
+// ───────────────────────────── C72: quién más lo tiene abierto ─────────────────────────────
+
+const LATIDO_MS = 15000;
+
+async function latir() {
+  const estudio = S.estudio;
+  if (!estudio) return;
+  const r = await api('POST', `/api/editor/estudios/${estudio}/presencia`).catch(() => null);
+  if (r && estudio === S.estudio) pintarPresencia(r.otros);
+}
+
+function empezarPresencia() {
+  clearInterval(S.relojPresencia);
+  latir();
+  S.relojPresencia = window.setInterval(latir, LATIDO_MS);
+}
+
+/** @param {number|null} estudio */
+function dejarPresencia(estudio) {
+  clearInterval(S.relojPresencia);
+  if (estudio) api('DELETE', `/api/editor/estudios/${estudio}/presencia`).catch(() => null);
+  pintarPresencia([]);
+}
+
+/** R72.1 a R72.3: avisa, no bloquea. @param {any[]} otros */
+function pintarPresencia(otros) {
+  const c = $('#presencia');
+  if (c) c.innerHTML = otros.length ? `<div class="alert alert-warn ed-presencia">👥 <b>${esc(textoPresencia(otros, hora))}</b>
+    No se bloquea nada: si los dos guardan, al segundo le aparece el aviso de que alguien guardó en el medio.</div>` : '';
+}
+
+// ───────────────────────────── C79: el borrador en el navegador ─────────────────────────────
+
+const claveLocal = () => claveBorradorLocal(S.yo.uid, S.estudio);
+
+function guardarLocal() {
+  if (!S.estudio || !S.def) return;
+  try {
+    localStorage.setItem(claveLocal(), JSON.stringify({ def: S.def, cuestionarioId: S.cuestionarioId, revision: S.revision,
+      version: S.versionVista?.version ?? null, desde: S.sucioDesde, escrito: new Date().toISOString() }));
+  } catch { /* sin lugar o sin almacenamiento: queda en memoria, como antes */ }
+}
+
+function borrarLocal() { try { if (S.estudio) localStorage.removeItem(claveLocal()); } catch { /* sin almacenamiento */ } }
+
+/** R79.3 y R79.7: al abrir, lo que quedó en el navegador. Si mientras tanto guardó otro, se pregunta. */
+async function recuperarLocal() {
+  /** @type {any} */ let local = null;
+  try { local = JSON.parse(localStorage.getItem(claveLocal()) ?? 'null'); } catch { local = null; }
+  const que = recuperacionLocal(local, { def: S.def, cuestionarioId: S.cuestionarioId, revision: S.revision });
+  if (que === 'descartar') borrarLocal();
+  if (que === 'restaurar') {
+    S.def = local.def; S.sucio = true; S.sucioDesde = local.desde;
+    toast(`Se recuperaron tus cambios sin guardar de este navegador (desde ${fechaHora(local.desde)}).`, 'ok');
+  }
+  if (que !== 'preguntar') return;
+  const base = local.cuestionarioId ? `la revisión ${local.revision} del borrador` : `la versión ${local.version ?? ''} publicada`;
+  const c = S.versionVista;
+  const ahora = !c ? 'ya no hay cuestionario guardado'
+    : c.publicado_en ? `lo último es la versión ${c.version}, publicada el ${fechaHora(c.publicado_en)}`
+    : `se guardó la revisión ${c.revision} del borrador (${fechaHora(c.guardado_en)})`;
+  const que2 = await modal({ titulo: 'Quedaron cambios tuyos en este navegador', ancho: 640, sinCerrar: true,
+    cuerpo: `<div class="alert alert-warn">Tenés cambios sin guardar desde el ${esc(fechaHora(local.desde))}, hechos sobre ${esc(base)}.
+        Mientras tanto ${esc(ahora)}: lo que está guardado es más nuevo que tu copia.</div>
+      <p>Si recuperás lo tuyo, se ve en pantalla en lugar de lo guardado. Al guardar, si otra persona guardó en el medio, vas a recibir el aviso de siempre
+        y vas a poder ver la diferencia: no se pisa nada sin avisar.</p>`,
+    pie: '<button class="btn btn-outline" data-x="servidor">Quedarme con lo guardado</button><button class="btn btn-orange" data-x="mio">Recuperar lo mío</button>' },
+  (caja, cerrar) => { $$('[data-x]', caja).forEach((b) => { b.onclick = () => cerrar(b.dataset.x); }); });
+  if (que2 === 'mio') {
+    S.def = local.def; S.sucio = true; S.sucioDesde = local.desde;
+    // R79.6: se guarda contra la revisión sobre la que se trabajó (0 si se partió de una publicada):
+    // si otro guardó el borrador en el medio, el 409 de C46 lo frena y ofrece ver la diferencia.
+    S.revision = local.revision ?? 0;
+  } else borrarLocal();
+}
+
+/** R79.4: que se note, con desde cuándo. */
+function pintarSinGuardar() {
+  const b = $('#sin-guardar');
+  if (!b) return;
+  b.hidden = !S.sucio;
+  b.textContent = S.sucio ? `Cambios sin guardar desde ${S.sucioDesde ? fechaHora(S.sucioDesde) : 'recién'}` : '';
+  b.title = 'Están en este navegador; Guardar los manda al servidor.';
+  $('#guardar')?.classList.toggle('ed-pendiente', !!S.sucio);
+}
+
+/** C78: cuántos links de prueba activos tiene el cuestionario, en el botón. */
+async function contarLinks() {
+  const id = S.cuestionarioId ?? S.versionVista?.id;
+  const b = $('#links');
+  if (!b) return;
+  const l = id ? await api('GET', `/api/cuestionarios/${id}/links-prueba`).catch(() => []) : [];
+  const n = l.filter((/** @type {any} */ x) => x.estado === 'activo').length;
+  b.textContent = n ? `Links de prueba (${n} ${n === 1 ? 'activo' : 'activos'})` : 'Links de prueba';
 }
 
 function pintarVersion() {
@@ -211,10 +439,11 @@ async function cargarComentarios() {
 function pintarEditor() {
   botones();
   if (!S.def) return;
-  $('#editor').innerHTML = `<div class="card"><div class="card-header"><span class="card-header-title">Estructura</span>
-      <button class="btn btn-outline btn-sm" id="mas-bloque">+ Bloque</button></div>
-      <div class="card-body filtro-arbol">${filtroArbol().barra()}</div><div class="card-body arbol" id="arbol"></div></div>
-    <div class="card"><div class="card-body" id="props"></div></div>
+  // C71, R71.1: en la barra lateral, con todo lo que tenía: el filtro, el árbol con sus marcas y «+ Bloque».
+  $('#estructura').innerHTML = `<div class="ed-est-cab"><span class="sidebar-section-label">Estructura</span>
+      <button class="btn btn-sm ed-mas-bloque" id="mas-bloque">+ Bloque</button></div>
+    <div class="filtro-arbol">${filtroArbol().barra()}</div><div class="arbol" id="arbol"></div>`;
+  $('#editor').innerHTML = `<div class="card"><div class="card-body" id="props"></div></div>
     <div class="card ed-preview"><div class="card-header"><span class="card-header-title">Vista previa</span><button class="btn btn-outline btn-sm" id="reiniciar">Reiniciar</button></div>
       <div class="card-body" id="previa"></div></div>`;
   pintarArbol();
@@ -275,6 +504,7 @@ function pintarArbol() {
 
 /** @param {Seleccion} s */
 function seleccionar(s) {
+  volcar();
   S.sel = s;
   pintarArbol();
   pintarPropiedades();
@@ -442,6 +672,61 @@ function aplicarFormulario(c, campos, obj) {
   return aplicarCampos(obj, sinId, leerCrudos(c, sinId));
 }
 
+/**
+ * C79, R79.1: el formulario del elemento sin «Aplicar». Lo que se escribe entra al borrador con una
+ * pausa corta; lo que se elige (una casilla, una lista, un botón del formulario, un diálogo que se
+ * cierra) entra enseguida. El identificador entra al salir del campo, porque renombrar reescribe las
+ * referencias de todo el cuestionario. Si lo escrito todavía no vale, se dice al pie y no entra.
+ * @param {HTMLElement} c el formulario
+ * @param {() => {def: any, sel?: Seleccion, despues?: () => void}} aplicar lo que antes hacía el botón
+ * @param {{repintar?: (t: HTMLElement) => boolean}} [o] qué cambios vuelven a pintar el formulario (por omisión, el id)
+ */
+function enVivo(c, aplicar, o = {}) {
+  c.insertAdjacentHTML('beforeend', '<div class="ed-no-aplicado" hidden></div>');
+  const aviso = /** @type {HTMLElement} */ ($('.ed-no-aplicado', c));
+  let reloj = 0;
+  const correr = (/** @type {boolean} */ repintar) => {
+    clearTimeout(reloj);
+    if (S.pendiente === pendiente) S.pendiente = null;
+    if (!c.isConnected && !repintar) { /* el formulario ya no está: igual se vuelca lo escrito */ }
+    try {
+      const r = aplicar();
+      aviso.hidden = true;
+      if (repintar) cambiar(r.def, r.sel); else cambiarEnVivo(r.def);
+      r.despues?.();
+    } catch (e) {
+      aviso.hidden = false;
+      aviso.textContent = `Todavía no entra al borrador: ${/** @type {Error} */ (e).message}`;
+    }
+  };
+  const pendiente = () => correr(false);
+  const repinta = (/** @type {HTMLElement} */ t) => (o.repintar ? o.repintar(t) : t.matches?.('[data-k="id"]'));
+  const esperar = (/** @type {number} */ ms) => { clearTimeout(reloj); S.pendiente = pendiente; reloj = window.setTimeout(pendiente, ms); };
+  c.addEventListener('input', (e) => {
+    const t = /** @type {HTMLElement} */ (e.target);
+    if (repinta(t)) return;
+    esperar(t.matches('select, input[type=checkbox], input[type=radio]') ? 0 : 350);
+  });
+  c.addEventListener('change', (e) => {
+    const t = /** @type {HTMLElement} */ (e.target);
+    if (t.matches('[data-k="tipo"]')) return; // cambiar el tipo ya vuelve a pintar el formulario
+    if (repinta(t)) { correr(true); return; }
+    esperar(0);
+  });
+  // Los botones del formulario (agregar una opción, subir, quitar una regla…) cambian después de pintar.
+  c.addEventListener('click', (e) => {
+    const b = /** @type {HTMLElement|null} */ (/** @type {HTMLElement} */ (e.target).closest('button'));
+    if (!b) return;
+    if (b.dataset.acc || /^mas-(bloque|pantalla|preg)/.test(b.id)) { volcar(); return; }
+    esperar(0);
+  }, true);
+  const alCerrarDialogo = () => {
+    if (!c.isConnected) { document.removeEventListener('ed-dialogo', alCerrarDialogo); return; }
+    esperar(0);
+  };
+  document.addEventListener('ed-dialogo', alCerrarDialogo);
+}
+
 /** @param {HTMLElement} c */
 function idNuevoDe(c) { return /** @type {HTMLInputElement} */ ($('[data-k="id"]', c)).value.trim(); }
 
@@ -487,7 +772,8 @@ function fijar(obj, k, v) { if (v === undefined) delete obj[k]; else obj[k] = v;
  * R34.2, R34.3, R34.4, R48.3: el editor de una lista de opciones o filas. Trabaja sobre una copia de
  * los objetos: cada cambio toca solo el atributo que se cambió, y lo que la fila no muestra queda.
  * @param {HTMLElement} caja
- * @param {{items: any[], nombre: string, exclusiva?: boolean, salto?: boolean, padres?: Set<string>|null, bloque?: string}} o
+ * @param {{items: any[], nombre: string, exclusiva?: boolean, salto?: boolean, padres?: Set<string>|null, bloque?: string, libreria?: string}} o
+ *   libreria: la variable de la pregunta, para guardar o insertar su lista en la librería (C73)
  * @returns {{valor: () => any[]}}
  */
 function montarLista(caja, o) {
@@ -508,7 +794,9 @@ function montarLista(caja, o) {
       ${items.length ? '' : `<div class="muted small">Sin ${esc(o.nombre)}s propias.</div>`}
       <div class="row mt"><button type="button" class="btn btn-outline btn-sm" data-mas>+ ${esc(o.nombre[0].toUpperCase() + o.nombre.slice(1))}</button>
         <button type="button" class="btn btn-outline btn-sm" data-pegar title="Líneas código;texto o código;texto;padre, de Excel o de un CSV">Pegar ${esc(o.nombre)}es</button>
-        <button type="button" class="btn btn-outline btn-sm" data-csv>Importar CSV</button>${barraTexto('foco')}</div>`;
+        <button type="button" class="btn btn-outline btn-sm" data-csv>Importar CSV</button>
+        ${o.libreria ? `<button type="button" class="btn btn-outline btn-sm" data-lib-guardar title="C73: con sus códigos y la marca de fija; sin condiciones ni saltos">Guardar la lista en la librería</button>
+          <button type="button" class="btn btn-outline btn-sm" data-lib-insertar title="C73: una lista guardada; por omisión se agrega al final">Insertar lista de la librería</button>` : ''}${barraTexto('foco')}</div>`;
     $$('tbody tr', caja).forEach((tr) => {
       const x = items[Number(tr.dataset.i)];
       for (const e of $$('input[data-f]', tr)) /** @type {HTMLInputElement} */ (e).value = x[e.dataset.f ?? ''] ?? '';
@@ -544,6 +832,17 @@ function montarLista(caja, o) {
       const i = Number(b.dataset.cond);
       const nueva = await editarCondicion(`Mostrar ${o.nombre} ${items[i].codigo} solo si`, items[i].mostrar_si, o.bloque);
       if (nueva !== null) { fijar(items[i], 'mostrar_si', nueva.expr); pintar(); }
+    } else if (b.dataset.libGuardar !== undefined) {
+      if (!items.length) { toast('La pregunta no tiene opciones para guardar.', 'err'); return; }
+      H.guardarEnLibreria(contexto(), 'opciones', { id: o.libreria, opciones: items });
+    } else if (b.dataset.libInsertar !== undefined) {
+      const r = await H.elegirListaDeOpciones(items, insertarOpciones, anuncioInsertarOpciones);
+      if (!r) return;
+      items = r.opciones;
+      pintar();
+      // El formulario en vivo (C79) se entera de que la lista cambió.
+      caja.dispatchEvent(new Event('change', { bubbles: true }));
+      toast(`${r.agregadas} ${r.agregadas === 1 ? 'opción insertada' : 'opciones insertadas'}${r.repetidas.length ? `; ${r.repetidas.length} con un código que ya estaba no se tocaron` : ''}.`, 'ok');
     } else if (b.dataset.pegar !== undefined) pegar('');
     else if (b.dataset.csv !== undefined) {
       const f = document.createElement('input');
@@ -557,7 +856,7 @@ function montarLista(caja, o) {
     const r = await modal({ titulo: `Pegar ${o.nombre}es`, ancho: 680, cuerpo: `<div class="field-hint">Una por línea: <span class="mono">código;texto</span>${o.padres ? ' o <span class="mono">código;texto;padre</span>' : ''}.
         Sirve copiar dos o tres columnas de Excel. Un código que ya existe reemplaza su texto y conserva lo demás.</div>
         <textarea class="finput json-area" id="pegado" style="min-height:220px !important"></textarea><div id="resumen" class="mt"></div>`,
-    pie: '<button class="btn btn-dark" data-ok disabled>Aplicar</button>' }, (m, cerrar) => {
+    pie: '<button class="btn btn-dark" data-ok disabled>Cargar en la lista</button>' }, (m, cerrar) => {
       const area = /** @type {HTMLTextAreaElement} */ ($('#pegado', m));
       area.value = inicial;
       const ver = () => {
@@ -599,7 +898,7 @@ function montarLista(caja, o) {
  */
 function editarCondicion(titulo, expr, bloque) {
   return modal({ titulo, ancho: 760, cuerpo: '<div id="arm-modal"></div>',
-    pie: '<button class="btn btn-outline" data-quitar>Quitar la condición</button><button class="btn btn-dark" data-ok>Aplicar</button>' }, (caja, cerrar) => {
+    pie: '<button class="btn btn-outline" data-quitar>Quitar la condición</button><button class="btn btn-dark" data-ok>Usar esta condición</button>' }, (caja, cerrar) => {
     const a = montarArmador($('#arm-modal', caja), { expr, operandos: operandosEditor(bloque), vacio: 'Sin condición: se muestra siempre.' });
     $('[data-quitar]', caja).onclick = () => cerrar({ expr: undefined });
     $('[data-ok]', caja).onclick = () => {
@@ -644,7 +943,7 @@ function montarColumnas(caja, cols, bloque) {
 
 /** @param {any} col @param {string[]} otros los ids de las demás columnas @param {string} [bloque] @returns {Promise<any|null>} */
 function editarColumna(col, otros, bloque) {
-  return modal({ titulo: `Columna ${col.id}`, ancho: 820, cuerpo: '<div id="col"></div>', pie: '<button class="btn btn-dark" data-ok>Aplicar</button>' }, (caja, cerrar) => {
+  return modal({ titulo: `Columna ${col.id}`, ancho: 820, cuerpo: '<div id="col"></div>', pie: '<button class="btn btn-dark" data-ok>Listo</button>' }, (caja, cerrar) => {
     let actual = col;
     /** @type {{valor: () => any[]}|null} */ let lista = null;
     const pintar = () => {
@@ -777,14 +1076,14 @@ function panelCuestionario(c) {
       La rama se usa en «Mostrar solo si» y se exporta como <span class="mono">_RAMA</span>.</div></div>
     <div class="form-group"><label>Aleatorizar bloques entre sí (C42)</label><textarea class="finput" id="aleatorizar-bloques" placeholder="B2, B3&#10;B5, B6, B7"></textarea>
       <div class="field-hint">Un grupo por línea; el orden de los bloques de un grupo se aleatoriza entre las posiciones que ocupan. Los que no están en ningún grupo quedan en su lugar.</div></div>
-    ${AYUDA_REF}<div class="row"><button class="btn btn-dark btn-sm" id="aplicar">Aplicar</button><button class="btn btn-outline btn-sm" id="mas-bloque2">+ Bloque</button></div>`;
+    ${AYUDA_REF}<div class="row"><button class="btn btn-outline btn-sm" id="mas-bloque2">+ Bloque</button></div>`;
   cargarCampos(c, campos, d);
   enlazarTexto(c);
   const ramas = montarRamas($('#ramas', c), d.ramas);
   const textoGrupos = (/** @type {any} */ g) => (g ?? []).map((/** @type {string[]} */ x) => x.join(', ')).join('\n');
   /** @type {HTMLTextAreaElement} */ ($('#aleatorizar-bloques', c)).value = textoGrupos(d.aleatorizar_bloques);
   $('#mas-bloque2', c).onclick = () => $('#mas-bloque').click();
-  $('#aplicar', c).onclick = () => intentar(() => {
+  enVivo(c, () => {
     let nuevo = aplicarFormulario(c, campos, d);
     fijar(nuevo, 'ramas', ramas.valor());
     const t = /** @type {HTMLTextAreaElement} */ ($('#aleatorizar-bloques', c)).value;
@@ -796,8 +1095,8 @@ function panelCuestionario(c) {
     const id = idNuevoDe(c);
     if (!id) throw new Error('Identificador: no puede quedar vacío');
     if (id !== d.id) nuevo.id = id;
-    cambiar(nuevo);
-  });
+    return { def: nuevo };
+  }, { repintar: () => false });
 }
 
 /** @param {HTMLElement} caja @param {any[]|undefined} original */
@@ -855,7 +1154,7 @@ function panelBloque(c, id) {
       <input type="text" id="rep-veces" placeholder='3, o {"var": "P2"}' style="width:200px" /></div>
       <div class="field-hint">Dentro del bloque, cada pregunta guarda una respuesta por vuelta (<span class="mono">P6[3]</span>) y los textos pueden usar
         <span class="mono">{iter.texto}</span> y <span class="mono">{iter.codigo}</span>. Un salto dentro del bloque queda en la vuelta.</div></div>
-    <div class="row"><button class="btn btn-dark btn-sm" id="aplicar">Aplicar</button><button class="btn btn-outline btn-sm" id="mas-pantalla">+ Pantalla</button></div>
+    <div class="row"><button class="btn btn-outline btn-sm" id="mas-pantalla">+ Pantalla</button></div>
     ${htmlComentarios(b.id)}`;
   cargarCampos(c, campos, b);
   enlazarAcciones(c, 'bloque', b.id);
@@ -873,7 +1172,7 @@ function panelBloque(c, id) {
     d.bloques.find((/** @type {any} */ x) => x.id === b.id).pantallas.push({ id: pid, preguntas: [] });
     cambiar(d, { tipo: 'pantalla', pantalla: pid });
   };
-  $('#aplicar', c).onclick = () => intentar(() => {
+  enVivo(c, () => {
     const nb = aplicarFormulario(c, campos, b);
     fijar(nb, 'mostrar_si', condicionDe('mostrar_si', b.mostrar_si));
     const m = sel.value;
@@ -890,7 +1189,7 @@ function panelBloque(c, id) {
     const d = structuredClone(S.def);
     d.bloques[d.bloques.findIndex((/** @type {any} */ x) => x.id === b.id)] = nb;
     const nuevo = idNuevoDe(c);
-    cambiar(nuevo !== b.id ? renombrar(d, 'bloque', b.id, nuevo) : d, { tipo: 'bloque', bloque: nuevo });
+    return { def: nuevo !== b.id ? renombrar(d, 'bloque', b.id, nuevo) : d, sel: { tipo: 'bloque', bloque: nuevo } };
   });
 }
 
@@ -907,7 +1206,7 @@ function panelPantalla(c, pid) {
       <div id="reglas"></div><button type="button" class="btn btn-outline btn-sm" id="mas-regla">+ Regla</button></div>
     <div class="form-group"><label>Validaciones de pantalla</label><div id="validaciones"></div>
       <button type="button" class="btn btn-outline btn-sm" id="mas-val">+ Validación</button></div>
-    <div class="row"><button class="btn btn-dark btn-sm" id="aplicar">Aplicar</button><button class="btn btn-outline btn-sm" id="mas-preg">+ Pregunta</button></div>
+    <div class="row"><button class="btn btn-outline btn-sm" id="mas-preg">+ Pregunta</button></div>
     ${htmlComentarios(p.id)}`;
   cargarCampos(c, campos, p);
   enlazarTexto(c);
@@ -921,7 +1220,7 @@ function panelPantalla(c, pid) {
     ubicarPantalla(d, p.id)?.p.preguntas.push({ id, tipo: 'simple', texto: '', opciones: [{ codigo: '1', texto: 'Opción 1' }] });
     cambiar(d, { tipo: 'pregunta', pregunta: id });
   };
-  $('#aplicar', c).onclick = () => intentar(() => {
+  enVivo(c, () => {
     const np = aplicarFormulario(c, campos, p);
     fijar(np, 'mostrar_si', condicionDe('mostrar_si', p.mostrar_si));
     fijar(np, 'siguiente', reglas.valor());
@@ -930,7 +1229,7 @@ function panelPantalla(c, pid) {
     const l = /** @type {any} */ (ubicarPantalla(d, p.id));
     l.b.pantallas[l.pi] = np;
     const nuevo = idNuevoDe(c);
-    cambiar(nuevo !== p.id ? renombrar(d, 'pantalla', p.id, nuevo) : d, { tipo: 'pantalla', pantalla: nuevo });
+    return { def: nuevo !== p.id ? renombrar(d, 'pantalla', p.id, nuevo) : d, sel: { tipo: 'pantalla', pantalla: nuevo } };
   });
 }
 
@@ -1098,7 +1397,7 @@ function panelPregunta(c, qid) {
         ${pre?.pregunta && !anteriores.some((x) => x.q.id === pre.pregunta) ? `<option value="${esc(pre.pregunta)}">${esc(pre.pregunta)} (no es anterior)</option>` : ''}</select></div>
       <div class="field-hint">La respuesta aparece cargada y el encuestador la confirma o la cambia.</div></div>` : ''}
     ${condicion('mostrar_si')}
-    <div class="row"><button class="btn btn-dark btn-sm" id="aplicar">Aplicar</button></div>${htmlComentarios(q.id)}`;
+    ${htmlComentarios(q.id)}`;
   cargarCampos(c, campos, q);
   enlazarTexto(c);
   enlazarAcciones(c, 'pregunta', q.id);
@@ -1112,11 +1411,11 @@ function panelPregunta(c, qid) {
   const padresDe = (/** @type {string} */ id) => (id ? new Set(opcionesEstaticas(S.def, id).map((/** @type {any} */ o) => String(o.codigo))) : null);
   /** @type {{valor: () => any[]}|null} */ let opciones = null;
   if (CON_OPCIONES.includes(t)) {
-    opciones = montarLista($('#opciones', c), { items: q.opciones ?? [], nombre: 'opción', exclusiva: t === 'multiple', salto: t === 'simple', padres: q.cascada_de ? padresDe(q.cascada_de) : null, bloque });
+    opciones = montarLista($('#opciones', c), { items: q.opciones ?? [], nombre: 'opción', exclusiva: t === 'multiple', salto: t === 'simple', padres: q.cascada_de ? padresDe(q.cascada_de) : null, bloque, libreria: q.id });
     // Elegir la pregunta de la cascada muestra la columna «padre», con lo que ya se cargó.
     if (casc) casc.onchange = () => {
       let actuales; try { actuales = /** @type {any} */ (opciones).valor(); } catch { actuales = q.opciones ?? []; }
-      opciones = montarLista($('#opciones', c), { items: actuales, nombre: 'opción', salto: true, padres: casc.value ? padresDe(casc.value) : null, bloque });
+      opciones = montarLista($('#opciones', c), { items: actuales, nombre: 'opción', salto: true, padres: casc.value ? padresDe(casc.value) : null, bloque, libreria: q.id });
     };
   }
 
@@ -1180,11 +1479,9 @@ function panelPregunta(c, qid) {
     return nuevo !== q.id ? renombrar(d, 'pregunta', q.id, nuevo) : d;
   }
 
-  $('#aplicar', c).onclick = () => intentar(() => {
+  enVivo(c, () => {
     const nuevo = idNuevoDe(c);
-    const d = leerPregunta2();
-    cambiar(d, { tipo: 'pregunta', pregunta: nuevo });
-    if (nuevo !== q.id) avisarRenombre(q.id, nuevo);
+    return { def: leerPregunta2(), sel: { tipo: 'pregunta', pregunta: nuevo }, despues: nuevo !== q.id ? () => { avisarRenombre(q.id, nuevo); } : undefined };
   });
 }
 
@@ -1494,12 +1791,18 @@ function enlazarPrevia(caja, m) {
 
 /** @returns {Promise<any|null>} */
 async function guardar() {
+  volcar();
   try {
+    // R79.2: un solo guardado manda todo lo que se cambió. R79.6: con la revisión de C46.
     const r = await api('PUT', `/api/estudios/${S.estudio}/cuestionario?revision=${S.revision}`, S.def);
     S.cuestionarioId = r.id;
     S.revision = r.revision;
     S.versionVista = r;
     S.sucio = false;
+    S.sucioDesde = null;
+    // R79.3: salió bien: el navegador queda sin copia pendiente.
+    borrarLocal();
+    pintarSinGuardar();
     if (!S.versiones.some((/** @type {any} */ v) => v.id === r.id)) S.versiones.unshift({ id: r.id, version: r.version, publicado_en: null, nombre: S.def.nombre });
     pintarVersion();
     const avisos = [...(r.avisos ?? []), ...referenciasAdelante(S.def)];
@@ -1526,7 +1829,7 @@ async function conflicto(mensaje, c) {
       <button class="btn btn-orange" data-x="recargar">Recargar y perder lo mío</button>` },
   (caja, cerrar) => { $$('[data-x]', caja).forEach((b) => { b.onclick = () => cerrar(b.dataset.x); }); });
   if (que === 'json') H.bajarJson(S.def, '-mio');
-  else if (que === 'recargar') { S.sucio = false; await cargar(S.estudio); }
+  else if (que === 'recargar') { S.sucio = false; borrarLocal(); await cargar(S.estudio); }
   else if (que === 'ver') {
     const otro = await api('GET', `/api/cuestionarios/${c.cuestionario_id}`);
     await H.mostrarComparacion(contexto(), otro.definicion, S.def, `Lo de ${c.guardado_por} (revisión ${c.revision})`, 'lo tuyo');
@@ -1539,7 +1842,7 @@ async function publicar() {
   if (!ok) return;
   const r = await guardar();
   if (!r) return;
-  try { await api('POST', `/api/cuestionarios/${r.id}/publicar`); toast(`Versión ${r.version} publicada.`, 'ok'); S.sucio = false; await cargar(S.estudio); }
+  try { await api('POST', `/api/cuestionarios/${r.id}/publicar`); toast(`Versión ${r.version} publicada.`, 'ok'); S.sucio = false; borrarLocal(); await cargar(S.estudio); }
   catch (e) {
     const refs = /** @type {any} */ (e).detalle?.referencias;
     if (refs) pintarReferencias(refs, true);
@@ -1549,7 +1852,7 @@ async function publicar() {
 
 async function verJson() {
   await modal({ titulo: 'JSON del cuestionario', ancho: 760, cuerpo: '<textarea class="finput json-area" id="j" style="min-height:420px !important"></textarea>',
-    pie: '<button class="btn btn-dark" data-ok>Aplicar cambios</button>' }, (caja, cerrar) => {
+    pie: '<button class="btn btn-dark" data-ok>Usar este JSON</button>' }, (caja, cerrar) => {
     const area = /** @type {HTMLTextAreaElement} */ ($('#j', caja));
     area.value = JSON.stringify(S.def, null, 2);
     $('[data-ok]', caja).onclick = () => { try { const d = JSON.parse(area.value); cerrar(true); cambiar(d); } catch { toast('JSON inválido.', 'err'); } };
