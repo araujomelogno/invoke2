@@ -406,10 +406,16 @@ def llamar(cur, u: Usuario, datos: dict) -> dict:
     return {"llamada_id": llamada, "numero": numero}
 
 
+# Lo que el puesto puede pedir sobre la llamada en curso: solo lo que services/ari ejecuta. «transferir»
+# no está: la transferencia de llamada (C90, P-07) se descartó el 22/12 y ari la rechazaba con «comando
+# no soportado», así que encolarla era encolar un comando para que muera (DI-201).
+COMANDOS_DE_LLAMADA = ("colgar", "mudo", "dtmf")
+
+
 def comando(cur, u: Usuario, tipo: str, datos: dict | None = None) -> None:
     pid = _participante(cur, u)
     pe = _estado(cur, pid)
-    if tipo not in ("colgar", "mudo", "transferir", "dtmf"):
+    if tipo not in COMANDOS_DE_LLAMADA:
         raise ErrorHttp(400, "comando inválido")
     if not pe.get("llamada_id"):
         raise ErrorHttp(409, "no hay llamada en curso")
