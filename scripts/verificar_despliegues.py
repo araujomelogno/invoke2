@@ -263,6 +263,7 @@ GUIAS: tuple[Guia, ...] = (
         _migraciones("0038", "0039", "0040", "0041"),
         Ruta("/api/plantilla-documento"),
         Web("plantilla-documento.js", "TIPOGRAFIAS"),
+        Web("editor_herramientas.js", "documentoConCambios"),
     )),
 )
 

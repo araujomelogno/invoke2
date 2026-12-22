@@ -222,6 +222,21 @@ def test_lectura(caso):
     assert leer(caso["expr"], operandos(definiciones()[caso["definicion"]], LECTURA["catalogo"])) == caso["esperado"]
 
 
+# ── C82 (R82.2): la comparación de C45, la misma en el anexo y en pantalla (tests/compartidos/generar_comparar.py) ──
+COMPARAR = json.loads((RAIZ / "tests/compartidos/comparar.json").read_text())
+
+
+@pytest.mark.parametrize("caso", COMPARAR["casos"], ids=lambda c: c["nombre"])
+def test_comparar(caso):
+    from invoke.dominio import comparar as cmp
+    from invoke.dominio.lectura import operandos
+    from tests.compartidos.generar_lectura import definiciones
+    r = cmp.comparar(definiciones()[caso["a"]], caso["b"], cmp.lector(operandos(caso["b"], COMPARAR["catalogo"])))
+    assert r == caso["esperado"]
+    assert [cmp.encabezado(c) for c in r] == caso["encabezados"]
+    assert cmp.texto_diferencias(len(r)) == caso["resumen"]
+
+
 # ── C58: las propiedades de guía que usa un cuestionario (gemelo de clavesGuia en web/js) ──
 CLAVES = json.loads((RAIZ / "tests/compartidos/claves_guia.json").read_text())
 

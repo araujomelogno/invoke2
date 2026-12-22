@@ -115,6 +115,19 @@ for (const [i, c] of lect.casos.entries()) {
   });
 }
 
+// C82 (R82.2): «Comparar con…» y el anexo del documento (invoke/dominio/comparar.py) dicen lo mismo.
+import { lectorCondiciones } from '../../web/js/condiciones.js';
+import { comparar, encabezadoCambio, textoDiferencias } from '../../web/js/editor_modelo.js';
+const cmp = leer('tests/compartidos/comparar.json');
+for (const c of cmp.casos) {
+  test(`comparar: ${c.nombre}`, () => {
+    const r = comparar(defsLectura[c.a], c.b, lectorCondiciones(operandosDe(c.b, cmp.catalogo)));
+    assert.deepEqual(JSON.parse(JSON.stringify(r)), c.esperado);
+    assert.deepEqual(r.map(encabezadoCambio), c.encabezados);
+    assert.equal(textoDiferencias(r.length), c.resumen);
+  });
+}
+
 // C58: las propiedades de guía que usa un cuestionario, igual que claves_guia (Python).
 import { clavesGuia } from '../../web/js/guia-simulada.js';
 const claves = leer('tests/compartidos/claves_guia.json');

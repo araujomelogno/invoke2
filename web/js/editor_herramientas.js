@@ -3,7 +3,10 @@
 // Trabajan sobre el estado del editor a través de `Ctx`; todo cambio del documento pasa por
 // `ctx.cambiar`, así que queda en el historial y se deshace como cualquier otro.
 import { $, $$, ErrorApi, api, base64DeArchivo, descargar, esc, fechaHora, modal, toast } from './comun.js';
-import { comparar, etiquetaEstudio, propiedadesUsadas, traer, ubicarPantalla, ubicarPregunta } from './editor_modelo.js';
+import {
+  NOMBRE_ELEMENTO, comparar, encabezadoCambio, etiquetaEstudio, pedidoDocumento, propiedadesUsadas, textoDiferencias, traer, ubicarPantalla,
+  ubicarPregunta, versionesParaAnexo,
+} from './editor_modelo.js';
 import { MAX_ENTREVISTAS, MIN_ENTREVISTAS, simular as correrSimulacion } from './simulador.js';
 import { clavesGuia, cuadroInicial, desdeReal, htmlSelectorGuia, paraSimular, problemaPropiedad, reescalar } from './guia-simulada.js';
 
@@ -19,8 +22,6 @@ import { clavesGuia, cuadroInicial, desdeReal, htmlSelectorGuia, paraSimular, pr
  *   elemento: () => ({tipo: 'bloque'|'pantalla'|'pregunta', id: string, definicion: any} | null),
  * }} Ctx
  */
-
-const NOMBRE_ELEMENTO = { bloque: 'Bloque', pantalla: 'Pantalla', pregunta: 'Pregunta', cuestionario: 'Cuestionario' };
 
 /** Baja el documento como JSON. @param {any} def @param {string} [sufijo] */
 export function bajarJson(def, sufijo = '') {
@@ -389,13 +390,13 @@ const ICONO = { agregado: '＋', quitado: '−', movido: '↕', cambiado: '✎' 
 export async function mostrarComparacion(ctx, a, b, tituloA, tituloB) {
   const cambios = comparar(a, b, ctx.leerCond);
   const cuerpo = !cambios.length ? '<div class="empty-state">No hay diferencias.</div>'
-    : `<p class="small muted">De <b>${esc(tituloA)}</b> a <b>${esc(tituloB)}</b>: ${cambios.length} diferencia${cambios.length > 1 ? 's' : ''}.</p>
-      <div class="comparacion">${cambios.map((c) => `<div class="cmp cmp-${c.tipo}">
-        <div><span class="cmp-icono">${ICONO[c.tipo]}</span><b>${NOMBRE_ELEMENTO[/** @type {keyof NOMBRE_ELEMENTO} */ (c.elemento)] ?? c.elemento} <span class="mono">${esc(c.id)}</span></b>
-          <span class="small muted">${esc(c.tipo)}${c.donde ? ` · ${c.tipo === 'movido' ? esc(c.donde) : `en ${esc(c.donde)}`}` : ''}</span></div>
+    : `<p class="small muted">De <b>${esc(tituloA)}</b> a <b>${esc(tituloB)}</b>: ${textoDiferencias(cambios.length)}.</p>
+      <div class="comparacion">${cambios.map((c) => { const e = encabezadoCambio(c); return `<div class="cmp cmp-${c.tipo}">
+        <div><span class="cmp-icono">${ICONO[c.tipo]}</span><b>${esc(e.elemento)} <span class="mono">${esc(e.id)}</span></b>
+          <span class="small muted">${esc(e.detalle)}</span></div>
         ${c.cambios?.length ? `<table class="tabla-cmp"><tr><th>Campo</th><th>Antes</th><th>Después</th></tr>${c.cambios.map((x) =>
           `<tr><td class="mono">${esc(x.campo)}</td><td class="cmp-antes">${esc(x.antes)}</td><td class="cmp-despues">${esc(x.despues)}</td></tr>`).join('')}</table>` : ''}
-      </div>`).join('')}</div>`;
+      </div>`; }).join('')}</div>`;
   await modal({ titulo: 'Comparación', ancho: 900, cuerpo });
 }
 
@@ -853,8 +854,12 @@ export async function linksPrueba(ctx) {
 
 // ───────────────────────────── C39: el documento ─────────────────────────────
 
-/** R39.1: el documento de la versión guardada, en Word o listo para imprimir como PDF. @param {Ctx} ctx @param {'docx'|'html'} formato */
-export async function documento(ctx, formato) {
+/**
+ * R39.1: el documento de la versión guardada, en Word o listo para imprimir como PDF. C82: con `desde`, lleva al
+ * final el anexo de lo que cambió desde esa versión (la misma comparación que «Comparar con…»).
+ * @param {Ctx} ctx @param {'docx'|'html'} formato @param {number} [desde] el número de versión
+ */
+export async function documento(ctx, formato, desde) {
   const { S } = ctx;
   if (S.sucio) {
     if (!confirm('El documento sale de la versión guardada. ¿Guardás el borrador ahora?')) return;
@@ -864,12 +869,37 @@ export async function documento(ctx, formato) {
   if (!id) { toast('Guardá el cuestionario primero.', 'err'); return; }
   const codigo = S.estudioInfo?.codigo ?? 'cuestionario';
   const v = S.versionVista?.version ?? '';
+  const docx = pedidoDocumento(id, 'docx', codigo, v, desde), html = pedidoDocumento(id, 'html', codigo, v, desde);
   try {
-    if (formato === 'docx') { await descargar(`/api/cuestionarios/${id}/documento?formato=docx`, `${codigo}-v${v}.docx`); return; }
+    if (formato === 'docx') { await descargar(docx.url, docx.nombre); return; }
     // El HTML se pide con la sesión y se abre aparte, con su botón para imprimir o guardar como PDF.
-    const blob = await api('GET', `/api/cuestionarios/${id}/documento?formato=html`);
+    const blob = await api('GET', html.url);
     const url = URL.createObjectURL(blob);
-    if (!window.open(url, '_blank')) bajar(blob, `${codigo}-v${v}.html`);
+    if (!window.open(url, '_blank')) bajar(blob, html.nombre);
     setTimeout(() => URL.revokeObjectURL(url), 60000);
   } catch (e) { toast(/** @type {Error} */ (e).message, 'err'); }
+}
+
+/**
+ * C82 (R82.1): el documento con un anexo al final de lo que cambió desde otra versión del estudio. Se elige la
+ * versión y el formato; si la versión no existe, el servidor lo rechaza y el mensaje sale en un aviso.
+ * @param {Ctx} ctx
+ */
+export async function documentoConCambios(ctx) {
+  const { S } = ctx;
+  const id = S.cuestionarioId ?? S.versionVista?.id;
+  const otras = versionesParaAnexo(S.versiones ?? [], id);
+  if (!otras.length) { toast('El estudio no tiene otra versión para comparar.'); return; }
+  const r = await modal({ titulo: 'Documento con cambios…', ancho: 520,
+    cuerpo: `<div class="form-group"><label>Cambios desde la versión</label><select class="fselect" id="dc-version">${otras.map((v) =>
+      `<option value="${v.version}">v${v.version} · ${v.publicado_en ? `publicada ${esc(fechaHora(v.publicado_en))}` : 'borrador'}</option>`).join('')}</select></div>
+      <div class="field-hint">El documento de la versión guardada lleva al final un anexo con lo mismo que muestra «Comparar con…» entre esa versión y esta.</div>`,
+    pie: '<button class="btn btn-ghost" id="dc-docx">Documento Word</button><button class="btn btn-orange" id="dc-pdf">Descargar PDF</button>' },
+  (caja, cerrar) => {
+    const version = () => Number(/** @type {HTMLSelectElement} */ ($('#dc-version', caja)).value);
+    $('#dc-docx', caja).onclick = () => cerrar({ formato: 'docx', desde: version() });
+    $('#dc-pdf', caja).onclick = () => cerrar({ formato: 'html', desde: version() });
+  });
+  if (!r) return;
+  await documento(ctx, r.formato, r.desde);
 }

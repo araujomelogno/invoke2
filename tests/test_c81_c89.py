@@ -379,3 +379,227 @@ def test_r81_3_quitar_la_plantilla_vuelve_al_formato_de_hoy(cur, esc):
     assert db.uno(cur, "SELECT count(*) AS n FROM invoke.plantilla_documento")["n"] == n
     assert plantilla_documento.guardar(cur, {}, adm.uid)["logo"] == "data:image/png;base64," + _b64(LOGO)
     assert _b64(LOGO) in documento.documento(cur, publicada, "html")[0].decode()
+
+
+# ─────────────── C82: el anexo de cambios en la exportación (R39.6 → R82.1 a R82.4) ───────────────
+
+def _dos_versiones(esc):
+    """Un estudio con la v1 publicada (avanzado) y la v2 publicada con cambios: una opción con otro texto, una
+    condición nueva leída en castellano, una pregunta quitada, otra agregada y un texto con marcas y {guia.x}."""
+    import copy
+
+    from invoke.servicios import cuestionarios
+    from tests.compartidos.generar_lectura import definiciones
+
+    from invoke.servicios import propiedades
+
+    d1 = definiciones()["avanzado"]
+    e = esc.estudio(cuestionario=d1)
+    adm = esc.usuario("Admin", ("administrador",))
+    propiedades.crear(esc.cur, adm, {"clave": "segmento", "etiqueta": "Segmento", "tipo": "categorica",
+                                     "categorias": [{"clave": "publico", "etiqueta": "Público"}, {"clave": "privado", "etiqueta": "Privado"}]})
+    propiedades.crear(esc.cur, adm, {"clave": "ciudad", "etiqueta": "Ciudad", "tipo": "categorica",
+                                     "categorias": [{"clave": "mvd", "etiqueta": "Montevideo"}]})
+    propiedades.crear(esc.cur, adm, {"clave": "nombre", "etiqueta": "Nombre", "tipo": "texto"})
+    d2 = copy.deepcopy(d1)
+    s1 = d2["bloques"][0]["pantallas"][0]
+    s1["preguntas"][0]["opciones"][0]["texto"] = "Montevideo (capital)"
+    s1["preguntas"][0]["texto"] = "¿En qué **ciudad** vive {guia.segmento}?"
+    s1["mostrar_si"] = {"op": "==", "args": [{"var": "CIUDAD"}, "mvd"]}
+    d2["bloques"][0]["pantallas"][2]["preguntas"][0]["mostrar_si"] = {"op": "==", "args": [{"guia": "segmento"}, "publico"]}
+    d2["bloques"][0]["pantallas"][1]["preguntas"].append({"id": "NUEVA", "tipo": "texto", "texto": "Una pregunta nueva"})
+    d2["bloques"][0]["pantallas"][4]["preguntas"] = [{"id": "PB2", "tipo": "texto", "texto": "Reemplazo"}]   # PB se quita
+    v2 = cuestionarios.guardar(esc.cur, e["id"], d2, adm.uid)
+    cuestionarios.publicar(esc.cur, v2["id"])
+    return e, adm, cuestionarios.vigente(esc.cur, e["id"])
+
+
+def _textos_docx(b):
+    import io
+
+    from docx import Document
+
+    return Document(io.BytesIO(b))
+
+
+def _comparacion_de_la_base(cur, e, version_a, version_b):
+    """El par tal como lo leen el anexo y la pantalla: las dos definiciones desde la base (orden de jsonb)."""
+    from invoke.dominio import comparar, lectura
+    from invoke.servicios import propiedades
+
+    a, b = (db.uno(cur, "SELECT definicion FROM invoke.cuestionario WHERE estudio_id = %s AND version = %s", (e["id"], v))["definicion"]
+            for v in (version_a, version_b))
+    catalogo = propiedades.listar(cur, solo_activas=True)
+    return a, b, catalogo, comparar.comparar(a, b, comparar.lector(lectura.operandos(b, catalogo)))
+
+
+def test_r82_1_sin_desde_no_hay_anexo_y_el_documento_es_el_de_hoy(cur, esc):
+    """Criterio 3: sin `desde`, el documento es el mismo que antes de C82 (y los golden de C81 siguen iguales)."""
+    from invoke.servicios import documento
+
+    _, _, c = _dos_versiones(esc)
+    html = documento.documento(cur, c["id"], "html")
+    assert html == documento.documento(cur, c["id"], "html", desde=None)
+    doc, cc = documento.armar(cur, c["id"])
+    assert html[0] == documento.a_html(doc, cc, None)            # lo mismo que pintar lo armado, sin nada más
+    assert "Anexo" not in html[0].decode() and "page-break" not in html[0].decode()
+    assert not html[2].count("cambios-desde")
+    w = _textos_docx(documento.documento(cur, c["id"], "docx")[0])
+    assert not any("Anexo" in p.text for p in w.paragraphs)
+    assert [p.text for p in w.paragraphs] == [p.text for p in _textos_docx(documento.a_docx(doc, cc, None)).paragraphs]
+    assert not any('w:br w:type="page"' in p._p.xml for p in w.paragraphs)
+
+
+def test_r82_1_y_r82_3_con_desde_el_anexo_va_al_final_en_pagina_nueva(cur, esc):
+    """Criterio 1: dada una versión publicada anterior, el documento trae el cuestionario y, al final, el anexo."""
+    from invoke.servicios import documento
+
+    e, _, c = _dos_versiones(esc)
+    html, tipo, nombre = documento.documento(cur, c["id"], "html", desde="1")
+    t = html.decode()
+    assert tipo.startswith("text/html")
+    assert nombre == f"{e['codigo']}-cuestionario-v2-cambios-desde-v1.html"
+    anexo = t.index("<h2>Anexo · Cambios desde la versión 1</h2>")
+    ultima = max(t.index(f">{q} ·") for q in ("CIUDAD", "P5", "T", "SUMA", "NUEVA"))
+    assert ultima < anexo                                                  # R82.3: después de todo el cuestionario
+    assert t.rfind("page-break-before:always", 0, anexo) > ultima         # en una página nueva
+    assert t.count("<h2>", anexo + 1) == 0                                 # nada del cuestionario después del anexo
+    # Lo de antes del anexo es el documento sin `desde`, sin tocar.
+    sin = documento.documento(cur, c["id"], "html")[0].decode()
+    assert t[:t.rfind("<div class='salto'", 0, anexo)] == sin[:-len("</body></html>")]
+    docx_, _, nombre = documento.documento(cur, c["id"], "docx", desde="1")
+    assert nombre.endswith("-cuestionario-v2-cambios-desde-v1.docx")
+    w = _textos_docx(docx_)
+    h1 = [p for p in w.paragraphs if p.style.name == "Heading 1"]
+    assert h1[-1].text == "Anexo · Cambios desde la versión 1"
+    ps = list(w.paragraphs)
+    i = next(k for k, p in enumerate(ps) if p._p is h1[-1]._p)
+    assert any('w:br w:type="page"' in p._p.xml for p in ps[i - 1:i])    # salto de página justo antes
+
+
+def test_r82_2_el_anexo_dice_lo_mismo_que_la_comparacion_de_c45(cur, esc):
+    """Criterio 2: el mismo par, en pantalla (comparar de C45) y en el anexo, dice lo mismo: cada cambio en el
+    mismo orden, con las mismas palabras, y el campo, el antes y el después de cada fila."""
+    from invoke.dominio import comparar, formato
+    from invoke.servicios import documento
+
+    e, _, c = _dos_versiones(esc)
+    _, _, _, cambios = _comparacion_de_la_base(cur, e, 1, 2)
+    assert {x["tipo"] for x in cambios} >= {"cambiado", "agregado"}
+    assert any(y["campo"] == "mostrar_si" and y["despues"] == "CIUDAD es Montevideo (capital)"
+               for x in cambios for y in x.get("cambios", []))           # la condición, leída en castellano
+    assert any(y["campo"] == "mostrar_si" and y["despues"] == "Segmento es Público" for x in cambios for y in x.get("cambios", []))
+    t = documento.documento(cur, c["id"], "html", desde="1")[0].decode()
+    anexo = t[t.index("Anexo · Cambios desde la versión 1"):]
+    assert f"De v1 a v2: {len(cambios)} diferencias." in anexo
+    pos = 0
+    for x in cambios:
+        enc = comparar.encabezado(x)
+        h = formato.escapar(f"{enc['elemento']} {enc['id']} · {enc['detalle']}")
+        pos = anexo.index(f"<h4>{h}</h4>", pos)
+        for y in x.get("cambios", []):
+            fila = "".join(f"<td>{formato.escapar(comparar.str_js(v))}</td>" for v in (y["campo"], y["antes"], y["despues"]))
+            pos = anexo.index(f"<tr>{fila}</tr>", pos)
+    # En Word, las mismas filas en el mismo orden.
+    w = _textos_docx(documento.documento(cur, c["id"], "docx", desde="1")[0])
+    filas = [[cel.text for cel in r.cells] for tb in w.tables if tb.rows[0].cells[0].text == "Campo" for r in tb.rows[1:]]
+    assert filas == [[comparar.str_js(y[k]) for k in ("campo", "antes", "despues")] for x in cambios for y in x.get("cambios", [])]
+
+
+def test_r82_2_la_pantalla_da_lo_mismo_sobre_el_par_guardado(cur, esc):
+    """Criterio 2 de punta a punta: el `comparar` de web/js (el de «Comparar con…») corrido con node sobre las dos
+    versiones leídas de la base da exactamente los cambios y las palabras del anexo."""
+    import shutil
+    import subprocess
+
+    from invoke.dominio import comparar
+
+    if not shutil.which("node"):
+        pytest.skip("sin node")
+    e, _, _ = _dos_versiones(esc)
+    a, b, catalogo, cambios = _comparacion_de_la_base(cur, e, 1, 2)
+    web = (RAIZ / "web" / "js").as_uri()
+    js = (f"import {{ lectorCondiciones, operandos }} from '{web}/condiciones.js';"
+          f"import {{ comparar, encabezadoCambio }} from '{web}/editor_modelo.js';"
+          "let s = ''; process.stdin.on('data', (d) => { s += d; }); process.stdin.on('end', () => {"
+          " const { a, b, catalogo } = JSON.parse(s);"
+          " const r = comparar(a, b, lectorCondiciones(operandos(b, catalogo)));"
+          " process.stdout.write(JSON.stringify({ r, e: r.map(encabezadoCambio) })); });")
+    par = json.dumps({"a": a, "b": b, "catalogo": catalogo}, default=str, ensure_ascii=False)
+    out = subprocess.run(["node", "--input-type=module", "-e", js], input=par.encode(), capture_output=True, check=True)
+    pantalla = json.loads(out.stdout)
+    assert pantalla["r"] == cambios and cambios
+    assert pantalla["e"] == [comparar.encabezado(x) for x in cambios]
+
+
+def test_r82_el_anexo_muestra_los_valores_sin_transformar(cur, esc):
+    """Como en pantalla (esc), el antes y el después van literales: ni {guia.x} → [Etiqueta] ni las marcas de C51."""
+    from invoke.servicios import documento
+
+    _, _, c = _dos_versiones(esc)
+    t = documento.documento(cur, c["id"], "html", desde="1")[0].decode()
+    anexo = t[t.index("Anexo · Cambios desde la versión 1"):]
+    assert "<td>¿En qué **ciudad** vive {guia.segmento}?</td>" in anexo
+    assert "<b>ciudad</b>" in t[:t.index("Anexo · Cambios")]                # en el cuestionario, con formato
+    w = _textos_docx(documento.documento(cur, c["id"], "docx", desde="1")[0])
+    assert "¿En qué **ciudad** vive {guia.segmento}?" in [cel.text for tb in w.tables for r in tb.rows for cel in r.cells]
+
+
+def test_r82_4_una_version_que_no_existe_se_rechaza_explicando_el_problema(cur, esc):
+    """Criterio 4: un `desde` que no corresponde a ninguna versión se rechaza, con un mensaje que nombra la versión
+    pedida, el estudio y las versiones que tiene; no sale un anexo vacío."""
+    from invoke.servicios import documento
+
+    e, _, c = _dos_versiones(esc)
+    with pytest.raises(ErrorHttp) as err:
+        documento.documento(cur, c["id"], "html", desde="9")
+    assert err.value.estado == 422
+    assert err.value.mensaje == f"desde: el estudio {e['codigo']} no tiene la versión 9; sus versiones son 1 y 2"
+    assert err.value.detalle == {"desde": 9, "versiones": [1, 2]}
+    for malo in ("abc", "", "0", "-1", "1.5", "v"):
+        with pytest.raises(ErrorHttp) as err:
+            documento.documento(cur, c["id"], "docx", desde=malo)
+        assert err.value.estado == 400 and "no es un número de versión" in err.value.mensaje and "desde=3" in err.value.mensaje
+    # Una versión que solo existe en otro estudio tampoco sirve: se busca en el estudio del cuestionario.
+    otro = esc.estudio(cuestionario={**c["definicion"], "id": "otro"})
+    from invoke.servicios import cuestionarios
+    for _ in range(2):
+        cuestionarios.publicar(cur, cuestionarios.guardar(cur, otro["id"], c["definicion"], esc.usuario("X", ("administrador",)).uid)["id"])
+    with pytest.raises(ErrorHttp) as err:
+        documento.documento(cur, c["id"], "html", desde="3")
+    assert err.value.estado == 422 and "no tiene la versión 3" in err.value.mensaje
+    # El formato se sigue validando primero.
+    with pytest.raises(ErrorHttp) as err:
+        documento.documento(cur, c["id"], "pdf", desde="1")
+    assert err.value.mensaje == "formato: docx o html"
+
+
+def test_r82_4_por_la_api_el_rechazo_llega_como_error_legible(conn, esc, monkeypatch):
+    monkeypatch.setenv("INVOKE_AUTH_DEV", "1")
+    e, adm, c = _dos_versiones(esc)
+    inv = esc.usuario("Inv", ("investigador",))
+    ruta = f"/api/cuestionarios/{c['id']}/documento"
+    st, r = _pedir("GET", ruta, inv.uid, query={"formato": "html", "desde": "9"})
+    assert st == 422 and r["error"].startswith(f"desde: el estudio {e['codigo']} no tiene la versión 9") and r["detalle"]["versiones"] == [1, 2]
+    st, r = _pedir("GET", ruta, inv.uid, query={"formato": "docx", "desde": "x"})
+    assert st == 400 and "desde" in r["error"]
+    ok = api.despachar(Peticion("GET", ruta, {"formato": "docx", "desde": "v1"}, b"", {"X-Dev-Uid": inv.uid}))
+    assert ok.estado == 200 and "cambios-desde-v1.docx" in ok.cabeceras["Content-Disposition"]
+    sin = api.despachar(Peticion("GET", ruta, {"formato": "html"}, b"", {"X-Dev-Uid": inv.uid}))
+    assert sin.estado == 200 and "Anexo" not in sin.cuerpo.decode() and "cambios-desde" not in sin.cabeceras["Content-Disposition"]
+    enc = esc.usuario("Enc", ("encuestador",))
+    assert api.despachar(Peticion("GET", ruta, {"formato": "html", "desde": "1"}, b"", {"X-Dev-Uid": enc.uid})).estado == 403
+
+
+def test_r82_desde_acepta_v_y_la_misma_version_no_tiene_diferencias(cur, esc):
+    from invoke.servicios import documento
+
+    _, _, c = _dos_versiones(esc)
+    assert documento.documento(cur, c["id"], "html", desde="v1") == documento.documento(cur, c["id"], "html", desde=" 1 ")
+    t = documento.documento(cur, c["id"], "html", desde="2")[0].decode()
+    anexo = t[t.index("Anexo · Cambios desde la versión 2"):]
+    assert "No hay diferencias." in anexo and "<table" not in anexo
+    # Desde una versión posterior también se puede (como en pantalla): el anexo va de la 2 a la 1.
+    v1 = db.uno(cur, "SELECT id FROM invoke.cuestionario WHERE estudio_id = %s AND version = 1", (c["estudio_id"],))["id"]
+    t = documento.documento(cur, v1, "html", desde="2")[0].decode()
+    assert "De v2 a v1:" in t

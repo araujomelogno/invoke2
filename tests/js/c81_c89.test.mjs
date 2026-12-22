@@ -104,3 +104,68 @@ test('C81 R81.2: Administración tiene «Plantilla del documento» para administ
   assert.match(js, /api\('PUT', '\/api\/plantilla-documento'/);
   assert.match(js, /api\('DELETE', '\/api\/plantilla-documento'\)/);
 });
+
+// ─────────────── C82: el anexo de cambios en la exportación (R39.6 → R82.1 a R82.4) ───────────────
+import { lectorCondiciones } from '../../web/js/condiciones.js';
+import { encabezadoCambio, pedidoDocumento, textoDiferencias, versionesParaAnexo } from '../../web/js/editor_modelo.js';
+
+const fuenteWeb = (f) => readFileSync(new URL(`../../web/${f}`, import.meta.url), 'utf8');
+
+test('C82 R82.1: sin desde, la ruta y el nombre del documento son los de siempre', () => {
+  assert.deepEqual(pedidoDocumento(7, 'docx', 'ABC', 3), { url: '/api/cuestionarios/7/documento?formato=docx', nombre: 'ABC-v3.docx' });
+  assert.deepEqual(pedidoDocumento(7, 'html', 'ABC', 3), { url: '/api/cuestionarios/7/documento?formato=html', nombre: 'ABC-v3.html' });
+});
+
+test('C82 R82.1: con desde, la ruta lleva el parámetro y el nombre dice desde qué versión', () => {
+  assert.deepEqual(pedidoDocumento(7, 'docx', 'ABC', 3, 1),
+    { url: '/api/cuestionarios/7/documento?formato=docx&desde=1', nombre: 'ABC-v3-cambios-desde-v1.docx' });
+  assert.equal(pedidoDocumento(7, 'html', 'ABC', 3, 2).url, '/api/cuestionarios/7/documento?formato=html&desde=2');
+});
+
+test('C82 R82.1: el modal ofrece todas las versiones del estudio menos la que se exporta', () => {
+  const vs = [{ id: 30, version: 3, publicado_en: null }, { id: 20, version: 2, publicado_en: '2026-12-01' }, { id: 10, version: 1, publicado_en: '2026-11-01' }];
+  assert.deepEqual(versionesParaAnexo(vs, 30).map((v) => v.version), [2, 1]);
+  assert.deepEqual(versionesParaAnexo(vs, 20).map((v) => v.version), [3, 1]);   // también una posterior, como «Comparar con…»
+  assert.deepEqual(versionesParaAnexo([vs[0]], 30), []);
+});
+
+test('C82 R82.2: las palabras de cada cambio son las de «Comparar con…»', () => {
+  assert.deepEqual(encabezadoCambio({ tipo: 'cambiado', elemento: 'pregunta', id: 'P3', donde: 'S2', cambios: [] }),
+    { elemento: 'Pregunta', id: 'P3', detalle: 'cambiado · en S2' });
+  assert.deepEqual(encabezadoCambio({ tipo: 'movido', elemento: 'pantalla', id: 'S2', donde: 'de B1 a B3' }),
+    { elemento: 'Pantalla', id: 'S2', detalle: 'movido · de B1 a B3' });
+  assert.deepEqual(encabezadoCambio({ tipo: 'cambiado', elemento: 'cuestionario', id: 'x', donde: '' }),
+    { elemento: 'Cuestionario', id: 'x', detalle: 'cambiado' });
+  assert.equal(textoDiferencias(1), '1 diferencia');
+  assert.equal(textoDiferencias(4), '4 diferencias');
+});
+
+test('C82 R82.2: el lector de condiciones es el del editor: sin condición «siempre», lo no representable en JSON', () => {
+  const leer = lectorCondiciones([]);
+  assert.equal(leer(undefined), 'siempre');
+  assert.equal(leer(null), 'siempre');
+  assert.equal(leer({ op: '+', args: [{ var: 'A' }, 1] }), '{"op":"+","args":[{"var":"A"},1]}');
+  assert.equal(leer({ op: '==', args: [{ var: 'A' }, '1'] }), 'A es 1');
+});
+
+test('C82 R82.2: la pantalla y el editor usan esas mismas funciones (no una copia)', () => {
+  const ed = fuenteWeb('js/editor.js'), her = fuenteWeb('js/editor_herramientas.js');
+  assert.match(ed, /function leerCond\(e\) \{\s*return lectorCondiciones\(operandosEditor\(\)\)\(e\);\s*\}/);
+  const mostrar = her.split('export async function mostrarComparacion')[1].split('\n}\n')[0];
+  assert.match(mostrar, /comparar\(a, b, ctx\.leerCond\)/);
+  assert.match(mostrar, /encabezadoCambio\(c\)/);
+  assert.match(mostrar, /textoDiferencias\(cambios\.length\)/);
+  assert.doesNotMatch(her, /const NOMBRE_ELEMENTO =/);
+});
+
+test('C82 R82.1: el editor tiene «Con cambios…» junto al Word y el PDF, y se habilita con ellos', () => {
+  const ed = fuenteWeb('js/editor.js');
+  assert.match(ed, /b\('pdf', [^)]*\)\}\$\{b\('anexo', 'Con cambios…'/);
+  assert.match(ed, /\$\('#anexo'\)\.onclick = \(\) => H\.documentoConCambios\(ctx\);/);
+  assert.match(ed, /'docx', 'pdf', 'anexo'\]\) \$\(`#\$\{id\}`\)\.disabled = !hay;/);
+  const her = fuenteWeb('js/editor_herramientas.js');
+  const fn = her.split('export async function documentoConCambios')[1].split('\n}\n')[0];
+  assert.match(fn, /versionesParaAnexo\(/);
+  assert.match(fn, /El estudio no tiene otra versión para comparar\./);
+  assert.match(fn, /await documento\(ctx, r\.formato, r\.desde\)/);
+});

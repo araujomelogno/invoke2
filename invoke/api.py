@@ -373,7 +373,7 @@ def cq_publicar(p):
 @app.ruta("GET", "/api/cuestionarios/{id}/documento", *INVEST)
 def cq_documento(p):
     with db.transaccion() as cur:
-        contenido, tipo, nombre = documento.documento(cur, p.entero("id"), p.query.get("formato", "docx"))
+        contenido, tipo, nombre = documento.documento(cur, p.entero("id"), p.query.get("formato", "docx"), desde=p.query.get("desde"))
     disposicion = "inline" if tipo.startswith("text/html") else "attachment"
     return Respuesta(200, contenido, tipo, {"Content-Disposition": f'{disposicion}; filename="{nombre}"'})
 

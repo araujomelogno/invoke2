@@ -19,7 +19,7 @@ import { Motor } from './motor.js';
 import { marcar } from './formato.js';
 import { buscarPropiedades, buscarVariables, insertar, refGuia, refVariable, variablesDelCuestionario } from './referencias.js';
 import { montarArmador } from './armador.js';
-import { aArbol, desdeArbol, leer, operandos } from './condiciones.js';
+import { aArbol, desdeArbol, lectorCondiciones, operandos } from './condiciones.js';
 import { opcionesEstaticas, preguntasEnOrden } from './estructura.js';
 import {
   CON_FILAS, CON_OPCIONES, Historial, TIPOS_COLUMNA, aplicarCampos, camposDe, condicionAplicada, crudosDe, duplicar, idNuevo, idsUsados,
@@ -184,7 +184,7 @@ function pintarMarco() {
         <span class="ed-sep"></span>${b('traer', 'Traer de otro estudio', 'C41: copiar bloques, pantallas o preguntas de una versión publicada')}
         ${b('libreria', 'Librería', 'C41: insertar piezas guardadas')}${b('word', 'Armar desde Word', 'C47: un borrador nuevo a partir de un .docx')}
         <span class="ed-sep"></span>${b('comparar', 'Comparar con…', 'C45: qué cambió entre dos versiones')}${b('comentarios', 'Comentarios', 'C45: observaciones de revisión')}
-        ${b('simular', 'Simular', 'C40: entrevistas al azar antes de publicar')}${b('links', 'Links de prueba', 'C59: compartir el borrador para que lo recorran sin usuario')}${b('docx', 'Documento Word', 'C39')}${b('pdf', 'Descargar PDF', 'C39: se abre para imprimir')}
+        ${b('simular', 'Simular', 'C40: entrevistas al azar antes de publicar')}${b('links', 'Links de prueba', 'C59: compartir el borrador para que lo recorran sin usuario')}${b('docx', 'Documento Word', 'C39')}${b('pdf', 'Descargar PDF', 'C39: se abre para imprimir')}${b('anexo', 'Con cambios…', 'C82: el documento con un anexo de lo que cambió desde otra versión')}
       </div></div></div>
     <div id="presencia"></div><div id="errores"></div><div class="editor" id="editor"></div>`;
   montarBuscador();
@@ -211,6 +211,7 @@ function pintarMarco() {
   $('#links').onclick = () => H.linksPrueba(ctx);
   $('#docx').onclick = () => H.documento(ctx, 'docx');
   $('#pdf').onclick = () => H.documento(ctx, 'html');
+  $('#anexo').onclick = () => H.documentoConCambios(ctx);
 }
 
 /** Lo que las herramientas necesitan del editor. @returns {H.Ctx} */
@@ -225,7 +226,7 @@ function contexto() {
 
 function botones() {
   const hay = !!S.def;
-  for (const id of ['guardar', 'publicar', 'importar', 'exportar', 'json', 'traer', 'libreria', 'word', 'comparar', 'comentarios', 'simular', 'links', 'docx', 'pdf']) $(`#${id}`).disabled = !hay;
+  for (const id of ['guardar', 'publicar', 'importar', 'exportar', 'json', 'traer', 'libreria', 'word', 'comparar', 'comentarios', 'simular', 'links', 'docx', 'pdf', 'anexo']) $(`#${id}`).disabled = !hay;
   $('#deshacer').disabled = !S.hist.puedeDeshacer;
   $('#rehacer').disabled = !S.hist.puedeRehacer;
   const n = S.comentarios.filter((/** @type {any} */ c) => !c.resuelto).length;
@@ -738,9 +739,7 @@ const operandosEditor = (bloque) => operandos(S.def, S.catalogo, bloque ? { bloq
 const normalizar = (e) => { const t = desdeArbol(e); return t ? aArbol(t) : e; };
 /** La lectura en castellano (R39.2) de una condición. @param {unknown} e */
 function leerCond(e) {
-  if (e === undefined || e === null) return 'siempre';
-  const t = desdeArbol(e);
-  return t ? leer(t, operandosEditor()) : JSON.stringify(e);
+  return lectorCondiciones(operandosEditor())(e);
 }
 
 /** Lugar para un armador. @param {string} k @param {string} etq */

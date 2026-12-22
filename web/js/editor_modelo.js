@@ -636,6 +636,38 @@ export function comparar(a, b, leerCond) {
   return r;
 }
 
+/** Cómo se nombra cada elemento en «Comparar con…» y en el anexo del documento (C82). */
+export const NOMBRE_ELEMENTO = { bloque: 'Bloque', pantalla: 'Pantalla', pregunta: 'Pregunta', cuestionario: 'Cuestionario' };
+
+/**
+ * Las palabras de un cambio: «Pregunta P3», «cambiado · en S2». Las usa la pantalla y, con su gemelo
+ * `encabezado` de invoke/dominio/comparar.py, el anexo del documento (R82.2).
+ * @param {Cambio} c @returns {{elemento: string, id: string, detalle: string}}
+ */
+export function encabezadoCambio(c) {
+  const elemento = /** @type {Record<string, string>} */ (NOMBRE_ELEMENTO)[c.elemento] ?? c.elemento;
+  return { elemento, id: String(c.id), detalle: `${c.tipo}${c.donde ? ` · ${c.tipo === 'movido' ? c.donde : `en ${c.donde}`}` : ''}` };
+}
+
+/** «1 diferencia», «3 diferencias». @param {number} n */
+export const textoDiferencias = (n) => `${n} diferencia${n > 1 ? 's' : ''}`;
+
+/**
+ * C82: las versiones con las que se puede pedir el anexo de cambios: todas las del estudio menos la que se exporta.
+ * @param {{id: number, version: number, publicado_en?: string|null}[]} versiones @param {number} actual el id de la versión exportada
+ */
+export const versionesParaAnexo = (versiones, actual) => versiones.filter((v) => v.id !== actual);
+
+/**
+ * C82: la ruta y el nombre del documento; con `desde`, el anexo de lo que cambió desde esa versión.
+ * @param {number} id @param {'docx'|'html'} formato @param {string} codigo @param {number|string} version @param {number} [desde]
+ */
+export function pedidoDocumento(id, formato, codigo, version, desde) {
+  const anexo = desde === undefined ? '' : `-cambios-desde-v${desde}`;
+  return { url: `/api/cuestionarios/${id}/documento?formato=${formato}${desde === undefined ? '' : `&desde=${desde}`}`,
+    nombre: `${codigo}-v${version}${anexo}.${formato}` };
+}
+
 /** Para C37 en el editor: los orígenes declarados, siempre como lista. */
 export { origenes };
 

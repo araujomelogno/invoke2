@@ -5,6 +5,10 @@ lógica se lee con invoke/dominio/lectura.py, el port de la lectura del armador 
 el cliente es lo que ejecuta el puesto. Las referencias {guia.x} se muestran como la etiqueta de la
 propiedad entre corchetes, igual que en la vista previa del editor.
 
+C82 (R82.1 a R82.4): con `desde=<versión>`, al final, en página nueva, un anexo con lo que cambió desde esa
+versión del mismo estudio. Es la comparación de C45 (invoke/dominio/comparar.py, el gemelo de la del editor,
+atado por tests/compartidos/comparar.json): el anexo dice lo mismo que «Comparar con…». Sin `desde`, nada cambia.
+
 C81 (R81.1 a R81.3): si Administración cargó una plantilla (invoke/servicios/plantilla_documento.py), las dos
 salidas llevan su logo, su tipografía, su color y su pie. Sin plantilla, el documento es el de C39 byte a byte
 (los golden de tests/golden): el camino sin plantilla no se toca, la plantilla solo agrega ramas.
@@ -17,7 +21,7 @@ import re
 from typing import Any
 
 from .. import db
-from ..dominio import formato, lectura
+from ..dominio import comparar, formato, lectura
 from ..dominio.cuestionario import filas_estaticas, opciones_estaticas
 from ..enrutador import ErrorHttp
 from . import plantilla_documento, propiedades
@@ -56,6 +60,16 @@ class _Doc:
     def tabla(self, cabecera: list[str], filas: list[list[str]]) -> None:
         if filas:
             self.piezas.append(("tabla", cabecera, [[self.guia(c) for c in f] for f in filas]))
+
+    def salto(self) -> None:
+        """C82: lo que sigue empieza en una página nueva."""
+        self.piezas.append(("salto", None, ""))
+
+    def tabla_literal(self, cabecera: list[str], filas: list[list[str]]) -> None:
+        """C82: una tabla escrita tal cual, sin {guia.x} → [Etiqueta] ni las marcas de C51: el antes y el después
+        del anexo se muestran como en «Comparar con…»."""
+        if filas:
+            self.piezas.append(("tabla_literal", cabecera, filas))
 
 
 def armar(cur, cuestionario_id: int) -> tuple[_Doc, dict]:
@@ -251,6 +265,11 @@ def a_html(doc: _Doc, c: dict, pl: dict | None = None) -> bytes:
             partes.append(f"<p class='{p[1]}'>{formato.marcar(p[2])}</p>")
         elif p[0] == "logica":
             partes.append(f"<p class='logica'>↳ {e(p[2])}</p>")
+        elif p[0] == "salto":
+            partes.append("<div class='salto' style='page-break-before:always'></div>")
+        elif p[0] == "tabla_literal":
+            partes.append("<table class='anexo'><tr>" + "".join(f"<th>{e(h)}</th>" for h in p[1]) + "</tr>"
+                          + "".join("<tr>" + "".join(f"<td>{e(x)}</td>" for x in f) + "</tr>" for f in p[2]) + "</table>")
         else:
             partes.append("<table><tr>" + "".join(f"<th>{e(h)}</th>" for h in p[1]) + "</tr>"
                           + "".join("<tr>" + "".join(f"<td>{formato.marcar(x)}</td>" for x in f) + "</tr>" for f in p[2]) + "</table>")
@@ -344,6 +363,17 @@ def a_docx(doc: _Doc, c: dict, pl: dict | None = None) -> bytes:
             run = par.add_run(f"↳ {x[2]}")
             run.font.size = Pt(9)
             run.font.color.rgb = RGBColor(0x1D, 0x5C, 0x8F)
+        elif x[0] == "salto":
+            w.add_page_break()
+        elif x[0] == "tabla_literal":
+            t = w.add_table(rows=1, cols=len(x[1]))
+            t.style = "Table Grid"
+            for i, h in enumerate(x[1]):
+                t.rows[0].cells[i].text = h
+            for f in x[2]:
+                cells = t.add_row().cells
+                for i, v in enumerate(f):
+                    cells[i].text = v
         else:
             t = w.add_table(rows=1, cols=len(x[1]))
             t.style = "Table Grid"
@@ -358,13 +388,67 @@ def a_docx(doc: _Doc, c: dict, pl: dict | None = None) -> bytes:
     return out.getvalue()
 
 
-def documento(cur, cuestionario_id: int, formato_: str) -> tuple[bytes, str, str]:
+# ───────────────────────────── C82: el anexo de cambios ─────────────────────────────
+
+ANEXO = "Anexo · Cambios desde la versión {n}"
+_VERSION = re.compile(r"[vV]?([1-9][0-9]{0,8})")
+
+
+def _y(xs: list) -> str:
+    """«1», «1 y 2», «1, 2 y 3»."""
+    xs = [str(x) for x in xs]
+    return xs[0] if len(xs) == 1 else ", ".join(xs[:-1]) + " y " + xs[-1]
+
+
+def version_desde(cur, c: dict, desde: str) -> dict:
+    """R82.4: la versión `desde` del mismo estudio que el cuestionario `c`, o un rechazo que dice cuál es el problema."""
+    m = _VERSION.fullmatch((desde or "").strip())
+    if not m:
+        raise ErrorHttp(400, f"desde: «{desde}» no es un número de versión; se pide así: desde=3", {"desde": desde})
+    n = int(m.group(1))
+    a = db.uno(cur, "SELECT id, version, publicado_en, definicion FROM invoke.cuestionario WHERE estudio_id = %s AND version = %s",
+               (c["estudio_id"], n))
+    if a:
+        return a
+    hay = [r["version"] for r in db.todos(cur, "SELECT version FROM invoke.cuestionario WHERE estudio_id = %s ORDER BY version",
+                                          (c["estudio_id"],))]
+    raise ErrorHttp(422, f"desde: el estudio {c['codigo']} no tiene la versión {n}; sus versiones son {_y(hay)}",
+                    {"desde": n, "versiones": hay})
+
+
+def anexar_cambios(doc: _Doc, a: dict, c: dict, catalogo: list[dict]) -> list[dict]:
+    """R82.1 a R82.3: al final, en página nueva, lo que cambió de la versión `a` a la exportada `c`, con las palabras
+    de «Comparar con…» (mostrarComparacion). Las condiciones se leen con los operandos de la versión exportada,
+    como el editor (operandosEditor con la definición en pantalla)."""
+    b = c["definicion"]
+    ops = lectura.operandos(b, [p for p in catalogo if p.get("activa", True)])
+    cambios = comparar.comparar(a["definicion"], b, comparar.lector(ops))
+    doc.salto()
+    doc.titulo(2, ANEXO.format(n=a["version"]))
+    if not cambios:
+        doc.piezas.append(("texto", "", "No hay diferencias."))
+        return cambios
+    doc.piezas.append(("texto", "", f"De v{a['version']} a v{c['version']}: {comparar.texto_diferencias(len(cambios))}."))
+    for x in cambios:
+        e = comparar.encabezado(x)
+        doc.titulo(4, f"{e['elemento']} {e['id']} · {e['detalle']}")
+        doc.tabla_literal(["Campo", "Antes", "Después"],
+                          [[comparar.str_js(y["campo"]), comparar.str_js(y["antes"]), comparar.str_js(y["despues"])] for y in x.get("cambios", [])])
+    return cambios
+
+
+def documento(cur, cuestionario_id: int, formato_: str, desde: str | None = None) -> tuple[bytes, str, str]:
     if formato_ not in ("docx", "html"):
         raise ErrorHttp(400, "formato: docx o html")
     doc, c = armar(cur, cuestionario_id)
     # R81.2: la plantilla se lee en cada exportación, sin caché: un cambio desde Administración se ve ya.
     pl = plantilla_documento.vigente(cur)
     nombre = f"{c['codigo']}-cuestionario-v{c['version']}{'' if c.get('publicado_en') else '-BORRADOR'}"
+    if desde is not None:
+        # R82.1: el anexo va solo si se pide; sin `desde`, el documento es el de siempre.
+        a = version_desde(cur, c, desde)
+        anexar_cambios(doc, a, c, propiedades.listar(cur, solo_activas=False))
+        nombre += f"-cambios-desde-v{a['version']}"
     if formato_ == "html":
         return a_html(doc, c, pl), "text/html; charset=utf-8", f"{nombre}.html"
     return a_docx(doc, c, pl), "application/vnd.openxmlformats-officedocument.wordprocessingml.document", f"{nombre}.docx"

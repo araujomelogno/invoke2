@@ -1,0 +1,6527 @@
+{
+ "catalogo": [
+  {
+   "clave": "segmento",
+   "etiqueta": "Segmento",
+   "tipo": "categorica",
+   "activa": true,
+   "categorias": [
+    {
+     "clave": "privado",
+     "etiqueta": "Privado"
+    },
+    {
+     "clave": "publico",
+     "etiqueta": "Público"
+    },
+    {
+     "clave": "viejo",
+     "etiqueta": "Ya no se usa",
+     "activa": false
+    }
+   ]
+  },
+  {
+   "clave": "edad",
+   "etiqueta": "Edad del titular",
+   "tipo": "numerica",
+   "activa": true,
+   "categorias": []
+  },
+  {
+   "clave": "baja",
+   "etiqueta": "Dada de baja",
+   "tipo": "texto",
+   "activa": false,
+   "categorias": []
+  }
+ ],
+ "casos": [
+  {
+   "nombre": "idénticas",
+   "a": "satisfaccion",
+   "b": {
+    "formato": 1,
+    "id": "satisfaccion_clientes",
+    "nombre": "Satisfacción de clientes — ejemplo",
+    "presentacion": {
+     "texto": "Buenas {guia.saludo}, mi nombre es ___ y le llamo de Equipos Consultores por un estudio sobre la atención de {guia.empresa}.",
+     "ayuda": "Si pregunta por la duración: unos 8 minutos. Segmento del cliente: {guia.segmento}."
+    },
+    "bloques": [
+     {
+      "id": "FILTRO",
+      "pantallas": [
+       {
+        "id": "S_FILTRO",
+        "texto": "¿Usted es {guia.nombre}?",
+        "preguntas": [
+         {
+          "id": "F1",
+          "tipo": "simple",
+          "texto": "¿Habla con el titular?",
+          "opciones": [
+           {
+            "codigo": "1",
+            "texto": "Sí"
+           },
+           {
+            "codigo": "2",
+            "texto": "No"
+           }
+          ]
+         },
+         {
+          "id": "EDAD",
+          "tipo": "numero",
+          "texto": "¿Qué edad tiene?",
+          "minimo": 18,
+          "maximo": 99,
+          "mostrar_si": {
+           "op": "==",
+           "args": [
+            {
+             "var": "F1"
+            },
+            "1"
+           ]
+          }
+         }
+        ],
+        "siguiente": [
+         {
+          "si": {
+           "op": "==",
+           "args": [
+            {
+             "var": "F1"
+            },
+            "2"
+           ]
+          },
+          "fin": 20
+         }
+        ]
+       }
+      ]
+     },
+     {
+      "id": "ATENCION",
+      "aleatorizar": true,
+      "pantallas": [
+       {
+        "id": "S_SUC",
+        "preguntas": [
+         {
+          "id": "P_SUC",
+          "tipo": "simple",
+          "texto": "¿Cómo califica la atención en sucursal?",
+          "aleatorizar_opciones": true,
+          "opciones": [
+           {
+            "codigo": "1",
+            "texto": "Muy buena"
+           },
+           {
+            "codigo": "2",
+            "texto": "Buena"
+           },
+           {
+            "codigo": "3",
+            "texto": "Regular"
+           },
+           {
+            "codigo": "4",
+            "texto": "Mala"
+           },
+           {
+            "codigo": "99",
+            "texto": "No sabe",
+            "fija": true
+           }
+          ]
+         }
+        ]
+       },
+       {
+        "id": "S_WEB",
+        "preguntas": [
+         {
+          "id": "P_WEB",
+          "tipo": "simple",
+          "texto": "¿Y la web?",
+          "opciones": [
+           {
+            "codigo": "1",
+            "texto": "Buena"
+           },
+           {
+            "codigo": "2",
+            "texto": "Mala"
+           },
+           {
+            "codigo": "3",
+            "texto": "No la usa",
+            "ir_a": "S_CANALES"
+           }
+          ]
+         }
+        ]
+       },
+       {
+        "id": "S_APP",
+        "preguntas": [
+         {
+          "id": "P_APP",
+          "tipo": "simple",
+          "texto": "¿Y la aplicación?",
+          "opciones": [
+           {
+            "codigo": "1",
+            "texto": "Buena"
+           },
+           {
+            "codigo": "2",
+            "texto": "Mala"
+           }
+          ]
+         }
+        ]
+       }
+      ]
+     },
+     {
+      "id": "CANALES",
+      "pantallas": [
+       {
+        "id": "S_CANALES",
+        "texto": "Usted dijo que la sucursal le parece «{P_SUC.texto}».",
+        "preguntas": [
+         {
+          "id": "CANALES",
+          "tipo": "multiple",
+          "texto": "¿Qué canales usó en el último mes?",
+          "max_respuestas": 3,
+          "opciones": [
+           {
+            "codigo": "1",
+            "texto": "Sucursal de {guia.empresa}"
+           },
+           {
+            "codigo": "2",
+            "texto": "Web"
+           },
+           {
+            "codigo": "3",
+            "texto": "App"
+           },
+           {
+            "codigo": "4",
+            "texto": "Otro",
+            "otro": true
+           },
+           {
+            "codigo": "9",
+            "texto": "Ninguno",
+            "exclusiva": true
+           }
+          ]
+         },
+         {
+          "id": "N_CANALES",
+          "tipo": "formula",
+          "expresion": {
+           "op": "cantidad",
+           "args": [
+            {
+             "var": "CANALES"
+            }
+           ]
+          }
+         }
+        ]
+       },
+       {
+        "id": "S_GRILLA",
+        "mostrar_si": {
+         "op": ">",
+         "args": [
+          {
+           "var": "N_CANALES"
+          },
+          1
+         ]
+        },
+        "preguntas": [
+         {
+          "id": "G",
+          "tipo": "grilla",
+          "texto": "¿Qué tan de acuerdo está?",
+          "aleatorizar_filas": true,
+          "filas": [
+           {
+            "codigo": "a",
+            "texto": "En {guia.empresa} me atienden rápido"
+           },
+           {
+            "codigo": "b",
+            "texto": "Me resuelven"
+           }
+          ],
+          "opciones": [
+           {
+            "codigo": "1",
+            "texto": "De acuerdo"
+           },
+           {
+            "codigo": "2",
+            "texto": "En desacuerdo"
+           }
+          ]
+         }
+        ]
+       },
+       {
+        "id": "S_CIERRE",
+        "preguntas": [
+         {
+          "id": "COMENT",
+          "tipo": "texto",
+          "obligatoria": false,
+          "largo_maximo": 200,
+          "texto": "¿Algún comentario?"
+         },
+         {
+          "id": "FNAC",
+          "tipo": "fecha",
+          "obligatoria": false,
+          "texto": "Fecha de nacimiento"
+         },
+         {
+          "id": "CI",
+          "tipo": "texto",
+          "obligatoria": false,
+          "patron": "[0-9]{7,8}",
+          "texto": "Cédula (opcional)"
+         }
+        ],
+        "validaciones": [
+         {
+          "si": {
+           "op": "and",
+           "args": [
+            {
+             "op": "<",
+             "args": [
+              {
+               "var": "EDAD"
+              },
+              25
+             ]
+            },
+            {
+             "op": "contiene",
+             "args": [
+              {
+               "var": "CANALES"
+              },
+              "1"
+             ]
+            },
+            {
+             "op": "vacio",
+             "args": [
+              {
+               "var": "COMENT"
+              }
+             ]
+            }
+           ]
+          },
+          "error": "Para menores de 25 que usan sucursal, registrá un comentario."
+         }
+        ]
+       }
+      ]
+     }
+    ]
+   },
+   "esperado": [],
+   "encabezados": [],
+   "resumen": "0 diferencia"
+  },
+  {
+   "nombre": "R45.1: cambia el texto de una opción",
+   "a": "satisfaccion",
+   "b": {
+    "formato": 1,
+    "id": "satisfaccion_clientes",
+    "nombre": "Satisfacción de clientes — ejemplo",
+    "presentacion": {
+     "texto": "Buenas {guia.saludo}, mi nombre es ___ y le llamo de Equipos Consultores por un estudio sobre la atención de {guia.empresa}.",
+     "ayuda": "Si pregunta por la duración: unos 8 minutos. Segmento del cliente: {guia.segmento}."
+    },
+    "bloques": [
+     {
+      "id": "FILTRO",
+      "pantallas": [
+       {
+        "id": "S_FILTRO",
+        "texto": "¿Usted es {guia.nombre}?",
+        "preguntas": [
+         {
+          "id": "F1",
+          "tipo": "simple",
+          "texto": "¿Habla con el titular?",
+          "opciones": [
+           {
+            "codigo": "1",
+            "texto": "Sí, cliente activo"
+           },
+           {
+            "codigo": "2",
+            "texto": "No"
+           }
+          ]
+         },
+         {
+          "id": "EDAD",
+          "tipo": "numero",
+          "texto": "¿Qué edad tiene?",
+          "minimo": 18,
+          "maximo": 99,
+          "mostrar_si": {
+           "op": "==",
+           "args": [
+            {
+             "var": "F1"
+            },
+            "1"
+           ]
+          }
+         }
+        ],
+        "siguiente": [
+         {
+          "si": {
+           "op": "==",
+           "args": [
+            {
+             "var": "F1"
+            },
+            "2"
+           ]
+          },
+          "fin": 20
+         }
+        ]
+       }
+      ]
+     },
+     {
+      "id": "ATENCION",
+      "aleatorizar": true,
+      "pantallas": [
+       {
+        "id": "S_SUC",
+        "preguntas": [
+         {
+          "id": "P_SUC",
+          "tipo": "simple",
+          "texto": "¿Cómo califica la atención en sucursal?",
+          "aleatorizar_opciones": true,
+          "opciones": [
+           {
+            "codigo": "1",
+            "texto": "Muy buena"
+           },
+           {
+            "codigo": "2",
+            "texto": "Buena"
+           },
+           {
+            "codigo": "3",
+            "texto": "Regular"
+           },
+           {
+            "codigo": "4",
+            "texto": "Mala"
+           },
+           {
+            "codigo": "99",
+            "texto": "No sabe",
+            "fija": true
+           }
+          ]
+         }
+        ]
+       },
+       {
+        "id": "S_WEB",
+        "preguntas": [
+         {
+          "id": "P_WEB",
+          "tipo": "simple",
+          "texto": "¿Y la web?",
+          "opciones": [
+           {
+            "codigo": "1",
+            "texto": "Buena"
+           },
+           {
+            "codigo": "2",
+            "texto": "Mala"
+           },
+           {
+            "codigo": "3",
+            "texto": "No la usa",
+            "ir_a": "S_CANALES"
+           }
+          ]
+         }
+        ]
+       },
+       {
+        "id": "S_APP",
+        "preguntas": [
+         {
+          "id": "P_APP",
+          "tipo": "simple",
+          "texto": "¿Y la aplicación?",
+          "opciones": [
+           {
+            "codigo": "1",
+            "texto": "Buena"
+           },
+           {
+            "codigo": "2",
+            "texto": "Mala"
+           }
+          ]
+         }
+        ]
+       }
+      ]
+     },
+     {
+      "id": "CANALES",
+      "pantallas": [
+       {
+        "id": "S_CANALES",
+        "texto": "Usted dijo que la sucursal le parece «{P_SUC.texto}».",
+        "preguntas": [
+         {
+          "id": "CANALES",
+          "tipo": "multiple",
+          "texto": "¿Qué canales usó en el último mes?",
+          "max_respuestas": 3,
+          "opciones": [
+           {
+            "codigo": "1",
+            "texto": "Sucursal de {guia.empresa}"
+           },
+           {
+            "codigo": "2",
+            "texto": "Web"
+           },
+           {
+            "codigo": "3",
+            "texto": "App"
+           },
+           {
+            "codigo": "4",
+            "texto": "Otro",
+            "otro": true
+           },
+           {
+            "codigo": "9",
+            "texto": "Ninguno",
+            "exclusiva": true
+           }
+          ]
+         },
+         {
+          "id": "N_CANALES",
+          "tipo": "formula",
+          "expresion": {
+           "op": "cantidad",
+           "args": [
+            {
+             "var": "CANALES"
+            }
+           ]
+          }
+         }
+        ]
+       },
+       {
+        "id": "S_GRILLA",
+        "mostrar_si": {
+         "op": ">",
+         "args": [
+          {
+           "var": "N_CANALES"
+          },
+          1
+         ]
+        },
+        "preguntas": [
+         {
+          "id": "G",
+          "tipo": "grilla",
+          "texto": "¿Qué tan de acuerdo está?",
+          "aleatorizar_filas": true,
+          "filas": [
+           {
+            "codigo": "a",
+            "texto": "En {guia.empresa} me atienden rápido"
+           },
+           {
+            "codigo": "b",
+            "texto": "Me resuelven"
+           }
+          ],
+          "opciones": [
+           {
+            "codigo": "1",
+            "texto": "De acuerdo"
+           },
+           {
+            "codigo": "2",
+            "texto": "En desacuerdo"
+           }
+          ]
+         }
+        ]
+       },
+       {
+        "id": "S_CIERRE",
+        "preguntas": [
+         {
+          "id": "COMENT",
+          "tipo": "texto",
+          "obligatoria": false,
+          "largo_maximo": 200,
+          "texto": "¿Algún comentario?"
+         },
+         {
+          "id": "FNAC",
+          "tipo": "fecha",
+          "obligatoria": false,
+          "texto": "Fecha de nacimiento"
+         },
+         {
+          "id": "CI",
+          "tipo": "texto",
+          "obligatoria": false,
+          "patron": "[0-9]{7,8}",
+          "texto": "Cédula (opcional)"
+         }
+        ],
+        "validaciones": [
+         {
+          "si": {
+           "op": "and",
+           "args": [
+            {
+             "op": "<",
+             "args": [
+              {
+               "var": "EDAD"
+              },
+              25
+             ]
+            },
+            {
+             "op": "contiene",
+             "args": [
+              {
+               "var": "CANALES"
+              },
+              "1"
+             ]
+            },
+            {
+             "op": "vacio",
+             "args": [
+              {
+               "var": "COMENT"
+              }
+             ]
+            }
+           ]
+          },
+          "error": "Para menores de 25 que usan sucursal, registrá un comentario."
+         }
+        ]
+       }
+      ]
+     }
+    ]
+   },
+   "esperado": [
+    {
+     "tipo": "cambiado",
+     "elemento": "pregunta",
+     "id": "F1",
+     "donde": "S_FILTRO",
+     "cambios": [
+      {
+       "campo": "opción 1: texto",
+       "antes": "Sí",
+       "despues": "Sí, cliente activo"
+      }
+     ]
+    }
+   ],
+   "encabezados": [
+    {
+     "elemento": "Pregunta",
+     "id": "F1",
+     "detalle": "cambiado · en S_FILTRO"
+    }
+   ],
+   "resumen": "1 diferencia"
+  },
+  {
+   "nombre": "opción agregada, quitada y reordenada",
+   "a": "avanzado",
+   "b": {
+    "formato": 1,
+    "id": "avanzado",
+    "nombre": "Batería C34 a C53",
+    "ramas": [
+     {
+      "id": "A",
+      "peso": 50
+     },
+     {
+      "id": "B",
+      "peso": 50
+     }
+    ],
+    "bloques": [
+     {
+      "id": "B1",
+      "pantallas": [
+       {
+        "id": "S1",
+        "preguntas": [
+         {
+          "id": "CIUDAD",
+          "tipo": "simple",
+          "texto": "Ciudad",
+          "precargar": {
+           "guia": "ciudad"
+          },
+          "opciones": [
+           {
+            "codigo": "otr",
+            "texto": "Otra"
+           },
+           {
+            "codigo": "can",
+            "texto": "Canelones"
+           },
+           {
+            "codigo": "99",
+            "texto": "Otra ciudad «nueva» 🙂"
+           }
+          ]
+         },
+         {
+          "id": "DEPTO",
+          "tipo": "simple",
+          "texto": "Departamento",
+          "opciones": [
+           {
+            "codigo": "1",
+            "texto": "Montevideo"
+           },
+           {
+            "codigo": "2",
+            "texto": "Canelones"
+           },
+           {
+            "codigo": "3",
+            "texto": "Paysandú"
+           }
+          ]
+         },
+         {
+          "id": "LOC",
+          "tipo": "simple",
+          "texto": "Localidad",
+          "cascada_de": "DEPTO",
+          "opciones": [
+           {
+            "codigo": "10",
+            "texto": "Centro",
+            "padre": "1"
+           },
+           {
+            "codigo": "11",
+            "texto": "Pocitos",
+            "padre": "1"
+           },
+           {
+            "codigo": "20",
+            "texto": "Las Piedras",
+            "padre": "2"
+           },
+           {
+            "codigo": "99",
+            "texto": "Ns/Nc",
+            "fija": true
+           }
+          ]
+         }
+        ]
+       },
+       {
+        "id": "S2",
+        "preguntas": [
+         {
+          "id": "P4",
+          "tipo": "multiple",
+          "texto": "¿Qué marcas conoce?",
+          "obligatoria": false,
+          "opciones": [
+           {
+            "codigo": "1",
+            "texto": "Marca A"
+           },
+           {
+            "codigo": "2",
+            "texto": "Marca B"
+           },
+           {
+            "codigo": "3",
+            "texto": "Marca C"
+           },
+           {
+            "codigo": "4",
+            "texto": "Otra",
+            "otro": true
+           },
+           {
+            "codigo": "9",
+            "texto": "Ninguna",
+            "exclusiva": true
+           }
+          ]
+         }
+        ]
+       },
+       {
+        "id": "S3",
+        "texto": "Prefiere entre {P4.texto}",
+        "preguntas": [
+         {
+          "id": "P5",
+          "tipo": "simple",
+          "texto": "¿Cuál prefiere?",
+          "opciones_desde": {
+           "pregunta": "P4",
+           "tomar": "elegidas"
+          },
+          "opciones": [
+           {
+            "codigo": "98",
+            "texto": "Ninguna en especial"
+           }
+          ]
+         }
+        ]
+       },
+       {
+        "id": "S4",
+        "aleatorizar": true,
+        "preguntas": [
+         {
+          "id": "EDAD",
+          "tipo": "numero",
+          "texto": "Edad",
+          "minimo": 0,
+          "maximo": 120
+         },
+         {
+          "id": "NPERS",
+          "tipo": "numero",
+          "texto": "Personas en el hogar",
+          "minimo": 0,
+          "maximo": 5,
+          "obligatoria": false
+         },
+         {
+          "id": "APODO",
+          "tipo": "texto",
+          "texto": "¿Cómo le dicen?",
+          "obligatoria": false,
+          "precargar": {
+           "guia": "nombre"
+          }
+         }
+        ],
+        "validaciones": [
+         {
+          "si": {
+           "op": ">",
+           "args": [
+            {
+             "var": "EDAD"
+            },
+            90
+           ]
+          },
+          "error": "Edad muy alta: confirmala",
+          "tipo": "aviso"
+         },
+         {
+          "si": {
+           "op": "<",
+           "args": [
+            {
+             "var": "EDAD"
+            },
+            18
+           ]
+          },
+          "error": "Tiene que ser mayor de edad"
+         }
+        ]
+       },
+       {
+        "id": "S5",
+        "mostrar_si": {
+         "rama": "B"
+        },
+        "texto": "Solo la rama B",
+        "preguntas": [
+         {
+          "id": "PB",
+          "tipo": "texto",
+          "texto": "Comentario de la rama B",
+          "obligatoria": false
+         }
+        ]
+       }
+      ]
+     },
+     {
+      "id": "B2",
+      "repetir": {
+       "por": "P4",
+       "tomar": "elegidas"
+      },
+      "pantallas": [
+       {
+        "id": "S6",
+        "texto": "Ahora sobre {iter.texto}",
+        "preguntas": [
+         {
+          "id": "P6",
+          "tipo": "simple",
+          "texto": "¿Qué tan satisfecho está con {iter.texto}?",
+          "opciones": [
+           {
+            "codigo": "1",
+            "texto": "Nada"
+           },
+           {
+            "codigo": "2",
+            "texto": "Poco"
+           },
+           {
+            "codigo": "3",
+            "texto": "Algo"
+           },
+           {
+            "codigo": "4",
+            "texto": "Muy"
+           }
+          ]
+         },
+         {
+          "id": "F6",
+          "tipo": "formula",
+          "expresion": {
+           "op": "*",
+           "args": [
+            {
+             "var": "P6"
+            },
+            10
+           ]
+          }
+         }
+        ],
+        "siguiente": [
+         {
+          "si": {
+           "op": ">=",
+           "args": [
+            {
+             "var": "P6"
+            },
+            3
+           ]
+          },
+          "ir_a": "S8"
+         }
+        ]
+       },
+       {
+        "id": "S7",
+        "preguntas": [
+         {
+          "id": "P7",
+          "tipo": "texto",
+          "texto": "¿Por qué está poco satisfecho con {iter.texto} (código {iter.codigo})?"
+         }
+        ]
+       },
+       {
+        "id": "S8",
+        "mostrar_si": {
+         "op": "==",
+         "args": [
+          {
+           "iter": "codigo"
+          },
+          "1"
+         ]
+        },
+        "preguntas": [
+         {
+          "id": "P8",
+          "tipo": "texto",
+          "texto": "Solo para la marca A: {P6.texto}",
+          "obligatoria": false
+         }
+        ]
+       }
+      ]
+     },
+     {
+      "id": "B3",
+      "pantallas": [
+       {
+        "id": "S9",
+        "texto": "Resumen: A={P6[1]} ({P6[1].texto}), C={P6[3]}",
+        "preguntas": [
+         {
+          "id": "RK",
+          "tipo": "ranking",
+          "texto": "Ordene las dos que más usa",
+          "posiciones": 2,
+          "opciones": [
+           {
+            "codigo": "1",
+            "texto": "Web"
+           },
+           {
+            "codigo": "2",
+            "texto": "App"
+           },
+           {
+            "codigo": "3",
+            "texto": "Sucursal"
+           }
+          ]
+         },
+         {
+          "id": "G",
+          "tipo": "grilla",
+          "texto": "¿Qué asocia a cada marca?",
+          "tipo_celda": "multiple",
+          "filas_desde": {
+           "pregunta": "P4"
+          },
+          "opciones": [
+           {
+            "codigo": "1",
+            "texto": "Precio"
+           },
+           {
+            "codigo": "2",
+            "texto": "Calidad"
+           }
+          ]
+         }
+        ]
+       },
+       {
+        "id": "S10",
+        "preguntas": [
+         {
+          "id": "SUMA",
+          "tipo": "suma",
+          "texto": "Reparta 100 puntos",
+          "total": 100,
+          "filas": [
+           {
+            "codigo": "a",
+            "texto": "Casa"
+           },
+           {
+            "codigo": "b",
+            "texto": "Trabajo"
+           }
+          ]
+         },
+         {
+          "id": "T",
+          "tipo": "tabla",
+          "texto": "Integrantes del hogar",
+          "filas_veces": {
+           "var": "NPERS"
+          },
+          "columnas": [
+           {
+            "id": "edad",
+            "texto": "Edad",
+            "tipo": "numero",
+            "minimo": 0,
+            "maximo": 120
+           },
+           {
+            "id": "sexo",
+            "texto": "Sexo",
+            "tipo": "simple",
+            "opciones": [
+             {
+              "codigo": "1",
+              "texto": "Varón"
+             },
+             {
+              "codigo": "2",
+              "texto": "Mujer"
+             }
+            ]
+           },
+           {
+            "id": "trab",
+            "texto": "Trabaja",
+            "tipo": "multiple",
+            "obligatoria": false,
+            "opciones": [
+             {
+              "codigo": "1",
+              "texto": "Formal"
+             },
+             {
+              "codigo": "2",
+              "texto": "Informal"
+             }
+            ],
+            "mostrar_si": {
+             "op": ">=",
+             "args": [
+              {
+               "var": "EDAD"
+              },
+              18
+             ]
+            }
+           }
+          ]
+         }
+        ],
+        "siguiente": [
+         {
+          "si": {
+           "op": "==",
+           "args": [
+            {
+             "var": "RK"
+            },
+            null
+           ]
+          },
+          "fin": 20
+         }
+        ]
+       }
+      ]
+     }
+    ]
+   },
+   "esperado": [
+    {
+     "tipo": "cambiado",
+     "elemento": "pregunta",
+     "id": "CIUDAD",
+     "donde": "S1",
+     "cambios": [
+      {
+       "campo": "opción mvd",
+       "antes": "Montevideo",
+       "despues": "—"
+      },
+      {
+       "campo": "opción 99",
+       "antes": "—",
+       "despues": "Otra ciudad «nueva» 🙂"
+      },
+      {
+       "campo": "orden de opciones",
+       "antes": "can, otr",
+       "despues": "otr, can"
+      }
+     ]
+    }
+   ],
+   "encabezados": [
+    {
+     "elemento": "Pregunta",
+     "id": "CIUDAD",
+     "detalle": "cambiado · en S1"
+    }
+   ],
+   "resumen": "1 diferencia"
+  },
+  {
+   "nombre": "pregunta agregada, quitada y con otro texto",
+   "a": "satisfaccion",
+   "b": {
+    "formato": 1,
+    "id": "satisfaccion_clientes",
+    "nombre": "Satisfacción de clientes — ejemplo",
+    "presentacion": {
+     "texto": "Buenas {guia.saludo}, mi nombre es ___ y le llamo de Equipos Consultores por un estudio sobre la atención de {guia.empresa}.",
+     "ayuda": "Si pregunta por la duración: unos 8 minutos. Segmento del cliente: {guia.segmento}."
+    },
+    "bloques": [
+     {
+      "id": "FILTRO",
+      "pantallas": [
+       {
+        "id": "S_FILTRO",
+        "texto": "¿Usted es {guia.nombre}?",
+        "preguntas": [
+         {
+          "id": "F1",
+          "tipo": "simple",
+          "texto": "¿Habla con el titular?",
+          "opciones": [
+           {
+            "codigo": "1",
+            "texto": "Sí"
+           },
+           {
+            "codigo": "2",
+            "texto": "No"
+           }
+          ]
+         },
+         {
+          "id": "EDAD",
+          "tipo": "numero",
+          "texto": "¿Qué edad tiene?",
+          "minimo": 18,
+          "maximo": 99,
+          "mostrar_si": {
+           "op": "==",
+           "args": [
+            {
+             "var": "F1"
+            },
+            "1"
+           ]
+          }
+         }
+        ],
+        "siguiente": [
+         {
+          "si": {
+           "op": "==",
+           "args": [
+            {
+             "var": "F1"
+            },
+            "2"
+           ]
+          },
+          "fin": 20
+         }
+        ]
+       }
+      ]
+     },
+     {
+      "id": "ATENCION",
+      "aleatorizar": true,
+      "pantallas": [
+       {
+        "id": "S_SUC",
+        "preguntas": [
+         {
+          "id": "P_SUC",
+          "tipo": "simple",
+          "texto": "¿Cómo califica la atención en sucursal?",
+          "aleatorizar_opciones": true,
+          "opciones": [
+           {
+            "codigo": "1",
+            "texto": "Muy buena"
+           },
+           {
+            "codigo": "2",
+            "texto": "Buena"
+           },
+           {
+            "codigo": "3",
+            "texto": "Regular"
+           },
+           {
+            "codigo": "4",
+            "texto": "Mala"
+           },
+           {
+            "codigo": "99",
+            "texto": "No sabe",
+            "fija": true
+           }
+          ]
+         }
+        ]
+       },
+       {
+        "id": "S_WEB",
+        "preguntas": [
+         {
+          "id": "P_WEB",
+          "tipo": "simple",
+          "texto": "¿Y la web?",
+          "opciones": [
+           {
+            "codigo": "1",
+            "texto": "Buena"
+           },
+           {
+            "codigo": "2",
+            "texto": "Mala"
+           },
+           {
+            "codigo": "3",
+            "texto": "No la usa",
+            "ir_a": "S_CANALES"
+           }
+          ]
+         }
+        ]
+       },
+       {
+        "id": "S_APP",
+        "preguntas": [
+         {
+          "id": "P_APP",
+          "tipo": "simple",
+          "texto": "¿Y la aplicación?",
+          "opciones": [
+           {
+            "codigo": "1",
+            "texto": "Buena"
+           },
+           {
+            "codigo": "2",
+            "texto": "Mala"
+           }
+          ]
+         }
+        ]
+       }
+      ]
+     },
+     {
+      "id": "CANALES",
+      "pantallas": [
+       {
+        "id": "S_CANALES",
+        "texto": "Usted dijo que la sucursal le parece «{P_SUC.texto}».",
+        "preguntas": [
+         {
+          "id": "CANALES",
+          "tipo": "multiple",
+          "texto": "¿Qué canales usó en el último mes?",
+          "max_respuestas": 3,
+          "opciones": [
+           {
+            "codigo": "1",
+            "texto": "Sucursal de {guia.empresa}"
+           },
+           {
+            "codigo": "2",
+            "texto": "Web"
+           },
+           {
+            "codigo": "3",
+            "texto": "App"
+           },
+           {
+            "codigo": "4",
+            "texto": "Otro",
+            "otro": true
+           },
+           {
+            "codigo": "9",
+            "texto": "Ninguno",
+            "exclusiva": true
+           }
+          ]
+         },
+         {
+          "id": "N_CANALES",
+          "tipo": "formula",
+          "expresion": {
+           "op": "cantidad",
+           "args": [
+            {
+             "var": "CANALES"
+            }
+           ]
+          }
+         }
+        ]
+       },
+       {
+        "id": "S_GRILLA",
+        "mostrar_si": {
+         "op": ">",
+         "args": [
+          {
+           "var": "N_CANALES"
+          },
+          1
+         ]
+        },
+        "preguntas": [
+         {
+          "id": "G",
+          "tipo": "grilla",
+          "texto": "¿Qué tan de acuerdo está?",
+          "aleatorizar_filas": true,
+          "filas": [
+           {
+            "codigo": "a",
+            "texto": "En {guia.empresa} me atienden rápido"
+           },
+           {
+            "codigo": "b",
+            "texto": "Me resuelven"
+           }
+          ],
+          "opciones": [
+           {
+            "codigo": "1",
+            "texto": "De acuerdo"
+           },
+           {
+            "codigo": "2",
+            "texto": "En desacuerdo"
+           }
+          ]
+         }
+        ]
+       },
+       {
+        "id": "S_CIERRE",
+        "preguntas": [
+         {
+          "id": "COMENT",
+          "tipo": "texto",
+          "obligatoria": false,
+          "largo_maximo": 200,
+          "texto": "¿Algún **comentario** sobre {guia.segmento}?"
+         },
+         {
+          "id": "CI",
+          "tipo": "texto",
+          "obligatoria": false,
+          "patron": "[0-9]{7,8}",
+          "texto": "Cédula (opcional)"
+         },
+         {
+          "id": "NPS",
+          "tipo": "numero",
+          "texto": "Del 0 al 10, ¿nos recomendaría?",
+          "minimo": 0,
+          "maximo": 10
+         }
+        ],
+        "validaciones": [
+         {
+          "si": {
+           "op": "and",
+           "args": [
+            {
+             "op": "<",
+             "args": [
+              {
+               "var": "EDAD"
+              },
+              25
+             ]
+            },
+            {
+             "op": "contiene",
+             "args": [
+              {
+               "var": "CANALES"
+              },
+              "1"
+             ]
+            },
+            {
+             "op": "vacio",
+             "args": [
+              {
+               "var": "COMENT"
+              }
+             ]
+            }
+           ]
+          },
+          "error": "Para menores de 25 que usan sucursal, registrá un comentario."
+         }
+        ]
+       }
+      ]
+     }
+    ]
+   },
+   "esperado": [
+    {
+     "tipo": "cambiado",
+     "elemento": "pregunta",
+     "id": "COMENT",
+     "donde": "S_CIERRE",
+     "cambios": [
+      {
+       "campo": "texto",
+       "antes": "¿Algún comentario?",
+       "despues": "¿Algún **comentario** sobre {guia.segmento}?"
+      }
+     ]
+    },
+    {
+     "tipo": "quitado",
+     "elemento": "pregunta",
+     "id": "FNAC",
+     "donde": "S_CIERRE"
+    },
+    {
+     "tipo": "agregado",
+     "elemento": "pregunta",
+     "id": "NPS",
+     "donde": "S_CIERRE"
+    }
+   ],
+   "encabezados": [
+    {
+     "elemento": "Pregunta",
+     "id": "COMENT",
+     "detalle": "cambiado · en S_CIERRE"
+    },
+    {
+     "elemento": "Pregunta",
+     "id": "FNAC",
+     "detalle": "quitado · en S_CIERRE"
+    },
+    {
+     "elemento": "Pregunta",
+     "id": "NPS",
+     "detalle": "agregado · en S_CIERRE"
+    }
+   ],
+   "resumen": "3 diferencias"
+  },
+  {
+   "nombre": "pregunta movida de pantalla y dentro de la pantalla",
+   "a": "avanzado",
+   "b": {
+    "formato": 1,
+    "id": "avanzado",
+    "nombre": "Batería C34 a C53",
+    "ramas": [
+     {
+      "id": "A",
+      "peso": 50
+     },
+     {
+      "id": "B",
+      "peso": 50
+     }
+    ],
+    "bloques": [
+     {
+      "id": "B1",
+      "pantallas": [
+       {
+        "id": "S1",
+        "preguntas": [
+         {
+          "id": "LOC",
+          "tipo": "simple",
+          "texto": "Localidad",
+          "cascada_de": "DEPTO",
+          "opciones": [
+           {
+            "codigo": "10",
+            "texto": "Centro",
+            "padre": "1"
+           },
+           {
+            "codigo": "11",
+            "texto": "Pocitos",
+            "padre": "1"
+           },
+           {
+            "codigo": "20",
+            "texto": "Las Piedras",
+            "padre": "2"
+           },
+           {
+            "codigo": "99",
+            "texto": "Ns/Nc",
+            "fija": true
+           }
+          ]
+         },
+         {
+          "id": "DEPTO",
+          "tipo": "simple",
+          "texto": "Departamento",
+          "opciones": [
+           {
+            "codigo": "1",
+            "texto": "Montevideo"
+           },
+           {
+            "codigo": "2",
+            "texto": "Canelones"
+           },
+           {
+            "codigo": "3",
+            "texto": "Paysandú"
+           }
+          ]
+         },
+         {
+          "id": "CIUDAD",
+          "tipo": "simple",
+          "texto": "Ciudad",
+          "precargar": {
+           "guia": "ciudad"
+          },
+          "opciones": [
+           {
+            "codigo": "mvd",
+            "texto": "Montevideo"
+           },
+           {
+            "codigo": "can",
+            "texto": "Canelones"
+           },
+           {
+            "codigo": "otr",
+            "texto": "Otra"
+           }
+          ]
+         }
+        ]
+       },
+       {
+        "id": "S2",
+        "preguntas": [
+         {
+          "id": "P4",
+          "tipo": "multiple",
+          "texto": "¿Qué marcas conoce?",
+          "obligatoria": false,
+          "opciones": [
+           {
+            "codigo": "1",
+            "texto": "Marca A"
+           },
+           {
+            "codigo": "2",
+            "texto": "Marca B"
+           },
+           {
+            "codigo": "3",
+            "texto": "Marca C"
+           },
+           {
+            "codigo": "4",
+            "texto": "Otra",
+            "otro": true
+           },
+           {
+            "codigo": "9",
+            "texto": "Ninguna",
+            "exclusiva": true
+           }
+          ]
+         },
+         {
+          "id": "APODO",
+          "tipo": "texto",
+          "texto": "¿Cómo le dicen?",
+          "obligatoria": false,
+          "precargar": {
+           "guia": "nombre"
+          }
+         }
+        ]
+       },
+       {
+        "id": "S3",
+        "texto": "Prefiere entre {P4.texto}",
+        "preguntas": [
+         {
+          "id": "P5",
+          "tipo": "simple",
+          "texto": "¿Cuál prefiere?",
+          "opciones_desde": {
+           "pregunta": "P4",
+           "tomar": "elegidas"
+          },
+          "opciones": [
+           {
+            "codigo": "98",
+            "texto": "Ninguna en especial"
+           }
+          ]
+         }
+        ]
+       },
+       {
+        "id": "S4",
+        "aleatorizar": true,
+        "preguntas": [
+         {
+          "id": "EDAD",
+          "tipo": "numero",
+          "texto": "Edad",
+          "minimo": 0,
+          "maximo": 120
+         },
+         {
+          "id": "NPERS",
+          "tipo": "numero",
+          "texto": "Personas en el hogar",
+          "minimo": 0,
+          "maximo": 5,
+          "obligatoria": false
+         }
+        ],
+        "validaciones": [
+         {
+          "si": {
+           "op": ">",
+           "args": [
+            {
+             "var": "EDAD"
+            },
+            90
+           ]
+          },
+          "error": "Edad muy alta: confirmala",
+          "tipo": "aviso"
+         },
+         {
+          "si": {
+           "op": "<",
+           "args": [
+            {
+             "var": "EDAD"
+            },
+            18
+           ]
+          },
+          "error": "Tiene que ser mayor de edad"
+         }
+        ]
+       },
+       {
+        "id": "S5",
+        "mostrar_si": {
+         "rama": "B"
+        },
+        "texto": "Solo la rama B",
+        "preguntas": [
+         {
+          "id": "PB",
+          "tipo": "texto",
+          "texto": "Comentario de la rama B",
+          "obligatoria": false
+         }
+        ]
+       }
+      ]
+     },
+     {
+      "id": "B2",
+      "repetir": {
+       "por": "P4",
+       "tomar": "elegidas"
+      },
+      "pantallas": [
+       {
+        "id": "S6",
+        "texto": "Ahora sobre {iter.texto}",
+        "preguntas": [
+         {
+          "id": "P6",
+          "tipo": "simple",
+          "texto": "¿Qué tan satisfecho está con {iter.texto}?",
+          "opciones": [
+           {
+            "codigo": "1",
+            "texto": "Nada"
+           },
+           {
+            "codigo": "2",
+            "texto": "Poco"
+           },
+           {
+            "codigo": "3",
+            "texto": "Algo"
+           },
+           {
+            "codigo": "4",
+            "texto": "Muy"
+           }
+          ]
+         },
+         {
+          "id": "F6",
+          "tipo": "formula",
+          "expresion": {
+           "op": "*",
+           "args": [
+            {
+             "var": "P6"
+            },
+            10
+           ]
+          }
+         }
+        ],
+        "siguiente": [
+         {
+          "si": {
+           "op": ">=",
+           "args": [
+            {
+             "var": "P6"
+            },
+            3
+           ]
+          },
+          "ir_a": "S8"
+         }
+        ]
+       },
+       {
+        "id": "S7",
+        "preguntas": [
+         {
+          "id": "P7",
+          "tipo": "texto",
+          "texto": "¿Por qué está poco satisfecho con {iter.texto} (código {iter.codigo})?"
+         }
+        ]
+       },
+       {
+        "id": "S8",
+        "mostrar_si": {
+         "op": "==",
+         "args": [
+          {
+           "iter": "codigo"
+          },
+          "1"
+         ]
+        },
+        "preguntas": [
+         {
+          "id": "P8",
+          "tipo": "texto",
+          "texto": "Solo para la marca A: {P6.texto}",
+          "obligatoria": false
+         }
+        ]
+       }
+      ]
+     },
+     {
+      "id": "B3",
+      "pantallas": [
+       {
+        "id": "S9",
+        "texto": "Resumen: A={P6[1]} ({P6[1].texto}), C={P6[3]}",
+        "preguntas": [
+         {
+          "id": "RK",
+          "tipo": "ranking",
+          "texto": "Ordene las dos que más usa",
+          "posiciones": 2,
+          "opciones": [
+           {
+            "codigo": "1",
+            "texto": "Web"
+           },
+           {
+            "codigo": "2",
+            "texto": "App"
+           },
+           {
+            "codigo": "3",
+            "texto": "Sucursal"
+           }
+          ]
+         },
+         {
+          "id": "G",
+          "tipo": "grilla",
+          "texto": "¿Qué asocia a cada marca?",
+          "tipo_celda": "multiple",
+          "filas_desde": {
+           "pregunta": "P4"
+          },
+          "opciones": [
+           {
+            "codigo": "1",
+            "texto": "Precio"
+           },
+           {
+            "codigo": "2",
+            "texto": "Calidad"
+           }
+          ]
+         }
+        ]
+       },
+       {
+        "id": "S10",
+        "preguntas": [
+         {
+          "id": "SUMA",
+          "tipo": "suma",
+          "texto": "Reparta 100 puntos",
+          "total": 100,
+          "filas": [
+           {
+            "codigo": "a",
+            "texto": "Casa"
+           },
+           {
+            "codigo": "b",
+            "texto": "Trabajo"
+           }
+          ]
+         },
+         {
+          "id": "T",
+          "tipo": "tabla",
+          "texto": "Integrantes del hogar",
+          "filas_veces": {
+           "var": "NPERS"
+          },
+          "columnas": [
+           {
+            "id": "edad",
+            "texto": "Edad",
+            "tipo": "numero",
+            "minimo": 0,
+            "maximo": 120
+           },
+           {
+            "id": "sexo",
+            "texto": "Sexo",
+            "tipo": "simple",
+            "opciones": [
+             {
+              "codigo": "1",
+              "texto": "Varón"
+             },
+             {
+              "codigo": "2",
+              "texto": "Mujer"
+             }
+            ]
+           },
+           {
+            "id": "trab",
+            "texto": "Trabaja",
+            "tipo": "multiple",
+            "obligatoria": false,
+            "opciones": [
+             {
+              "codigo": "1",
+              "texto": "Formal"
+             },
+             {
+              "codigo": "2",
+              "texto": "Informal"
+             }
+            ],
+            "mostrar_si": {
+             "op": ">=",
+             "args": [
+              {
+               "var": "EDAD"
+              },
+              18
+             ]
+            }
+           }
+          ]
+         }
+        ],
+        "siguiente": [
+         {
+          "si": {
+           "op": "==",
+           "args": [
+            {
+             "var": "RK"
+            },
+            null
+           ]
+          },
+          "fin": 20
+         }
+        ]
+       }
+      ]
+     }
+    ]
+   },
+   "esperado": [
+    {
+     "tipo": "movido",
+     "elemento": "pregunta",
+     "id": "CIUDAD",
+     "donde": "dentro de S1"
+    },
+    {
+     "tipo": "movido",
+     "elemento": "pregunta",
+     "id": "LOC",
+     "donde": "dentro de S1"
+    },
+    {
+     "tipo": "movido",
+     "elemento": "pregunta",
+     "id": "APODO",
+     "donde": "de S4 a S2"
+    }
+   ],
+   "encabezados": [
+    {
+     "elemento": "Pregunta",
+     "id": "CIUDAD",
+     "detalle": "movido · dentro de S1"
+    },
+    {
+     "elemento": "Pregunta",
+     "id": "LOC",
+     "detalle": "movido · dentro de S1"
+    },
+    {
+     "elemento": "Pregunta",
+     "id": "APODO",
+     "detalle": "movido · de S4 a S2"
+    }
+   ],
+   "resumen": "3 diferencias"
+  },
+  {
+   "nombre": "pantalla movida de bloque y bloques reordenados",
+   "a": "avanzado",
+   "b": {
+    "formato": 1,
+    "id": "avanzado",
+    "nombre": "Batería C34 a C53",
+    "ramas": [
+     {
+      "id": "A",
+      "peso": 50
+     },
+     {
+      "id": "B",
+      "peso": 50
+     }
+    ],
+    "bloques": [
+     {
+      "id": "B3",
+      "pantallas": [
+       {
+        "id": "S2",
+        "preguntas": [
+         {
+          "id": "P4",
+          "tipo": "multiple",
+          "texto": "¿Qué marcas conoce?",
+          "obligatoria": false,
+          "opciones": [
+           {
+            "codigo": "1",
+            "texto": "Marca A"
+           },
+           {
+            "codigo": "2",
+            "texto": "Marca B"
+           },
+           {
+            "codigo": "3",
+            "texto": "Marca C"
+           },
+           {
+            "codigo": "4",
+            "texto": "Otra",
+            "otro": true
+           },
+           {
+            "codigo": "9",
+            "texto": "Ninguna",
+            "exclusiva": true
+           }
+          ]
+         }
+        ]
+       },
+       {
+        "id": "S9",
+        "texto": "Resumen: A={P6[1]} ({P6[1].texto}), C={P6[3]}",
+        "preguntas": [
+         {
+          "id": "RK",
+          "tipo": "ranking",
+          "texto": "Ordene las dos que más usa",
+          "posiciones": 2,
+          "opciones": [
+           {
+            "codigo": "1",
+            "texto": "Web"
+           },
+           {
+            "codigo": "2",
+            "texto": "App"
+           },
+           {
+            "codigo": "3",
+            "texto": "Sucursal"
+           }
+          ]
+         },
+         {
+          "id": "G",
+          "tipo": "grilla",
+          "texto": "¿Qué asocia a cada marca?",
+          "tipo_celda": "multiple",
+          "filas_desde": {
+           "pregunta": "P4"
+          },
+          "opciones": [
+           {
+            "codigo": "1",
+            "texto": "Precio"
+           },
+           {
+            "codigo": "2",
+            "texto": "Calidad"
+           }
+          ]
+         }
+        ]
+       },
+       {
+        "id": "S10",
+        "preguntas": [
+         {
+          "id": "SUMA",
+          "tipo": "suma",
+          "texto": "Reparta 100 puntos",
+          "total": 100,
+          "filas": [
+           {
+            "codigo": "a",
+            "texto": "Casa"
+           },
+           {
+            "codigo": "b",
+            "texto": "Trabajo"
+           }
+          ]
+         },
+         {
+          "id": "T",
+          "tipo": "tabla",
+          "texto": "Integrantes del hogar",
+          "filas_veces": {
+           "var": "NPERS"
+          },
+          "columnas": [
+           {
+            "id": "edad",
+            "texto": "Edad",
+            "tipo": "numero",
+            "minimo": 0,
+            "maximo": 120
+           },
+           {
+            "id": "sexo",
+            "texto": "Sexo",
+            "tipo": "simple",
+            "opciones": [
+             {
+              "codigo": "1",
+              "texto": "Varón"
+             },
+             {
+              "codigo": "2",
+              "texto": "Mujer"
+             }
+            ]
+           },
+           {
+            "id": "trab",
+            "texto": "Trabaja",
+            "tipo": "multiple",
+            "obligatoria": false,
+            "opciones": [
+             {
+              "codigo": "1",
+              "texto": "Formal"
+             },
+             {
+              "codigo": "2",
+              "texto": "Informal"
+             }
+            ],
+            "mostrar_si": {
+             "op": ">=",
+             "args": [
+              {
+               "var": "EDAD"
+              },
+              18
+             ]
+            }
+           }
+          ]
+         }
+        ],
+        "siguiente": [
+         {
+          "si": {
+           "op": "==",
+           "args": [
+            {
+             "var": "RK"
+            },
+            null
+           ]
+          },
+          "fin": 20
+         }
+        ]
+       }
+      ]
+     },
+     {
+      "id": "B1",
+      "pantallas": [
+       {
+        "id": "S1",
+        "preguntas": [
+         {
+          "id": "CIUDAD",
+          "tipo": "simple",
+          "texto": "Ciudad",
+          "precargar": {
+           "guia": "ciudad"
+          },
+          "opciones": [
+           {
+            "codigo": "mvd",
+            "texto": "Montevideo"
+           },
+           {
+            "codigo": "can",
+            "texto": "Canelones"
+           },
+           {
+            "codigo": "otr",
+            "texto": "Otra"
+           }
+          ]
+         },
+         {
+          "id": "DEPTO",
+          "tipo": "simple",
+          "texto": "Departamento",
+          "opciones": [
+           {
+            "codigo": "1",
+            "texto": "Montevideo"
+           },
+           {
+            "codigo": "2",
+            "texto": "Canelones"
+           },
+           {
+            "codigo": "3",
+            "texto": "Paysandú"
+           }
+          ]
+         },
+         {
+          "id": "LOC",
+          "tipo": "simple",
+          "texto": "Localidad",
+          "cascada_de": "DEPTO",
+          "opciones": [
+           {
+            "codigo": "10",
+            "texto": "Centro",
+            "padre": "1"
+           },
+           {
+            "codigo": "11",
+            "texto": "Pocitos",
+            "padre": "1"
+           },
+           {
+            "codigo": "20",
+            "texto": "Las Piedras",
+            "padre": "2"
+           },
+           {
+            "codigo": "99",
+            "texto": "Ns/Nc",
+            "fija": true
+           }
+          ]
+         }
+        ]
+       },
+       {
+        "id": "S3",
+        "texto": "Prefiere entre {P4.texto}",
+        "preguntas": [
+         {
+          "id": "P5",
+          "tipo": "simple",
+          "texto": "¿Cuál prefiere?",
+          "opciones_desde": {
+           "pregunta": "P4",
+           "tomar": "elegidas"
+          },
+          "opciones": [
+           {
+            "codigo": "98",
+            "texto": "Ninguna en especial"
+           }
+          ]
+         }
+        ]
+       },
+       {
+        "id": "S4",
+        "aleatorizar": true,
+        "preguntas": [
+         {
+          "id": "EDAD",
+          "tipo": "numero",
+          "texto": "Edad",
+          "minimo": 0,
+          "maximo": 120
+         },
+         {
+          "id": "NPERS",
+          "tipo": "numero",
+          "texto": "Personas en el hogar",
+          "minimo": 0,
+          "maximo": 5,
+          "obligatoria": false
+         },
+         {
+          "id": "APODO",
+          "tipo": "texto",
+          "texto": "¿Cómo le dicen?",
+          "obligatoria": false,
+          "precargar": {
+           "guia": "nombre"
+          }
+         }
+        ],
+        "validaciones": [
+         {
+          "si": {
+           "op": ">",
+           "args": [
+            {
+             "var": "EDAD"
+            },
+            90
+           ]
+          },
+          "error": "Edad muy alta: confirmala",
+          "tipo": "aviso"
+         },
+         {
+          "si": {
+           "op": "<",
+           "args": [
+            {
+             "var": "EDAD"
+            },
+            18
+           ]
+          },
+          "error": "Tiene que ser mayor de edad"
+         }
+        ]
+       },
+       {
+        "id": "S5",
+        "mostrar_si": {
+         "rama": "B"
+        },
+        "texto": "Solo la rama B",
+        "preguntas": [
+         {
+          "id": "PB",
+          "tipo": "texto",
+          "texto": "Comentario de la rama B",
+          "obligatoria": false
+         }
+        ]
+       }
+      ]
+     },
+     {
+      "id": "B2",
+      "repetir": {
+       "por": "P4",
+       "tomar": "elegidas"
+      },
+      "pantallas": [
+       {
+        "id": "S6",
+        "texto": "Ahora sobre {iter.texto}",
+        "preguntas": [
+         {
+          "id": "P6",
+          "tipo": "simple",
+          "texto": "¿Qué tan satisfecho está con {iter.texto}?",
+          "opciones": [
+           {
+            "codigo": "1",
+            "texto": "Nada"
+           },
+           {
+            "codigo": "2",
+            "texto": "Poco"
+           },
+           {
+            "codigo": "3",
+            "texto": "Algo"
+           },
+           {
+            "codigo": "4",
+            "texto": "Muy"
+           }
+          ]
+         },
+         {
+          "id": "F6",
+          "tipo": "formula",
+          "expresion": {
+           "op": "*",
+           "args": [
+            {
+             "var": "P6"
+            },
+            10
+           ]
+          }
+         }
+        ],
+        "siguiente": [
+         {
+          "si": {
+           "op": ">=",
+           "args": [
+            {
+             "var": "P6"
+            },
+            3
+           ]
+          },
+          "ir_a": "S8"
+         }
+        ]
+       },
+       {
+        "id": "S7",
+        "preguntas": [
+         {
+          "id": "P7",
+          "tipo": "texto",
+          "texto": "¿Por qué está poco satisfecho con {iter.texto} (código {iter.codigo})?"
+         }
+        ]
+       },
+       {
+        "id": "S8",
+        "mostrar_si": {
+         "op": "==",
+         "args": [
+          {
+           "iter": "codigo"
+          },
+          "1"
+         ]
+        },
+        "preguntas": [
+         {
+          "id": "P8",
+          "tipo": "texto",
+          "texto": "Solo para la marca A: {P6.texto}",
+          "obligatoria": false
+         }
+        ]
+       }
+      ]
+     }
+    ]
+   },
+   "esperado": [
+    {
+     "tipo": "movido",
+     "elemento": "bloque",
+     "id": "B1",
+     "donde": "dentro de el cuestionario"
+    },
+    {
+     "tipo": "movido",
+     "elemento": "pantalla",
+     "id": "S2",
+     "donde": "de B1 a B3"
+    },
+    {
+     "tipo": "movido",
+     "elemento": "bloque",
+     "id": "B2",
+     "donde": "dentro de el cuestionario"
+    },
+    {
+     "tipo": "movido",
+     "elemento": "bloque",
+     "id": "B3",
+     "donde": "dentro de el cuestionario"
+    }
+   ],
+   "encabezados": [
+    {
+     "elemento": "Bloque",
+     "id": "B1",
+     "detalle": "movido · dentro de el cuestionario"
+    },
+    {
+     "elemento": "Pantalla",
+     "id": "S2",
+     "detalle": "movido · de B1 a B3"
+    },
+    {
+     "elemento": "Bloque",
+     "id": "B2",
+     "detalle": "movido · dentro de el cuestionario"
+    },
+    {
+     "elemento": "Bloque",
+     "id": "B3",
+     "detalle": "movido · dentro de el cuestionario"
+    }
+   ],
+   "resumen": "4 diferencias"
+  },
+  {
+   "nombre": "mostrar_si cambiado, agregado, quitado y en null",
+   "a": "avanzado",
+   "b": {
+    "formato": 1,
+    "id": "avanzado",
+    "nombre": "Batería C34 a C53",
+    "ramas": [
+     {
+      "id": "A",
+      "peso": 50
+     },
+     {
+      "id": "B",
+      "peso": 50
+     }
+    ],
+    "bloques": [
+     {
+      "id": "B1",
+      "pantallas": [
+       {
+        "id": "S1",
+        "preguntas": [
+         {
+          "id": "CIUDAD",
+          "tipo": "simple",
+          "texto": "Ciudad",
+          "precargar": {
+           "guia": "ciudad"
+          },
+          "opciones": [
+           {
+            "codigo": "mvd",
+            "texto": "Montevideo"
+           },
+           {
+            "codigo": "can",
+            "texto": "Canelones"
+           },
+           {
+            "codigo": "otr",
+            "texto": "Otra"
+           }
+          ]
+         },
+         {
+          "id": "DEPTO",
+          "tipo": "simple",
+          "texto": "Departamento",
+          "opciones": [
+           {
+            "codigo": "1",
+            "texto": "Montevideo"
+           },
+           {
+            "codigo": "2",
+            "texto": "Canelones"
+           },
+           {
+            "codigo": "3",
+            "texto": "Paysandú"
+           }
+          ]
+         },
+         {
+          "id": "LOC",
+          "tipo": "simple",
+          "texto": "Localidad",
+          "cascada_de": "DEPTO",
+          "opciones": [
+           {
+            "codigo": "10",
+            "texto": "Centro",
+            "padre": "1"
+           },
+           {
+            "codigo": "11",
+            "texto": "Pocitos",
+            "padre": "1"
+           },
+           {
+            "codigo": "20",
+            "texto": "Las Piedras",
+            "padre": "2"
+           },
+           {
+            "codigo": "99",
+            "texto": "Ns/Nc",
+            "fija": true
+           }
+          ]
+         }
+        ]
+       },
+       {
+        "id": "S2",
+        "preguntas": [
+         {
+          "id": "P4",
+          "tipo": "multiple",
+          "texto": "¿Qué marcas conoce?",
+          "obligatoria": false,
+          "opciones": [
+           {
+            "codigo": "1",
+            "texto": "Marca A"
+           },
+           {
+            "codigo": "2",
+            "texto": "Marca B"
+           },
+           {
+            "codigo": "3",
+            "texto": "Marca C"
+           },
+           {
+            "codigo": "4",
+            "texto": "Otra",
+            "otro": true
+           },
+           {
+            "codigo": "9",
+            "texto": "Ninguna",
+            "exclusiva": true
+           }
+          ]
+         }
+        ]
+       },
+       {
+        "id": "S3",
+        "texto": "Prefiere entre {P4.texto}",
+        "preguntas": [
+         {
+          "id": "P5",
+          "tipo": "simple",
+          "texto": "¿Cuál prefiere?",
+          "opciones_desde": {
+           "pregunta": "P4",
+           "tomar": "elegidas"
+          },
+          "opciones": [
+           {
+            "codigo": "98",
+            "texto": "Ninguna en especial"
+           }
+          ],
+          "mostrar_si": {
+           "op": "and",
+           "args": [
+            {
+             "op": ">=",
+             "args": [
+              {
+               "var": "EDAD"
+              },
+              18
+             ]
+            },
+            {
+             "op": "==",
+             "args": [
+              {
+               "guia": "segmento"
+              },
+              "publico"
+             ]
+            }
+           ]
+          }
+         }
+        ]
+       },
+       {
+        "id": "S4",
+        "aleatorizar": true,
+        "preguntas": [
+         {
+          "id": "EDAD",
+          "tipo": "numero",
+          "texto": "Edad",
+          "minimo": 0,
+          "maximo": 120
+         },
+         {
+          "id": "NPERS",
+          "tipo": "numero",
+          "texto": "Personas en el hogar",
+          "minimo": 0,
+          "maximo": 5,
+          "obligatoria": false
+         },
+         {
+          "id": "APODO",
+          "tipo": "texto",
+          "texto": "¿Cómo le dicen?",
+          "obligatoria": false,
+          "precargar": {
+           "guia": "nombre"
+          },
+          "mostrar_si": null
+         }
+        ],
+        "validaciones": [
+         {
+          "si": {
+           "op": ">",
+           "args": [
+            {
+             "var": "EDAD"
+            },
+            90
+           ]
+          },
+          "error": "Edad muy alta: confirmala",
+          "tipo": "aviso"
+         },
+         {
+          "si": {
+           "op": "<",
+           "args": [
+            {
+             "var": "EDAD"
+            },
+            18
+           ]
+          },
+          "error": "Tiene que ser mayor de edad"
+         }
+        ]
+       },
+       {
+        "id": "S5",
+        "mostrar_si": {
+         "op": "==",
+         "args": [
+          {
+           "var": "CIUDAD"
+          },
+          "2"
+         ]
+        },
+        "texto": "Solo la rama B",
+        "preguntas": [
+         {
+          "id": "PB",
+          "tipo": "texto",
+          "texto": "Comentario de la rama B",
+          "obligatoria": false
+         }
+        ]
+       }
+      ]
+     },
+     {
+      "id": "B2",
+      "repetir": {
+       "por": "P4",
+       "tomar": "elegidas"
+      },
+      "pantallas": [
+       {
+        "id": "S6",
+        "texto": "Ahora sobre {iter.texto}",
+        "preguntas": [
+         {
+          "id": "P6",
+          "tipo": "simple",
+          "texto": "¿Qué tan satisfecho está con {iter.texto}?",
+          "opciones": [
+           {
+            "codigo": "1",
+            "texto": "Nada"
+           },
+           {
+            "codigo": "2",
+            "texto": "Poco"
+           },
+           {
+            "codigo": "3",
+            "texto": "Algo"
+           },
+           {
+            "codigo": "4",
+            "texto": "Muy"
+           }
+          ]
+         },
+         {
+          "id": "F6",
+          "tipo": "formula",
+          "expresion": {
+           "op": "*",
+           "args": [
+            {
+             "var": "P6"
+            },
+            10
+           ]
+          }
+         }
+        ],
+        "siguiente": [
+         {
+          "si": {
+           "op": ">=",
+           "args": [
+            {
+             "var": "P6"
+            },
+            3
+           ]
+          },
+          "ir_a": "S8"
+         }
+        ]
+       },
+       {
+        "id": "S7",
+        "preguntas": [
+         {
+          "id": "P7",
+          "tipo": "texto",
+          "texto": "¿Por qué está poco satisfecho con {iter.texto} (código {iter.codigo})?"
+         }
+        ]
+       },
+       {
+        "id": "S8",
+        "preguntas": [
+         {
+          "id": "P8",
+          "tipo": "texto",
+          "texto": "Solo para la marca A: {P6.texto}",
+          "obligatoria": false
+         }
+        ]
+       }
+      ]
+     },
+     {
+      "id": "B3",
+      "pantallas": [
+       {
+        "id": "S9",
+        "texto": "Resumen: A={P6[1]} ({P6[1].texto}), C={P6[3]}",
+        "preguntas": [
+         {
+          "id": "RK",
+          "tipo": "ranking",
+          "texto": "Ordene las dos que más usa",
+          "posiciones": 2,
+          "opciones": [
+           {
+            "codigo": "1",
+            "texto": "Web"
+           },
+           {
+            "codigo": "2",
+            "texto": "App"
+           },
+           {
+            "codigo": "3",
+            "texto": "Sucursal"
+           }
+          ]
+         },
+         {
+          "id": "G",
+          "tipo": "grilla",
+          "texto": "¿Qué asocia a cada marca?",
+          "tipo_celda": "multiple",
+          "filas_desde": {
+           "pregunta": "P4"
+          },
+          "opciones": [
+           {
+            "codigo": "1",
+            "texto": "Precio"
+           },
+           {
+            "codigo": "2",
+            "texto": "Calidad"
+           }
+          ]
+         }
+        ]
+       },
+       {
+        "id": "S10",
+        "preguntas": [
+         {
+          "id": "SUMA",
+          "tipo": "suma",
+          "texto": "Reparta 100 puntos",
+          "total": 100,
+          "filas": [
+           {
+            "codigo": "a",
+            "texto": "Casa"
+           },
+           {
+            "codigo": "b",
+            "texto": "Trabajo"
+           }
+          ]
+         },
+         {
+          "id": "T",
+          "tipo": "tabla",
+          "texto": "Integrantes del hogar",
+          "filas_veces": {
+           "var": "NPERS"
+          },
+          "columnas": [
+           {
+            "id": "edad",
+            "texto": "Edad",
+            "tipo": "numero",
+            "minimo": 0,
+            "maximo": 120
+           },
+           {
+            "id": "sexo",
+            "texto": "Sexo",
+            "tipo": "simple",
+            "opciones": [
+             {
+              "codigo": "1",
+              "texto": "Varón"
+             },
+             {
+              "codigo": "2",
+              "texto": "Mujer"
+             }
+            ]
+           },
+           {
+            "id": "trab",
+            "texto": "Trabaja",
+            "tipo": "multiple",
+            "obligatoria": false,
+            "opciones": [
+             {
+              "codigo": "1",
+              "texto": "Formal"
+             },
+             {
+              "codigo": "2",
+              "texto": "Informal"
+             }
+            ],
+            "mostrar_si": {
+             "op": ">=",
+             "args": [
+              {
+               "var": "EDAD"
+              },
+              18
+             ]
+            }
+           }
+          ]
+         }
+        ],
+        "siguiente": [
+         {
+          "si": {
+           "op": "==",
+           "args": [
+            {
+             "var": "RK"
+            },
+            null
+           ]
+          },
+          "fin": 20
+         }
+        ]
+       }
+      ]
+     }
+    ]
+   },
+   "esperado": [
+    {
+     "tipo": "cambiado",
+     "elemento": "pregunta",
+     "id": "P5",
+     "donde": "S3",
+     "cambios": [
+      {
+       "campo": "mostrar_si",
+       "antes": "—",
+       "despues": "EDAD ≥ 18 y Segmento es Público"
+      }
+     ]
+    },
+    {
+     "tipo": "cambiado",
+     "elemento": "pregunta",
+     "id": "APODO",
+     "donde": "S4",
+     "cambios": [
+      {
+       "campo": "mostrar_si",
+       "antes": "—",
+       "despues": "siempre"
+      }
+     ]
+    },
+    {
+     "tipo": "cambiado",
+     "elemento": "pantalla",
+     "id": "S5",
+     "donde": "B1",
+     "cambios": [
+      {
+       "campo": "mostrar_si",
+       "antes": "la rama es B",
+       "despues": "CIUDAD es 2"
+      }
+     ]
+    },
+    {
+     "tipo": "cambiado",
+     "elemento": "pantalla",
+     "id": "S8",
+     "donde": "B2",
+     "cambios": [
+      {
+       "campo": "mostrar_si",
+       "antes": "Vuelta en curso (solo dentro de un bloque que se repite) es 1",
+       "despues": "—"
+      }
+     ]
+    }
+   ],
+   "encabezados": [
+    {
+     "elemento": "Pregunta",
+     "id": "P5",
+     "detalle": "cambiado · en S3"
+    },
+    {
+     "elemento": "Pregunta",
+     "id": "APODO",
+     "detalle": "cambiado · en S4"
+    },
+    {
+     "elemento": "Pantalla",
+     "id": "S5",
+     "detalle": "cambiado · en B1"
+    },
+    {
+     "elemento": "Pantalla",
+     "id": "S8",
+     "detalle": "cambiado · en B2"
+    }
+   ],
+   "resumen": "4 diferencias"
+  },
+  {
+   "nombre": "flujo con y sin si, y validación cambiada",
+   "a": "satisfaccion",
+   "b": {
+    "formato": 1,
+    "id": "satisfaccion_clientes",
+    "nombre": "Satisfacción de clientes — ejemplo",
+    "presentacion": {
+     "texto": "Buenas {guia.saludo}, mi nombre es ___ y le llamo de Equipos Consultores por un estudio sobre la atención de {guia.empresa}.",
+     "ayuda": "Si pregunta por la duración: unos 8 minutos. Segmento del cliente: {guia.segmento}."
+    },
+    "bloques": [
+     {
+      "id": "FILTRO",
+      "pantallas": [
+       {
+        "id": "S_FILTRO",
+        "texto": "¿Usted es {guia.nombre}?",
+        "preguntas": [
+         {
+          "id": "F1",
+          "tipo": "simple",
+          "texto": "¿Habla con el titular?",
+          "opciones": [
+           {
+            "codigo": "1",
+            "texto": "Sí"
+           },
+           {
+            "codigo": "2",
+            "texto": "No"
+           }
+          ]
+         },
+         {
+          "id": "EDAD",
+          "tipo": "numero",
+          "texto": "¿Qué edad tiene?",
+          "minimo": 18,
+          "maximo": 99,
+          "mostrar_si": {
+           "op": "==",
+           "args": [
+            {
+             "var": "F1"
+            },
+            "1"
+           ]
+          }
+         }
+        ],
+        "siguiente": [
+         {
+          "si": {
+           "op": "<",
+           "args": [
+            {
+             "var": "EDAD"
+            },
+            18
+           ]
+          },
+          "fin": "menor"
+         },
+         {
+          "si": {
+           "op": "==",
+           "args": [
+            {
+             "var": "F1"
+            },
+            "2"
+           ]
+          },
+          "fin": 20
+         },
+         {
+          "ir_a": "S_CIERRE"
+         }
+        ]
+       }
+      ]
+     },
+     {
+      "id": "ATENCION",
+      "aleatorizar": true,
+      "pantallas": [
+       {
+        "id": "S_SUC",
+        "preguntas": [
+         {
+          "id": "P_SUC",
+          "tipo": "simple",
+          "texto": "¿Cómo califica la atención en sucursal?",
+          "aleatorizar_opciones": true,
+          "opciones": [
+           {
+            "codigo": "1",
+            "texto": "Muy buena"
+           },
+           {
+            "codigo": "2",
+            "texto": "Buena"
+           },
+           {
+            "codigo": "3",
+            "texto": "Regular"
+           },
+           {
+            "codigo": "4",
+            "texto": "Mala"
+           },
+           {
+            "codigo": "99",
+            "texto": "No sabe",
+            "fija": true
+           }
+          ]
+         }
+        ]
+       },
+       {
+        "id": "S_WEB",
+        "preguntas": [
+         {
+          "id": "P_WEB",
+          "tipo": "simple",
+          "texto": "¿Y la web?",
+          "opciones": [
+           {
+            "codigo": "1",
+            "texto": "Buena"
+           },
+           {
+            "codigo": "2",
+            "texto": "Mala"
+           },
+           {
+            "codigo": "3",
+            "texto": "No la usa",
+            "ir_a": "S_CANALES"
+           }
+          ]
+         }
+        ]
+       },
+       {
+        "id": "S_APP",
+        "preguntas": [
+         {
+          "id": "P_APP",
+          "tipo": "simple",
+          "texto": "¿Y la aplicación?",
+          "opciones": [
+           {
+            "codigo": "1",
+            "texto": "Buena"
+           },
+           {
+            "codigo": "2",
+            "texto": "Mala"
+           }
+          ]
+         }
+        ]
+       }
+      ]
+     },
+     {
+      "id": "CANALES",
+      "pantallas": [
+       {
+        "id": "S_CANALES",
+        "texto": "Usted dijo que la sucursal le parece «{P_SUC.texto}».",
+        "preguntas": [
+         {
+          "id": "CANALES",
+          "tipo": "multiple",
+          "texto": "¿Qué canales usó en el último mes?",
+          "max_respuestas": 3,
+          "opciones": [
+           {
+            "codigo": "1",
+            "texto": "Sucursal de {guia.empresa}"
+           },
+           {
+            "codigo": "2",
+            "texto": "Web"
+           },
+           {
+            "codigo": "3",
+            "texto": "App"
+           },
+           {
+            "codigo": "4",
+            "texto": "Otro",
+            "otro": true
+           },
+           {
+            "codigo": "9",
+            "texto": "Ninguno",
+            "exclusiva": true
+           }
+          ]
+         },
+         {
+          "id": "N_CANALES",
+          "tipo": "formula",
+          "expresion": {
+           "op": "cantidad",
+           "args": [
+            {
+             "var": "CANALES"
+            }
+           ]
+          }
+         }
+        ]
+       },
+       {
+        "id": "S_GRILLA",
+        "mostrar_si": {
+         "op": ">",
+         "args": [
+          {
+           "var": "N_CANALES"
+          },
+          1
+         ]
+        },
+        "preguntas": [
+         {
+          "id": "G",
+          "tipo": "grilla",
+          "texto": "¿Qué tan de acuerdo está?",
+          "aleatorizar_filas": true,
+          "filas": [
+           {
+            "codigo": "a",
+            "texto": "En {guia.empresa} me atienden rápido"
+           },
+           {
+            "codigo": "b",
+            "texto": "Me resuelven"
+           }
+          ],
+          "opciones": [
+           {
+            "codigo": "1",
+            "texto": "De acuerdo"
+           },
+           {
+            "codigo": "2",
+            "texto": "En desacuerdo"
+           }
+          ]
+         }
+        ]
+       },
+       {
+        "id": "S_CIERRE",
+        "preguntas": [
+         {
+          "id": "COMENT",
+          "tipo": "texto",
+          "obligatoria": false,
+          "largo_maximo": 200,
+          "texto": "¿Algún comentario?"
+         },
+         {
+          "id": "FNAC",
+          "tipo": "fecha",
+          "obligatoria": false,
+          "texto": "Fecha de nacimiento"
+         },
+         {
+          "id": "CI",
+          "tipo": "texto",
+          "obligatoria": false,
+          "patron": "[0-9]{7,8}",
+          "texto": "Cédula (opcional)"
+         }
+        ],
+        "validaciones": [
+         {
+          "si": {
+           "op": "and",
+           "args": [
+            {
+             "op": "<",
+             "args": [
+              {
+               "var": "EDAD"
+              },
+              25
+             ]
+            },
+            {
+             "op": "contiene",
+             "args": [
+              {
+               "var": "CANALES"
+              },
+              "1"
+             ]
+            },
+            {
+             "op": "vacio",
+             "args": [
+              {
+               "var": "COMENT"
+              }
+             ]
+            }
+           ]
+          },
+          "error": "Revisá la cédula, por favor"
+         }
+        ]
+       }
+      ]
+     }
+    ]
+   },
+   "esperado": [
+    {
+     "tipo": "cambiado",
+     "elemento": "pantalla",
+     "id": "S_FILTRO",
+     "donde": "FILTRO",
+     "cambios": [
+      {
+       "campo": "flujo",
+       "antes": "[{\"si\":\"F1 es No\",\"fin\":20}]",
+       "despues": "[{\"si\":\"EDAD < 18\",\"fin\":\"menor\"},{\"si\":\"F1 es No\",\"fin\":20},{\"ir_a\":\"S_CIERRE\"}]"
+      }
+     ]
+    },
+    {
+     "tipo": "cambiado",
+     "elemento": "pantalla",
+     "id": "S_CIERRE",
+     "donde": "CANALES",
+     "cambios": [
+      {
+       "campo": "validaciones",
+       "antes": "[{\"si\":\"EDAD < 25 y CANALES contiene Sucursal de {guia.empresa} y COMENT está vacía\",\"error\":\"Para menores de 25 que usan sucursal, registrá un comentario.\"}]",
+       "despues": "[{\"si\":\"EDAD < 25 y CANALES contiene Sucursal de {guia.empresa} y COMENT está vacía\",\"error\":\"Revisá la cédula, por favor\"}]"
+      }
+     ]
+    }
+   ],
+   "encabezados": [
+    {
+     "elemento": "Pantalla",
+     "id": "S_FILTRO",
+     "detalle": "cambiado · en FILTRO"
+    },
+    {
+     "elemento": "Pantalla",
+     "id": "S_CIERRE",
+     "detalle": "cambiado · en CANALES"
+    }
+   ],
+   "resumen": "2 diferencias"
+  },
+  {
+   "nombre": "fórmula y comparación entre preguntas que el armador no representa",
+   "a": "avanzado",
+   "b": {
+    "formato": 1,
+    "id": "avanzado",
+    "nombre": "Batería C34 a C53",
+    "ramas": [
+     {
+      "id": "A",
+      "peso": 50
+     },
+     {
+      "id": "B",
+      "peso": 50
+     }
+    ],
+    "bloques": [
+     {
+      "id": "B1",
+      "pantallas": [
+       {
+        "id": "S1",
+        "preguntas": [
+         {
+          "id": "CIUDAD",
+          "tipo": "simple",
+          "texto": "Ciudad",
+          "precargar": {
+           "guia": "ciudad"
+          },
+          "opciones": [
+           {
+            "codigo": "mvd",
+            "texto": "Montevideo"
+           },
+           {
+            "codigo": "can",
+            "texto": "Canelones"
+           },
+           {
+            "codigo": "otr",
+            "texto": "Otra"
+           }
+          ]
+         },
+         {
+          "id": "DEPTO",
+          "tipo": "simple",
+          "texto": "Departamento",
+          "opciones": [
+           {
+            "codigo": "1",
+            "texto": "Montevideo"
+           },
+           {
+            "codigo": "2",
+            "texto": "Canelones"
+           },
+           {
+            "codigo": "3",
+            "texto": "Paysandú"
+           }
+          ]
+         },
+         {
+          "id": "LOC",
+          "tipo": "simple",
+          "texto": "Localidad",
+          "cascada_de": "DEPTO",
+          "opciones": [
+           {
+            "codigo": "10",
+            "texto": "Centro",
+            "padre": "1"
+           },
+           {
+            "codigo": "11",
+            "texto": "Pocitos",
+            "padre": "1"
+           },
+           {
+            "codigo": "20",
+            "texto": "Las Piedras",
+            "padre": "2"
+           },
+           {
+            "codigo": "99",
+            "texto": "Ns/Nc",
+            "fija": true
+           }
+          ]
+         }
+        ]
+       },
+       {
+        "id": "S2",
+        "preguntas": [
+         {
+          "id": "P4",
+          "tipo": "multiple",
+          "texto": "¿Qué marcas conoce?",
+          "obligatoria": false,
+          "opciones": [
+           {
+            "codigo": "1",
+            "texto": "Marca A"
+           },
+           {
+            "codigo": "2",
+            "texto": "Marca B"
+           },
+           {
+            "codigo": "3",
+            "texto": "Marca C"
+           },
+           {
+            "codigo": "4",
+            "texto": "Otra",
+            "otro": true
+           },
+           {
+            "codigo": "9",
+            "texto": "Ninguna",
+            "exclusiva": true
+           }
+          ]
+         }
+        ]
+       },
+       {
+        "id": "S3",
+        "texto": "Prefiere entre {P4.texto}",
+        "preguntas": [
+         {
+          "id": "P5",
+          "tipo": "simple",
+          "texto": "¿Cuál prefiere?",
+          "opciones_desde": {
+           "pregunta": "P4",
+           "tomar": "elegidas"
+          },
+          "opciones": [
+           {
+            "codigo": "98",
+            "texto": "Ninguna en especial"
+           }
+          ]
+         }
+        ]
+       },
+       {
+        "id": "S4",
+        "aleatorizar": true,
+        "preguntas": [
+         {
+          "id": "EDAD",
+          "tipo": "numero",
+          "texto": "Edad",
+          "minimo": 0,
+          "maximo": 120
+         },
+         {
+          "id": "NPERS",
+          "tipo": "numero",
+          "texto": "Personas en el hogar",
+          "minimo": 0,
+          "maximo": 5,
+          "obligatoria": false
+         },
+         {
+          "id": "APODO",
+          "tipo": "texto",
+          "texto": "¿Cómo le dicen?",
+          "obligatoria": false,
+          "precargar": {
+           "guia": "nombre"
+          }
+         }
+        ],
+        "validaciones": [
+         {
+          "si": {
+           "op": ">",
+           "args": [
+            {
+             "var": "EDAD"
+            },
+            90
+           ]
+          },
+          "error": "Edad muy alta: confirmala",
+          "tipo": "aviso"
+         },
+         {
+          "si": {
+           "op": "<",
+           "args": [
+            {
+             "var": "EDAD"
+            },
+            18
+           ]
+          },
+          "error": "Tiene que ser mayor de edad"
+         }
+        ]
+       },
+       {
+        "id": "S5",
+        "mostrar_si": {
+         "rama": "B"
+        },
+        "texto": "Solo la rama B",
+        "preguntas": [
+         {
+          "id": "PB",
+          "tipo": "texto",
+          "texto": "Comentario de la rama B",
+          "obligatoria": false,
+          "mostrar_si": {
+           "op": "==",
+           "args": [
+            {
+             "var": "EDAD"
+            },
+            {
+             "var": "NPERS"
+            }
+           ]
+          }
+         }
+        ]
+       }
+      ]
+     },
+     {
+      "id": "B2",
+      "repetir": {
+       "por": "P4",
+       "tomar": "elegidas"
+      },
+      "pantallas": [
+       {
+        "id": "S6",
+        "texto": "Ahora sobre {iter.texto}",
+        "preguntas": [
+         {
+          "id": "P6",
+          "tipo": "simple",
+          "texto": "¿Qué tan satisfecho está con {iter.texto}?",
+          "opciones": [
+           {
+            "codigo": "1",
+            "texto": "Nada"
+           },
+           {
+            "codigo": "2",
+            "texto": "Poco"
+           },
+           {
+            "codigo": "3",
+            "texto": "Algo"
+           },
+           {
+            "codigo": "4",
+            "texto": "Muy"
+           }
+          ]
+         },
+         {
+          "id": "F6",
+          "tipo": "formula",
+          "expresion": {
+           "op": "*",
+           "args": [
+            {
+             "var": "EDAD"
+            },
+            1.5
+           ]
+          }
+         }
+        ],
+        "siguiente": [
+         {
+          "si": {
+           "op": ">=",
+           "args": [
+            {
+             "var": "P6"
+            },
+            3
+           ]
+          },
+          "ir_a": "S8"
+         }
+        ]
+       },
+       {
+        "id": "S7",
+        "preguntas": [
+         {
+          "id": "P7",
+          "tipo": "texto",
+          "texto": "¿Por qué está poco satisfecho con {iter.texto} (código {iter.codigo})?"
+         }
+        ]
+       },
+       {
+        "id": "S8",
+        "mostrar_si": {
+         "op": "==",
+         "args": [
+          {
+           "iter": "codigo"
+          },
+          "1"
+         ]
+        },
+        "preguntas": [
+         {
+          "id": "P8",
+          "tipo": "texto",
+          "texto": "Solo para la marca A: {P6.texto}",
+          "obligatoria": false
+         }
+        ]
+       }
+      ]
+     },
+     {
+      "id": "B3",
+      "pantallas": [
+       {
+        "id": "S9",
+        "texto": "Resumen: A={P6[1]} ({P6[1].texto}), C={P6[3]}",
+        "preguntas": [
+         {
+          "id": "RK",
+          "tipo": "ranking",
+          "texto": "Ordene las dos que más usa",
+          "posiciones": 2,
+          "opciones": [
+           {
+            "codigo": "1",
+            "texto": "Web"
+           },
+           {
+            "codigo": "2",
+            "texto": "App"
+           },
+           {
+            "codigo": "3",
+            "texto": "Sucursal"
+           }
+          ]
+         },
+         {
+          "id": "G",
+          "tipo": "grilla",
+          "texto": "¿Qué asocia a cada marca?",
+          "tipo_celda": "multiple",
+          "filas_desde": {
+           "pregunta": "P4"
+          },
+          "opciones": [
+           {
+            "codigo": "1",
+            "texto": "Precio"
+           },
+           {
+            "codigo": "2",
+            "texto": "Calidad"
+           }
+          ]
+         }
+        ]
+       },
+       {
+        "id": "S10",
+        "preguntas": [
+         {
+          "id": "SUMA",
+          "tipo": "suma",
+          "texto": "Reparta 100 puntos",
+          "total": 100,
+          "filas": [
+           {
+            "codigo": "a",
+            "texto": "Casa"
+           },
+           {
+            "codigo": "b",
+            "texto": "Trabajo"
+           }
+          ]
+         },
+         {
+          "id": "T",
+          "tipo": "tabla",
+          "texto": "Integrantes del hogar",
+          "filas_veces": {
+           "var": "NPERS"
+          },
+          "columnas": [
+           {
+            "id": "edad",
+            "texto": "Edad",
+            "tipo": "numero",
+            "minimo": 0,
+            "maximo": 120
+           },
+           {
+            "id": "sexo",
+            "texto": "Sexo",
+            "tipo": "simple",
+            "opciones": [
+             {
+              "codigo": "1",
+              "texto": "Varón"
+             },
+             {
+              "codigo": "2",
+              "texto": "Mujer"
+             }
+            ]
+           },
+           {
+            "id": "trab",
+            "texto": "Trabaja",
+            "tipo": "multiple",
+            "obligatoria": false,
+            "opciones": [
+             {
+              "codigo": "1",
+              "texto": "Formal"
+             },
+             {
+              "codigo": "2",
+              "texto": "Informal"
+             }
+            ],
+            "mostrar_si": {
+             "op": ">=",
+             "args": [
+              {
+               "var": "EDAD"
+              },
+              18
+             ]
+            }
+           }
+          ]
+         }
+        ],
+        "siguiente": [
+         {
+          "si": {
+           "op": "==",
+           "args": [
+            {
+             "var": "RK"
+            },
+            null
+           ]
+          },
+          "fin": 20
+         }
+        ]
+       }
+      ]
+     }
+    ]
+   },
+   "esperado": [
+    {
+     "tipo": "cambiado",
+     "elemento": "pregunta",
+     "id": "PB",
+     "donde": "S5",
+     "cambios": [
+      {
+       "campo": "mostrar_si",
+       "antes": "—",
+       "despues": "{\"op\":\"==\",\"args\":[{\"var\":\"EDAD\"},{\"var\":\"NPERS\"}]}"
+      }
+     ]
+    },
+    {
+     "tipo": "cambiado",
+     "elemento": "pregunta",
+     "id": "F6",
+     "donde": "S6",
+     "cambios": [
+      {
+       "campo": "expresion",
+       "antes": "{\"op\":\"*\",\"args\":[{\"var\":\"P6\"},10]}",
+       "despues": "{\"op\":\"*\",\"args\":[{\"var\":\"EDAD\"},1.5]}"
+      }
+     ]
+    }
+   ],
+   "encabezados": [
+    {
+     "elemento": "Pregunta",
+     "id": "PB",
+     "detalle": "cambiado · en S5"
+    },
+    {
+     "elemento": "Pregunta",
+     "id": "F6",
+     "detalle": "cambiado · en S6"
+    }
+   ],
+   "resumen": "2 diferencias"
+  },
+  {
+   "nombre": "columna de tabla con opciones anidadas",
+   "a": "avanzado",
+   "b": {
+    "formato": 1,
+    "id": "avanzado",
+    "nombre": "Batería C34 a C53",
+    "ramas": [
+     {
+      "id": "A",
+      "peso": 50
+     },
+     {
+      "id": "B",
+      "peso": 50
+     }
+    ],
+    "bloques": [
+     {
+      "id": "B1",
+      "pantallas": [
+       {
+        "id": "S1",
+        "preguntas": [
+         {
+          "id": "CIUDAD",
+          "tipo": "simple",
+          "texto": "Ciudad",
+          "precargar": {
+           "guia": "ciudad"
+          },
+          "opciones": [
+           {
+            "codigo": "mvd",
+            "texto": "Montevideo"
+           },
+           {
+            "codigo": "can",
+            "texto": "Canelones"
+           },
+           {
+            "codigo": "otr",
+            "texto": "Otra"
+           }
+          ]
+         },
+         {
+          "id": "DEPTO",
+          "tipo": "simple",
+          "texto": "Departamento",
+          "opciones": [
+           {
+            "codigo": "1",
+            "texto": "Montevideo"
+           },
+           {
+            "codigo": "2",
+            "texto": "Canelones"
+           },
+           {
+            "codigo": "3",
+            "texto": "Paysandú"
+           }
+          ]
+         },
+         {
+          "id": "LOC",
+          "tipo": "simple",
+          "texto": "Localidad",
+          "cascada_de": "DEPTO",
+          "opciones": [
+           {
+            "codigo": "10",
+            "texto": "Centro",
+            "padre": "1"
+           },
+           {
+            "codigo": "11",
+            "texto": "Pocitos",
+            "padre": "1"
+           },
+           {
+            "codigo": "20",
+            "texto": "Las Piedras",
+            "padre": "2"
+           },
+           {
+            "codigo": "99",
+            "texto": "Ns/Nc",
+            "fija": true
+           }
+          ]
+         }
+        ]
+       },
+       {
+        "id": "S2",
+        "preguntas": [
+         {
+          "id": "P4",
+          "tipo": "multiple",
+          "texto": "¿Qué marcas conoce?",
+          "obligatoria": false,
+          "opciones": [
+           {
+            "codigo": "1",
+            "texto": "Marca A"
+           },
+           {
+            "codigo": "2",
+            "texto": "Marca B"
+           },
+           {
+            "codigo": "3",
+            "texto": "Marca C"
+           },
+           {
+            "codigo": "4",
+            "texto": "Otra",
+            "otro": true
+           },
+           {
+            "codigo": "9",
+            "texto": "Ninguna",
+            "exclusiva": true
+           }
+          ]
+         }
+        ]
+       },
+       {
+        "id": "S3",
+        "texto": "Prefiere entre {P4.texto}",
+        "preguntas": [
+         {
+          "id": "P5",
+          "tipo": "simple",
+          "texto": "¿Cuál prefiere?",
+          "opciones_desde": {
+           "pregunta": "P4",
+           "tomar": "elegidas"
+          },
+          "opciones": [
+           {
+            "codigo": "98",
+            "texto": "Ninguna en especial"
+           }
+          ]
+         }
+        ]
+       },
+       {
+        "id": "S4",
+        "aleatorizar": true,
+        "preguntas": [
+         {
+          "id": "EDAD",
+          "tipo": "numero",
+          "texto": "Edad",
+          "minimo": 0,
+          "maximo": 120
+         },
+         {
+          "id": "NPERS",
+          "tipo": "numero",
+          "texto": "Personas en el hogar",
+          "minimo": 0,
+          "maximo": 5,
+          "obligatoria": false
+         },
+         {
+          "id": "APODO",
+          "tipo": "texto",
+          "texto": "¿Cómo le dicen?",
+          "obligatoria": false,
+          "precargar": {
+           "guia": "nombre"
+          }
+         }
+        ],
+        "validaciones": [
+         {
+          "si": {
+           "op": ">",
+           "args": [
+            {
+             "var": "EDAD"
+            },
+            90
+           ]
+          },
+          "error": "Edad muy alta: confirmala",
+          "tipo": "aviso"
+         },
+         {
+          "si": {
+           "op": "<",
+           "args": [
+            {
+             "var": "EDAD"
+            },
+            18
+           ]
+          },
+          "error": "Tiene que ser mayor de edad"
+         }
+        ]
+       },
+       {
+        "id": "S5",
+        "mostrar_si": {
+         "rama": "B"
+        },
+        "texto": "Solo la rama B",
+        "preguntas": [
+         {
+          "id": "PB",
+          "tipo": "texto",
+          "texto": "Comentario de la rama B",
+          "obligatoria": false
+         }
+        ]
+       }
+      ]
+     },
+     {
+      "id": "B2",
+      "repetir": {
+       "por": "P4",
+       "tomar": "elegidas"
+      },
+      "pantallas": [
+       {
+        "id": "S6",
+        "texto": "Ahora sobre {iter.texto}",
+        "preguntas": [
+         {
+          "id": "P6",
+          "tipo": "simple",
+          "texto": "¿Qué tan satisfecho está con {iter.texto}?",
+          "opciones": [
+           {
+            "codigo": "1",
+            "texto": "Nada"
+           },
+           {
+            "codigo": "2",
+            "texto": "Poco"
+           },
+           {
+            "codigo": "3",
+            "texto": "Algo"
+           },
+           {
+            "codigo": "4",
+            "texto": "Muy"
+           }
+          ]
+         },
+         {
+          "id": "F6",
+          "tipo": "formula",
+          "expresion": {
+           "op": "*",
+           "args": [
+            {
+             "var": "P6"
+            },
+            10
+           ]
+          }
+         }
+        ],
+        "siguiente": [
+         {
+          "si": {
+           "op": ">=",
+           "args": [
+            {
+             "var": "P6"
+            },
+            3
+           ]
+          },
+          "ir_a": "S8"
+         }
+        ]
+       },
+       {
+        "id": "S7",
+        "preguntas": [
+         {
+          "id": "P7",
+          "tipo": "texto",
+          "texto": "¿Por qué está poco satisfecho con {iter.texto} (código {iter.codigo})?"
+         }
+        ]
+       },
+       {
+        "id": "S8",
+        "mostrar_si": {
+         "op": "==",
+         "args": [
+          {
+           "iter": "codigo"
+          },
+          "1"
+         ]
+        },
+        "preguntas": [
+         {
+          "id": "P8",
+          "tipo": "texto",
+          "texto": "Solo para la marca A: {P6.texto}",
+          "obligatoria": false
+         }
+        ]
+       }
+      ]
+     },
+     {
+      "id": "B3",
+      "pantallas": [
+       {
+        "id": "S9",
+        "texto": "Resumen: A={P6[1]} ({P6[1].texto}), C={P6[3]}",
+        "preguntas": [
+         {
+          "id": "RK",
+          "tipo": "ranking",
+          "texto": "Ordene las dos que más usa",
+          "posiciones": 2,
+          "opciones": [
+           {
+            "codigo": "1",
+            "texto": "Web"
+           },
+           {
+            "codigo": "2",
+            "texto": "App"
+           },
+           {
+            "codigo": "3",
+            "texto": "Sucursal"
+           }
+          ]
+         },
+         {
+          "id": "G",
+          "tipo": "grilla",
+          "texto": "¿Qué asocia a cada marca?",
+          "tipo_celda": "multiple",
+          "filas_desde": {
+           "pregunta": "P4"
+          },
+          "opciones": [
+           {
+            "codigo": "1",
+            "texto": "Precio"
+           },
+           {
+            "codigo": "2",
+            "texto": "Calidad"
+           }
+          ]
+         }
+        ]
+       },
+       {
+        "id": "S10",
+        "preguntas": [
+         {
+          "id": "SUMA",
+          "tipo": "suma",
+          "texto": "Reparta 100 puntos",
+          "total": 100,
+          "filas": [
+           {
+            "codigo": "a",
+            "texto": "Casa"
+           },
+           {
+            "codigo": "b",
+            "texto": "Trabajo"
+           }
+          ]
+         },
+         {
+          "id": "T",
+          "tipo": "tabla",
+          "texto": "Integrantes del hogar",
+          "filas_veces": {
+           "var": "NPERS"
+          },
+          "columnas": [
+           {
+            "id": "edad",
+            "texto": "Encabezado cambiado",
+            "tipo": "numero",
+            "minimo": 0,
+            "maximo": 120
+           },
+           {
+            "id": "sexo",
+            "texto": "Sexo",
+            "tipo": "simple",
+            "opciones": [
+             {
+              "codigo": "1",
+              "texto": "Varón"
+             }
+            ]
+           },
+           {
+            "id": "trab",
+            "texto": "Trabaja",
+            "tipo": "multiple",
+            "obligatoria": false,
+            "opciones": [
+             {
+              "codigo": "1",
+              "texto": "Formal"
+             }
+            ],
+            "mostrar_si": {
+             "op": ">=",
+             "args": [
+              {
+               "var": "EDAD"
+              },
+              18
+             ]
+            }
+           },
+           {
+            "id": "C9",
+            "texto": "Nueva",
+            "tipo": "simple",
+            "opciones": []
+           }
+          ]
+         }
+        ],
+        "siguiente": [
+         {
+          "si": {
+           "op": "==",
+           "args": [
+            {
+             "var": "RK"
+            },
+            null
+           ]
+          },
+          "fin": 20
+         }
+        ]
+       }
+      ]
+     }
+    ]
+   },
+   "esperado": [
+    {
+     "tipo": "cambiado",
+     "elemento": "pregunta",
+     "id": "T",
+     "donde": "S10",
+     "cambios": [
+      {
+       "campo": "columna edad: texto",
+       "antes": "Edad",
+       "despues": "Encabezado cambiado"
+      },
+      {
+       "campo": "columna sexo: opción 2",
+       "antes": "Mujer",
+       "despues": "—"
+      },
+      {
+       "campo": "columna trab: opción 2",
+       "antes": "Informal",
+       "despues": "—"
+      },
+      {
+       "campo": "columna C9",
+       "antes": "—",
+       "despues": "Nueva"
+      }
+     ]
+    }
+   ],
+   "encabezados": [
+    {
+     "elemento": "Pregunta",
+     "id": "T",
+     "detalle": "cambiado · en S10"
+    }
+   ],
+   "resumen": "1 diferencia"
+  },
+  {
+   "nombre": "raíz: nombre, ramas y aleatorizar_bloques",
+   "a": "avanzado",
+   "b": {
+    "formato": 1,
+    "id": "avanzado",
+    "nombre": "Avanzado — v2",
+    "ramas": [
+     {
+      "id": "A",
+      "peso": 3
+     },
+     {
+      "id": "B",
+      "peso": 50
+     }
+    ],
+    "bloques": [
+     {
+      "id": "B1",
+      "pantallas": [
+       {
+        "id": "S1",
+        "preguntas": [
+         {
+          "id": "CIUDAD",
+          "tipo": "simple",
+          "texto": "Ciudad",
+          "precargar": {
+           "guia": "ciudad"
+          },
+          "opciones": [
+           {
+            "codigo": "mvd",
+            "texto": "Montevideo"
+           },
+           {
+            "codigo": "can",
+            "texto": "Canelones"
+           },
+           {
+            "codigo": "otr",
+            "texto": "Otra"
+           }
+          ]
+         },
+         {
+          "id": "DEPTO",
+          "tipo": "simple",
+          "texto": "Departamento",
+          "opciones": [
+           {
+            "codigo": "1",
+            "texto": "Montevideo"
+           },
+           {
+            "codigo": "2",
+            "texto": "Canelones"
+           },
+           {
+            "codigo": "3",
+            "texto": "Paysandú"
+           }
+          ]
+         },
+         {
+          "id": "LOC",
+          "tipo": "simple",
+          "texto": "Localidad",
+          "cascada_de": "DEPTO",
+          "opciones": [
+           {
+            "codigo": "10",
+            "texto": "Centro",
+            "padre": "1"
+           },
+           {
+            "codigo": "11",
+            "texto": "Pocitos",
+            "padre": "1"
+           },
+           {
+            "codigo": "20",
+            "texto": "Las Piedras",
+            "padre": "2"
+           },
+           {
+            "codigo": "99",
+            "texto": "Ns/Nc",
+            "fija": true
+           }
+          ]
+         }
+        ]
+       },
+       {
+        "id": "S2",
+        "preguntas": [
+         {
+          "id": "P4",
+          "tipo": "multiple",
+          "texto": "¿Qué marcas conoce?",
+          "obligatoria": false,
+          "opciones": [
+           {
+            "codigo": "1",
+            "texto": "Marca A"
+           },
+           {
+            "codigo": "2",
+            "texto": "Marca B"
+           },
+           {
+            "codigo": "3",
+            "texto": "Marca C"
+           },
+           {
+            "codigo": "4",
+            "texto": "Otra",
+            "otro": true
+           },
+           {
+            "codigo": "9",
+            "texto": "Ninguna",
+            "exclusiva": true
+           }
+          ]
+         }
+        ]
+       },
+       {
+        "id": "S3",
+        "texto": "Prefiere entre {P4.texto}",
+        "preguntas": [
+         {
+          "id": "P5",
+          "tipo": "simple",
+          "texto": "¿Cuál prefiere?",
+          "opciones_desde": {
+           "pregunta": "P4",
+           "tomar": "elegidas"
+          },
+          "opciones": [
+           {
+            "codigo": "98",
+            "texto": "Ninguna en especial"
+           }
+          ]
+         }
+        ]
+       },
+       {
+        "id": "S4",
+        "aleatorizar": true,
+        "preguntas": [
+         {
+          "id": "EDAD",
+          "tipo": "numero",
+          "texto": "Edad",
+          "minimo": 0,
+          "maximo": 120
+         },
+         {
+          "id": "NPERS",
+          "tipo": "numero",
+          "texto": "Personas en el hogar",
+          "minimo": 0,
+          "maximo": 5,
+          "obligatoria": false
+         },
+         {
+          "id": "APODO",
+          "tipo": "texto",
+          "texto": "¿Cómo le dicen?",
+          "obligatoria": false,
+          "precargar": {
+           "guia": "nombre"
+          }
+         }
+        ],
+        "validaciones": [
+         {
+          "si": {
+           "op": ">",
+           "args": [
+            {
+             "var": "EDAD"
+            },
+            90
+           ]
+          },
+          "error": "Edad muy alta: confirmala",
+          "tipo": "aviso"
+         },
+         {
+          "si": {
+           "op": "<",
+           "args": [
+            {
+             "var": "EDAD"
+            },
+            18
+           ]
+          },
+          "error": "Tiene que ser mayor de edad"
+         }
+        ]
+       },
+       {
+        "id": "S5",
+        "mostrar_si": {
+         "rama": "B"
+        },
+        "texto": "Solo la rama B",
+        "preguntas": [
+         {
+          "id": "PB",
+          "tipo": "texto",
+          "texto": "Comentario de la rama B",
+          "obligatoria": false
+         }
+        ]
+       }
+      ]
+     },
+     {
+      "id": "B2",
+      "repetir": {
+       "por": "P4",
+       "tomar": "elegidas"
+      },
+      "pantallas": [
+       {
+        "id": "S6",
+        "texto": "Ahora sobre {iter.texto}",
+        "preguntas": [
+         {
+          "id": "P6",
+          "tipo": "simple",
+          "texto": "¿Qué tan satisfecho está con {iter.texto}?",
+          "opciones": [
+           {
+            "codigo": "1",
+            "texto": "Nada"
+           },
+           {
+            "codigo": "2",
+            "texto": "Poco"
+           },
+           {
+            "codigo": "3",
+            "texto": "Algo"
+           },
+           {
+            "codigo": "4",
+            "texto": "Muy"
+           }
+          ]
+         },
+         {
+          "id": "F6",
+          "tipo": "formula",
+          "expresion": {
+           "op": "*",
+           "args": [
+            {
+             "var": "P6"
+            },
+            10
+           ]
+          }
+         }
+        ],
+        "siguiente": [
+         {
+          "si": {
+           "op": ">=",
+           "args": [
+            {
+             "var": "P6"
+            },
+            3
+           ]
+          },
+          "ir_a": "S8"
+         }
+        ]
+       },
+       {
+        "id": "S7",
+        "preguntas": [
+         {
+          "id": "P7",
+          "tipo": "texto",
+          "texto": "¿Por qué está poco satisfecho con {iter.texto} (código {iter.codigo})?"
+         }
+        ]
+       },
+       {
+        "id": "S8",
+        "mostrar_si": {
+         "op": "==",
+         "args": [
+          {
+           "iter": "codigo"
+          },
+          "1"
+         ]
+        },
+        "preguntas": [
+         {
+          "id": "P8",
+          "tipo": "texto",
+          "texto": "Solo para la marca A: {P6.texto}",
+          "obligatoria": false
+         }
+        ]
+       }
+      ]
+     },
+     {
+      "id": "B3",
+      "pantallas": [
+       {
+        "id": "S9",
+        "texto": "Resumen: A={P6[1]} ({P6[1].texto}), C={P6[3]}",
+        "preguntas": [
+         {
+          "id": "RK",
+          "tipo": "ranking",
+          "texto": "Ordene las dos que más usa",
+          "posiciones": 2,
+          "opciones": [
+           {
+            "codigo": "1",
+            "texto": "Web"
+           },
+           {
+            "codigo": "2",
+            "texto": "App"
+           },
+           {
+            "codigo": "3",
+            "texto": "Sucursal"
+           }
+          ]
+         },
+         {
+          "id": "G",
+          "tipo": "grilla",
+          "texto": "¿Qué asocia a cada marca?",
+          "tipo_celda": "multiple",
+          "filas_desde": {
+           "pregunta": "P4"
+          },
+          "opciones": [
+           {
+            "codigo": "1",
+            "texto": "Precio"
+           },
+           {
+            "codigo": "2",
+            "texto": "Calidad"
+           }
+          ]
+         }
+        ]
+       },
+       {
+        "id": "S10",
+        "preguntas": [
+         {
+          "id": "SUMA",
+          "tipo": "suma",
+          "texto": "Reparta 100 puntos",
+          "total": 100,
+          "filas": [
+           {
+            "codigo": "a",
+            "texto": "Casa"
+           },
+           {
+            "codigo": "b",
+            "texto": "Trabajo"
+           }
+          ]
+         },
+         {
+          "id": "T",
+          "tipo": "tabla",
+          "texto": "Integrantes del hogar",
+          "filas_veces": {
+           "var": "NPERS"
+          },
+          "columnas": [
+           {
+            "id": "edad",
+            "texto": "Edad",
+            "tipo": "numero",
+            "minimo": 0,
+            "maximo": 120
+           },
+           {
+            "id": "sexo",
+            "texto": "Sexo",
+            "tipo": "simple",
+            "opciones": [
+             {
+              "codigo": "1",
+              "texto": "Varón"
+             },
+             {
+              "codigo": "2",
+              "texto": "Mujer"
+             }
+            ]
+           },
+           {
+            "id": "trab",
+            "texto": "Trabaja",
+            "tipo": "multiple",
+            "obligatoria": false,
+            "opciones": [
+             {
+              "codigo": "1",
+              "texto": "Formal"
+             },
+             {
+              "codigo": "2",
+              "texto": "Informal"
+             }
+            ],
+            "mostrar_si": {
+             "op": ">=",
+             "args": [
+              {
+               "var": "EDAD"
+              },
+              18
+             ]
+            }
+           }
+          ]
+         }
+        ],
+        "siguiente": [
+         {
+          "si": {
+           "op": "==",
+           "args": [
+            {
+             "var": "RK"
+            },
+            null
+           ]
+          },
+          "fin": 20
+         }
+        ]
+       }
+      ]
+     }
+    ],
+    "aleatorizar_bloques": [
+     [
+      "B2",
+      "B3"
+     ]
+    ]
+   },
+   "esperado": [
+    {
+     "tipo": "cambiado",
+     "elemento": "cuestionario",
+     "id": "avanzado",
+     "donde": "",
+     "cambios": [
+      {
+       "campo": "nombre",
+       "antes": "Batería C34 a C53",
+       "despues": "Avanzado — v2"
+      },
+      {
+       "campo": "ramas",
+       "antes": "[{\"id\":\"A\",\"peso\":50},{\"id\":\"B\",\"peso\":50}]",
+       "despues": "[{\"id\":\"A\",\"peso\":3},{\"id\":\"B\",\"peso\":50}]"
+      },
+      {
+       "campo": "aleatorizar_bloques",
+       "antes": "—",
+       "despues": "[[\"B2\",\"B3\"]]"
+      }
+     ]
+    }
+   ],
+   "encabezados": [
+    {
+     "elemento": "Cuestionario",
+     "id": "avanzado",
+     "detalle": "cambiado"
+    }
+   ],
+   "resumen": "1 diferencia"
+  },
+  {
+   "nombre": "repetir como objeto y números enteros escritos con decimales",
+   "a": "avanzado",
+   "b": {
+    "formato": 1,
+    "id": "avanzado",
+    "nombre": "Batería C34 a C53",
+    "ramas": [
+     {
+      "id": "A",
+      "peso": 50
+     },
+     {
+      "id": "B",
+      "peso": 50
+     }
+    ],
+    "bloques": [
+     {
+      "id": "B1",
+      "pantallas": [
+       {
+        "id": "S1",
+        "preguntas": [
+         {
+          "id": "CIUDAD",
+          "tipo": "simple",
+          "texto": "Ciudad",
+          "precargar": {
+           "guia": "ciudad"
+          },
+          "opciones": [
+           {
+            "codigo": "mvd",
+            "texto": "Montevideo"
+           },
+           {
+            "codigo": "can",
+            "texto": "Canelones"
+           },
+           {
+            "codigo": "otr",
+            "texto": "Otra"
+           }
+          ]
+         },
+         {
+          "id": "DEPTO",
+          "tipo": "simple",
+          "texto": "Departamento",
+          "opciones": [
+           {
+            "codigo": "1",
+            "texto": "Montevideo"
+           },
+           {
+            "codigo": "2",
+            "texto": "Canelones"
+           },
+           {
+            "codigo": "3",
+            "texto": "Paysandú"
+           }
+          ]
+         },
+         {
+          "id": "LOC",
+          "tipo": "simple",
+          "texto": "Localidad",
+          "cascada_de": "DEPTO",
+          "opciones": [
+           {
+            "codigo": "10",
+            "texto": "Centro",
+            "padre": "1"
+           },
+           {
+            "codigo": "11",
+            "texto": "Pocitos",
+            "padre": "1"
+           },
+           {
+            "codigo": "20",
+            "texto": "Las Piedras",
+            "padre": "2"
+           },
+           {
+            "codigo": "99",
+            "texto": "Ns/Nc",
+            "fija": true
+           }
+          ]
+         }
+        ]
+       },
+       {
+        "id": "S2",
+        "preguntas": [
+         {
+          "id": "P4",
+          "tipo": "multiple",
+          "texto": "¿Qué marcas conoce?",
+          "obligatoria": false,
+          "opciones": [
+           {
+            "codigo": "1",
+            "texto": "Marca A"
+           },
+           {
+            "codigo": "2",
+            "texto": "Marca B"
+           },
+           {
+            "codigo": "3",
+            "texto": "Marca C"
+           },
+           {
+            "codigo": "4",
+            "texto": "Otra",
+            "otro": true
+           },
+           {
+            "codigo": "9",
+            "texto": "Ninguna",
+            "exclusiva": true
+           }
+          ]
+         }
+        ]
+       },
+       {
+        "id": "S3",
+        "texto": "Prefiere entre {P4.texto}",
+        "preguntas": [
+         {
+          "id": "P5",
+          "tipo": "simple",
+          "texto": "¿Cuál prefiere?",
+          "opciones_desde": {
+           "pregunta": "P4",
+           "tomar": "elegidas"
+          },
+          "opciones": [
+           {
+            "codigo": "98",
+            "texto": "Ninguna en especial"
+           }
+          ]
+         }
+        ]
+       },
+       {
+        "id": "S4",
+        "aleatorizar": true,
+        "preguntas": [
+         {
+          "id": "EDAD",
+          "tipo": "numero",
+          "texto": "Edad",
+          "minimo": 1.0,
+          "maximo": 120.5,
+          "decimales": 0.0001,
+          "largo_maximo": 1e-07
+         },
+         {
+          "id": "NPERS",
+          "tipo": "numero",
+          "texto": "Personas en el hogar",
+          "minimo": 0,
+          "maximo": 5,
+          "obligatoria": false
+         },
+         {
+          "id": "APODO",
+          "tipo": "texto",
+          "texto": "¿Cómo le dicen?",
+          "obligatoria": false,
+          "precargar": {
+           "guia": "nombre"
+          }
+         }
+        ],
+        "validaciones": [
+         {
+          "si": {
+           "op": ">",
+           "args": [
+            {
+             "var": "EDAD"
+            },
+            90
+           ]
+          },
+          "error": "Edad muy alta: confirmala",
+          "tipo": "aviso"
+         },
+         {
+          "si": {
+           "op": "<",
+           "args": [
+            {
+             "var": "EDAD"
+            },
+            18
+           ]
+          },
+          "error": "Tiene que ser mayor de edad"
+         }
+        ]
+       },
+       {
+        "id": "S5",
+        "mostrar_si": {
+         "rama": "B"
+        },
+        "texto": "Solo la rama B",
+        "preguntas": [
+         {
+          "id": "PB",
+          "tipo": "texto",
+          "texto": "Comentario de la rama B",
+          "obligatoria": false
+         }
+        ]
+       }
+      ]
+     },
+     {
+      "id": "B2",
+      "repetir": {
+       "por": "P4",
+       "tomar": "todas"
+      },
+      "pantallas": [
+       {
+        "id": "S6",
+        "texto": "Ahora sobre {iter.texto}",
+        "preguntas": [
+         {
+          "id": "P6",
+          "tipo": "simple",
+          "texto": "¿Qué tan satisfecho está con {iter.texto}?",
+          "opciones": [
+           {
+            "codigo": "1",
+            "texto": "Nada"
+           },
+           {
+            "codigo": "2",
+            "texto": "Poco"
+           },
+           {
+            "codigo": "3",
+            "texto": "Algo"
+           },
+           {
+            "codigo": "4",
+            "texto": "Muy"
+           }
+          ]
+         },
+         {
+          "id": "F6",
+          "tipo": "formula",
+          "expresion": {
+           "op": "*",
+           "args": [
+            {
+             "var": "P6"
+            },
+            10
+           ]
+          }
+         }
+        ],
+        "siguiente": [
+         {
+          "si": {
+           "op": ">=",
+           "args": [
+            {
+             "var": "P6"
+            },
+            3
+           ]
+          },
+          "ir_a": "S8"
+         }
+        ]
+       },
+       {
+        "id": "S7",
+        "preguntas": [
+         {
+          "id": "P7",
+          "tipo": "texto",
+          "texto": "¿Por qué está poco satisfecho con {iter.texto} (código {iter.codigo})?",
+          "marcas": {
+           "b": 1,
+           "10": 2.0,
+           "2": [
+            3,
+            null
+           ]
+          }
+         }
+        ]
+       },
+       {
+        "id": "S8",
+        "mostrar_si": {
+         "op": "==",
+         "args": [
+          {
+           "iter": "codigo"
+          },
+          "1"
+         ]
+        },
+        "preguntas": [
+         {
+          "id": "P8",
+          "tipo": "texto",
+          "texto": "Solo para la marca A: {P6.texto}",
+          "obligatoria": false
+         }
+        ]
+       }
+      ]
+     },
+     {
+      "id": "B3",
+      "pantallas": [
+       {
+        "id": "S9",
+        "texto": "Resumen: A={P6[1]} ({P6[1].texto}), C={P6[3]}",
+        "preguntas": [
+         {
+          "id": "RK",
+          "tipo": "ranking",
+          "texto": "Ordene las dos que más usa",
+          "posiciones": 2,
+          "opciones": [
+           {
+            "codigo": "1",
+            "texto": "Web"
+           },
+           {
+            "codigo": "2",
+            "texto": "App"
+           },
+           {
+            "codigo": "3",
+            "texto": "Sucursal"
+           }
+          ]
+         },
+         {
+          "id": "G",
+          "tipo": "grilla",
+          "texto": "¿Qué asocia a cada marca?",
+          "tipo_celda": "multiple",
+          "filas_desde": {
+           "pregunta": "P4"
+          },
+          "opciones": [
+           {
+            "codigo": "1",
+            "texto": "Precio"
+           },
+           {
+            "codigo": "2",
+            "texto": "Calidad"
+           }
+          ]
+         }
+        ]
+       },
+       {
+        "id": "S10",
+        "preguntas": [
+         {
+          "id": "SUMA",
+          "tipo": "suma",
+          "texto": "Reparta 100 puntos",
+          "total": 100,
+          "filas": [
+           {
+            "codigo": "a",
+            "texto": "Casa"
+           },
+           {
+            "codigo": "b",
+            "texto": "Trabajo"
+           }
+          ]
+         },
+         {
+          "id": "T",
+          "tipo": "tabla",
+          "texto": "Integrantes del hogar",
+          "filas_veces": {
+           "var": "NPERS"
+          },
+          "columnas": [
+           {
+            "id": "edad",
+            "texto": "Edad",
+            "tipo": "numero",
+            "minimo": 0,
+            "maximo": 120
+           },
+           {
+            "id": "sexo",
+            "texto": "Sexo",
+            "tipo": "simple",
+            "opciones": [
+             {
+              "codigo": "1",
+              "texto": "Varón"
+             },
+             {
+              "codigo": "2",
+              "texto": "Mujer"
+             }
+            ]
+           },
+           {
+            "id": "trab",
+            "texto": "Trabaja",
+            "tipo": "multiple",
+            "obligatoria": false,
+            "opciones": [
+             {
+              "codigo": "1",
+              "texto": "Formal"
+             },
+             {
+              "codigo": "2",
+              "texto": "Informal"
+             }
+            ],
+            "mostrar_si": {
+             "op": ">=",
+             "args": [
+              {
+               "var": "EDAD"
+              },
+              18
+             ]
+            }
+           }
+          ]
+         }
+        ],
+        "siguiente": [
+         {
+          "si": {
+           "op": "==",
+           "args": [
+            {
+             "var": "RK"
+            },
+            null
+           ]
+          },
+          "fin": 20
+         }
+        ]
+       }
+      ]
+     }
+    ]
+   },
+   "esperado": [
+    {
+     "tipo": "cambiado",
+     "elemento": "pregunta",
+     "id": "EDAD",
+     "donde": "S4",
+     "cambios": [
+      {
+       "campo": "minimo",
+       "antes": "0",
+       "despues": "1"
+      },
+      {
+       "campo": "maximo",
+       "antes": "120",
+       "despues": "120.5"
+      },
+      {
+       "campo": "decimales",
+       "antes": "—",
+       "despues": "0.0001"
+      },
+      {
+       "campo": "largo_maximo",
+       "antes": "—",
+       "despues": "1e-7"
+      }
+     ]
+    },
+    {
+     "tipo": "cambiado",
+     "elemento": "bloque",
+     "id": "B2",
+     "donde": "",
+     "cambios": [
+      {
+       "campo": "repetir",
+       "antes": "{\"por\":\"P4\",\"tomar\":\"elegidas\"}",
+       "despues": "{\"por\":\"P4\",\"tomar\":\"todas\"}"
+      }
+     ]
+    },
+    {
+     "tipo": "cambiado",
+     "elemento": "pregunta",
+     "id": "P7",
+     "donde": "S7",
+     "cambios": [
+      {
+       "campo": "marcas",
+       "antes": "—",
+       "despues": "{\"2\":[3,null],\"10\":2,\"b\":1}"
+      }
+     ]
+    }
+   ],
+   "encabezados": [
+    {
+     "elemento": "Pregunta",
+     "id": "EDAD",
+     "detalle": "cambiado · en S4"
+    },
+    {
+     "elemento": "Bloque",
+     "id": "B2",
+     "detalle": "cambiado"
+    },
+    {
+     "elemento": "Pregunta",
+     "id": "P7",
+     "detalle": "cambiado · en S7"
+    }
+   ],
+   "resumen": "3 diferencias"
+  },
+  {
+   "nombre": "código numérico frente a código de texto",
+   "a": "satisfaccion",
+   "b": {
+    "formato": 1,
+    "id": "satisfaccion_clientes",
+    "nombre": "Satisfacción de clientes — ejemplo",
+    "presentacion": {
+     "texto": "Buenas {guia.saludo}, mi nombre es ___ y le llamo de Equipos Consultores por un estudio sobre la atención de {guia.empresa}.",
+     "ayuda": "Si pregunta por la duración: unos 8 minutos. Segmento del cliente: {guia.segmento}."
+    },
+    "bloques": [
+     {
+      "id": "FILTRO",
+      "pantallas": [
+       {
+        "id": "S_FILTRO",
+        "texto": "¿Usted es {guia.nombre}?",
+        "preguntas": [
+         {
+          "id": "F1",
+          "tipo": "simple",
+          "texto": "¿Habla con el titular?",
+          "opciones": [
+           {
+            "codigo": 1,
+            "texto": "Sí"
+           },
+           {
+            "codigo": "2",
+            "texto": "No"
+           }
+          ]
+         },
+         {
+          "id": "EDAD",
+          "tipo": "numero",
+          "texto": "¿Qué edad tiene?",
+          "minimo": 18,
+          "maximo": 99,
+          "mostrar_si": {
+           "op": "==",
+           "args": [
+            {
+             "var": "F1"
+            },
+            "1"
+           ]
+          }
+         }
+        ],
+        "siguiente": [
+         {
+          "si": {
+           "op": "==",
+           "args": [
+            {
+             "var": "F1"
+            },
+            "2"
+           ]
+          },
+          "fin": 20
+         }
+        ]
+       }
+      ]
+     },
+     {
+      "id": "ATENCION",
+      "aleatorizar": true,
+      "pantallas": [
+       {
+        "id": "S_SUC",
+        "preguntas": [
+         {
+          "id": "P_SUC",
+          "tipo": "simple",
+          "texto": "¿Cómo califica la atención en sucursal?",
+          "aleatorizar_opciones": true,
+          "opciones": [
+           {
+            "codigo": "1",
+            "texto": "Muy buena"
+           },
+           {
+            "codigo": "2",
+            "texto": "Buena"
+           },
+           {
+            "codigo": "3",
+            "texto": "Regular"
+           },
+           {
+            "codigo": "4",
+            "texto": "Mala"
+           },
+           {
+            "codigo": "99",
+            "texto": "No sabe",
+            "fija": true
+           }
+          ]
+         }
+        ]
+       },
+       {
+        "id": "S_WEB",
+        "preguntas": [
+         {
+          "id": "P_WEB",
+          "tipo": "simple",
+          "texto": "¿Y la web?",
+          "opciones": [
+           {
+            "codigo": "1",
+            "texto": "Buena"
+           },
+           {
+            "codigo": "2",
+            "texto": "Mala"
+           },
+           {
+            "codigo": "3",
+            "texto": "No la usa",
+            "ir_a": "S_CANALES"
+           }
+          ]
+         }
+        ]
+       },
+       {
+        "id": "S_APP",
+        "preguntas": [
+         {
+          "id": "P_APP",
+          "tipo": "simple",
+          "texto": "¿Y la aplicación?",
+          "opciones": [
+           {
+            "codigo": "1",
+            "texto": "Buena"
+           },
+           {
+            "codigo": "2",
+            "texto": "Mala"
+           }
+          ]
+         }
+        ]
+       }
+      ]
+     },
+     {
+      "id": "CANALES",
+      "pantallas": [
+       {
+        "id": "S_CANALES",
+        "texto": "Usted dijo que la sucursal le parece «{P_SUC.texto}».",
+        "preguntas": [
+         {
+          "id": "CANALES",
+          "tipo": "multiple",
+          "texto": "¿Qué canales usó en el último mes?",
+          "max_respuestas": 3,
+          "opciones": [
+           {
+            "codigo": "1",
+            "texto": "Sucursal de {guia.empresa}"
+           },
+           {
+            "codigo": "2",
+            "texto": "Web"
+           },
+           {
+            "codigo": "3",
+            "texto": "App"
+           },
+           {
+            "codigo": "4",
+            "texto": "Otro",
+            "otro": true
+           },
+           {
+            "codigo": "9",
+            "texto": "Ninguno",
+            "exclusiva": true
+           }
+          ]
+         },
+         {
+          "id": "N_CANALES",
+          "tipo": "formula",
+          "expresion": {
+           "op": "cantidad",
+           "args": [
+            {
+             "var": "CANALES"
+            }
+           ]
+          }
+         }
+        ]
+       },
+       {
+        "id": "S_GRILLA",
+        "mostrar_si": {
+         "op": ">",
+         "args": [
+          {
+           "var": "N_CANALES"
+          },
+          1
+         ]
+        },
+        "preguntas": [
+         {
+          "id": "G",
+          "tipo": "grilla",
+          "texto": "¿Qué tan de acuerdo está?",
+          "aleatorizar_filas": true,
+          "filas": [
+           {
+            "codigo": "a",
+            "texto": "En {guia.empresa} me atienden rápido"
+           },
+           {
+            "codigo": "b",
+            "texto": "Me resuelven"
+           }
+          ],
+          "opciones": [
+           {
+            "codigo": "1",
+            "texto": "De acuerdo"
+           },
+           {
+            "codigo": "2",
+            "texto": "En desacuerdo"
+           }
+          ]
+         }
+        ]
+       },
+       {
+        "id": "S_CIERRE",
+        "preguntas": [
+         {
+          "id": "COMENT",
+          "tipo": "texto",
+          "obligatoria": false,
+          "largo_maximo": 200,
+          "texto": "¿Algún comentario?"
+         },
+         {
+          "id": "FNAC",
+          "tipo": "fecha",
+          "obligatoria": false,
+          "texto": "Fecha de nacimiento"
+         },
+         {
+          "id": "CI",
+          "tipo": "texto",
+          "obligatoria": false,
+          "patron": "[0-9]{7,8}",
+          "texto": "Cédula (opcional)"
+         }
+        ],
+        "validaciones": [
+         {
+          "si": {
+           "op": "and",
+           "args": [
+            {
+             "op": "<",
+             "args": [
+              {
+               "var": "EDAD"
+              },
+              25
+             ]
+            },
+            {
+             "op": "contiene",
+             "args": [
+              {
+               "var": "CANALES"
+              },
+              "1"
+             ]
+            },
+            {
+             "op": "vacio",
+             "args": [
+              {
+               "var": "COMENT"
+              }
+             ]
+            }
+           ]
+          },
+          "error": "Para menores de 25 que usan sucursal, registrá un comentario."
+         }
+        ]
+       }
+      ]
+     }
+    ]
+   },
+   "esperado": [
+    {
+     "tipo": "cambiado",
+     "elemento": "pregunta",
+     "id": "F1",
+     "donde": "S_FILTRO",
+     "cambios": [
+      {
+       "campo": "opción 1",
+       "antes": "Sí",
+       "despues": "—"
+      },
+      {
+       "campo": "opción 1",
+       "antes": "—",
+       "despues": "Sí"
+      }
+     ]
+    }
+   ],
+   "encabezados": [
+    {
+     "elemento": "Pregunta",
+     "id": "F1",
+     "detalle": "cambiado · en S_FILTRO"
+    }
+   ],
+   "resumen": "1 diferencia"
+  },
+  {
+   "nombre": "claves en otro orden: sin diferencias",
+   "a": "avanzado",
+   "b": {
+    "formato": 1,
+    "id": "avanzado",
+    "nombre": "Batería C34 a C53",
+    "ramas": [
+     {
+      "id": "A",
+      "peso": 50
+     },
+     {
+      "id": "B",
+      "peso": 50
+     }
+    ],
+    "bloques": [
+     {
+      "id": "B1",
+      "pantallas": [
+       {
+        "id": "S1",
+        "preguntas": [
+         {
+          "opciones": [
+           {
+            "codigo": "mvd",
+            "texto": "Montevideo"
+           },
+           {
+            "codigo": "can",
+            "texto": "Canelones"
+           },
+           {
+            "codigo": "otr",
+            "texto": "Otra"
+           }
+          ],
+          "precargar": {
+           "guia": "ciudad"
+          },
+          "texto": "Ciudad",
+          "tipo": "simple",
+          "id": "CIUDAD"
+         },
+         {
+          "id": "DEPTO",
+          "tipo": "simple",
+          "texto": "Departamento",
+          "opciones": [
+           {
+            "codigo": "1",
+            "texto": "Montevideo"
+           },
+           {
+            "codigo": "2",
+            "texto": "Canelones"
+           },
+           {
+            "codigo": "3",
+            "texto": "Paysandú"
+           }
+          ]
+         },
+         {
+          "id": "LOC",
+          "tipo": "simple",
+          "texto": "Localidad",
+          "cascada_de": "DEPTO",
+          "opciones": [
+           {
+            "codigo": "10",
+            "texto": "Centro",
+            "padre": "1"
+           },
+           {
+            "codigo": "11",
+            "texto": "Pocitos",
+            "padre": "1"
+           },
+           {
+            "codigo": "20",
+            "texto": "Las Piedras",
+            "padre": "2"
+           },
+           {
+            "codigo": "99",
+            "texto": "Ns/Nc",
+            "fija": true
+           }
+          ]
+         }
+        ]
+       },
+       {
+        "id": "S2",
+        "preguntas": [
+         {
+          "id": "P4",
+          "tipo": "multiple",
+          "texto": "¿Qué marcas conoce?",
+          "obligatoria": false,
+          "opciones": [
+           {
+            "codigo": "1",
+            "texto": "Marca A"
+           },
+           {
+            "codigo": "2",
+            "texto": "Marca B"
+           },
+           {
+            "codigo": "3",
+            "texto": "Marca C"
+           },
+           {
+            "codigo": "4",
+            "texto": "Otra",
+            "otro": true
+           },
+           {
+            "codigo": "9",
+            "texto": "Ninguna",
+            "exclusiva": true
+           }
+          ]
+         }
+        ]
+       },
+       {
+        "id": "S3",
+        "texto": "Prefiere entre {P4.texto}",
+        "preguntas": [
+         {
+          "id": "P5",
+          "tipo": "simple",
+          "texto": "¿Cuál prefiere?",
+          "opciones_desde": {
+           "pregunta": "P4",
+           "tomar": "elegidas"
+          },
+          "opciones": [
+           {
+            "codigo": "98",
+            "texto": "Ninguna en especial"
+           }
+          ]
+         }
+        ]
+       },
+       {
+        "id": "S4",
+        "aleatorizar": true,
+        "preguntas": [
+         {
+          "id": "EDAD",
+          "tipo": "numero",
+          "texto": "Edad",
+          "minimo": 0,
+          "maximo": 120
+         },
+         {
+          "id": "NPERS",
+          "tipo": "numero",
+          "texto": "Personas en el hogar",
+          "minimo": 0,
+          "maximo": 5,
+          "obligatoria": false
+         },
+         {
+          "id": "APODO",
+          "tipo": "texto",
+          "texto": "¿Cómo le dicen?",
+          "obligatoria": false,
+          "precargar": {
+           "guia": "nombre"
+          }
+         }
+        ],
+        "validaciones": [
+         {
+          "si": {
+           "op": ">",
+           "args": [
+            {
+             "var": "EDAD"
+            },
+            90
+           ]
+          },
+          "error": "Edad muy alta: confirmala",
+          "tipo": "aviso"
+         },
+         {
+          "si": {
+           "op": "<",
+           "args": [
+            {
+             "var": "EDAD"
+            },
+            18
+           ]
+          },
+          "error": "Tiene que ser mayor de edad"
+         }
+        ]
+       },
+       {
+        "id": "S5",
+        "mostrar_si": {
+         "rama": "B"
+        },
+        "texto": "Solo la rama B",
+        "preguntas": [
+         {
+          "id": "PB",
+          "tipo": "texto",
+          "texto": "Comentario de la rama B",
+          "obligatoria": false
+         }
+        ]
+       }
+      ]
+     },
+     {
+      "id": "B2",
+      "repetir": {
+       "por": "P4",
+       "tomar": "elegidas"
+      },
+      "pantallas": [
+       {
+        "id": "S6",
+        "texto": "Ahora sobre {iter.texto}",
+        "preguntas": [
+         {
+          "id": "P6",
+          "tipo": "simple",
+          "texto": "¿Qué tan satisfecho está con {iter.texto}?",
+          "opciones": [
+           {
+            "codigo": "1",
+            "texto": "Nada"
+           },
+           {
+            "codigo": "2",
+            "texto": "Poco"
+           },
+           {
+            "codigo": "3",
+            "texto": "Algo"
+           },
+           {
+            "codigo": "4",
+            "texto": "Muy"
+           }
+          ]
+         },
+         {
+          "id": "F6",
+          "tipo": "formula",
+          "expresion": {
+           "op": "*",
+           "args": [
+            {
+             "var": "P6"
+            },
+            10
+           ]
+          }
+         }
+        ],
+        "siguiente": [
+         {
+          "si": {
+           "op": ">=",
+           "args": [
+            {
+             "var": "P6"
+            },
+            3
+           ]
+          },
+          "ir_a": "S8"
+         }
+        ]
+       },
+       {
+        "id": "S7",
+        "preguntas": [
+         {
+          "id": "P7",
+          "tipo": "texto",
+          "texto": "¿Por qué está poco satisfecho con {iter.texto} (código {iter.codigo})?"
+         }
+        ]
+       },
+       {
+        "id": "S8",
+        "mostrar_si": {
+         "op": "==",
+         "args": [
+          {
+           "iter": "codigo"
+          },
+          "1"
+         ]
+        },
+        "preguntas": [
+         {
+          "id": "P8",
+          "tipo": "texto",
+          "texto": "Solo para la marca A: {P6.texto}",
+          "obligatoria": false
+         }
+        ]
+       }
+      ]
+     },
+     {
+      "id": "B3",
+      "pantallas": [
+       {
+        "id": "S9",
+        "texto": "Resumen: A={P6[1]} ({P6[1].texto}), C={P6[3]}",
+        "preguntas": [
+         {
+          "id": "RK",
+          "tipo": "ranking",
+          "texto": "Ordene las dos que más usa",
+          "posiciones": 2,
+          "opciones": [
+           {
+            "codigo": "1",
+            "texto": "Web"
+           },
+           {
+            "codigo": "2",
+            "texto": "App"
+           },
+           {
+            "codigo": "3",
+            "texto": "Sucursal"
+           }
+          ]
+         },
+         {
+          "id": "G",
+          "tipo": "grilla",
+          "texto": "¿Qué asocia a cada marca?",
+          "tipo_celda": "multiple",
+          "filas_desde": {
+           "pregunta": "P4"
+          },
+          "opciones": [
+           {
+            "codigo": "1",
+            "texto": "Precio"
+           },
+           {
+            "codigo": "2",
+            "texto": "Calidad"
+           }
+          ]
+         }
+        ]
+       },
+       {
+        "id": "S10",
+        "preguntas": [
+         {
+          "id": "SUMA",
+          "tipo": "suma",
+          "texto": "Reparta 100 puntos",
+          "total": 100,
+          "filas": [
+           {
+            "codigo": "a",
+            "texto": "Casa"
+           },
+           {
+            "codigo": "b",
+            "texto": "Trabajo"
+           }
+          ]
+         },
+         {
+          "id": "T",
+          "tipo": "tabla",
+          "texto": "Integrantes del hogar",
+          "filas_veces": {
+           "var": "NPERS"
+          },
+          "columnas": [
+           {
+            "id": "edad",
+            "texto": "Edad",
+            "tipo": "numero",
+            "minimo": 0,
+            "maximo": 120
+           },
+           {
+            "id": "sexo",
+            "texto": "Sexo",
+            "tipo": "simple",
+            "opciones": [
+             {
+              "codigo": "1",
+              "texto": "Varón"
+             },
+             {
+              "codigo": "2",
+              "texto": "Mujer"
+             }
+            ]
+           },
+           {
+            "id": "trab",
+            "texto": "Trabaja",
+            "tipo": "multiple",
+            "obligatoria": false,
+            "opciones": [
+             {
+              "codigo": "1",
+              "texto": "Formal"
+             },
+             {
+              "codigo": "2",
+              "texto": "Informal"
+             }
+            ],
+            "mostrar_si": {
+             "op": ">=",
+             "args": [
+              {
+               "var": "EDAD"
+              },
+              18
+             ]
+            }
+           }
+          ]
+         }
+        ],
+        "siguiente": [
+         {
+          "si": {
+           "op": "==",
+           "args": [
+            {
+             "var": "RK"
+            },
+            null
+           ]
+          },
+          "fin": 20
+         }
+        ]
+       }
+      ]
+     }
+    ]
+   },
+   "esperado": [],
+   "encabezados": [],
+   "resumen": "0 diferencia"
+  },
+  {
+   "nombre": "textos con tildes, comillas, saltos y emoji",
+   "a": "azar",
+   "b": {
+    "formato": 1,
+    "id": "azar",
+    "nombre": "Aleatorización C42",
+    "aleatorizar_bloques": [
+     [
+      "X2",
+      "X3",
+      "X4"
+     ]
+    ],
+    "bloques": [
+     {
+      "id": "X1",
+      "pantallas": [
+       {
+        "id": "A1",
+        "preguntas": [
+         {
+          "id": "N",
+          "tipo": "numero",
+          "texto": "¿Cuántos?",
+          "minimo": 0,
+          "maximo": 9,
+          "ayuda": "\tcon tabulador",
+          "error": null
+         },
+         {
+          "id": "Q",
+          "tipo": "simple",
+          "texto": "Elija",
+          "opciones_al_azar": 2,
+          "aleatorizar_opciones": true,
+          "opciones": [
+           {
+            "codigo": "1",
+            "texto": "Uno"
+           },
+           {
+            "codigo": "2",
+            "texto": "Dos"
+           },
+           {
+            "codigo": "3",
+            "texto": "Tres"
+           },
+           {
+            "codigo": "4",
+            "texto": "Cuatro"
+           },
+           {
+            "codigo": "99",
+            "texto": "Ns/Nc",
+            "fija": true
+           }
+          ]
+         }
+        ],
+        "texto": "Línea 1\n«Dijo \"hola\"» \\ fin 🙂"
+       }
+      ]
+     },
+     {
+      "id": "X2",
+      "pantallas": [
+       {
+        "id": "A2",
+        "texto": "Pantalla A2",
+        "preguntas": []
+       }
+      ]
+     },
+     {
+      "id": "X3",
+      "mostrar_al_azar": 1,
+      "pantallas": [
+       {
+        "id": "A3",
+        "texto": "Pantalla A3",
+        "preguntas": []
+       },
+       {
+        "id": "A4",
+        "texto": "Pantalla A4",
+        "preguntas": []
+       }
+      ]
+     },
+     {
+      "id": "X4",
+      "repetir": {
+       "veces": {
+        "var": "N"
+       }
+      },
+      "aleatorizar": true,
+      "pantallas": [
+       {
+        "id": "A5",
+        "texto": "Vuelta {iter.codigo}",
+        "preguntas": [
+         {
+          "id": "V",
+          "tipo": "numero",
+          "texto": "Valor {iter.texto}",
+          "obligatoria": false
+         }
+        ]
+       }
+      ]
+     }
+    ]
+   },
+   "esperado": [
+    {
+     "tipo": "cambiado",
+     "elemento": "pantalla",
+     "id": "A1",
+     "donde": "X1",
+     "cambios": [
+      {
+       "campo": "texto",
+       "antes": "—",
+       "despues": "Línea 1\n«Dijo \"hola\"» \\ fin 🙂"
+      }
+     ]
+    },
+    {
+     "tipo": "cambiado",
+     "elemento": "pregunta",
+     "id": "N",
+     "donde": "A1",
+     "cambios": [
+      {
+       "campo": "ayuda",
+       "antes": "—",
+       "despues": "\tcon tabulador"
+      },
+      {
+       "campo": "error",
+       "antes": "—",
+       "despues": "null"
+      }
+     ]
+    }
+   ],
+   "encabezados": [
+    {
+     "elemento": "Pantalla",
+     "id": "A1",
+     "detalle": "cambiado · en X1"
+    },
+    {
+     "elemento": "Pregunta",
+     "id": "N",
+     "detalle": "cambiado · en A1"
+    }
+   ],
+   "resumen": "2 diferencias"
+  }
+ ]
+}
