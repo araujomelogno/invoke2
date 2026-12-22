@@ -55,6 +55,21 @@ export function modal(o, alAbrir) {
   });
 }
 
+/**
+ * El contenido de un archivo elegido en base64, sin el prefijo data:, para mandarlo dentro de un JSON
+ * (el Word de C47, el logo de la plantilla del documento de C81).
+ * @param {File} f
+ * @returns {Promise<string>}
+ */
+export function base64DeArchivo(f) {
+  return new Promise((ok, mal) => {
+    const r = new FileReader();
+    r.onload = () => ok(String(r.result).split(',', 2)[1] ?? '');
+    r.onerror = () => mal(r.error);
+    r.readAsDataURL(f);
+  });
+}
+
 /** @param {string} titulo @param {string} acento @param {string} sub */
 export function encabezado(titulo, acento, sub) {
   return `<div class="page-header"><div class="accent-bar"></div><div class="header-row"><div>

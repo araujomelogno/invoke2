@@ -4,9 +4,14 @@ El documento se arma una vez, como una lista de piezas neutras, y se pinta en HT
 lógica se lee con invoke/dominio/lectura.py, el port de la lectura del armador (R39.2): lo que aprueba
 el cliente es lo que ejecuta el puesto. Las referencias {guia.x} se muestran como la etiqueta de la
 propiedad entre corchetes, igual que en la vista previa del editor.
+
+C81 (R81.1 a R81.3): si Administración cargó una plantilla (invoke/servicios/plantilla_documento.py), las dos
+salidas llevan su logo, su tipografía, su color y su pie. Sin plantilla, el documento es el de C39 byte a byte
+(los golden de tests/golden): el camino sin plantilla no se toca, la plantilla solo agrega ramas.
 """
 from __future__ import annotations
 
+import base64
 import io
 import re
 from typing import Any
@@ -15,7 +20,7 @@ from .. import db
 from ..dominio import formato, lectura
 from ..dominio.cuestionario import filas_estaticas, opciones_estaticas
 from ..enrutador import ErrorHttp
-from . import propiedades
+from . import plantilla_documento, propiedades
 
 TIPOS = {"simple": "una respuesta", "multiple": "varias respuestas", "ranking": "ranking", "grilla": "grilla", "suma": "suma constante",
          "tabla": "tabla", "texto": "abierta", "numero": "número", "fecha": "fecha", "hora": "hora", "codigo": "código", "formula": "fórmula"}
@@ -202,15 +207,42 @@ th{background:#f0f0f0}.borrador{color:#c0392b;font-weight:800;letter-spacing:.2e
 @media print{.no-imprimir{display:none}body{margin:0}}"""
 
 
-def a_html(doc: _Doc, c: dict) -> bytes:
+MARCA_BORRADOR = "BORRADOR — no es la versión que se aplica"
+# C81: la fuente de la plantilla, la misma que carga la administración. Sin red, el navegador cae a Arial.
+FUENTES = {"Montserrat": "<link rel='stylesheet' href='https://fonts.googleapis.com/css2?family=Montserrat:wght@400;600;700;800&display=swap'>"}
+OSCURO = "#3A3838"   # --dark de web/css/equipos.css: el texto con plantilla
+
+
+def _familia(pl: dict) -> str:
+    return f"'{pl['tipografia']}',Arial,sans-serif" if pl["tipografia"] != "Arial" else "Arial,sans-serif"
+
+
+def _css_plantilla(pl: dict) -> str:
+    """Lo que la plantilla cambia del CSS de C39. Tipografía y color ya los validó la base (0038)."""
+    col = pl["color"]
+    return (f"\nbody{{font-family:{_familia(pl)};color:{OSCURO.lower()};padding-bottom:2.5rem}}h1{{color:{col}}}"
+            f"h2{{border-bottom-color:{col}}}.speech{{border-left-color:{col}}}"
+            ".logo{display:block;max-width:6cm;max-height:2.5cm;margin:0 0 1rem}"
+            f".pie{{color:{OSCURO.lower()};background:#fff;padding:.2rem 0}}.pie .marca-borrador{{color:#c0392b;font-weight:700}}")
+
+
+def a_html(doc: _Doc, c: dict, pl: dict | None = None) -> bytes:
     titulo, estado = _portada(c)
     borrador = not c.get("publicado_en")
     e = formato.escapar
-    partes = [f"<!doctype html><html lang='es'><head><meta charset='utf-8'><title>{e(titulo)}</title><style>{CSS}</style></head><body>",
-              "<p class='no-imprimir'><button onclick='print()'>Imprimir o guardar como PDF</button></p>",
-              f"<h1>{e(c['definicion'].get('nombre', ''))}</h1><p>{e(titulo)}</p>",
-              f"<p class='{'borrador' if borrador else ''}'>{e(estado)}</p>"]
-    if borrador:
+    cabeza = f"{FUENTES.get(pl['tipografia'], '')}<style>{CSS}{_css_plantilla(pl)}</style>" if pl else f"<style>{CSS}</style>"
+    partes = [f"<!doctype html><html lang='es'><head><meta charset='utf-8'><title>{e(titulo)}</title>{cabeza}</head><body>",
+              "<p class='no-imprimir'><button onclick='print()'>Imprimir o guardar como PDF</button></p>"]
+    if pl and pl.get("logo"):
+        datos = base64.b64encode(pl["logo"]).decode()
+        partes.append(f"<img class='logo' src='data:{pl['logo_tipo']};base64,{datos}' alt='{e(pl['pie'])}'>")
+    partes += [f"<h1>{e(c['definicion'].get('nombre', ''))}</h1><p>{e(titulo)}</p>",
+               f"<p class='{'borrador' if borrador else ''}'>{e(estado)}</p>"]
+    if pl:
+        # R81.1: el pie dice «Equipos Consultores»; en un borrador, además, la marca de R39.1.
+        marca = f"<br><span class='marca-borrador'>{MARCA_BORRADOR}</span>" if borrador else ""
+        partes.append(f"<div class='pie'>{e(pl['pie'])}{marca}</div>")
+    elif borrador:
         partes.append("<div class='pie'>BORRADOR — no es la versión que se aplica</div>")
     for p in doc.piezas:
         if p[0] == "titulo":
@@ -226,15 +258,39 @@ def a_html(doc: _Doc, c: dict) -> bytes:
     return "".join(partes).encode("utf-8")
 
 
-def a_docx(doc: _Doc, c: dict) -> bytes:
+def _estilos_plantilla(w, pl: dict) -> None:
+    """C81: la tipografía y el color de la plantilla en los estilos del Word. Poner font.name no alcanza: en
+    los títulos el atributo de tema (w:asciiTheme) le gana a w:ascii, así que se sacan los de tema."""
+    from docx.oxml.ns import qn
+    from docx.shared import RGBColor
+
+    color = RGBColor.from_string(pl["color"][1:].upper())
+    for nombre in ("Normal", "Title", "Heading 1", "Heading 2", "Heading 3", "Heading 4"):
+        st = w.styles[nombre]
+        st.font.name = pl["tipografia"]
+        rfonts = st.element.get_or_add_rPr().get_or_add_rFonts()
+        for a in ("w:asciiTheme", "w:hAnsiTheme", "w:eastAsiaTheme", "w:cstheme"):
+            rfonts.attrib.pop(qn(a), None)
+        st.font.color.rgb = RGBColor.from_string(OSCURO[1:]) if nombre == "Normal" else color
+    # La raya bajo el título también es del color de la plantilla (en el tema venía azul).
+    ppr = w.styles["Title"].element.pPr
+    for borde in (ppr.findall(qn("w:pBdr") + "/" + qn("w:bottom")) if ppr is not None else []):
+        borde.set(qn("w:color"), pl["color"][1:].upper())
+        borde.attrib.pop(qn("w:themeColor"), None)
+
+
+def a_docx(doc: _Doc, c: dict, pl: dict | None = None) -> bytes:
     from docx import Document
-    from docx.shared import Pt, RGBColor
+    from docx.enum.text import WD_ALIGN_PARAGRAPH
+    from docx.shared import Cm, Emu, Pt, RGBColor
 
     titulo, estado = _portada(c)
     borrador = not c.get("publicado_en")
     w = Document()
     w.styles["Normal"].font.name = "Arial"
     w.styles["Normal"].font.size = Pt(10.5)
+    if pl:
+        _estilos_plantilla(w, pl)
 
     def rico(par, t: str, estilo: frozenset = frozenset()) -> None:
         for trozo, est in formato.trozos(formato.marcar(t)):
@@ -246,11 +302,29 @@ def a_docx(doc: _Doc, c: dict) -> bytes:
             r.italic = "i" in est or "i" in estilo or None
             r.underline = "u" in est or None
 
+    if pl and pl.get("logo"):
+        # El logo en la portada, encima del título: a lo sumo 6 cm de ancho y 2,5 cm de alto.
+        ancho = min(Cm(6), Emu(int(Cm(2.5) * pl["logo_ancho_px"] / pl["logo_alto_px"])))
+        w.add_picture(io.BytesIO(pl["logo"]), width=ancho)
     w.add_heading(c["definicion"].get("nombre", ""), 0)
     w.add_paragraph(titulo)
     p = w.add_paragraph()
     r = p.add_run(estado)
-    if borrador:
+    if pl:
+        if borrador:
+            r.bold = True
+            r.font.color.rgb = RGBColor(0xC0, 0x39, 0x2B)
+        # R81.1: el pie dice «Equipos Consultores»; en un borrador, además, la marca de R39.1.
+        for s in w.sections:
+            pie = s.footer.paragraphs[0]
+            pie.alignment = WD_ALIGN_PARAGRAPH.CENTER
+            pie.text = pl["pie"]
+            if borrador:
+                pie.add_run().add_break()
+                marca = pie.add_run(MARCA_BORRADOR)
+                marca.bold = True
+                marca.font.color.rgb = RGBColor(0xC0, 0x39, 0x2B)
+    elif borrador:
         r.bold = True
         r.font.color.rgb = RGBColor(0xC0, 0x39, 0x2B)
         for s in w.sections:
@@ -288,7 +362,9 @@ def documento(cur, cuestionario_id: int, formato_: str) -> tuple[bytes, str, str
     if formato_ not in ("docx", "html"):
         raise ErrorHttp(400, "formato: docx o html")
     doc, c = armar(cur, cuestionario_id)
+    # R81.2: la plantilla se lee en cada exportación, sin caché: un cambio desde Administración se ve ya.
+    pl = plantilla_documento.vigente(cur)
     nombre = f"{c['codigo']}-cuestionario-v{c['version']}{'' if c.get('publicado_en') else '-BORRADOR'}"
     if formato_ == "html":
-        return a_html(doc, c), "text/html; charset=utf-8", f"{nombre}.html"
-    return a_docx(doc, c), "application/vnd.openxmlformats-officedocument.wordprocessingml.document", f"{nombre}.docx"
+        return a_html(doc, c, pl), "text/html; charset=utf-8", f"{nombre}.html"
+    return a_docx(doc, c, pl), "application/vnd.openxmlformats-officedocument.wordprocessingml.document", f"{nombre}.docx"

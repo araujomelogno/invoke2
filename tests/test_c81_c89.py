@@ -125,3 +125,257 @@ def test_r81_3_sin_plantilla_sale_el_documento_de_hoy():
             assert zipm[m] == (g.GOLDEN / f"documento_sin_plantilla_{estado}_{m.split('/')[-1]}").read_bytes(), (estado, m)
         assert {m: g.sha(b) for m, b in zipm.items()} == hashes[estado], estado
         assert not any(m.startswith("word/media/") for m in zipm)
+
+
+LOGO = (RAIZ / "infra" / "plantilla" / "logo-equipos.png").read_bytes()   # el que entregó Equipos, 450 × 149
+JPEG_3X2 = ("/9j/4AAQSkZJRgABAQAAAQABAAD/2wBDABALDA4MChAODQ4SERATGCgaGBYWGDEjJR0oOjM9PDkzODdASFxOQERXRTc4UG1RV19iZ2hnPk1xeXBkeFxl"
+            "Z2P/2wBDARESEhgVGC8aGi9jQjhCY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2P/wAARCAACAAMDASIAAhEB"
+            "AxEB/8QAHwAAAQUBAQEBAQEAAAAAAAAAAAECAwQFBgcICQoL/8QAtRAAAgEDAwIEAwUFBAQAAAF9AQIDAAQRBRIhMUEGE1FhByJxFDKBkaEII0KxwRVS"
+            "0fAkM2JyggkKFhcYGRolJicoKSo0NTY3ODk6Q0RFRkdISUpTVFVWV1hZWmNkZWZnaGlqc3R1dnd4eXqDhIWGh4iJipKTlJWWl5iZmqKjpKWmp6ipqrKz"
+            "tLW2t7i5usLDxMXGx8jJytLT1NXW19jZ2uHi4+Tl5ufo6erx8vP09fb3+Pn6/8QAHwEAAwEBAQEBAQEBAQAAAAAAAAECAwQFBgcICQoL/8QAtREAAgEC"
+            "BAQDBAcFBAQAAQJ3AAECAxEEBSExBhJBUQdhcRMiMoEIFEKRobHBCSMzUvAVYnLRChYkNOEl8RcYGRomJygpKjU2Nzg5OkNERUZHSElKU1RVVldYWVpj"
+            "ZGVmZ2hpanN0dXZ3eHl6goOEhYaHiImKkpOUlZaXmJmaoqOkpaanqKmqsrO0tba3uLm6wsPExcbHyMnK0tPU1dbX2Nna4uPk5ebn6Onq8vP09fb3+Pn6"
+            "/9oADAMBAAIRAxEAPwCSiiivKPoT/9k=")
+GIF_1X1 = b"GIF89a\x01\x00\x01\x00\x00\x00\x00;"
+MARCA = "BORRADOR — no es la versión que se aplica"
+
+
+def _b64(b):
+    import base64
+
+    return base64.b64encode(b).decode()
+
+
+def _cuestionarios(esc):
+    """Un estudio con su versión publicada y otro con un borrador, de la definición de los golden."""
+    from invoke.servicios import cuestionarios
+
+    d = _golden().entrada()[0]
+    adm = esc.usuario("Admin", ("administrador",))
+    publicada = cuestionarios.vigente(esc.cur, esc.estudio(cuestionario=d)["id"])
+    borrador = cuestionarios.guardar(esc.cur, esc.estudio()["id"], d, adm.uid)
+    return adm, publicada["id"], borrador["id"]
+
+
+def _docx(b):
+    import io
+    import zipfile
+
+    from docx import Document
+
+    with zipfile.ZipFile(io.BytesIO(b)) as z:
+        zipm = {n: z.read(n) for n in z.namelist()}
+    return Document(io.BytesIO(b)), zipm
+
+
+def _pies(w):
+    return ["\n".join(p.text for p in s.footer.paragraphs) for s in w.sections]
+
+
+def _sin_plantilla(cur, cid):
+    from invoke.servicios import documento
+
+    doc, c = documento.armar(cur, cid)
+    return documento.a_html(doc, c), documento.a_docx(doc, c)
+
+
+def test_r81_1_el_logo_de_equipos_se_lee_como_png_de_450_por_149():
+    from invoke.servicios import plantilla_documento
+
+    crudo, tipo, ancho, alto = plantilla_documento.leer_logo(_b64(LOGO))
+    assert (crudo, tipo, ancho, alto) == (LOGO, "image/png", 450, 149)
+    assert plantilla_documento.leer_logo(JPEG_3X2)[1:] == ("image/jpeg", 3, 2)
+
+
+def test_r81_1_con_plantilla_el_documento_lleva_logo_tipografia_y_pie(cur, esc):
+    """Criterio 1: con la plantilla cargada, el documento sale con el logo, la tipografía y el pie de Equipos."""
+    from docx.oxml.ns import qn
+
+    from invoke.servicios import documento, plantilla_documento
+
+    adm, publicada, _ = _cuestionarios(esc)
+    v = plantilla_documento.guardar(cur, {"logo": _b64(LOGO), "tipografia": "Montserrat", "color": "#E96436",
+                                          "pie": "Equipos Consultores"}, adm.uid)
+    assert v["activa"] and v["logo"] == "data:image/png;base64," + _b64(LOGO) and (v["logo_ancho_px"], v["logo_alto_px"]) == (450, 149)
+    assert v["creado_por"] == adm.nombre and v["pie"] == "Equipos Consultores"
+
+    html, tipo, _ = documento.documento(cur, publicada, "html")
+    h = html.decode()
+    assert f"<img class='logo' src='data:image/png;base64,{_b64(LOGO)}'" in h
+    assert "body{font-family:'Montserrat',Arial,sans-serif" in h and "fonts.googleapis.com/css2?family=Montserrat" in h
+    assert "h1{color:#E96436}" in h
+    assert re.findall(r"<div class='pie'>(.*?)</div>", h) == ["Equipos Consultores"]      # «y nada más»
+    assert h.index("class='logo'") < h.index("<h1>")
+
+    w, zipm = _docx(documento.documento(cur, publicada, "docx")[0])
+    assert [m for m in zipm if m.startswith("word/media/")] == ["word/media/image1.png"]
+    assert zipm["word/media/image1.png"] == LOGO
+    assert _pies(w) == ["Equipos Consultores"] * len(w.sections)
+    for nombre in ("Normal", "Title", "Heading 1", "Heading 2", "Heading 3", "Heading 4"):
+        rf = w.styles[nombre].element.rPr.rFonts
+        assert rf.get(qn("w:ascii")) == "Montserrat" and rf.get(qn("w:hAnsi")) == "Montserrat", nombre
+        assert rf.get(qn("w:asciiTheme")) is None and rf.get(qn("w:hAnsiTheme")) is None, nombre
+    for nombre in ("Title", "Heading 1", "Heading 2"):
+        assert str(w.styles[nombre].font.color.rgb) == "E96436", nombre
+    assert str(w.styles["Normal"].font.color.rgb) == "3A3838"
+    # El logo va primero, en la portada, y entra en 6 × 2,5 cm.
+    primero = w.paragraphs[0]._p
+    (forma,) = w.inline_shapes
+    assert primero.xpath(".//pic:pic") and forma.width <= 6 * 360000 and forma.height <= 2.5 * 360000
+
+
+def test_r81_1_un_borrador_con_plantilla_conserva_la_marca_borrador_en_el_pie(cur, esc):
+    from invoke.servicios import documento, plantilla_documento
+
+    adm, _, borrador = _cuestionarios(esc)
+    plantilla_documento.guardar(cur, {"logo": _b64(LOGO), "pie": "Equipos Consultores"}, adm.uid)
+    h = documento.documento(cur, borrador, "html")[0].decode()
+    assert re.findall(r"<div class='pie'>(.*?)</div>", h) == [f"Equipos Consultores<br><span class='marca-borrador'>{MARCA}</span>"]
+    w, _ = _docx(documento.documento(cur, borrador, "docx")[0])
+    assert _pies(w) == [f"Equipos Consultores\n{MARCA}"] * len(w.sections)
+    run = w.sections[0].footer.paragraphs[0].runs[-1]
+    assert run.text == MARCA and run.bold and str(run.font.color.rgb) == "C0392B"
+
+
+def test_r81_1_arial_y_otro_color_tambien_se_aplican(cur, esc):
+    from invoke.servicios import documento, plantilla_documento
+
+    adm, publicada, _ = _cuestionarios(esc)
+    plantilla_documento.guardar(cur, {"tipografia": "Arial", "color": "#3a3838", "logo": JPEG_3X2}, adm.uid)
+    h = documento.documento(cur, publicada, "html")[0].decode()
+    assert "body{font-family:Arial,sans-serif" in h and "fonts.googleapis.com" not in h and "h1{color:#3a3838}" in h
+    assert "data:image/jpeg;base64," in h
+    w, zipm = _docx(documento.documento(cur, publicada, "docx")[0])
+    assert [m for m in zipm if m.startswith("word/media/")] == ["word/media/image1.jpg"]
+    assert w.styles["Heading 1"].font.name == "Arial" and str(w.styles["Heading 1"].font.color.rgb) == "3A3838"
+
+
+def test_r81_2_cambiar_el_pie_desde_administracion_cambia_el_proximo_documento(cur, esc):
+    """Criterio 3: cambiar el pie desde administración se ve en la próxima exportación, sin desplegar nada
+    (no hay caché: se lee en cada exportación)."""
+    from invoke.servicios import documento, plantilla_documento
+
+    adm, publicada, _ = _cuestionarios(esc)
+    plantilla_documento.guardar(cur, {"logo": _b64(LOGO), "pie": "Pie A"}, adm.uid)
+    assert "<div class='pie'>Pie A</div>" in documento.documento(cur, publicada, "html")[0].decode()
+    assert _pies(_docx(documento.documento(cur, publicada, "docx")[0])[0]) == ["Pie A"]
+    # Sin la clave «logo», el logo se conserva.
+    v = plantilla_documento.guardar(cur, {"pie": "  Pie B  "}, adm.uid)
+    assert v["pie"] == "Pie B" and v["logo"] == "data:image/png;base64," + _b64(LOGO)
+    h = documento.documento(cur, publicada, "html")[0].decode()
+    assert "<div class='pie'>Pie B</div>" in h and "Pie A" not in h and _b64(LOGO) in h
+    w, zipm = _docx(documento.documento(cur, publicada, "docx")[0])
+    assert _pies(w) == ["Pie B"] and zipm["word/media/image1.png"] == LOGO
+    # Reemplazar el logo y después sacarlo (logo: null) también se ve en la próxima exportación.
+    plantilla_documento.guardar(cur, {"logo": JPEG_3X2}, adm.uid)
+    assert "data:image/jpeg;base64," in documento.documento(cur, publicada, "html")[0].decode()
+    v = plantilla_documento.guardar(cur, {"logo": None}, adm.uid)
+    assert v["logo"] is None and v["pie"] == "Pie B"
+    h = documento.documento(cur, publicada, "html")[0].decode()
+    assert "class='logo'" not in h and "<div class='pie'>Pie B</div>" in h
+    assert not [m for m in _docx(documento.documento(cur, publicada, "docx")[0])[1] if m.startswith("word/media/")]
+    # Cada cambio quedó como una fila, con quién lo hizo.
+    filas = db.todos(cur, "SELECT pie, creado_por, logo IS NOT NULL AS con_logo FROM invoke.plantilla_documento ORDER BY id")
+    assert [(f["pie"], f["con_logo"]) for f in filas] == [("Pie A", True), ("Pie B", True), ("Pie B", True), ("Pie B", False)]
+    assert {f["creado_por"] for f in filas} == {adm.uid}
+
+
+def test_r81_2_solo_administracion_edita_la_plantilla(conn, esc, monkeypatch):
+    monkeypatch.setenv("INVOKE_AUTH_DEV", "1")
+    adm = esc.usuario("Admin", ("administrador",))
+    inv = esc.usuario("Inv", ("investigador",))
+    enc = esc.usuario("Enc", ("encuestador",))
+    st, r = _pedir("GET", "/api/plantilla-documento", inv.uid)
+    assert st == 200 and r["activa"] is False and r["pie"] == "Equipos Consultores" and r["tipografias"] == ["Montserrat", "Arial"]
+    assert _pedir("GET", "/api/plantilla-documento", enc.uid)[0] == 403
+    assert _pedir("PUT", "/api/plantilla-documento", inv.uid, {"pie": "X"})[0] == 403
+    assert _pedir("DELETE", "/api/plantilla-documento", inv.uid)[0] == 403
+    st, r = _pedir("PUT", "/api/plantilla-documento", adm.uid, {"logo": _b64(LOGO), "pie": "Equipos Consultores"})
+    assert st == 200 and r["activa"] and r["logo"].startswith("data:image/png;base64,")
+    st, r = _pedir("GET", "/api/plantilla-documento", inv.uid)
+    assert st == 200 and r["activa"] and r["logo_ancho_px"] == 450
+    st, r = _pedir("PUT", "/api/plantilla-documento", adm.uid, {"logo": _b64(GIF_1X1)})
+    assert st == 400 and "PNG o JPEG" in r["error"]
+    st, r = _pedir("DELETE", "/api/plantilla-documento", adm.uid)
+    assert st == 200 and r["activa"] is False and r["logo"]          # el logo queda guardado para volver a aplicarlo
+
+
+def test_r81_2_guardar_rechaza_lo_que_no_sirve_con_un_400_legible(cur, esc):
+    from invoke.servicios import plantilla_documento
+
+    adm = esc.usuario("Admin", ("administrador",))
+    casos = [({"logo": _b64(GIF_1X1)}, "PNG o JPEG"), ({"logo": _b64(b"hola")}, "PNG o JPEG"), ({"logo": "no es base64!"}, "base64"),
+             ({"logo": _b64(LOGO + b"\0" * (1024 * 1024))}, "1 MB"), ({"logo": ""}, "base64"),
+             ({"pie": "   "}, "pie"), ({"pie": "dos\nlíneas"}, "pie"), ({"pie": "x" * 201}, "pie"),
+             ({"tipografia": "Comic Sans"}, "tipografía"), ({"color": "red"}, "#RRGGBB"), ({"pie": 3}, "pie"), ([], "objeto")]
+    for datos, mensaje in casos:
+        with pytest.raises(ErrorHttp) as e:
+            plantilla_documento.guardar(cur, datos, adm.uid)
+        assert e.value.estado == 400 and mensaje in e.value.mensaje, datos
+    # Los rechazos no dejaron nada a medias: la transacción sigue sana y no hay plantilla.
+    assert plantilla_documento.vigente(cur) is None
+    assert db.uno(cur, "SELECT count(*) AS n FROM invoke.plantilla_documento")["n"] == 0
+
+
+def test_r81_2_la_base_valida_la_plantilla(cur, esc):
+    """Regla 3: las invariantes viven en la base. Como invoke_app, sin pasar por Python."""
+    import psycopg
+
+    def insertar(**cols):
+        fila = dict(activa=True, logo=None, logo_tipo=None, logo_ancho_px=None, logo_alto_px=None, tipografia="Montserrat",
+                    color="#E96436", pie="Equipos Consultores", creado_por="uid-x") | cols
+        cur.execute(f"INSERT INTO invoke.plantilla_documento ({', '.join(fila)}) VALUES ({', '.join(['%s'] * len(fila))})",
+                    list(fila.values()))
+
+    insertar(logo=LOGO, logo_tipo="image/png", logo_ancho_px=450, logo_alto_px=149)
+    malos = [dict(pie=""), dict(pie="   "), dict(pie="a\nb"), dict(pie="a\rb"), dict(pie="x" * 201), dict(color="red"),
+             dict(color="#E9643"), dict(tipografia="Arial; } body{display:none"), dict(tipografia="Comic Sans"),
+             dict(logo=GIF_1X1, logo_tipo="image/png", logo_ancho_px=1, logo_alto_px=1),
+             dict(logo=LOGO, logo_tipo="image/jpeg", logo_ancho_px=450, logo_alto_px=149),
+             dict(logo=GIF_1X1, logo_tipo="image/gif", logo_ancho_px=1, logo_alto_px=1),
+             dict(logo=LOGO + b"\0" * (1024 * 1024), logo_tipo="image/png", logo_ancho_px=450, logo_alto_px=149),
+             dict(logo=LOGO, logo_tipo="image/png"), dict(logo=LOGO, logo_tipo="image/png", logo_ancho_px=0, logo_alto_px=149)]
+    for cols in malos:
+        cur.execute("SAVEPOINT m")
+        with pytest.raises(psycopg.errors.CheckViolation):
+            insertar(**cols)
+        cur.execute("ROLLBACK TO SAVEPOINT m")
+    # Solo se agrega: ni UPDATE ni DELETE para la aplicación.
+    for sql in ("UPDATE invoke.plantilla_documento SET pie = 'x'", "DELETE FROM invoke.plantilla_documento"):
+        cur.execute("SAVEPOINT m")
+        with pytest.raises(psycopg.errors.InsufficientPrivilege):
+            cur.execute(sql)
+        cur.execute("ROLLBACK TO SAVEPOINT m")
+
+
+def test_r81_3_un_despliegue_sin_plantilla_exporta_sin_error(cur, esc):
+    """Criterio 2, con la base: la tabla vacía (como queda al migrar) exporta el documento de hoy."""
+    from invoke.servicios import documento, plantilla_documento
+
+    _, publicada, borrador = _cuestionarios(esc)
+    assert plantilla_documento.vigente(cur) is None
+    for cid in (publicada, borrador):
+        html, docx_ = _sin_plantilla(cur, cid)
+        assert documento.documento(cur, cid, "html")[0] == html
+        _, zipm = _docx(documento.documento(cur, cid, "docx")[0])
+        assert zipm == _docx(docx_)[1]
+        assert not any(m.startswith("word/media/") for m in zipm)
+
+
+def test_r81_3_quitar_la_plantilla_vuelve_al_formato_de_hoy(cur, esc):
+    from invoke.servicios import documento, plantilla_documento
+
+    adm, publicada, borrador = _cuestionarios(esc)
+    plantilla_documento.guardar(cur, {"logo": _b64(LOGO)}, adm.uid)
+    assert documento.documento(cur, publicada, "html")[0] != _sin_plantilla(cur, publicada)[0]
+    v = plantilla_documento.quitar(cur, adm.uid)
+    assert v["activa"] is False and v["logo"] and plantilla_documento.vigente(cur) is None
+    for cid in (publicada, borrador):
+        assert documento.documento(cur, cid, "html")[0] == _sin_plantilla(cur, cid)[0]
+        assert not any(m.startswith("word/media/") for m in _docx(documento.documento(cur, cid, "docx")[0])[1])
+    # Quitar dos veces no agrega filas; guardar después vuelve a aplicar el mismo logo.
+    n = db.uno(cur, "SELECT count(*) AS n FROM invoke.plantilla_documento")["n"]
+    plantilla_documento.quitar(cur, adm.uid)
+    assert db.uno(cur, "SELECT count(*) AS n FROM invoke.plantilla_documento")["n"] == n
+    assert plantilla_documento.guardar(cur, {}, adm.uid)["logo"] == "data:image/png;base64," + _b64(LOGO)
+    assert _b64(LOGO) in documento.documento(cur, publicada, "html")[0].decode()

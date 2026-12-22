@@ -12,7 +12,7 @@ from .auth import autenticar
 from .config import config
 from .enrutador import Enrutador, ErrorHttp, Peticion, Respuesta
 from .servicios import (agendas, cuestionarios, cuotas, descargas, desde_word, detalle_llamadas, diccionario, documento, estacion, estudios, exportacion, grabaciones, libreria, lista_negra,
-                        mis_numeros, muestra, observabilidad, propiedades, pruebas, reclasificar, simulacion,
+                        mis_numeros, muestra, observabilidad, plantilla_documento, propiedades, pruebas, reclasificar, simulacion,
                         reportes, sesiones, supervision, tablero, tablero_excel, telefonia, usuarios)
 
 log = logging.getLogger("invoke.api")
@@ -376,6 +376,27 @@ def cq_documento(p):
         contenido, tipo, nombre = documento.documento(cur, p.entero("id"), p.query.get("formato", "docx"))
     disposicion = "inline" if tipo.startswith("text/html") else "attachment"
     return Respuesta(200, contenido, tipo, {"Content-Disposition": f'{disposicion}; filename="{nombre}"'})
+
+
+# C81: la plantilla institucional del documento (logo, tipografía, color y pie). La investigación la ve; solo
+# administración la cambia. Cada cambio es una fila nueva y se aplica en la próxima exportación (R81.2).
+@app.ruta("GET", "/api/plantilla-documento", *INVEST)
+def plantilla_documento_ver(p):
+    with db.transaccion() as cur:
+        return plantilla_documento.ver(cur)
+
+
+@app.ruta("PUT", "/api/plantilla-documento", *ADMIN)
+def plantilla_documento_guardar(p):
+    with db.transaccion() as cur:
+        return plantilla_documento.guardar(cur, p.json(), p.usuario.uid)
+
+
+# R81.3: sin plantilla, el documento vuelve al formato de C39.
+@app.ruta("DELETE", "/api/plantilla-documento", *ADMIN)
+def plantilla_documento_quitar(p):
+    with db.transaccion() as cur:
+        return plantilla_documento.quitar(cur, p.usuario.uid)
 
 
 # C40, R40.3: la exportación de una simulación. No escribe nada.

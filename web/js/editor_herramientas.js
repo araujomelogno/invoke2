@@ -2,7 +2,7 @@
 // librería (C41), armar desde Word (C47), comparar y comentar (C45), simular (C40) y el documento (C39).
 // Trabajan sobre el estado del editor a través de `Ctx`; todo cambio del documento pasa por
 // `ctx.cambiar`, así que queda en el historial y se deshace como cualquier otro.
-import { $, $$, ErrorApi, api, descargar, esc, fechaHora, modal, toast } from './comun.js';
+import { $, $$, ErrorApi, api, base64DeArchivo, descargar, esc, fechaHora, modal, toast } from './comun.js';
 import { comparar, etiquetaEstudio, propiedadesUsadas, traer, ubicarPantalla, ubicarPregunta } from './editor_modelo.js';
 import { MAX_ENTREVISTAS, MIN_ENTREVISTAS, simular as correrSimulacion } from './simulador.js';
 import { clavesGuia, cuadroInicial, desdeReal, htmlSelectorGuia, paraSimular, problemaPropiedad, reescalar } from './guia-simulada.js';
@@ -285,16 +285,6 @@ export async function elegirListaDeOpciones(actuales, insertarOpciones, anuncio)
 
 // ───────────────────────────── C47: armar desde un Word ─────────────────────────────
 
-/** @param {File} f @returns {Promise<string>} el contenido en base64, sin el prefijo data: */
-function base64De(f) {
-  return new Promise((ok, mal) => {
-    const r = new FileReader();
-    r.onload = () => ok(String(r.result).split(',', 2)[1] ?? '');
-    r.onerror = () => mal(r.error);
-    r.readAsDataURL(f);
-  });
-}
-
 /**
  * C47: dónde se pide el borrador. Hosting corta a los 60 segundos y la API de Claude tarda minutos, así
  * que en el despliegue se llama directo a la función armar_desde_word (functions/main.py, misma región),
@@ -317,7 +307,7 @@ export async function armarDesdeWord(ctx) {
   i.onchange = async () => {
     const f = /** @type {FileList} */ (i.files)[0];
     if (!f) return;
-    const cuerpo = { nombre: f.name, contenido: await base64De(f), reemplazar: false };
+    const cuerpo = { nombre: f.name, contenido: await base64DeArchivo(f), reemplazar: false };
     let r = null;
     const espera = esperando('Armando el borrador desde el Word', 'La API de Claude lee el documento y arma el cuestionario. Puede tardar un par de minutos; no cierres la pestaña.');
     try {
