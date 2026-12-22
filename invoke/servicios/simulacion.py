@@ -61,7 +61,8 @@ def tabla(definicion: dict, version: int, res: dict) -> tuple[list[str], list[di
                      "grupo_calculo": "C" if e["fin"] == COMPLETA else None, "disposicion_encuesta": e["fin"],
                      "version_cuestionario": version, "ponderable": 0, "simulado": 1})
         # La semilla de la entrevista es la del caso: la rama (_RAMA) sale igual que en la simulación.
-        fila.update(exportacion.valores(variables, meta, e["respuestas"], definicion, e["semilla"]))
+        # C85: con la guía de la entrevista, la marca de precarga compara contra lo mismo que vio el simulador.
+        fila.update(exportacion.valores(variables, meta, e["respuestas"], definicion, e["semilla"], guia=e.get("guia")))
         # C58, R58.4: una columna guia.clave por propiedad, con el valor de la entrevista.
         fila.update({f"guia.{k}": v for k, v in (e.get("guia") or {}).items()})
         filas.append(fila)

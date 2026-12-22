@@ -240,7 +240,7 @@ def tabla(link: dict, filas_e: list[dict]) -> tuple[list[str], list[dict], dict]
         fila.update({"caso_id": e["id"], "identificador": f"PRUEBA-{e['id']}", "origen": "prueba",
                      "grupo_calculo": "C" if e["fin"] == COMPLETA else None, "disposicion_encuesta": e["fin"],
                      "version_cuestionario": link["version"], "ponderable": 0})
-        fila.update(exportacion.valores(variables, meta, e["respuestas"], definicion, e["semilla"]))
+        fila.update(exportacion.valores(variables, meta, e["respuestas"], definicion, e["semilla"], guia=e["guia"]))
         fila.update({"link": link["nombre"], "estado": e["estado"]})
         fila.update({f"guia.{k}": (e["guia"] or {}).get(k) for k in claves})
         filas.append(fila)

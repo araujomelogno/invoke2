@@ -580,6 +580,32 @@ def _vacio(v: Any) -> bool:
     return v is None or v == "" or v == []
 
 
+# C85, R85.1 y R85.3: la marca de la exportación que dice si se corrigió una precarga. Son tres estados:
+# 2 es «no se vio» (oculta por una condición, fuera del recorrido o la entrevista no llegó), que no es
+# ni corrección ni lo contrario. Sin marca (vacío) es que el caso no traía el dato: no hubo precarga.
+NO_CORREGIDA, CORREGIDA, NO_VISTA = 0, 1, 2
+ETIQUETAS_CORREGIDA = {"0": "No corregida", "1": "Corregida", "2": "No se vio"}
+
+
+def misma_respuesta(tipo: str, a: Any, b: Any) -> bool:
+    """C85, R85.2: si dos respuestas de una pregunta `tipo` son el mismo valor, no el mismo texto.
+
+    Un número reescrito igual («35», 35, «35.0») no cambia; una múltiple es un conjunto (el orden en que
+    se marcaron no importa) y acepta un código suelto, que es lo que precarga una simple; el resto se
+    compara como texto sin los blancos de los bordes, que el puesto recorta al leer. Borrar lo precargado
+    es cambiarlo. Solo lo usa el servidor (la exportación): el navegador no calcula la marca."""
+    if _vacio(a) or _vacio(b):
+        return _vacio(a) and _vacio(b)
+    if tipo == "multiple":
+        conjunto = lambda v: {str(x).strip() for x in (v if isinstance(v, list) else [v])}  # noqa: E731
+        return conjunto(a) == conjunto(b)
+    if tipo in ("numero", "codigo"):
+        na, nb = ex._numero(a), ex._numero(b)
+        if na is not None and nb is not None:
+            return na == nb
+    return str(a).strip() == str(b).strip()
+
+
 # {VAR}, {VAR.texto}, {P6[3]}, {P6[3].texto}, {T.3.edad}, {iter.codigo}, {guia.clave} (C13, C38, C49).
 _PIPE = re.compile(r"\{([A-Za-z_][A-Za-z0-9_]*(?:\[[A-Za-z0-9_-]+\])?(?:\.[A-Za-z0-9_]+)*)\}")
 _VUELTA = re.compile(r"^([A-Za-z_][A-Za-z0-9_]*)\[([A-Za-z0-9_-]+)\](.*)$")
@@ -1225,6 +1251,33 @@ class Motor:
                 return {"visitadas": visitadas, "fin": None, "errores": errores}
             paso = self.siguiente(pid, r)
         return {"visitadas": visitadas, "fin": paso.fin, "errores": errores, "respuestas": r}
+
+    # ── si se corrigió una precarga (C85) ──
+
+    def precargas_vistas(self, respuestas: Mapping[str, Any], recorrido: Mapping[str, Any] | None = None) -> dict[str, int | None]:
+        """C85, R85.1 a R85.3: por cada pregunta precargada que se vio, si la respuesta final difiere de
+        la precarga (CORREGIDA) o no (NO_CORREGIDA); None si se vio pero el caso no traía el dato.
+
+        Se vio quiere decir las tres cosas: su pantalla está en el recorrido final, la pregunta es visible
+        con las respuestas de ese momento y su variable se guardó alguna vez (el puesto guarda todas las
+        preguntas visibles de una pantalla al avanzar, aunque queden vacías). Lo que no está en el
+        resultado no se vio (NO_VISTA): lo decide quien llama. La precarga se recalcula con la guía del
+        caso, que no cambia después de cargada la muestra. `recorrido` es el de `recorrer(respuestas)`,
+        si ya se calculó."""
+        res = recorrido if recorrido is not None else self.recorrer(respuestas)
+        r = dict(respuestas)
+        out: dict[str, int | None] = {}
+        for pid in res["visitadas"]:
+            r = self.calcular_formulas(pid, r)
+            for q in self.preguntas(pid, r):
+                if not q.get("precargar") or q["id"] not in respuestas:
+                    continue
+                pre = self.precarga(q, r)
+                if pre is None:
+                    out[q["id"]] = None
+                else:
+                    out[q["id"]] = NO_CORREGIDA if misma_respuesta(q["tipo"], respuestas[q["id"]], pre) else CORREGIDA
+        return out
 
     # ── fuera del recorrido (C52) ──
 

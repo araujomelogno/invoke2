@@ -764,3 +764,228 @@ def test_r86_terminar_rechaza_una_tabla_que_no_suma(cur, esc):
     antes = db.uno(cur, "SELECT max(id) AS id FROM invoke.evento WHERE caso_id = %s", (c["id"],))["id"]
     terminar()   # la fila oculta no cuenta (R86.4): con 60 + 40 termina
     assert db.todos(cur, "SELECT tipo FROM invoke.evento WHERE caso_id = %s AND id > %s", (c["id"], antes))
+
+
+# ─────────────── C85: saber si se corrigió una precarga (R44.3 → R85.1 a R85.3) ───────────────
+# La marca la calcula solo el servidor, al exportar (como fuera_de_recorrido de C52): el navegador no la
+# necesita, así que no hay gemelo en motor.js ni casos nuevos en la batería compartida.
+
+GUIA_C85 = {"ciudad": "mvd", "nombre": "Pepe"}
+# Una entrevista entera de `avanzado` (CIUDAD precarga la guía «ciudad»; APODO, la guía «nombre»).
+ENTERA_C85 = {"DEPTO": "1", "LOC": "11", "CIUDAD": "mvd", "EDAD": 40, "NPERS": 0, "APODO": "Pepe", "PB": None,
+              "RK": ["2", "1"], "SUMA.a": 60, "SUMA.b": 40, "P4": ["1"], "P5": "1", "P6[1]": "4", "P8[1]": None, "G.1": ["1"]}
+
+
+def _marcas_c85(respuestas, definicion=None, guia=GUIA_C85, semilla=1):
+    from invoke.servicios import exportacion
+
+    d = definicion or DEFS_C34["avanzado"]
+    variables, meta = exportacion._variables(d, [respuestas])
+    fila = exportacion.valores(variables, meta, respuestas, d, semilla, guia=guia)
+    return {k[: -len(".corregida")]: v for k, v in fila.items() if k.endswith(".corregida")}
+
+
+def _apodo_con_condicion():
+    import copy
+
+    d = copy.deepcopy(DEFS_C34["avanzado"])
+    s4 = d["bloques"][0]["pantallas"][3]
+    next(q for q in s4["preguntas"] if q["id"] == "APODO")["mostrar_si"] = {"op": ">", "args": [{"var": "EDAD"}, 50]}
+    return d
+
+
+def test_r85_2_la_comparacion_es_sobre_el_valor():
+    from invoke.dominio.cuestionario import misma_respuesta as igual
+
+    assert igual("numero", "35", 35) and igual("numero", "35.0", 35) and igual("codigo", " 7 ", 7.0)
+    assert not igual("numero", "36", 35)
+    assert igual("multiple", ["2", "1"], ["1", "2"]) and igual("multiple", ["mvd"], "mvd")
+    assert not igual("multiple", ["1"], ["1", "2"])
+    assert igual("texto", " Pepe ", "Pepe") and not igual("texto", "pepe", "Pepe")
+    assert igual("simple", "1", 1) and not igual("simple", "2", "1")
+    assert igual("fecha", "2026-12-22", "2026-12-22") and igual("hora", "09:30", " 09:30")
+    for vacio in (None, "", []):                    # borrar lo precargado es cambiarlo
+        assert not igual("simple", vacio, "mvd") and igual("texto", vacio, None)
+
+
+def test_r85_1_la_precarga_cambiada_sale_corregida():
+    assert _marcas_c85({**ENTERA_C85, "CIUDAD": "can", "APODO": "Pepito"}) == {"CIUDAD": 1, "APODO": 1}
+    assert _marcas_c85({**ENTERA_C85, "APODO": None})["APODO"] == 1, "borrarla también es corregirla"
+
+
+def test_r85_1_la_precarga_confirmada_sale_no_corregida():
+    assert _marcas_c85(ENTERA_C85) == {"CIUDAD": 0, "APODO": 0}
+    # R85.2: reescribirla igual no es corregirla (el puesto recorta los blancos de los bordes).
+    assert _marcas_c85({**ENTERA_C85, "APODO": " Pepe "}) == {"CIUDAD": 0, "APODO": 0}
+
+
+def test_r85_2_un_numero_reescrito_igual_no_es_una_correccion():
+    d = {"formato": 1, "bloques": [{"id": "B", "pantallas": [{"id": "S1", "preguntas": [
+        {"id": "HIJOS", "tipo": "numero", "texto": "Hijos", "precargar": {"guia": "hijos"}},
+        {"id": "MARCAS", "tipo": "multiple", "texto": "Marcas", "precargar": {"guia": "marca"},
+         "opciones": [{"codigo": "1", "texto": "A"}, {"codigo": "2", "texto": "B"}]}]}]}]}
+    # La guía numérica llega como número; el puesto guarda lo tecleado como texto.
+    assert _marcas_c85({"HIJOS": "2", "MARCAS": ["1"]}, d, {"hijos": 2, "marca": "1"}) == {"HIJOS": 0, "MARCAS": 0}
+    assert _marcas_c85({"HIJOS": "2.0", "MARCAS": ["1", "2"]}, d, {"hijos": 2, "marca": "1"}) == {"HIJOS": 0, "MARCAS": 1}
+    assert _marcas_c85({"HIJOS": "3", "MARCAS": ["2"]}, d, {"hijos": 2, "marca": "1"}) == {"HIJOS": 1, "MARCAS": 1}
+
+
+def test_r85_3_la_precarga_oculta_por_una_condicion_se_distingue():
+    d = _apodo_con_condicion()
+    # Oculta: ni corregida (1) ni dejada igual (0), aunque haya quedado un valor de antes.
+    assert _marcas_c85({k: v for k, v in ENTERA_C85.items() if k != "APODO"}, d)["APODO"] == 2
+    assert _marcas_c85({**ENTERA_C85, "APODO": "Pepe"}, d)["APODO"] == 2
+    assert _marcas_c85({**ENTERA_C85, "APODO": "Otro"}, d)["APODO"] == 2
+    # La misma pregunta, visible, vuelve a ser 0 o 1.
+    assert _marcas_c85({**ENTERA_C85, "EDAD": 60, "APODO": "Pepe"}, d)["APODO"] == 0
+    assert _marcas_c85({**ENTERA_C85, "EDAD": 60, "APODO": "Otro"}, d)["APODO"] == 1
+
+
+def test_r85_3_fuera_del_recorrido_o_sin_llegar_tampoco_se_vio():
+    import copy
+
+    from invoke.dominio.cuestionario import Motor
+
+    # Una pantalla que no está en el recorrido: S5 es solo de la rama B.
+    d = copy.deepcopy(DEFS_C34["avanzado"])
+    d["bloques"][0]["pantallas"][4]["preguntas"][0]["precargar"] = {"guia": "nombre"}
+    a, b = (next(s for s in range(1, 50) if Motor(d, {}, s).rama == x) for x in "AB")
+    assert _marcas_c85({**ENTERA_C85, "PB": "Pepe"}, d, semilla=a)["PB"] == 2
+    assert _marcas_c85({**ENTERA_C85, "PB": "Pepe"}, d, semilla=b)["PB"] == 0
+    # Una parcial que no llegó a la pantalla de APODO (S4): no se vio, aunque CIUDAD sí.
+    assert _marcas_c85({"CIUDAD": "can", "DEPTO": "1", "LOC": "11"}) == {"CIUDAD": 1, "APODO": 2}
+    # Una pantalla que el recorrido atraviesa pero que nunca se guardó (la entrevista no la mostró).
+    assert _marcas_c85({k: v for k, v in ENTERA_C85.items() if k != "APODO"})["APODO"] == 2
+
+
+def test_r85_sin_el_dato_en_la_guia_no_hubo_precarga_y_la_marca_queda_vacia():
+    assert _marcas_c85(ENTERA_C85, guia={}) == {"CIUDAD": None, "APODO": None}
+    # Pero si no se vio, sigue siendo «no se vio».
+    assert _marcas_c85({"CIUDAD": "mvd", "DEPTO": "1", "LOC": "11"}, guia={}) == {"CIUDAD": None, "APODO": 2}
+
+
+def test_r85_1_la_columna_va_al_lado_de_la_pregunta_con_sus_etiquetas():
+    import copy
+
+    from invoke.servicios import exportacion
+
+    variables, meta = exportacion._variables(DEFS_C34["avanzado"])
+    assert variables[variables.index("CIUDAD") + 1] == "CIUDAD.corregida"
+    assert variables[variables.index("APODO") + 1] == "APODO.corregida"
+    assert [v for v in variables if v.endswith(".corregida")] == ["CIUDAD.corregida", "APODO.corregida"]
+    m = meta["CIUDAD.corregida"]
+    assert m["etiquetas"] == {"0": "No corregida", "1": "Corregida", "2": "No se vio"}
+    assert m["texto"] == "Ciudad — ¿se corrigió la precarga? (C85)" and m["faltantes"] == [2]
+    # En un bloque que se repite, una marca por vuelta, que apunta a la variable de la vuelta.
+    d = copy.deepcopy(DEFS_C34["avanzado"])
+    p8 = d["bloques"][1]["pantallas"][2]["preguntas"][0]
+    p8["precargar"] = {"guia": "nombre"}
+    variables, meta = exportacion._variables(d)
+    assert variables[variables.index("P8[3]") + 1] == "P8[3].corregida"
+    assert meta["P8[3].corregida"]["precarga_de"] == "P8[3]" and meta["P8[3].corregida"]["texto"].endswith("— Marca C")
+    assert _marcas_c85({**ENTERA_C85, "P8[1]": "Pepito"}, d)["P8[1]"] == 1
+    assert _marcas_c85({**ENTERA_C85, "P8[1]": "Pepito"}, d)["P8[3]"] == 2, "la vuelta 3 no se hizo"
+    usados: set[str] = set()
+    assert [exportacion._nombre_spss(x, usados) for x in ("CIUDAD.corregida", "P8[3].corregida")] == ["CIUDAD_corregida", "P8_3_corregida"]
+    # Lo que no se precarga no tiene marca (una tabla no se precarga ni aunque lo diga).
+    tabla = {"id": "T", "tipo": "tabla", "precargar": {"guia": "x"}, "filas": [{"codigo": "1", "texto": "1"}],
+             "columnas": [{"id": "a", "tipo": "numero"}]}
+    assert not [v for v, _ in exportacion._columnas_pregunta({"bloques": []}, tabla, {}) if v.endswith(".corregida")]
+
+
+def test_r85_una_expresion_rota_deja_la_marca_vacia_y_no_la_exportacion():
+    import copy
+
+    d = _apodo_con_condicion()
+    s4 = d["bloques"][0]["pantallas"][3]
+    next(q for q in s4["preguntas"] if q["id"] == "APODO")["mostrar_si"] = {"op": "no_existe", "args": []}
+    marcas = _marcas_c85(copy.deepcopy(ENTERA_C85), d)
+    assert marcas == {"CIUDAD": None, "APODO": None}
+
+
+def test_r85_la_simulacion_exporta_la_marca_con_la_guia_de_la_entrevista():
+    from invoke.servicios import simulacion
+
+    res = {"entrevistas": [{"numero": 1, "fin": 3, "semilla": 1, "respuestas": {**ENTERA_C85, "CIUDAD": "can"}, "guia": GUIA_C85}],
+           "guia": {}}
+    columnas, filas, _ = simulacion.tabla(DEFS_C34["avanzado"], 1, res)
+    assert "CIUDAD.corregida" in columnas and (filas[0]["CIUDAD.corregida"], filas[0]["APODO.corregida"]) == (1, 0)
+
+
+def _completa_c85(esc, e, respuestas, guia_ids=()):
+    """Una completa más del mismo estudio (cada una con su encuestador), con la guía del caso cargada antes."""
+    from tests.test_c24_c33 import COMPLETA, CONTESTA, _caso_en_mano, _d, _llamada
+
+    a = esc.usuario("Ana")
+    c = _caso_en_mano(esc, a, e)
+    for prop_id, cat_id, texto in guia_ids:
+        esc.cur.execute("""INSERT INTO invoke.caso_propiedad (caso_id, propiedad_id, categoria_id, valor_texto, valor_crudo)
+                           VALUES (%s, %s, %s, %s, %s)""", (c["id"], prop_id, cat_id, texto, texto or "x"))
+    ll = _llamada(esc, a, c)
+    estacion.calificar_llamada(esc.cur, a, _d(c, ll, codigo=CONTESTA))
+    estacion.calificar_encuesta(esc.cur, a, _d(c, ll, salida="acepta"))
+    estacion.guardar_respuestas(esc.cur, a, c["id"], respuestas, ll)
+    estacion.terminar_encuesta(esc.cur, a, _d(c, ll, codigo=COMPLETA))
+    return c
+
+
+def test_r85_la_exportacion_real_usa_la_guia_de_cada_caso(cur, esc):
+    import io
+
+    from openpyxl import load_workbook
+
+    from invoke.servicios import exportacion, propiedades
+
+    adm = esc.usuario("Admin", roles=("administrador",))
+    ciudad = propiedades.crear(cur, adm, {"clave": "ciudad", "etiqueta": "Ciudad", "tipo": "categorica", "categorias": [
+        {"clave": "mvd", "etiqueta": "Montevideo"}, {"clave": "can", "etiqueta": "Canelones"}]})
+    nombre = propiedades.crear(cur, adm, {"clave": "nombre", "etiqueta": "Nombre", "tipo": "texto"})
+    mvd = next(x["id"] for x in ciudad["categorias"] if x["clave"] == "mvd")
+    guia = ((ciudad["id"], mvd, None), (nombre["id"], None, "Pepe"))
+    e = esc.estudio(cuestionario=_apodo_con_condicion(), modo_discado="preview")
+    cambiada = _completa_c85(esc, e, {**ENTERA_C85, "CIUDAD": "can", "EDAD": 60, "APODO": "Pepe"}, guia)
+    oculta = _completa_c85(esc, e, {**ENTERA_C85, "APODO": "Juan"}, guia)
+    sin_guia = _completa_c85(esc, e, {**ENTERA_C85, "EDAD": 60})
+    columnas, filas, meta = exportacion.datos(cur, e["id"])
+    marca = {f["caso_id"]: (f["CIUDAD.corregida"], f["APODO.corregida"]) for f in filas}
+    assert marca[cambiada["id"]] == (1, 0)          # cambió la ciudad, confirmó el apodo
+    assert marca[oculta["id"]] == (0, 2)            # dejó la ciudad; el apodo quedó oculto (EDAD 40)
+    assert marca[sin_guia["id"]] == (None, None)    # sin dato en la guía no hubo precarga
+    assert columnas.index("CIUDAD.corregida") == columnas.index("CIUDAD") + 1
+    # Excel: la hoja diccionario explica los tres estados.
+    libro = load_workbook(io.BytesIO(exportacion.exportar(cur, e["id"], "xlsx")[0]))
+    dic = [r for r in libro["diccionario"].iter_rows(values_only=True) if r[0] == "CIUDAD.corregida"]
+    assert [(r[2], r[3]) for r in dic] == [("0", "No corregida"), ("1", "Corregida"), ("2", "No se vio")]
+    # SPSS: numérica, con etiquetas, y el 2 declarado perdido (la media es la tasa de corrección).
+    import os
+    import tempfile
+
+    import pyreadstat
+
+    sav = exportacion.exportar(cur, e["id"], "sav")[0]
+    with tempfile.TemporaryDirectory() as dd:
+        ruta = os.path.join(dd, "x.sav")
+        with open(ruta, "wb") as fh:
+            fh.write(sav)
+        df, m = pyreadstat.read_sav(ruta, user_missing=True)
+    assert m.variable_value_labels["APODO_corregida"] == {0.0: "No corregida", 1.0: "Corregida", 2.0: "No se vio"}
+    assert m.missing_ranges["APODO_corregida"] == [{"lo": 2.0, "hi": 2.0}]
+    assert sorted(df["APODO_corregida"].dropna().tolist()) == [0.0, 2.0]
+
+
+def test_r85_conservar_recorre_con_la_guia_del_caso(cur, esc):
+    """De paso (C52): la columna fuera_de_recorrido rehace el recorrido con la guía del caso, como el
+    puesto; antes la ignoraba y marcaba como fuera lo que una condición de guía había mostrado."""
+    import copy
+
+    from invoke.servicios import exportacion, propiedades
+
+    adm = esc.usuario("Admin", roles=("administrador",))
+    nombre = propiedades.crear(cur, adm, {"clave": "nombre", "etiqueta": "Nombre", "tipo": "texto"})
+    d = copy.deepcopy(DEFS_C34["avanzado"])
+    d["fuera_de_recorrido"] = "conservar"
+    d["bloques"][0]["pantallas"][4]["mostrar_si"] = {"op": "==", "args": [{"guia": "nombre"}, "Pepe"]}
+    e = esc.estudio(cuestionario=d, modo_discado="preview")
+    c = _completa_c85(esc, e, {**ENTERA_C85, "PB": "comentario"}, ((nombre["id"], None, "Pepe"),))
+    fila = next(f for f in exportacion.datos(cur, e["id"])[1] if f["caso_id"] == c["id"])
+    assert fila["PB"] == "comentario" and fila["fuera_de_recorrido"] is None

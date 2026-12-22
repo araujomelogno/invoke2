@@ -532,12 +532,22 @@ def texto_consecuencias_guia(c: dict) -> str:
 
 def propiedades_del_caso(cur, caso_id: int) -> list[dict]:
     """Las filas de caso_propiedad de un caso, en la forma que usa guia_del_caso."""
-    return db.todos(cur, """
-        SELECT p.clave, p.tipo, v.valor_crudo AS crudo, c.clave AS categoria, c.etiqueta AS etiqueta_categoria,
-               v.valor_texto, v.valor_num
-        FROM invoke.caso_propiedad v JOIN invoke.propiedad_guia p ON p.id = v.propiedad_id
-        LEFT JOIN invoke.propiedad_categoria c ON c.id = v.categoria_id
-        WHERE v.caso_id = %s""", (caso_id,))
+    return propiedades_de_casos(cur, [caso_id]).get(caso_id, [])
+
+
+def propiedades_de_casos(cur, ids: list[int]) -> dict[int, list[dict]]:
+    """Lo mismo que propiedades_del_caso para muchos casos en una sola consulta (C85: la exportación)."""
+    out: dict[int, list[dict]] = {}
+    if not ids:
+        return out
+    for f in db.todos(cur, """
+            SELECT v.caso_id, p.clave, p.tipo, v.valor_crudo AS crudo, c.clave AS categoria, c.etiqueta AS etiqueta_categoria,
+                   v.valor_texto, v.valor_num
+            FROM invoke.caso_propiedad v JOIN invoke.propiedad_guia p ON p.id = v.propiedad_id
+            LEFT JOIN invoke.propiedad_categoria c ON c.id = v.categoria_id
+            WHERE v.caso_id = ANY(%s)""", (list(ids),)):
+        out.setdefault(f.pop("caso_id"), []).append(f)
+    return out
 
 
 def guia_del_caso(filas: list[dict], caso: dict | None = None) -> tuple[dict, dict]:
