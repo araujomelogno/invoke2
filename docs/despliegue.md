@@ -1052,6 +1052,12 @@ Cada estudio declara qué tipos de número disca: los nacionales por defecto, y 
 
 El paso desde un entorno ya desplegado está en `docs/DESPLIEGUE - C64 a C69 discado por estudio, franjas por día y vocabulario del editor.md`. Incluye la comparación de los conteos y de la franja de cada llamada antes y después de migrar, y el aviso de `cached plan must not change result type` en el `pacer`, que se cura solo.
 
+### Una sola vez: C70 a C80, editor de cuestionarios, lista negra y diccionario
+
+El editor busca el estudio en el servidor y muestra los recientes (C70), lleva la estructura a la barra lateral (C71), avisa quién más tiene abierto el cuestionario (C72), guarda listas de opciones en la librería (C73), deja marcar preguntas que el simulador no responde (C74), salta las pantallas que quedan sin preguntas visibles y sin texto (C75), trae un cuestionario entero (C76), muestra los links de prueba del cuestionario con «Generar otro link» (C78) y tiene un solo **Guardar**, con el borrador en el navegador (C79). El encuestador reporta números a la lista negra y la supervisión los valida, descarta o da de baja (C77). El administrador publica versiones nuevas del diccionario de disposiciones, y la migración publica la versión 2, sin los estados extendidos 13 a 17 (C80). Trae las migraciones `0035` a `0037`, la imagen de `sala`, Functions y Hosting. No corta llamadas; `ari`, `pacer`, el PBX y las variables no cambian.
+
+El paso desde un entorno ya desplegado está en `docs/DESPLIEGUE - C70 a C80 editor de cuestionarios, lista negra y diccionario.md`. Incluye la comparación de los conteos, las versiones del diccionario y la lista negra antes y después de migrar, y la lista de pantallas que C75 deja de mostrar, para revisarla con investigación antes de desplegar.
+
 ## Operar
 
 ### Qué mirar todos los días

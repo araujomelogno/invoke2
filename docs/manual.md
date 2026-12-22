@@ -243,6 +243,10 @@ Toda llamada pertenece a un caso. Si marcás un número que no está en la muest
 
 **Qué números se pueden marcar.** Además de fijos y celulares (con o sin 0 o +598), el teclado disca un **0800**, un **0900** y un **número corto** de 3 o 4 dígitos (por ejemplo un interno o el 1930). Si el número no es de ningún tipo, el puesto te dice cuáles se aceptan con un ejemplo de cada uno. Los números de emergencia (911 y los que agregue el administrador) **nunca se discan**: el puesto dice «Este número no se puede discar.» y queda registrado que se intentó. El discador automático (power y predictivo) solo disca los tipos que el administrador habilitó para él; por defecto, fijos y celulares: un caso que solo tiene un 0800 o un corto no sale en power ni en predictivo, se llama desde un puesto en modo manual.
 
+### Reportar un número a la lista negra
+
+Junto a cada teléfono del caso está **Reportar**: para un número que no debería llamarse más (número equivocado, trato agresivo, fuera del marco del estudio). Elegís el motivo de la lista y listo. **Reportar no bloquea**: el número sigue saliendo hasta que la supervisión lo valide, y en la ficha queda marcado **Reportado**. Si la persona pidió que no la llamen más, no lo reportes: clasificá la llamada con **No volver a llamar**, que bloquea en el acto. Clasificá el intento como siempre: el reporte no es una disposición.
+
 ### Mis números
 
 **Mis números** muestra tu rendimiento y cómo clasificaste tus llamadas. Se abre desde la elección de estudio, o desde la barra del puesto cuando no tenés una llamada ni un caso abierto; si los tenés, el botón está apagado y dice por qué. Mirarlos no te saca de la cola: el discador te sigue viendo en pausa o disponible, como estabas.
@@ -407,7 +411,20 @@ En **Supervisión → Detalle de llamadas** se baja una fila por cada llamada de
 
 Las listas de esta sección tienen el mismo filtro: en **Parciales** y en la revisión prioritaria se busca por encuestador o por identificador del caso; en **Casos fuera de marco**, por encuestador; en **Teléfonos no discables**, por caso, número o quien lo reportó; en **Agendas y asignación**, como se explica arriba.
 
-**Teléfonos no discables.** Cuando un encuestador devuelve un caso porque el número no se puede discar, el caso aparece en **Teléfonos no discables** con el número, quién lo reportó y su comentario. No es un intento y no entra en ninguna tasa. El caso vuelve a salir solo a las 4 horas, así que conviene resolverlo antes: con **Agregar teléfono** cargás el número correcto (el viejo queda en la muestra, pero el discado ya no lo elige) o con **Cerrar caso** le aplicás un estado extendido, con motivo. En los dos casos sale de la lista.
+**Teléfonos no discables.** Cuando un encuestador devuelve un caso porque el número no se puede discar, el caso aparece en **Teléfonos no discables** con el número, quién lo reportó y su comentario. No es un intento y no entra en ninguna tasa. El caso vuelve a salir solo a las 4 horas, así que conviene resolverlo antes: con **Agregar teléfono** cargás el número correcto (el viejo queda en la muestra, pero el discado ya no lo elige) o con **Cerrar caso** lo cerrás como **20 · Filtrada**, con un motivo. En los dos casos sale de la lista.
+
+### Lista negra
+
+**Sala → Lista negra** tiene dos pestañas:
+
+- **Pendientes**: los números que reportaron los encuestadores y nadie resolvió, agrupados por motivo, con quién reportó, cuándo y desde qué caso. Marcás los que quieras (o un grupo entero) y **Validar** o **Descartar**, con una nota si hace falta. **Validar** saca el número del discado en **todos los estudios**, presentes y futuros; **Descartar** lo deja salir y el reporte queda descartado con tu nombre. Un número reportado varias veces se resuelve una vez.
+- **En la lista**: los números bloqueados, con su origen («No volver a llamar» o «Reporte validado»), con buscador. **Dar de baja** (con una nota) lo vuelve a discar; alcanza también a los de «No volver a llamar».
+
+**Historial**, en cualquier número, muestra todo lo que le pasó: cada reporte, validación, descarte, baja y cada «No volver a llamar», con quién, cuándo y por qué.
+
+### Disposiciones
+
+**Sala → Disposiciones** muestra el diccionario de disposiciones: cada versión publicada, la vigente (la que toman los estudios nuevos) y cuántos estudios usa cada una. Desde acá se mira; los cambios los hace la administración.
 
 ### Corregir clasificaciones
 
@@ -643,6 +660,24 @@ Los destinos del exterior son **internacionales**: ningún estudio disca uno has
 
 **Historial.** Cada cambio en tipos o en la lista queda con quién, cuándo y cómo estaba antes y después.
 
+### Motivos de lista negra
+
+**Administración → Motivos de lista negra** es la lista de motivos que el encuestador elige al reportar un número. Se agregan y se dan de baja; no se renombran: un motivo dado de baja deja de ofrecerse, pero los reportes que lo usaron lo siguen diciendo. Vienen tres: «Número equivocado», «Trato agresivo» y «Fuera del marco del estudio».
+
+### Disposiciones: versiones del diccionario
+
+Cada estudio fija su versión del diccionario de disposiciones al crearse y la conserva: cambiar el diccionario **no mueve a ningún estudio que ya existe**. Los estudios nuevos toman la última versión publicada.
+
+**Administración → Disposiciones** muestra las versiones. Para cambiar algo:
+
+1. **Clonar para editar** abre un borrador a partir de la versión vigente. Hay uno solo a la vez.
+2. En el borrador se cambian la etiqueta, el comportamiento y el símbolo de cálculo de cada disposición, si la ve el encuestador y si queda en la versión nueva. No se agregan códigos ni se renumeran. Cada cambio se guarda solo.
+3. Arriba, la lista de **problemas** dice lo que impide publicar: por ejemplo, «Falta la disposición de teléfono 4 «Contesta»: no se puede sacar porque es la única que habilita la encuesta.» Las que el sistema usa por número no se pueden sacar, y cada una dice por qué.
+4. Cambiar un **símbolo de cálculo** cambia el mapeo AAPOR: el aviso lo recuerda. El documento de fórmulas tiene su propia versión y hay que actualizarlo también.
+5. **Publicar**, con un motivo, crea la versión nueva con tu nombre y la fecha. Una versión publicada no se edita nunca. **Descartar** tira el borrador.
+
+Supervisión e investigación ven las versiones, sin editarlas.
+
 ### Encuestadores del estudio: marcar todos y quitar
 
 En **Parámetros → Encuestadores asignados**, arriba de la lista dice cuántos hay asignados («18 de 40 asignados»). **Marcar todos (N)** y **Desmarcar todos (N)** cambian solo a los que el filtro deja ver, y N dice cuántos cambian. Marcar saltea a los desactivados; desmarcar sí los quita. Ninguno guarda: lo hace **Guardar**.
@@ -695,16 +730,20 @@ Cada vista se baja con **Exportar a Excel** (ver «Tablero: vista Sala», en el 
 
 El editor produce el mismo documento que ejecuta el puesto. La vista previa usa el mismo motor que el encuestador: lo que ves es lo que va a ver.
 
+**Abrir un estudio.** Arriba, el buscador: escribí parte del código, del nombre o del cliente y elegilo. Sin escribir nada, muestra primero **tus recientes**, los estudios que abriste o guardaste hace poco. Si tenés cambios sin guardar, pregunta antes de cambiar de estudio.
+
+**Quién más lo tiene abierto.** Si otra persona tiene abierto el mismo cuestionario, arriba dice «También lo tiene abierto …, desde …», y se va cuando cierra. No bloquea nada: los dos pueden editar, y si los dos guardan, al segundo le aparece el aviso de «Dos personas en el mismo borrador».
+
 ![Editor: estructura, propiedades de la pregunta y vista previa](img/editor.jpg)
 
-**Estructura.**
+**Estructura.** El árbol de bloques, pantallas y preguntas está en la barra lateral, a la izquierda, con sus marcas (🔀 aleatorizado, 🔁 se repite, 🎲 al azar, ⓘ con condición, 💬 comentarios) y **+ Bloque**. En una pantalla angosta la barra se pliega: **☰ Estructura** la abre y **«** la cierra.
 
 **Buscar en la estructura.** Arriba del árbol hay una caja de búsqueda por variable o por texto de la pregunta. No esconde el contexto: quedan las pantallas que tienen alguna coincidencia, enteras y dentro de su bloque, con lo que coincide resaltado y debajo el texto de la pregunta; las demás preguntas de esas pantallas se ven atenuadas. La cuenta dice cuántas preguntas coinciden del total. Elegir una pregunta no borra la búsqueda.
 
 ![La estructura filtrada por «edad»](img/editor-filtro.jpg)
 
 - **Bloques**: agrupan pantallas. Un bloque con **Aleatorizar el orden de sus pantallas** las muestra en orden aleatorio.
-- **Pantallas**: un speech y una o más preguntas. Pueden tener reglas de **flujo** (ir a otra pantalla o terminar con una disposición) y **validaciones** que cruzan respuestas.
+- **Pantallas**: un speech y una o más preguntas. Una pantalla que se queda sin preguntas visibles (todas ocultas por sus condiciones) y no tiene texto propio **no se muestra**, ni corren sus reglas de flujo: se pasa a la siguiente. Si tiene texto, se muestra igual. Pueden tener reglas de **flujo** (ir a otra pantalla o terminar con una disposición) y **validaciones** que cruzan respuestas.
 - **Preguntas**: simple, múltiple, grilla, texto, número, código, fecha, hora y fórmula. Las opciones pueden ser «otro» (pide especificar), «exclusiva» (como Ns/Nc en una múltiple) o «fija» (no se aleatoriza).
 
 **Condiciones.** «Mostrar solo si», las reglas de **flujo** de una pantalla y sus **validaciones** se arman con el mismo **armador**, sin escribir nada. Es el mismo que usan las cuotas.
@@ -746,13 +785,17 @@ Por debajo, las condiciones son un lenguaje chico, en JSON, que evalúan igual e
 
 En la vista previa, cada `{guia.x}` aparece como la etiqueta de la propiedad entre corchetes, por ejemplo «[Nombre]», porque todavía no hay un caso.
 
-**Guardar y publicar.** **Guardar borrador** valida contra el esquema y guarda sin afectar al campo. Además revisa cada llave `{…}` de los textos: que esté bien escrita (sin espacios ni tildes), que la propiedad exista y esté activa en el catálogo, y que la variable esté definida. Si algo falla, **guarda igual** y lista dónde: bloque, pantalla, pregunta y campo.
+**Guardar y publicar.** Lo que cambiás en el formulario entra al borrador en el momento, sin apretar nada: la estructura y la vista previa lo muestran enseguida. Si algo todavía no vale (un código repetido, una condición a medio armar), lo dice al pie del formulario y no entra hasta que lo corrijas. El identificador entra al salir del campo, porque cambiarlo renombra todas las referencias.
+
+Mientras tanto, los cambios quedan en tu navegador y arriba dice **Cambios sin guardar desde …**. Si cerrás la pestaña sin querer, al volver a abrir el estudio se recuperan. Si mientras tanto alguien guardó el borrador, el editor te pregunta si recuperar lo tuyo o quedarte con lo guardado.
+
+**Guardar** manda todos los cambios juntos al servidor: valida contra el esquema y guarda sin afectar al campo. Además revisa cada llave `{…}` de los textos: que esté bien escrita (sin espacios ni tildes), que la propiedad exista y esté activa en el catálogo, y que la variable esté definida. Si algo falla, **guarda igual** y lista dónde: bloque, pantalla, pregunta y campo.
 
 ![Guardar con referencias rotas: el borrador se guarda y la lista dice dónde está cada una](img/editor-referencias-rotas.jpg)
 
 **Publicar** no publica si queda una sola referencia rota. Una versión publicada ya no se modifica: las entrevistas quedan atadas a ella, y los cambios posteriores abren una versión nueva. También se puede importar y exportar el JSON; uno importado se valida igual al guardarlo.
 
-**Editar sin perder nada.** **Aplicar** cambia solo los campos que el formulario muestra. Lo demás queda como estaba: condiciones de una opción, saltos, atributos que el formulario no tiene. Las filas de una grilla se editan como las opciones: código, texto, «otro», fija.
+**Editar sin perder nada.** El formulario cambia solo los campos que muestra. Lo demás queda como estaba: condiciones de una opción, saltos, atributos que el formulario no tiene. Las filas de una grilla se editan como las opciones: código, texto, «otro», fija.
 
 Cada opción y cada fila tiene, además, sus propias acciones:
 - **Condición**: muestra la opción solo si se cumple. Se arma con el armador.
@@ -783,14 +826,15 @@ Cada opción y cada fila tiene, además, sus propias acciones:
 | Respuestas fuera del recorrido | Por defecto se descartan al completar. El cuestionario puede pedir conservarlas | Se exportan marcadas |
 
 **Reusar.**
-- **Traer de otro estudio** elige un estudio, una versión publicada y qué copiar (bloques, pantallas o preguntas).
+- **Traer de otro estudio** elige un estudio (con buscador), una versión publicada y qué copiar. Marcar en el árbol **agrega** bloques, pantallas o preguntas al borrador. **Traer entero** **reemplaza** el borrador por ese cuestionario, después de confirmar; Ctrl+Z lo deshace mientras no cierres el editor.
+- **Listas de opciones.** En una pregunta cerrada, **Guardar la lista en la librería** guarda sus opciones con los códigos, los textos y las marcas (otro, exclusiva, fija); las condiciones, los saltos y los padres no viajan, y el editor avisa si había. **Insertar lista de la librería** las agrega al final o reemplaza las que hay, y dice cuál de las dos va a hacer antes. Es una copia: si después cambia la lista en la librería, la pregunta no cambia.
 - **Librería** inserta piezas guardadas. Trae de fábrica escalas NPS, acuerdo, satisfacción, diferencial semántico y contacto. Se busca sin importar tildes y se filtra por tipo y etiqueta.
 - **Guardar en librería**, en cada elemento, agrega lo propio, con etiquetas.
 
 Si al insertar un código ya existe, la copia queda con `_2`, y sus condiciones se ajustan. El editor avisa de las propiedades de guía que la copia usa y no están activas.
 
 **Revisar antes de publicar.**
-- **Simular** corre entre 10 y 5000 entrevistas al azar con el mismo motor del puesto. Antes de simular se pueden fijar respuestas, por ejemplo P1 = 1 para probar una rama. El informe dice cuántas veces se vio cada pantalla y pregunta, cómo terminaron y qué validación trabó entrevistas. **Exportar la misma corrida** baja esas entrevistas con las columnas de la exportación real, con `SIMULADO` en el nombre, para armar la sintaxis antes de salir a campo.
+- **Simular** corre entre 10 y 5000 entrevistas al azar con el mismo motor del puesto. Una pregunta marcada **El simulador no la responde** queda vacía en todas. Antes de simular se pueden fijar respuestas, por ejemplo P1 = 1 para probar una rama. El informe dice cuántas veces se vio cada pantalla y pregunta, cómo terminaron y qué validación trabó entrevistas. **Exportar la misma corrida** baja esas entrevistas con las columnas de la exportación real, con `SIMULADO` en el nombre, para armar la sintaxis antes de salir a campo.
 - **Comparar con…** muestra qué se agregó, quitó, movió o cambió entre esta versión y otra, campo por campo, con el antes y el después. Las condiciones se comparan leídas en castellano.
 - **Comentarios.** Sobre cualquier pregunta, pantalla o bloque del borrador, con **Comentar**. El botón cuenta los abiertos, y el árbol los marca con 💬. Se resuelven, no se borran. En una versión publicada se leen, pero no se agregan.
 - **Documento Word** y **Descargar PDF** arman el cuestionario para el cliente: las preguntas en orden, con sus opciones y las condiciones leídas en castellano. El PDF se abre para imprimir. Un borrador sale con **BORRADOR** en la portada y en el pie.
@@ -808,11 +852,11 @@ Si al insertar un código ya existe, la copia queda con `_2`, y sus condiciones 
 
 **La vista previa con una guía.** En la vista previa, **Guía del caso** elige un valor para cada propiedad, y el recorrido, las condiciones y los textos se calculan con esos valores.
 
-**Links de prueba.** **Links de prueba → Nuevo link** comparte el borrador para que lo recorra alguien sin usuario (el cliente, un colega):
+**Links de prueba.** El botón dice cuántos links activos tiene el cuestionario. **Links de prueba** los lista con su estado y sus contadores (la casilla suma los de otras versiones del estudio). **Generar otro link** crea uno en un clic (14 días, 200 entrevistas, sin guía fija); **Nuevo link** permite elegir todo. Generar uno nuevo no revoca los anteriores. Comparten el borrador para que lo recorra alguien sin usuario (el cliente, un colega):
 
 - El link es una **foto del borrador** en ese momento: seguir editando no lo cambia. La página dice el estudio, la fecha y la revisión del borrador.
 - Se elige si la guía queda fija o si quien prueba la elige, el vencimiento (14 días por defecto, hasta 90) y el tope de entrevistas (200 por defecto).
-- El link completo se muestra **una sola vez**, al crearlo. Copialo en ese momento: después solo se puede revocar o duplicar.
+- El link completo se muestra **una sola vez**, al crearlo, con **Copiar el link**. Copialo en ese momento: el sistema guarda solo una huella y no lo puede volver a mostrar. Si lo perdés, generá otro.
 - Quien prueba no da nombre ni correo. Si recarga la página, sigue donde estaba.
 - Las entrevistas de prueba van aparte: no son casos, no cuentan para cuotas ni reportes y no salen en la exportación del estudio.
 - En la lista se ven las entrevistas de cada link, se exportan (con origen «prueba»), se borran (libera lugar en el tope) y se revoca el link. **Duplicar** crea otro con la misma foto y otra guía fija. Una entrevista sin tocar en 24 horas queda como abandonada.
@@ -868,7 +912,7 @@ Si el estudio está marcado como prueba o capacitación, la vista lo avisa arrib
 
 ## Glosario de disposiciones
 
-Diccionario v1. La definición completa está en `Diccionario de disposiciones — INVOKE 2.md`.
+Diccionario v1. La definición completa está en `Diccionario de disposiciones — INVOKE 2.md`. La versión 2, la que toman los estudios nuevos, es la misma sin los estados extendidos 13 a 17; cada estudio usa la versión que fijó al crearse (**Disposiciones**).
 
 | Teléfono | Etiqueta |
 | --- | --- |
