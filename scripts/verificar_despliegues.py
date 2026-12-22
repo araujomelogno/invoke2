@@ -259,6 +259,11 @@ GUIAS: tuple[Guia, ...] = (
         Web("lista-negra-reglas.js", "AVISO_REPORTE"),
         Web("diccionario-reglas.js", "porQueObligatoria"),
     )),
+    Guia("DESPLIEGUE - C81 a C89 lo que quedó pendiente del editor y el simulador.md", (
+        _migraciones("0038", "0039", "0040", "0041"),
+        Ruta("/api/plantilla-documento"),
+        Web("plantilla-documento.js", "TIPOGRAFIAS"),
+    )),
 )
 
 
