@@ -1321,3 +1321,204 @@ def test_r84_avisa_si_rota_una_lista_que_cambia_segun_el_caso():
                     qid = q["id"]
     assert any(a.startswith(f"{qid}: rota una lista que cambia según el caso (opciones_desde") for a in cq_c84.avisos_definicion(d))
     assert not any("rota una lista" in a for a in cq_c84.avisos_definicion(DEF_ROTAR))
+
+
+# ─────────────── C83: duración estimada y avisos de fatiga (R40.5 → R83.1 a R83.5) ───────────────
+# El cálculo de los segundos, el ajuste sin volver a simular y el aviso de más de 20 minutos están en
+# web/js/duracion-simulada.js (tests/js/c81_c89.test.mjs). Acá: lo que el simulador gemelo cuenta por
+# recorrido (la batería compartida, corrida «C83: duración y fatiga» de tests/compartidos/simulacion.json,
+# definición `duracion` de tests/compartidos/definiciones_c58.json, prueba que JS cuenta lo mismo) y la
+# duración real de la versión publicada, que sale de eventos.
+from invoke.dominio import simulador as sim_c83  # noqa: E402
+
+DEFS_C58 = json.loads((RAIZ / "tests" / "compartidos" / "definiciones_c58.json").read_text())
+DEF_DURACION = DEFS_C58["duracion"]
+
+
+def test_r83_la_definicion_de_la_bateria_es_valida():
+    from invoke.dominio.cuestionario import validar_definicion
+
+    assert validar_definicion(DEF_DURACION) == []
+
+
+def test_r83_1_cada_recorrido_lleva_palabras_y_respuestas():
+    res = sim_c83.simular(DEF_DURACION, 40, 11)
+    for e in res["entrevistas"]:
+        d = e["duracion"]
+        assert d["palabras"] > 0 and d["respuestas"] >= 1
+    # lectura suma, por pantalla, lo mismo que las entrevistas
+    assert sum(x["palabras"] for x in res["lectura"].values()) == sum(e["duracion"]["palabras"] for e in res["entrevistas"])
+    assert sum(x["respuestas"] for x in res["lectura"].values()) == sum(e["duracion"]["respuestas"] for e in res["entrevistas"])
+    assert res["lectura"]["S1"]["visitas"] == 40
+
+
+def _una_pantalla(*preguntas, texto=None, ayuda=None):
+    p = {"id": "S1", "preguntas": list(preguntas), "siguiente": [{"fin": 3}]}
+    if texto is not None:
+        p["texto"] = texto
+    if ayuda is not None:
+        p["ayuda"] = ayuda
+    return {"formato": 1, "id": "c83", "nombre": "C83", "bloques": [{"id": "B1", "pantallas": [p]}]}
+
+
+def _lectura(d, r=None, guia_textos=None):
+    m = sim_c83.Motor(d, {}, 1, guia_textos or {})
+    qs = [q for q in m.preguntas("S1", r or {}) if q["tipo"] != "formula"]
+    return sim_c83._lectura(m, "S1", qs, r or {})
+
+
+def test_r83_2_cuenta_speech_pregunta_y_opciones_y_no_la_ayuda():
+    """R83.2: «las palabras que lee el encuestador». El speech cuenta sin las marcas y con {guia.x} reemplazado;
+    la ayuda (de la pantalla y de la pregunta) no se lee; las opciones de una simple con buscador tampoco."""
+    sino = [{"codigo": "1", "texto": "Sí"}, {"codigo": "2", "texto": "No"}]
+    d = _una_pantalla({"id": "P", "tipo": "simple", "texto": "¿Le **gusta**?", "ayuda": "NO LEER: siete palabras de ayuda acá",
+                       "opciones": sino},
+                      texto="**Hola** {guia.nombre}, buenas tardes.", ayuda="Instrucción que no se lee")
+    assert _lectura(d, guia_textos={"nombre": "Ana María"}) == (5 + 2 + 2, 1)     # Hola Ana María, buenas tardes. + ¿Le gusta? + Sí No
+    # La simple de 35 opciones usa el buscador (C48): las opciones no se leen. Con buscar: false, sí.
+    muchas = [{"codigo": str(i), "texto": f"Lugar {i}"} for i in range(35)]
+    assert _lectura(_una_pantalla({"id": "L", "tipo": "simple", "texto": "¿Dónde?", "opciones": muchas})) == (1, 1)
+    assert _lectura(_una_pantalla({"id": "L", "tipo": "simple", "texto": "¿Dónde?", "buscar": False, "opciones": muchas})) == (1 + 70, 1)
+    assert _lectura(_una_pantalla({"id": "L", "tipo": "simple", "texto": "¿Dónde?", "buscar": True, "opciones": sino})) == (1, 1)
+    # La múltiple y el ranking leen sus opciones.
+    assert _lectura(_una_pantalla({"id": "M", "tipo": "multiple", "texto": "¿Cuáles?", "opciones": muchas[:3]})) == (1 + 6, 1)
+
+
+def test_r83_2_grilla_suma_y_tabla_cuentan_respuestas_por_fila_y_celda():
+    filas = [{"codigo": c, "texto": f"Fila {c}"} for c in "abc"]
+    g = {"id": "G", "tipo": "grilla", "texto": "Para cada fila", "tipo_celda": "simple", "filas": filas,
+         "opciones": [{"codigo": "1", "texto": "Muy bien"}, {"codigo": "2", "texto": "Mal"}]}
+    assert _lectura(_una_pantalla(g)) == (3 + 6 + 3, 3)                          # filas + escala una vez; una respuesta por fila
+    s = {"id": "SU", "tipo": "suma", "texto": "Reparta cien", "total": 100, "filas": filas}
+    assert _lectura(_una_pantalla(s)) == (2 + 6, 3)
+    t = {"id": "T", "tipo": "tabla", "texto": "Integrantes", "filas": filas[:2],
+         "columnas": [{"id": "edad", "texto": "Edad", "tipo": "numero", "minimo": 0, "maximo": 99},
+                      {"id": "nom", "texto": "Nombre de pila", "tipo": "texto"}]}
+    assert _lectura(_una_pantalla(t)) == (1 + 4 + 4, 4)                          # filas por columnas
+    f = {"id": "F", "tipo": "formula", "expresion": {"op": "+", "args": [1, 1]}}
+    assert _lectura(_una_pantalla(f, {"id": "N", "tipo": "numero", "texto": "¿Cuántos años tiene?"})) == (3, 1)
+
+
+def test_r83_4_grilla_de_doce_filas_avisa_y_la_nombra():
+    """Criterio 3: la grilla de doce filas aparece en fatiga con su nombre y su pantalla; la de diez no."""
+    res = sim_c83.simular(DEF_DURACION, 20, 3)
+    grillas = res["fatiga"]["grillas"]
+    assert [(g["pregunta"], g["pantalla"], g["filas"], g["veces"]) for g in grillas] == [("G12", "S2", 12, 20)]
+    assert not any(g["pregunta"] == "G10" for g in grillas)
+
+
+def test_r83_4_mas_de_tres_abiertas_seguidas():
+    """A1 a A4 están en dos pantallas, con una fórmula en el medio: avisan, desde A1 hasta A4, solo en las
+    entrevistas que pasan por ellas (P2 = 1). Tres abiertas después de una numero no avisan."""
+    res = sim_c83.simular(DEF_DURACION, 30, 5)
+    (a,) = res["fatiga"]["abiertas"]
+    trabajan = sum(1 for e in res["entrevistas"] if e["respuestas"].get("P2") == "1")
+    assert (a["pantalla"], a["desde"], a["hasta"], a["preguntas"], a["veces"]) == ("S4", "A1", "A4", 4, trabajan)
+    assert 0 < trabajan < 30
+
+
+def test_r83_4_una_racha_que_corta_un_bloqueo_tambien_avisa():
+    texto = [{"id": f"T{i}", "tipo": "texto", "texto": f"Abierta {i}"} for i in range(4)]
+    d = {"formato": 1, "id": "c83b", "nombre": "C83", "bloques": [{"id": "B1", "pantallas": [
+        {"id": "S1", "preguntas": texto},
+        {"id": "S2", "preguntas": [{"id": "X", "tipo": "texto", "texto": "Traba", "no_simular": True}], "siguiente": [{"fin": 3}]}]}]}
+    res = sim_c83.simular(d, 10, 1)
+    assert res["sin_fin"] == 10 and res["bloqueos"]
+    assert [(a["desde"], a["hasta"], a["veces"]) for a in res["fatiga"]["abiertas"]] == [("T0", "T3", 10)]
+
+
+# ── R83.5: la duración real, de eventos ──
+DEF_C83_REAL = {"formato": 1, "id": "c83real", "nombre": "C83", "bloques": [{"id": "B1", "pantallas": [
+    {"id": "S1", "preguntas": [{"id": "Q", "tipo": "texto", "texto": "¿Q?"}], "siguiente": [{"fin": 3}]}]}]}
+
+
+def _completa_de(esc, e, minutos, nombre):
+    """Una completa desde el puesto que empezó (encuesta_iniciada) hace `minutos` minutos, en la misma llamada."""
+    from tests.test_c24_c33 import COMPLETA, CONTESTA, _caso_en_mano, _d, _llamada
+
+    a = esc.usuario(nombre)
+    c = _caso_en_mano(esc, a, e)
+    ll = _llamada(esc, a, c)
+    estacion.calificar_llamada(esc.cur, a, _d(c, ll, codigo=CONTESTA))
+    inicio = db.uno(esc.cur, "SELECT clock_timestamp() - make_interval(mins => %s) AS t", (minutos,))["t"]
+    db.evento(esc.cur, "encuesta_iniciada", caso_id=c["id"], participante_id=a.participante_id, llamada_id=ll, ocurrido_en=inicio)
+    estacion.guardar_respuestas(esc.cur, a, c["id"], {"Q": "ok"}, ll)
+    estacion.terminar_encuesta(esc.cur, a, _d(c, ll, codigo=COMPLETA))
+    return a, c, ll
+
+
+def _eventos(cur):
+    return db.uno(cur, "SELECT count(*) AS n, max(id) AS m FROM invoke.evento")
+
+
+def test_r83_5_duracion_real_de_las_completas_de_la_version_publicada(conn, cur, esc, monkeypatch):
+    """Criterio 4: tres completas de la versión publicada, de 10, 12 y 20 minutos: mediana 12 min y percentil
+    90 lineal (percentile_cont) 18:24. No cuentan: una de la versión anterior, una promovida, una retomada en
+    otra llamada y una completa sin encuesta_iniciada."""
+    from invoke.servicios import cuestionarios, simulacion, supervision
+    from tests.test_c24_c33 import COMPLETA, CONTESTA, _caso_en_mano, _d, _t
+
+    e = esc.estudio(cuestionario=DEF_C83_REAL, modo_discado="preview")
+    _completa_de(esc, e, 5, "Vieja")                                          # v1: queda afuera al publicar la v2
+    adm = esc.usuario("Admin", ("administrador",))
+    v2 = cuestionarios.guardar(cur, e["id"], {**DEF_C83_REAL, "nombre": "C83 v2"}, adm.uid)
+    cuestionarios.publicar(cur, v2["id"])
+    for i, minutos in enumerate((10, 12, 20)):
+        _completa_de(esc, e, minutos, f"Enc{i}")
+    # Promovida: interrumpida y pasada a completa por supervisión (sin llamada).
+    a = esc.usuario("Promo")
+    c, ll, _ = _aceptar_c84(esc, a, e)
+    estacion.interrumpir(cur, a, _d(c, ll, motivo_frecuente="corto"))
+    supervision.promover_parcial(cur, adm, c["id"], "estaba completa")
+    # Retomada: empezó en una llamada, se agendó y se terminó en otra.
+    b = esc.usuario("Retoma")
+    c, ll, _ = _aceptar_c84(esc, b, e)
+    estacion.agendar(cur, b, _d(c, ll, agenda={"desde": _t(cur, 60).isoformat(), "hasta": _t(cur, 120).isoformat(),
+                                                "preservar_encuestador": True, "clase": "soft"}))
+    db.evento(cur, "llamada_finalizada", caso_id=c["id"], llamada_id=ll, participante_id=b.participante_id, datos={"causa": 16})
+    c, ll2, _ = _aceptar_c84(esc, b, e, caso=c)
+    estacion.guardar_respuestas(cur, b, c["id"], {"Q": "ok"}, ll2)
+    estacion.terminar_encuesta(cur, b, _d(c, ll2, codigo=COMPLETA))
+    # Sin encuesta_iniciada (cierres viejos): no hay desde dónde medir.
+    u = esc.usuario("Vieja2")
+    c = _caso_en_mano(esc, u, e)
+    estacion.guardar_respuestas(cur, u, c["id"], {"Q": "ok"}, None)
+    esc.intento(u, c, CONTESTA, 3)
+
+    completas = [x for x in db.todos(cur, "SELECT simbolo FROM invoke.clasificar_casos(%s, 'parcial')", (e["id"],)) if x["simbolo"] == "C"]
+    assert len(completas) == 7
+    antes = _eventos(cur)
+    r = simulacion.duracion_real(cur, v2["id"])
+    assert r == {"disponible": True, "version": 2, "completas": 3, "mediana_s": 720, "p90_s": 1104}
+    v1 = db.uno(cur, "SELECT id FROM invoke.cuestionario WHERE estudio_id = %s AND version = 1", (e["id"],))["id"]
+    assert simulacion.duracion_real(cur, v1) == r                             # mide siempre la versión publicada del estudio
+    assert _eventos(cur) == antes                                             # solo lee: ningún hecho nuevo
+    # Por la ruta: investigación sí, el encuestador no.
+    monkeypatch.setenv("INVOKE_AUTH_DEV", "1")
+    inv = esc.usuario("Inv", ("investigador",))
+    st, cuerpo = _pedir("GET", f"/api/cuestionarios/{v2['id']}/duracion-real", inv.uid)
+    assert st == 200 and cuerpo == r
+    assert _pedir("GET", f"/api/cuestionarios/{v2['id']}/duracion-real", esc.usuario("Enc9").uid)[0] == 403
+    assert _pedir("GET", "/api/cuestionarios/999999999/duracion-real", inv.uid)[0] == 404
+
+
+def test_r83_5_sin_completas_no_hay_duracion_real(cur, esc):
+    """Criterio 5: sin completas, o sin versión publicada, no hay duración real: un motivo y ninguna excepción."""
+    from invoke.servicios import cuestionarios, simulacion
+    from tests.test_c24_c33 import CONTESTA, _caso_en_mano
+
+    e = esc.estudio(cuestionario=DEF_C83_REAL, modo_discado="preview")
+    cid = db.uno(cur, "SELECT id FROM invoke.cuestionario WHERE estudio_id = %s", (e["id"],))["id"]
+    u = esc.usuario("Rechazo")
+    esc.intento(u, _caso_en_mano(esc, u, e), CONTESTA, 4, motivo="no quiere")   # una rechazada no es completa
+    r = simulacion.duracion_real(cur, cid)
+    assert r["disponible"] is False and "v1" in r["motivo"] and "completas" in r["motivo"]
+    # Un estudio sin versión publicada: solo el borrador.
+    otro = db.uno(cur, "INSERT INTO invoke.estudio (codigo, nombre) VALUES ('C83SINV', 'Sin versión') RETURNING id")
+    adm = esc.usuario("Admin", ("administrador",))
+    b = cuestionarios.guardar(cur, otro["id"], DEF_C83_REAL, adm.uid)
+    r = simulacion.duracion_real(cur, b["id"])
+    assert r == {"disponible": False, "motivo": "El estudio todavía no tiene una versión publicada."}
+    with pytest.raises(ErrorHttp) as x:
+        simulacion.duracion_real(cur, 999999999)
+    assert x.value.estado == 404

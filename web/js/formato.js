@@ -26,3 +26,12 @@ export function sinMarcas(texto) {
   return marcar(texto).replace(/<br>/g, '\n').replace(/<\/?[biu]>/g, '')
     .replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/&#39;/g, "'").replace(/&amp;/g, '&');
 }
+
+/**
+ * C83, R83.2: las palabras de un texto, para la duración estimada. Gemela de contar_palabras en
+ * invoke/dominio/formato.py: lo que queda entre espacios (NBSP y saltos incluidos) con al menos una letra
+ * o un dígito. Se usa sobre sinMarcas(). @param {string|null|undefined} texto
+ */
+export function contarPalabras(texto) {
+  return String(texto ?? '').split(/\s+/).filter((w) => /[\p{L}\p{N}]/u.test(w)).length;
+}

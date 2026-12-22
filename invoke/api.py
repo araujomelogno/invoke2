@@ -414,6 +414,13 @@ def cq_guia_real(p):
         return simulacion.guia_real(cur, p.entero("id"))
 
 
+# C83, R83.5: la duración real de las completas de la versión publicada, al lado de la estimada. Solo lee eventos.
+@app.ruta("GET", "/api/cuestionarios/{id}/duracion-real", *INVEST)
+def cq_duracion_real(p):
+    with db.transaccion() as cur:
+        return simulacion.duracion_real(cur, p.entero("id"))
+
+
 # C59: links de prueba del cuestionario. La investigación los crea y los mira; las rutas públicas
 # (/api/prueba/…) las usa la página prueba.html con el token, sin sesión.
 @app.ruta("POST", "/api/cuestionarios/{id}/links-prueba", *INVEST)

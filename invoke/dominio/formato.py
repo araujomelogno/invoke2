@@ -36,6 +36,13 @@ def sin_marcas(texto: str | None) -> str:
     return desescapar(_ETIQUETA.sub(lambda m: "\n" if m.group(1) == "<br>" else "", marcar(texto)))
 
 
+def contar_palabras(texto: str | None) -> int:
+    """C83, R83.2: las palabras de un texto, para la duración estimada. Una palabra es lo que queda entre
+    espacios (incluido el NBSP y el salto de línea) con al menos una letra o un dígito: «—» o «¿?» sueltos
+    no cuentan. Se usa sobre sin_marcas(), así los asteriscos de formato no suman. Gemela de contarPalabras."""
+    return sum(1 for w in (texto or "").split() if any(c.isalnum() for c in w))
+
+
 def desescapar(h: str) -> str:
     for c, e in _ESC.items():
         if c != "&":

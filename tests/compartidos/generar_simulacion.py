@@ -43,6 +43,9 @@ CORRIDAS = [
     {"nombre": "C86: tabla con total por columna", "definicion": "total_columna", "n": 12, "semilla": 2},
     # C84: la entrevista k es el k-ésimo caso de la rotación; las opciones de P2 siguen al azar.
     {"nombre": "C84: rotar y aleatorizar por elemento", "definicion": "rotar", "n": 8, "semilla": 6},
+    # C83: palabras y respuestas por entrevista y por pantalla; la grilla de 12 filas avisa y la de 10 no;
+    # A1 a A4 (en dos pantallas, con una fórmula en el medio) avisan y tres abiertas más una numero no.
+    {"nombre": "C83: duración y fatiga", "definicion": "duracion", "n": 12, "semilla": 6},
 ]
 
 

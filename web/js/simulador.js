@@ -10,8 +10,13 @@
  * son válidas para cada tipo: dentro del rango, respetando exclusivas, mínimos y máximos y patrones.
  * Si una pantalla no valida después de tres intentos, la entrevista se corta y la validación queda
  * en el informe como «la que más bloquea». No escribe nada en ningún lado.
+ *
+ * C83 (R40.5): cada entrevista lleva `duracion` = {palabras que lee el encuestador, respuestas}, y el
+ * informe `lectura` (lo mismo por pantalla) y `fatiga` (grillas de más de 10 filas y más de 3 abiertas
+ * seguidas). Los segundos y el aviso de más de 20 minutos van en duracion-simulada.js, sin volver a simular.
  */
 import { Motor, fnv1a, mulberry32, partir } from './motor.js';
+import { contarPalabras, sinMarcas } from './formato.js';
 
 export const MIN_ENTREVISTAS = 10;
 export const MAX_ENTREVISTAS = 5000;
@@ -19,6 +24,11 @@ const INTENTOS = 3;
 const MAX_PANTALLAS = 2000;
 /** Lo que se prueba, en orden, en una pregunta abierta con patrón: el primero que valida queda. */
 export const TEXTOS = ['respuesta simulada', 'simulado@ejemplo.com', '099123456', '12345678', 'ABC123', 'S'];
+/** C83, R83.4: los umbrales de fatiga del requisito (estrictos: «más de»). */
+export const MAX_FILAS_GRILLA = 10;
+export const MAX_ABIERTAS_SEGUIDAS = 3;
+/** C48, R48.1: una simple con más opciones que esto (o con buscar: true) usa el buscador: las opciones no se leen. */
+export const LISTA_LARGA = 30;
 
 /** @typedef {{n: number, semilla: number, fijadas?: Record<string, unknown>, guia?: Record<string, any> | null}} Opciones */
 
@@ -95,6 +105,9 @@ export function simular(definicion, o) {
   /** @type {Map<string, any>} */ const avisos = new Map();
   /** @type {{entrevista: number, mensaje: string}[]} */ const errores = [];
   /** @type {number[]} */ const largos = [];
+  /** @type {Record<string, {visitas: number, palabras: number, respuestas: number}>} */ const lecturaPorPantalla = {};
+  /** @type {Map<string, any>} */ const grillas = new Map();
+  /** @type {Map<string, any>} */ const abiertas = new Map();
   const entrevistas = [];
   let sinFin = 0;
   for (let k = 0; k < n; k++) {
@@ -106,6 +119,19 @@ export function simular(definicion, o) {
     /** @type {Record<string, any>} */ let r = { ...fijadas };
     /** @type {string[]} */ const visitadas = [];
     let largo = 0;
+    let palabras = 0, respuestas = 0;
+    // C83: lo que esta entrevista ya contó (una vez por entrevista) y la racha de abiertas en curso.
+    /** @type {Set<string>} */ const vistas = new Set();
+    /** @type {[string, string][]} */ const racha = [];
+    const cerrarRacha = () => {
+      if (racha.length > MAX_ABIERTAS_SEGUIDAS) {
+        const clave = racha.map(([, q]) => q).join('\u0000');
+        const x = abiertas.get(clave) ?? { pantalla: racha[0][0], desde: racha[0][1], hasta: racha[racha.length - 1][1], preguntas: racha.length, veces: 0 };
+        abiertas.set(clave, x);
+        if (!vistas.has(`abiertas\u0000${clave}`)) { vistas.add(`abiertas\u0000${clave}`); x.veces++; }
+      }
+      racha.length = 0;
+    };
     /** @type {number|null} */ let fin = null;
     try {
       let paso = m.primera(r);
@@ -138,18 +164,41 @@ export function simular(definicion, o) {
           x.veces++;
           avisos.set(clave, x);
         }
-        largo += m.preguntas(pid, r).filter((/** @type {any} */ q) => q.tipo !== 'formula').length;
+        const qs = m.preguntas(pid, r).filter((/** @type {any} */ q) => q.tipo !== 'formula');
+        largo += qs.length;
+        // C83: lo que se lee y lo que se contesta en esta pantalla.
+        const [w, nR] = lectura(m, pid, qs, r);
+        palabras += w;
+        respuestas += nR;
+        const lp = lecturaPorPantalla[base] ?? (lecturaPorPantalla[base] = { visitas: 0, palabras: 0, respuestas: 0 });
+        lp.visitas++;
+        lp.palabras += w;
+        lp.respuestas += nR;
+        for (const q of qs) {
+          const qbase = partir(q.id)[0];
+          if (q.tipo === 'texto') { racha.push([base, qbase]); continue; }
+          cerrarRacha();
+          const nf = q.tipo === 'grilla' ? m.filas(q, r).length : 0;
+          if (nf > MAX_FILAS_GRILLA) {
+            const clave = `${base}\u0000${qbase}`;
+            const g = grillas.get(clave) ?? { pantalla: base, pregunta: qbase, filas: nf, veces: 0 };
+            grillas.set(clave, g);
+            g.filas = Math.max(g.filas, nf);
+            if (!vistas.has(`grilla\u0000${clave}`)) { vistas.add(`grilla\u0000${clave}`); g.veces++; }
+          }
+        }
         paso = m.siguiente(pid, r);
       }
       if (!paso.pantalla && paso.fin != null) fin = Number(paso.fin);
     } catch (x) {
       if (errores.length < 20) errores.push({ entrevista: k + 1, mensaje: String(/** @type {any} */ (x)?.message ?? x) });
     }
+    cerrarRacha(); // también la de una entrevista que cortó un bloqueo o un error
     if (fin === null) sinFin++;
     else fines[String(fin)] = (fines[String(fin)] ?? 0) + 1;
     largos.push(largo);
     /** @type {any} */
-    const ek = { numero: k + 1, semilla: semillaCaso, rotacion: k, rama: m.rama, fin, visitadas, respuestas: r };
+    const ek = { numero: k + 1, semilla: semillaCaso, rotacion: k, rama: m.rama, fin, visitadas, respuestas: r, duracion: { palabras, respuestas } };
     if (guia) {
       ek.guia = Object.fromEntries(Object.keys(guia).sort(porTexto).map((c) => [c, valores[c] ?? null]));
       for (const [clave, i] of Object.entries(filasGuia)) {
@@ -173,6 +222,12 @@ export function simular(definicion, o) {
     largo: { media: Math.floor((suma / n) * 100 + 0.5) / 100, minimo: Math.min(...largos), maximo: Math.max(...largos) },
     ramas: ordenar(ramas),
     errores,
+    lectura: Object.fromEntries(todas.map((p) => [p, lecturaPorPantalla[p] ?? { visitas: 0, palabras: 0, respuestas: 0 }])),
+    fatiga: {
+      grillas: [...grillas.values()].sort((a, b) => b.veces - a.veces || cmp(a.pantalla, b.pantalla) || cmp(a.pregunta, b.pregunta)),
+      abiertas: [...abiertas.values()].sort((a, b) => b.veces - a.veces || cmp(a.pantalla, b.pantalla) || cmp(a.desde, b.desde)
+        || cmp(a.hasta, b.hasta) || a.preguntas - b.preguntas),
+    },
     entrevistas,
   };
   if (guia) informe.guia = porValor;
@@ -183,6 +238,47 @@ export function simular(definicion, o) {
 const ordenar = (x) => Object.fromEntries(Object.entries(x).sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0)));
 /** @param {any} a @param {any} b */
 const porVeces = (a, b) => b.veces - a.veces || (a.pantalla < b.pantalla ? -1 : a.pantalla > b.pantalla ? 1 : 0) || (a.mensaje < b.mensaje ? -1 : a.mensaje > b.mensaje ? 1 : 0);
+
+/** @param {string} a @param {string} b */
+const cmp = (a, b) => (a < b ? -1 : a > b ? 1 : 0);
+
+/**
+ * C83, R83.2: [palabras que lee el encuestador, respuestas] en una visita a la pantalla. Gemela de
+ * _lectura en invoke/dominio/simulador.py: el speech y el texto de cada pregunta; las opciones de simple,
+ * múltiple y ranking (no las de una simple con buscador, C48); en grilla, filas y escala una vez; en
+ * suma, las filas; en tabla, filas y columnas. La ayuda y la presentación no se leen. Respuestas: una por
+ * pregunta; en grilla y suma, una por fila; en tabla, una por celda.
+ * @param {Motor} m @param {string} pid @param {any[]} qs @param {Record<string, any>} r @returns {[number, number]}
+ */
+function lectura(m, pid, qs, r) {
+  const it = m.iteracion(pid, r);
+  const w = (/** @type {any} */ t) => contarPalabras(sinMarcas(m.texto(t, r, false, it)));
+  const ws = (/** @type {any[]} */ xs) => xs.reduce((s, x) => s + contarPalabras(sinMarcas(x.texto)), 0);
+  let palabras = w(m.pantalla(pid).texto);
+  let respuestas = 0;
+  for (const q of qs) {
+    const t = q.tipo;
+    palabras += w(q.texto);
+    if (t === 'simple' || t === 'multiple' || t === 'ranking') {
+      const ops = m.opciones(q, r);
+      if (!(t === 'simple' && (q.buscar === true || (q.buscar !== false && ops.length > LISTA_LARGA)))) palabras += ws(ops);
+      respuestas += 1;
+    } else if (t === 'grilla') {
+      const filas = m.filas(q, r);
+      palabras += ws(filas) + ws(m.opciones(q, r));
+      respuestas += filas.length;
+    } else if (t === 'suma') {
+      const filas = m.filas(q, r);
+      palabras += ws(filas);
+      respuestas += filas.length;
+    } else if (t === 'tabla') {
+      const filas = m.filas(q, r), cols = m.columnas(q, r);
+      palabras += ws(filas) + ws(cols);
+      respuestas += filas.length * cols.length;
+    } else respuestas += 1;
+  }
+  return [palabras, respuestas];
+}
 
 /** Un entero en [0, n). @param {() => number} azar @param {number} n */
 const entero = (azar, n) => Math.floor(azar() * n);

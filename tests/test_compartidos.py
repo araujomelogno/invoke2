@@ -133,8 +133,10 @@ def test_r38_vueltas_iguales_a_las_del_origen_y_atras_no_pierde():
 
 @pytest.mark.parametrize("caso", FORMATO["casos"], ids=lambda c: c["texto"][:30])
 def test_r51_formato(caso):
-    from invoke.dominio.formato import marcar, sin_marcas
+    from invoke.dominio.formato import contar_palabras, marcar, sin_marcas
     assert marcar(caso["texto"]) == caso["html"] and sin_marcas(caso["texto"]) == caso["plano"]
+    if "palabras" in caso:   # C83, R83.2: lo que cuenta la duración estimada
+        assert contar_palabras(sin_marcas(caso["texto"])) == caso["palabras"]
 
 
 def test_r51_lo_que_trae_una_respuesta_no_se_vuelve_marca():

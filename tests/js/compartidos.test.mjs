@@ -88,11 +88,13 @@ test('C42: la rama de cada semilla es la misma que en Python', () => {
 });
 
 // C51: el formato del texto, gemelo de invoke/dominio/formato.py.
-import { marcar, sinMarcas } from '../../web/js/formato.js';
+import { contarPalabras, marcar, sinMarcas } from '../../web/js/formato.js';
 for (const c of leer('tests/compartidos/formato.json').casos) {
   test(`formato: ${JSON.stringify(c.texto)}`, () => {
     assert.equal(marcar(c.texto), c.html);
     assert.equal(sinMarcas(c.texto), c.plano);
+    // C83, R83.2: lo que cuenta la duración estimada.
+    if ('palabras' in c) assert.equal(contarPalabras(sinMarcas(c.texto)), c.palabras);
   });
 }
 

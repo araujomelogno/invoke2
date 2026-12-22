@@ -6,6 +6,12 @@ mulberry32(fnv1a(«semilla:k:respuestas»)). C84: la entrevista k es el k-ésimo
 (ordinal k), así que con n opciones que rotan cada una sale primera en n entrevistas seguidas. Las respuestas son válidas para cada tipo. Si una pantalla
 no valida después de tres intentos, la entrevista se corta y la validación cuenta como bloqueo. No
 escribe nada en ningún lado: el servidor la usa para la exportación simulada (R40.3).
+
+C83 (R40.5): cada entrevista lleva `duracion` = {palabras que lee el encuestador, respuestas}, y el informe
+`lectura` (lo mismo sumado por pantalla) y `fatiga` (grillas de más de 10 filas y más de 3 abiertas
+seguidas, con dónde y en cuántas entrevistas). Los segundos (palabras a 150 por minuto más 5 s por
+respuesta, ajustables) y el aviso de más de 20 minutos los calcula el navegador (web/js/duracion-simulada.js)
+sin volver a simular.
 """
 from __future__ import annotations
 
@@ -13,12 +19,18 @@ import math
 from typing import Any, Callable, Mapping
 
 from .cuestionario import Motor, fnv1a, mulberry32, partir
+from .formato import contar_palabras, sin_marcas
 
 MIN_ENTREVISTAS = 10
 MAX_ENTREVISTAS = 5000
 INTENTOS = 3
 MAX_PANTALLAS = 2000
 TEXTOS = ["respuesta simulada", "simulado@ejemplo.com", "099123456", "12345678", "ABC123", "S"]
+# C83, R83.4: los umbrales de fatiga del requisito (estrictos: «más de»).
+MAX_FILAS_GRILLA = 10
+MAX_ABIERTAS_SEGUIDAS = 3
+# C48, R48.1: una simple con más opciones que esto (o con buscar: true) usa el buscador: las opciones no se leen.
+LISTA_LARGA = 30
 
 
 def repartir_guia(cuadro: Mapping[str, Any], n: int, semilla: int) -> list[tuple[dict, dict, dict]]:
@@ -84,6 +96,9 @@ def simular(definicion: Mapping[str, Any], n: int, semilla: int, fijadas: Mappin
     avisos: dict[tuple, dict] = {}
     errores: list[dict] = []
     largos: list[int] = []
+    lectura: dict[str, dict] = {}
+    grillas: dict[tuple, dict] = {}
+    abiertas: dict[tuple, dict] = {}
     entrevistas = []
     sin_fin = 0
     for k in range(n):
@@ -96,6 +111,21 @@ def simular(definicion: Mapping[str, Any], n: int, semilla: int, fijadas: Mappin
         r: dict[str, Any] = dict(fijadas)
         visitadas: list[str] = []
         largo = 0
+        palabras = respuestas = 0
+        # C83: lo que esta entrevista ya contó (una vez por entrevista) y la racha de abiertas en curso.
+        vistas: set[tuple] = set()
+        racha: list[tuple[str, str]] = []
+
+        def cerrar_racha() -> None:
+            if len(racha) > MAX_ABIERTAS_SEGUIDAS:
+                clave = ("abiertas",) + tuple(q for _, q in racha)
+                x = abiertas.setdefault(clave[1:], {"pantalla": racha[0][0], "desde": racha[0][1], "hasta": racha[-1][1],
+                                                    "preguntas": len(racha), "veces": 0})
+                if clave not in vistas:
+                    vistas.add(clave)
+                    x["veces"] += 1
+            racha.clear()
+
         fin = None
         try:
             paso = m.primera(r)
@@ -125,20 +155,43 @@ def simular(definicion: Mapping[str, Any], n: int, semilla: int, fijadas: Mappin
                 for a in m.avisos(pid, r):
                     x = avisos.setdefault((base, a["indice"]), {"pantalla": base, "mensaje": a["error"], "veces": 0})
                     x["veces"] += 1
-                largo += sum(1 for q in m.preguntas(pid, r) if q["tipo"] != "formula")
+                qs = [q for q in m.preguntas(pid, r) if q["tipo"] != "formula"]
+                largo += len(qs)
+                # C83: lo que se lee y lo que se contesta en esta pantalla.
+                w, n_r = _lectura(m, pid, qs, r)
+                palabras += w
+                respuestas += n_r
+                lp = lectura.setdefault(base, {"visitas": 0, "palabras": 0, "respuestas": 0})
+                lp["visitas"] += 1
+                lp["palabras"] += w
+                lp["respuestas"] += n_r
+                for q in qs:
+                    qbase = partir(q["id"])[0]
+                    if q["tipo"] == "texto":
+                        racha.append((base, qbase))
+                        continue
+                    cerrar_racha()
+                    nf = len(m.filas(q, r)) if q["tipo"] == "grilla" else 0
+                    if nf > MAX_FILAS_GRILLA:
+                        g = grillas.setdefault((base, qbase), {"pantalla": base, "pregunta": qbase, "filas": nf, "veces": 0})
+                        g["filas"] = max(g["filas"], nf)
+                        if ("grilla", base, qbase) not in vistas:
+                            vistas.add(("grilla", base, qbase))
+                            g["veces"] += 1
                 paso = m.siguiente(pid, r)
             if paso.pantalla is None and paso.fin is not None:
                 fin = int(paso.fin)
         except Exception as x:  # noqa: BLE001 — un error del motor es un resultado de la simulación
             if len(errores) < 20:
                 errores.append({"entrevista": k + 1, "mensaje": str(x)})
+        cerrar_racha()   # también la de una entrevista que cortó un bloqueo o un error
         if fin is None:
             sin_fin += 1
         else:
             fines[str(fin)] = fines.get(str(fin), 0) + 1
         largos.append(largo)
         e_k = {"numero": k + 1, "semilla": semilla_caso, "rotacion": k, "rama": m.rama, "fin": fin, "visitadas": visitadas,
-               "respuestas": r}
+               "respuestas": r, "duracion": {"palabras": palabras, "respuestas": respuestas}}
         if guias:
             e_k["guia"] = {clave: valores.get(clave) for clave in sorted(guia)}
             for clave, i in filas_guia.items():
@@ -158,11 +211,59 @@ def simular(definicion: Mapping[str, Any], n: int, semilla: int, fijadas: Mappin
         "largo": {"media": math.floor((sum(largos) / n) * 100 + 0.5) / 100, "minimo": min(largos), "maximo": max(largos)},
         "ramas": dict(sorted(ramas.items())),
         "errores": errores,
+        "lectura": {p: lectura.get(p, {"visitas": 0, "palabras": 0, "respuestas": 0}) for p in todas},
+        "fatiga": {
+            "grillas": sorted(grillas.values(), key=lambda x: (-x["veces"], x["pantalla"], x["pregunta"])),
+            "abiertas": sorted(abiertas.values(), key=lambda x: (-x["veces"], x["pantalla"], x["desde"], x["hasta"], x["preguntas"])),
+        },
         "entrevistas": entrevistas,
     }
     if guias:
         informe["guia"] = por_valor
     return informe
+
+
+def _lectura(m: Motor, pid: str, qs: list[dict], r: Mapping[str, Any]) -> tuple[int, int]:
+    """C83, R83.2: (palabras que lee el encuestador, respuestas) en una visita a la pantalla.
+
+    Lee el texto de la pantalla (el speech) y el de cada pregunta; las opciones de simple, múltiple y
+    ranking, salvo en una simple con buscador (C48); en grilla, las filas y la escala una vez; en suma, las
+    filas; en tabla, las filas y el texto de cada columna una vez. No lee la ayuda (es instrucción para el
+    encuestador) ni la presentación. Con las referencias reemplazadas y sin las marcas de formato.
+    Respuestas: una por pregunta; en grilla y suma, una por fila; en tabla, una por celda."""
+    it = m.iteracion(pid, r)
+
+    def w(t: Any) -> int:
+        return contar_palabras(sin_marcas(m.texto(t, r, False, it)))
+
+    def ws(items: list[dict]) -> int:   # opciones, filas y columnas ya traen el texto reemplazado
+        return sum(contar_palabras(sin_marcas(x.get("texto"))) for x in items)
+
+    palabras = w(m.pantalla(pid).get("texto"))
+    respuestas = 0
+    for q in qs:
+        t = q["tipo"]
+        palabras += w(q.get("texto"))
+        if t in ("simple", "multiple", "ranking"):
+            ops = m.opciones(q, r)
+            if not (t == "simple" and (q.get("buscar") is True or (q.get("buscar") is not False and len(ops) > LISTA_LARGA))):
+                palabras += ws(ops)
+            respuestas += 1
+        elif t == "grilla":
+            filas = m.filas(q, r)
+            palabras += ws(filas) + ws(m.opciones(q, r))
+            respuestas += len(filas)
+        elif t == "suma":
+            filas = m.filas(q, r)
+            palabras += ws(filas)
+            respuestas += len(filas)
+        elif t == "tabla":
+            filas, cols = m.filas(q, r), m.columnas(q, r)
+            palabras += ws(filas) + ws(cols)
+            respuestas += len(filas) * len(cols)
+        else:
+            respuestas += 1
+    return palabras, respuestas
 
 
 def _entero(azar: Callable[[], float], n: int) -> int:

@@ -9,6 +9,9 @@ import {
 } from './editor_modelo.js';
 import { MAX_ENTREVISTAS, MIN_ENTREVISTAS, simular as correrSimulacion } from './simulador.js';
 import { clavesGuia, cuadroInicial, desdeReal, htmlSelectorGuia, paraSimular, problemaPropiedad, reescalar } from './guia-simulada.js';
+import {
+  PALABRAS_POR_MINUTO, SEGUNDOS_POR_RESPUESTA, avisosFatiga, htmlAvisos, htmlDuracion, leerValores,
+} from './duracion-simulada.js';
 
 /**
  * @typedef {{
@@ -494,8 +497,15 @@ export function leerFijadas(texto, def) {
   return r;
 }
 
-/** El informe de R40.2. @param {ReturnType<typeof correrSimulacion>} res */
-export function htmlInforme(res) {
+/**
+ * El informe de R40.2. C83: con la duración estimada (R83.1), los dos valores que se ajustan sin volver a
+ * simular (R83.3: #s-ppm y #s-spr; las cifras de #s-duracion y #s-fatiga se repintan, los campos no) y la
+ * real al lado, si se pasa (R83.5).
+ * @param {ReturnType<typeof correrSimulacion>} res
+ * @param {{ppm?: number, spr?: number, real?: import('./duracion-simulada.js').Real | null}} [o]
+ */
+export function htmlInforme(res, o = {}) {
+  const ppm = o.ppm ?? PALABRAS_POR_MINUTO, spr = o.spr ?? SEGUNDOS_POR_RESPUESTA;
   const pct = (/** @type {number} */ n) => `${(100 * n / res.n).toLocaleString('es-UY', { maximumFractionDigits: 1 })} %`;
   const fines = Object.entries(res.fines);
   const tabla = (/** @type {string[]} */ cab, /** @type {string[][]} */ filas) =>
@@ -507,6 +517,12 @@ export function htmlInforme(res) {
       <div class="stat ${res.errores.length ? 's-bad' : 's-ok'}"><div class="stat-num">${res.errores.length}</div><div class="stat-label">errores del motor</div></div>
       <div class="stat s-free"><div class="stat-num">${res.largo.media.toLocaleString('es-UY', { maximumFractionDigits: 1 })}</div>
         <div class="stat-label">preguntas por entrevista (mín. ${res.largo.minimo}, máx. ${res.largo.maximo})</div></div></div>
+    <h4>Duración estimada</h4>
+    <div class="form-row form-row-auto"><div class="form-group"><label for="s-ppm">Palabras por minuto</label><input type="number" id="s-ppm" min="1" max="400" step="1" style="width:8rem" value="${ppm}"></div>
+      <div class="form-group"><label for="s-spr">Segundos por respuesta</label><input type="number" id="s-spr" min="0" max="120" step="0.5" style="width:8rem" value="${spr}">
+        <div class="field-hint">Cambialos para ver cómo se mueve: no vuelve a simular.</div></div></div>
+    <div id="s-duracion">${htmlDuracion(res, o.real ?? null, ppm, spr)}</div>
+    <h4>Avisos de fatiga</h4><div id="s-fatiga">${htmlAvisos(avisosFatiga(res, ppm, spr))}</div>
     <h4>Pantallas nunca alcanzadas</h4>${res.nunca.length ? `<p>${res.nunca.map((p) => `<span class="mono">${esc(p)}</span>`).join(', ')}</p><p class="small muted">Saltos o filtros mal armados, o una rama que nadie toma.</p>` : '<p class="muted">Todas se alcanzaron al menos una vez.</p>'}
     <h4>Fin por disposición</h4>${tabla(['Disposición', 'Entrevistas', '%'], [...fines.map(([d, n]) => [esc(d === '3' ? '3 · completa' : d), String(n), pct(n)]),
       ...(res.sin_fin ? [['sin terminar (bloqueo o error)', String(res.sin_fin), pct(res.sin_fin)]] : [])])}
@@ -570,6 +586,34 @@ export async function simular(ctx) {
       <div class="field-hint mt">No escribe nada en la base: corre en el navegador con el mismo motor que el puesto.</div>` },
   (caja) => {
     /** @type {{n: number, semilla: number, fijadas: Record<string, any>, guia?: Record<string, any>} | null} */ let ultima = null;
+    // C83: el último informe y la duración real se guardan acá para repintar la duración sin volver a simular (R83.3).
+    /** @type {any} */ let informe = null;
+    /** @type {import('./duracion-simulada.js').Real | null} */ let real = null;
+    const repintarDuracion = () => {
+      if (!informe) return;
+      const ppmEl = /** @type {HTMLInputElement|null} */ ($('#s-ppm', caja));
+      const sprEl = /** @type {HTMLInputElement|null} */ ($('#s-spr', caja));
+      if (!ppmEl || !sprEl) return;
+      const v = leerValores(ppmEl.value, sprEl.value);
+      // Un valor que no sirve queda marcado y las cifras siguen con los últimos que sirvieron.
+      ppmEl.classList.toggle('input-error', !leerValores(ppmEl.value, '0'));
+      sprEl.classList.toggle('input-error', !leerValores('1', sprEl.value));
+      if (!v) return;
+      S.simulacionPpm = v.ppm;
+      S.simulacionSpr = v.spr;
+      $('#s-duracion', caja).innerHTML = htmlDuracion(informe, real, v.ppm, v.spr);
+      $('#s-fatiga', caja).innerHTML = htmlAvisos(avisosFatiga(informe, v.ppm, v.spr));
+    };
+    $('#s-informe', caja).addEventListener('input', (ev) => {
+      const t = /** @type {HTMLElement} */ (ev.target);
+      if (t.id === 's-ppm' || t.id === 's-spr') repintarDuracion();
+    });
+    // R83.5: la duración real de la versión publicada del estudio. Si no se puede traer, el informe sale sin ella.
+    if (idGuardado) {
+      api('GET', `/api/cuestionarios/${idGuardado}/duracion-real`)
+        .then((/** @type {any} */ x) => { real = x; repintarDuracion(); })
+        .catch(() => { real = null; });
+    }
     const leerN = () => Number(/** @type {HTMLInputElement} */ ($('#s-n', caja)).value);
     // R58.6 (en la sesión del editor): el último cuadro usado vuelve al abrir de nuevo, con las mismas claves.
     const previo = S.cuadroGuia && claves.every((k) => k in S.cuadroGuia) ? S.cuadroGuia : null;
@@ -664,7 +708,8 @@ export async function simular(ctx) {
         const t0 = performance.now();
         try {
           const res = correrSimulacion(S.def, { n, semilla, fijadas, guia });
-          $('#s-informe', caja).innerHTML = htmlInforme(res);
+          $('#s-informe', caja).innerHTML = htmlInforme(res, { ppm: S.simulacionPpm, spr: S.simulacionSpr, real });
+          informe = res;
           $('#s-estado', caja).textContent = `${n} entrevistas en ${Math.round(performance.now() - t0)} ms.`;
           ultima = guia ? { n, semilla, fijadas, guia } : { n, semilla, fijadas };
           if (claves.length) S.cuadroGuia = cuadro;

@@ -148,3 +148,68 @@ def guia_real(cur, cuestionario_id: int) -> dict:
         filas.append({"sin_valor": True, "n": total - len(valores)})
         salida[clave] = {"tipo": p["tipo"], "filas": filas, "otros": len(valores) - con_valor}
     return {"disponible": True, "casos": total, "propiedades": salida}
+
+
+# C83, R83.5: la duración real de las completas de la versión publicada, para calibrar la estimada.
+# Solo lee hechos: invoke.evento (con la clasificación de los reportes, invoke.clasificar_casos) y
+# invoke.respuesta. Nunca caso_estado (regla 2).
+_DURACION_REAL = """
+WITH q AS (                      -- la versión publicada del estudio del cuestionario que se edita
+  SELECT v.id, v.version, v.estudio_id
+  FROM invoke.cuestionario c JOIN invoke.cuestionario_vigente v ON v.estudio_id = c.estudio_id
+  WHERE c.id = %(cq)s
+),
+completas AS (                   -- la misma clasificación que los reportes (símbolo C de las fórmulas)
+  SELECT k.caso_id FROM q, invoke.clasificar_casos(q.estudio_id, 'parcial', clock_timestamp()) k
+  WHERE k.simbolo = 'C'
+),
+cierre AS (                      -- el evento del puesto que la cerró como completa
+  SELECT DISTINCT ON (d.caso_id) d.caso_id, d.llamada_id, d.ocurrido_en
+  FROM q
+  JOIN invoke.evento d ON d.estudio_id = q.estudio_id AND d.tipo = 'disposicion_encuesta'
+  JOIN invoke.estudio es ON es.id = d.estudio_id
+  JOIN invoke.disposicion_encuesta de ON de.version_diccionario = es.version_diccionario
+                                     AND de.codigo = (d.datos ->> 'codigo')::smallint
+  WHERE de.simbolo = 'C' AND d.llamada_id IS NOT NULL
+    AND COALESCE(d.datos ->> 'origen', '') NOT IN ('promocion', 'reclasificacion')
+  ORDER BY d.caso_id, d.id DESC
+),
+duraciones AS (
+  SELECT extract(epoch FROM ci.ocurrido_en - (
+           SELECT min(i.ocurrido_en) FROM invoke.evento i
+           WHERE i.llamada_id = ci.llamada_id AND i.caso_id = ci.caso_id AND i.tipo = 'encuesta_iniciada'))::float8 AS segundos
+  FROM cierre ci
+  JOIN completas USING (caso_id)
+  CROSS JOIN q
+  WHERE NOT EXISTS (             -- de una sola vez: no se retomó en otra llamada
+          SELECT 1 FROM invoke.evento x
+          WHERE x.caso_id = ci.caso_id AND x.tipo = 'encuesta_iniciada'
+            AND x.llamada_id IS DISTINCT FROM ci.llamada_id)
+    AND (SELECT r.cuestionario_id FROM invoke.respuesta r
+         WHERE r.caso_id = ci.caso_id ORDER BY r.id DESC LIMIT 1) = q.id   -- con la versión publicada
+)
+SELECT count(*) AS completas,
+       percentile_cont(0.5) WITHIN GROUP (ORDER BY segundos) AS mediana_s,
+       percentile_cont(0.9) WITHIN GROUP (ORDER BY segundos) AS p90_s
+FROM duraciones WHERE segundos > 0
+"""
+
+
+def duracion_real(cur, cuestionario_id: int) -> dict:
+    """C83, R83.5: mediana y percentil 90 (interpolación lineal, percentile_cont) de lo que duraron las
+    completas de la versión publicada del estudio: desde «encuesta_iniciada» hasta la disposición que la
+    cerró como completa, en la misma llamada. Quedan afuera las promovidas y las reclasificadas (no tienen
+    entrevista que medir), las que se retomaron en otra llamada, las que no tienen «encuesta_iniciada» y las
+    que se respondieron con otra versión. Sin completas, {disponible: False, motivo}. Solo lee."""
+    c = db.uno(cur, "SELECT estudio_id FROM invoke.cuestionario WHERE id = %s", (cuestionario_id,))
+    if not c:
+        raise ErrorHttp(404, "cuestionario inexistente")
+    v = db.uno(cur, "SELECT version FROM invoke.cuestionario_vigente WHERE estudio_id = %s", (c["estudio_id"],))
+    if not v:
+        return {"disponible": False, "motivo": "El estudio todavía no tiene una versión publicada."}
+    x = db.uno(cur, _DURACION_REAL, {"cq": cuestionario_id})
+    if not x or not x["completas"]:
+        return {"disponible": False, "version": v["version"],
+                "motivo": f"Todavía no hay completas de la versión publicada (v{v['version']}) que se puedan medir."}
+    return {"disponible": True, "version": v["version"], "completas": x["completas"],
+            "mediana_s": round(float(x["mediana_s"])), "p90_s": round(float(x["p90_s"]))}

@@ -382,3 +382,108 @@ test('C84: el editor tiene el grupo de bloques que rotan y marca 🔄 lo que rot
   assert.match(ed, /\['#rotar-bloques', 'rotar_bloques', 'Rotar bloques'\]/);
   assert.match(ed, /const marcaOrden = \(\/\*\* @type \{unknown\} \*\/ v\) => \(v === 'rotar' \? '🔄' : v \? '🔀' : ''\);/);
 });
+
+// ─────────────── C83: duración estimada y avisos de fatiga (R40.5 → R83.1 a R83.5) ───────────────
+// El simulador gemelo cuenta palabras y respuestas (batería compartida, corrida «C83: duración y fatiga»);
+// acá, lo que hace el informe con eso: segundos, mediana y p90, el ajuste sin volver a simular y los avisos.
+import { simular as simularC83 } from '../../web/js/simulador.js';
+import {
+  MAX_MINUTOS, PALABRAS_POR_MINUTO, SEGUNDOS_POR_RESPUESTA, avisosFatiga, cuantil, htmlAvisos, htmlDuracion, largas, leerValores,
+  minSeg, resumen, segundos,
+} from '../../web/js/duracion-simulada.js';
+
+const DEF_DURACION = JSON.parse(readFileSync(new URL('../compartidos/definiciones_c58.json', import.meta.url), 'utf8')).duracion;
+const RES_C83 = simularC83(DEF_DURACION, { n: 50, semilla: 9 });
+
+test('C83 R83.1: mediana y percentil 90 de la duración estimada, en el informe', () => {
+  const r = resumen(RES_C83.entrevistas);
+  assert.equal(r.todas.n, 50);
+  assert.ok(r.todas.mediana > 0 && r.todas.p90 >= r.todas.mediana);
+  const xs = RES_C83.entrevistas.map((/** @type {any} */ e) => segundos(e));
+  assert.equal(r.todas.mediana, cuantil(xs, 0.5));
+  assert.equal(r.todas.p90, cuantil(xs, 0.9));
+  const h = htmlDuracion(RES_C83, null);
+  assert.match(h, /<th>Mediana<\/th>/);
+  assert.match(h, /<th>Percentil 90<\/th>/);
+  assert.ok(h.includes(minSeg(r.todas.mediana)) && h.includes(minSeg(r.todas.p90)));
+});
+
+test('C83 R83.2: palabras a 150 por minuto más 5 s por respuesta; percentil lineal como percentile_cont', () => {
+  assert.equal(PALABRAS_POR_MINUTO, 150);
+  assert.equal(SEGUNDOS_POR_RESPUESTA, 5);
+  assert.equal(segundos({ numero: 1, fin: 3, duracion: { palabras: 300, respuestas: 4 } }), 140);
+  assert.equal(segundos({ numero: 1, fin: 3, duracion: { palabras: 300, respuestas: 4 } }, 100, 0), 180);
+  assert.equal(cuantil([600, 720, 1200], 0.5), 720);
+  assert.equal(cuantil([1200, 600, 720], 0.9), 1104);
+  assert.equal(cuantil([], 0.5), null);
+  assert.equal(cuantil([42], 0.9), 42);
+  assert.equal(minSeg(1104), '18:24');
+});
+
+test('C83 R83.3: cambiar las palabras por minuto recalcula las dos cifras sin volver a simular', () => {
+  const lento = resumen(RES_C83.entrevistas, 130, 5), rapido = resumen(RES_C83.entrevistas, 170, 5);
+  assert.ok(lento.todas.mediana > rapido.todas.mediana && lento.todas.p90 > rapido.todas.p90);
+  const xs = RES_C83.entrevistas.map((/** @type {any} */ e) => e.duracion.palabras * 60 / 130 + e.duracion.respuestas * 5);
+  assert.equal(lento.todas.mediana, cuantil(xs, 0.5));
+  assert.notEqual(htmlDuracion(RES_C83, null, 130, 5), htmlDuracion(RES_C83, null, 170, 5));
+  // Los valores que no sirven no repintan.
+  assert.deepEqual(leerValores('130', '5'), { ppm: 130, spr: 5 });
+  assert.deepEqual(leerValores('170', '0'), { ppm: 170, spr: 0 });
+  assert.equal(leerValores('0', '5'), null);
+  assert.equal(leerValores('', '5'), null);
+  assert.equal(leerValores('150', '-1'), null);
+});
+
+test('C83 R83.3: en el editor, los dos campos repintan la duración y nunca vuelven a simular', () => {
+  const her = fuenteWeb('js/editor_herramientas.js');
+  assert.match(her, /id="s-ppm"/);
+  assert.match(her, /id="s-spr"/);
+  const repintar = her.slice(her.indexOf('const repintarDuracion'), her.indexOf("api('GET', `/api/cuestionarios/${idGuardado}/duracion-real`)"));
+  assert.ok(repintar.includes('htmlDuracion(informe, real') && repintar.includes("'s-ppm'"));
+  assert.ok(!repintar.includes('correrSimulacion'), 'el ajuste no vuelve a simular');
+});
+
+test('C83 R83.4: la grilla de doce filas aparece en los avisos con su nombre; la de diez no', () => {
+  const avisos = avisosFatiga(RES_C83);
+  const grillas = avisos.filter((a) => a.tipo === 'grilla');
+  assert.equal(grillas.length, 1);
+  assert.match(grillas[0].texto, /La grilla G12 \(pantalla S2\) muestra 12 filas/);
+  assert.ok(!avisos.some((a) => a.texto.includes('G10')));
+  const abiertas = avisos.filter((a) => a.tipo === 'abiertas');
+  assert.equal(abiertas.length, 1);
+  assert.match(abiertas[0].texto, /^4 abiertas seguidas, más de 3: de A1 a A4 \(desde la pantalla S4\)/);
+  assert.match(htmlAvisos(avisos), /data-aviso="grilla"/);
+  assert.equal(htmlAvisos([]), '<p class="muted">Ninguno.</p>');
+});
+
+test('C83 R83.4: los recorridos de más de 20 minutos se avisan con la entrevista y las pantallas que más pesan', () => {
+  assert.equal(MAX_MINUTOS, 20);
+  assert.ok(!avisosFatiga(RES_C83, 150, 5).some((a) => a.tipo === 'largo'), 'a 150 por minuto ninguna pasa de 20 min');
+  const l = largas(RES_C83, 10, 30);
+  assert.ok(l.entrevistas.length > 0);
+  assert.deepEqual(l.entrevistas.map((e) => e.minutos), [...l.entrevistas.map((e) => e.minutos)].sort((a, b) => b - a));
+  assert.equal(l.pantallas[0].pantalla, 'S2');                                  // la grilla de 12 filas
+  const largo = avisosFatiga(RES_C83, 10, 30).find((a) => a.tipo === 'largo');
+  assert.ok(largo);
+  assert.ok(largo.texto.includes(`el más largo es la entrevista ${l.entrevistas[0].numero}`));
+  assert.ok(largo.texto.includes('Lo que más pesa: S2'));
+});
+
+test('C83 R83.5: la duración real va al lado de la estimada, en la fila de completas', () => {
+  const h = htmlDuracion(RES_C83, { disponible: true, version: 1, completas: 3, mediana_s: 720, p90_s: 1104 });
+  assert.match(h, /<th>Real \(v1, 3 completas\)<\/th>/);
+  assert.match(h, /Completas \(fin 3\).*mediana 12:00 · p90 18:24/s);
+});
+
+test('C83 R83.5: sin completas no hay columna real y no falla', () => {
+  for (const real of [null, { disponible: false, motivo: 'Todavía no hay completas de la versión publicada (v1) que se puedan medir.' },
+    { disponible: false, motivo: 'El estudio todavía no tiene una versión publicada.' }]) {
+    const h = htmlDuracion(RES_C83, real);
+    assert.ok(!/<th>Real/.test(h));
+    assert.match(h, /<th>Mediana<\/th>/);
+  }
+  assert.match(htmlDuracion(RES_C83, { disponible: false, motivo: 'Sin <completas>' }), /Duración real: Sin &lt;completas&gt;/);
+  // Una simulación sin completas tampoco falla: la fila de completas queda en blanco.
+  const sinFin = { ...RES_C83, entrevistas: RES_C83.entrevistas.map((/** @type {any} */ e) => ({ ...e, fin: null })) };
+  assert.match(htmlDuracion(sinFin, null), /Completas \(fin 3\)<\/td><td>0<\/td><td>—<\/td><td>—/);
+});

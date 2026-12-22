@@ -32,6 +32,47 @@
     },
     "ramas": {},
     "errores": [],
+    "lectura": {
+     "S_FILTRO": {
+      "visitas": 12,
+      "palabras": 105,
+      "respuestas": 15
+     },
+     "S_SUC": {
+      "visitas": 2,
+      "palabras": 26,
+      "respuestas": 2
+     },
+     "S_WEB": {
+      "visitas": 3,
+      "palabras": 24,
+      "respuestas": 3
+     },
+     "S_APP": {
+      "visitas": 3,
+      "palabras": 15,
+      "respuestas": 3
+     },
+     "S_CANALES": {
+      "visitas": 3,
+      "palabras": 62,
+      "respuestas": 3
+     },
+     "S_GRILLA": {
+      "visitas": 2,
+      "palabras": 30,
+      "respuestas": 4
+     },
+     "S_CIERRE": {
+      "visitas": 3,
+      "palabras": 21,
+      "respuestas": 9
+     }
+    },
+    "fatiga": {
+     "grillas": [],
+     "abiertas": []
+    },
     "entrevistas": [
      {
       "numero": 1,
@@ -44,6 +85,10 @@
       ],
       "respuestas": {
        "F1": "2"
+      },
+      "duracion": {
+       "palabras": 8,
+       "respuestas": 1
       }
      },
      {
@@ -57,6 +102,10 @@
       ],
       "respuestas": {
        "F1": "2"
+      },
+      "duracion": {
+       "palabras": 8,
+       "respuestas": 1
       }
      },
      {
@@ -70,6 +119,10 @@
       ],
       "respuestas": {
        "F1": "2"
+      },
+      "duracion": {
+       "palabras": 8,
+       "respuestas": 1
       }
      },
      {
@@ -83,6 +136,10 @@
       ],
       "respuestas": {
        "F1": "2"
+      },
+      "duracion": {
+       "palabras": 8,
+       "respuestas": 1
       }
      },
      {
@@ -96,6 +153,10 @@
       ],
       "respuestas": {
        "F1": "2"
+      },
+      "duracion": {
+       "palabras": 8,
+       "respuestas": 1
       }
      },
      {
@@ -125,6 +186,10 @@
        "COMENT": "respuesta simulada",
        "FNAC": "2021-08-02",
        "CI": "12345678"
+      },
+      "duracion": {
+       "palabras": 65,
+       "respuestas": 9
       }
      },
      {
@@ -156,6 +221,10 @@
        "COMENT": "respuesta simulada",
        "FNAC": "2023-09-03",
        "CI": "12345678"
+      },
+      "duracion": {
+       "palabras": 66,
+       "respuestas": 10
       }
      },
      {
@@ -170,6 +239,10 @@
       "respuestas": {
        "F1": "2",
        "EDAD": "18"
+      },
+      "duracion": {
+       "palabras": 8,
+       "respuestas": 1
       }
      },
      {
@@ -204,6 +277,10 @@
        "COMENT": "respuesta simulada",
        "FNAC": "2019-03-27",
        "CI": "12345678"
+      },
+      "duracion": {
+       "palabras": 80,
+       "respuestas": 11
       }
      },
      {
@@ -218,6 +295,10 @@
       "respuestas": {
        "F1": "2",
        "EDAD": "44"
+      },
+      "duracion": {
+       "palabras": 8,
+       "respuestas": 1
       }
      },
      {
@@ -232,6 +313,10 @@
       "respuestas": {
        "F1": "2",
        "EDAD": "94"
+      },
+      "duracion": {
+       "palabras": 8,
+       "respuestas": 1
       }
      },
      {
@@ -246,6 +331,10 @@
       "respuestas": {
        "F1": "2",
        "EDAD": "50"
+      },
+      "duracion": {
+       "palabras": 8,
+       "respuestas": 1
       }
      }
     ]
@@ -283,6 +372,47 @@
     },
     "ramas": {},
     "errores": [],
+    "lectura": {
+     "S_FILTRO": {
+      "visitas": 12,
+      "palabras": 102,
+      "respuestas": 14
+     },
+     "S_SUC": {
+      "visitas": 2,
+      "palabras": 26,
+      "respuestas": 2
+     },
+     "S_WEB": {
+      "visitas": 2,
+      "palabras": 16,
+      "respuestas": 2
+     },
+     "S_APP": {
+      "visitas": 2,
+      "palabras": 10,
+      "respuestas": 2
+     },
+     "S_CANALES": {
+      "visitas": 2,
+      "palabras": 42,
+      "respuestas": 2
+     },
+     "S_GRILLA": {
+      "visitas": 1,
+      "palabras": 15,
+      "respuestas": 2
+     },
+     "S_CIERRE": {
+      "visitas": 2,
+      "palabras": 14,
+      "respuestas": 6
+     }
+    },
+    "fatiga": {
+     "grillas": [],
+     "abiertas": []
+    },
     "entrevistas": [
      {
       "numero": 1,
@@ -296,6 +426,10 @@
       "respuestas": {
        "F1": "2",
        "EDAD": "85"
+      },
+      "duracion": {
+       "palabras": 8,
+       "respuestas": 1
       }
      },
      {
@@ -309,6 +443,10 @@
       ],
       "respuestas": {
        "F1": "2"
+      },
+      "duracion": {
+       "palabras": 8,
+       "respuestas": 1
       }
      },
      {
@@ -323,6 +461,10 @@
       "respuestas": {
        "F1": "2",
        "EDAD": "54"
+      },
+      "duracion": {
+       "palabras": 8,
+       "respuestas": 1
       }
      },
      {
@@ -337,6 +479,10 @@
       "respuestas": {
        "F1": "2",
        "EDAD": "97"
+      },
+      "duracion": {
+       "palabras": 8,
+       "respuestas": 1
       }
      },
      {
@@ -350,6 +496,10 @@
       ],
       "respuestas": {
        "F1": "2"
+      },
+      "duracion": {
+       "palabras": 8,
+       "respuestas": 1
       }
      },
      {
@@ -363,6 +513,10 @@
       ],
       "respuestas": {
        "F1": "2"
+      },
+      "duracion": {
+       "palabras": 8,
+       "respuestas": 1
       }
      },
      {
@@ -376,6 +530,10 @@
       ],
       "respuestas": {
        "F1": "2"
+      },
+      "duracion": {
+       "palabras": 8,
+       "respuestas": 1
       }
      },
      {
@@ -405,6 +563,10 @@
        "COMENT": "respuesta simulada",
        "FNAC": "2015-10-13",
        "CI": "12345678"
+      },
+      "duracion": {
+       "palabras": 65,
+       "respuestas": 9
       }
      },
      {
@@ -438,6 +600,10 @@
        "COMENT": "respuesta simulada",
        "FNAC": "2008-04-20",
        "CI": "12345678"
+      },
+      "duracion": {
+       "palabras": 80,
+       "respuestas": 11
       }
      },
      {
@@ -451,6 +617,10 @@
       ],
       "respuestas": {
        "F1": "2"
+      },
+      "duracion": {
+       "palabras": 8,
+       "respuestas": 1
       }
      },
      {
@@ -464,6 +634,10 @@
       ],
       "respuestas": {
        "F1": "2"
+      },
+      "duracion": {
+       "palabras": 8,
+       "respuestas": 1
       }
      },
      {
@@ -478,6 +652,10 @@
       "respuestas": {
        "F1": "2",
        "EDAD": "22"
+      },
+      "duracion": {
+       "palabras": 8,
+       "respuestas": 1
       }
      }
     ]
@@ -526,6 +704,62 @@
      "B": 8
     },
     "errores": [],
+    "lectura": {
+     "S1": {
+      "visitas": 15,
+      "palabras": 160,
+      "respuestas": 40
+     },
+     "S2": {
+      "visitas": 15,
+      "palabras": 165,
+      "respuestas": 15
+     },
+     "S3": {
+      "visitas": 15,
+      "palabras": 241,
+      "respuestas": 15
+     },
+     "S4": {
+      "visitas": 15,
+      "palabras": 120,
+      "respuestas": 45
+     },
+     "S5": {
+      "visitas": 8,
+      "palabras": 72,
+      "respuestas": 8
+     },
+     "S6": {
+      "visitas": 34,
+      "palabras": 530,
+      "respuestas": 34
+     },
+     "S7": {
+      "visitas": 15,
+      "palabras": 153,
+      "respuestas": 15
+     },
+     "S8": {
+      "visitas": 6,
+      "palabras": 36,
+      "respuestas": 6
+     },
+     "S9": {
+      "visitas": 15,
+      "palabras": 369,
+      "respuestas": 49
+     },
+     "S10": {
+      "visitas": 15,
+      "palabras": 200,
+      "respuestas": 153
+     }
+    },
+    "fatiga": {
+     "grillas": [],
+     "abiertas": []
+    },
     "entrevistas": [
      {
       "numero": 1,
@@ -609,6 +843,10 @@
        "T.4.trab": [
         "1"
        ]
+      },
+      "duracion": {
+       "palabras": 162,
+       "respuestas": 31
       }
      },
      {
@@ -679,6 +917,10 @@
        "T.2.trab": [
         "2"
        ]
+      },
+      "duracion": {
+       "palabras": 156,
+       "respuestas": 25
       }
      },
      {
@@ -731,6 +973,10 @@
        ],
        "SUMA.a": "79",
        "SUMA.b": "21"
+      },
+      "duracion": {
+       "palabras": 130,
+       "respuestas": 18
       }
      },
      {
@@ -790,6 +1036,10 @@
         "1",
         "2"
        ]
+      },
+      "duracion": {
+       "palabras": 95,
+       "respuestas": 22
       }
      },
      {
@@ -866,6 +1116,10 @@
         "1",
         "2"
        ]
+      },
+      "duracion": {
+       "palabras": 193,
+       "respuestas": 26
       }
      },
      {
@@ -942,6 +1196,10 @@
        "T.4.trab": [
         "1"
        ]
+      },
+      "duracion": {
+       "palabras": 134,
+       "respuestas": 28
       }
      },
      {
@@ -1029,6 +1287,10 @@
        "T.5.trab": [
         "2"
        ]
+      },
+      "duracion": {
+       "palabras": 165,
+       "respuestas": 35
       }
      },
      {
@@ -1103,6 +1365,10 @@
         "1",
         "2"
        ]
+      },
+      "duracion": {
+       "palabras": 136,
+       "respuestas": 29
       }
      },
      {
@@ -1172,6 +1438,10 @@
         "1",
         "2"
        ]
+      },
+      "duracion": {
+       "palabras": 113,
+       "respuestas": 30
       }
      },
      {
@@ -1246,6 +1516,10 @@
         "1",
         "2"
        ]
+      },
+      "duracion": {
+       "palabras": 169,
+       "respuestas": 23
       }
      },
      {
@@ -1303,6 +1577,10 @@
        "T.1.trab": [
         "2"
        ]
+      },
+      "duracion": {
+       "palabras": 135,
+       "respuestas": 20
       }
      },
      {
@@ -1367,6 +1645,10 @@
         "1",
         "2"
        ]
+      },
+      "duracion": {
+       "palabras": 108,
+       "respuestas": 26
       }
      },
      {
@@ -1423,6 +1705,10 @@
        "T.3.trab": [
         "2"
        ]
+      },
+      "duracion": {
+       "palabras": 101,
+       "respuestas": 23
       }
      },
      {
@@ -1470,6 +1756,10 @@
        "T.1.trab": [
         "1"
        ]
+      },
+      "duracion": {
+       "palabras": 104,
+       "respuestas": 17
       }
      },
      {
@@ -1541,6 +1831,10 @@
         "1",
         "2"
        ]
+      },
+      "duracion": {
+       "palabras": 145,
+       "respuestas": 27
       }
      }
     ]
@@ -1595,6 +1889,62 @@
      "B": 5
     },
     "errores": [],
+    "lectura": {
+     "S1": {
+      "visitas": 10,
+      "palabras": 108,
+      "respuestas": 27
+     },
+     "S2": {
+      "visitas": 10,
+      "palabras": 110,
+      "respuestas": 10
+     },
+     "S3": {
+      "visitas": 10,
+      "palabras": 150,
+      "respuestas": 10
+     },
+     "S4": {
+      "visitas": 10,
+      "palabras": 80,
+      "respuestas": 30
+     },
+     "S5": {
+      "visitas": 5,
+      "palabras": 45,
+      "respuestas": 5
+     },
+     "S6": {
+      "visitas": 20,
+      "palabras": 300,
+      "respuestas": 20
+     },
+     "S7": {
+      "visitas": 8,
+      "palabras": 80,
+      "respuestas": 8
+     },
+     "S8": {
+      "visitas": 10,
+      "palabras": 60,
+      "respuestas": 10
+     },
+     "S9": {
+      "visitas": 10,
+      "palabras": 240,
+      "respuestas": 30
+     },
+     "S10": {
+      "visitas": 10,
+      "palabras": 125,
+      "respuestas": 83
+     }
+    },
+    "fatiga": {
+     "grillas": [],
+     "abiertas": []
+    },
     "entrevistas": [
      {
       "numero": 1,
@@ -1658,6 +2008,10 @@
        "T.2.trab": [
         "2"
        ]
+      },
+      "duracion": {
+       "palabras": 135,
+       "respuestas": 23
       }
      },
      {
@@ -1718,6 +2072,10 @@
        "T.2.trab": [
         "2"
        ]
+      },
+      "duracion": {
+       "palabras": 129,
+       "respuestas": 23
       }
      },
      {
@@ -1778,6 +2136,10 @@
        "T.2.trab": [
         "2"
        ]
+      },
+      "duracion": {
+       "palabras": 128,
+       "respuestas": 23
       }
      },
      {
@@ -1830,6 +2192,10 @@
        ],
        "SUMA.a": "59",
        "SUMA.b": "41"
+      },
+      "duracion": {
+       "palabras": 121,
+       "respuestas": 17
       }
      },
      {
@@ -1909,6 +2275,10 @@
         "1",
         "2"
        ]
+      },
+      "duracion": {
+       "palabras": 131,
+       "respuestas": 32
       }
      },
      {
@@ -1962,6 +2332,10 @@
        "T.1.trab": [
         "2"
        ]
+      },
+      "duracion": {
+       "palabras": 114,
+       "respuestas": 18
       }
      },
      {
@@ -2021,6 +2395,10 @@
        "T.1.trab": [
         "1"
        ]
+      },
+      "duracion": {
+       "palabras": 137,
+       "respuestas": 21
       }
      },
      {
@@ -2088,6 +2466,10 @@
        "T.3.trab": [
         "1"
        ]
+      },
+      "duracion": {
+       "palabras": 129,
+       "respuestas": 26
       }
      },
      {
@@ -2153,6 +2535,10 @@
         "1",
         "2"
        ]
+      },
+      "duracion": {
+       "palabras": 138,
+       "respuestas": 24
       }
      },
      {
@@ -2223,6 +2609,10 @@
         "1",
         "2"
        ]
+      },
+      "duracion": {
+       "palabras": 136,
+       "respuestas": 26
       }
      }
     ]
@@ -2257,6 +2647,37 @@
     },
     "ramas": {},
     "errores": [],
+    "lectura": {
+     "A1": {
+      "visitas": 12,
+      "palabras": 60,
+      "respuestas": 24
+     },
+     "A2": {
+      "visitas": 12,
+      "palabras": 24,
+      "respuestas": 0
+     },
+     "A3": {
+      "visitas": 7,
+      "palabras": 14,
+      "respuestas": 0
+     },
+     "A4": {
+      "visitas": 5,
+      "palabras": 10,
+      "respuestas": 0
+     },
+     "A5": {
+      "visitas": 52,
+      "palabras": 208,
+      "respuestas": 52
+     }
+    },
+    "fatiga": {
+     "grillas": [],
+     "abiertas": []
+    },
     "entrevistas": [
      {
       "numero": 1,
@@ -2290,6 +2711,10 @@
        "V[3]": "93",
        "V[5]": "53",
        "V[2]": "71"
+      },
+      "duracion": {
+       "palabras": 45,
+       "respuestas": 11
       }
      },
      {
@@ -2322,6 +2747,10 @@
        "V[4]": "39",
        "V[6]": "11",
        "V[2]": "26"
+      },
+      "duracion": {
+       "palabras": 41,
+       "respuestas": 10
       }
      },
      {
@@ -2348,6 +2777,10 @@
        "V[2]": "19",
        "V[5]": "33",
        "V[1]": "50"
+      },
+      "duracion": {
+       "palabras": 29,
+       "respuestas": 7
       }
      },
      {
@@ -2378,6 +2811,10 @@
        "V[5]": "25",
        "V[2]": "84",
        "V[4]": "43"
+      },
+      "duracion": {
+       "palabras": 37,
+       "respuestas": 9
       }
      },
      {
@@ -2396,6 +2833,10 @@
        "N": "1",
        "Q": "99",
        "V[1]": "52"
+      },
+      "duracion": {
+       "palabras": 13,
+       "respuestas": 3
       }
      },
      {
@@ -2412,6 +2853,10 @@
       "respuestas": {
        "N": "0",
        "Q": "3"
+      },
+      "duracion": {
+       "palabras": 9,
+       "respuestas": 2
       }
      },
      {
@@ -2434,6 +2879,10 @@
        "V[3]": "72",
        "V[2]": "28",
        "V[1]": "2"
+      },
+      "duracion": {
+       "palabras": 21,
+       "respuestas": 5
       }
      },
      {
@@ -2456,6 +2905,10 @@
        "V[1]": "98",
        "V[2]": "66",
        "V[3]": "36"
+      },
+      "duracion": {
+       "palabras": 21,
+       "respuestas": 5
       }
      },
      {
@@ -2478,6 +2931,10 @@
        "V[2]": "27",
        "V[1]": "25",
        "V[3]": "78"
+      },
+      "duracion": {
+       "palabras": 21,
+       "respuestas": 5
       }
      },
      {
@@ -2506,6 +2963,10 @@
        "V[3]": "37",
        "V[1]": "77",
        "V[4]": "10"
+      },
+      "duracion": {
+       "palabras": 33,
+       "respuestas": 8
       }
      },
      {
@@ -2524,6 +2985,10 @@
        "N": "1",
        "Q": "4",
        "V[1]": "11"
+      },
+      "duracion": {
+       "palabras": 13,
+       "respuestas": 3
       }
      },
      {
@@ -2552,6 +3017,10 @@
        "V[5]": "92",
        "V[4]": "36",
        "V[3]": "54"
+      },
+      "duracion": {
+       "palabras": 33,
+       "respuestas": 8
       }
      }
     ]
@@ -2643,6 +3112,32 @@
     },
     "ramas": {},
     "errores": [],
+    "lectura": {
+     "P1": {
+      "visitas": 20,
+      "palabras": 128,
+      "respuestas": 20
+     },
+     "P2": {
+      "visitas": 10,
+      "palabras": 50,
+      "respuestas": 10
+     },
+     "P3": {
+      "visitas": 10,
+      "palabras": 50,
+      "respuestas": 10
+     },
+     "P4": {
+      "visitas": 5,
+      "palabras": 40,
+      "respuestas": 5
+     }
+    },
+    "fatiga": {
+     "grillas": [],
+     "abiertas": []
+    },
     "entrevistas": [
      {
       "numero": 1,
@@ -2657,6 +3152,10 @@
       "respuestas": {
        "EDAD": "83",
        "BARRIO": "2"
+      },
+      "duracion": {
+       "palabras": 11,
+       "respuestas": 2
       },
       "guia": {
        "edad": 35,
@@ -2678,6 +3177,10 @@
        "EDAD": "45",
        "BARRIO": "1"
       },
+      "duracion": {
+       "palabras": 12,
+       "respuestas": 2
+      },
       "guia": {
        "edad": 53,
        "nombre": "Luis",
@@ -2697,6 +3200,10 @@
       "respuestas": {
        "EDAD": "66",
        "BARRIO": "1"
+      },
+      "duracion": {
+       "palabras": 12,
+       "respuestas": 2
       },
       "guia": {
        "edad": 47,
@@ -2718,6 +3225,10 @@
        "EDAD": "81",
        "CIUDAD": "2"
       },
+      "duracion": {
+       "palabras": 12,
+       "respuestas": 2
+      },
       "guia": {
        "edad": 23,
        "nombre": "Luis",
@@ -2737,6 +3248,10 @@
       "respuestas": {
        "EDAD": "23",
        "BARRIO": "1"
+      },
+      "duracion": {
+       "palabras": 11,
+       "respuestas": 2
       },
       "guia": {
        "edad": 36,
@@ -2758,6 +3273,10 @@
        "EDAD": "37",
        "BARRIO": "1"
       },
+      "duracion": {
+       "palabras": 12,
+       "respuestas": 2
+      },
       "guia": {
        "edad": 50,
        "nombre": "Luis",
@@ -2777,6 +3296,10 @@
       "respuestas": {
        "EDAD": "19",
        "BARRIO": "2"
+      },
+      "duracion": {
+       "palabras": 11,
+       "respuestas": 2
       },
       "guia": {
        "edad": 53,
@@ -2798,6 +3321,10 @@
        "EDAD": "24",
        "BARRIO": "2"
       },
+      "duracion": {
+       "palabras": 12,
+       "respuestas": 2
+      },
       "guia": {
        "edad": 72,
        "nombre": "Ana",
@@ -2817,6 +3344,10 @@
       "respuestas": {
        "EDAD": "96",
        "CIUDAD": "2"
+      },
+      "duracion": {
+       "palabras": 11,
+       "respuestas": 2
       },
       "guia": {
        "edad": 27,
@@ -2838,6 +3369,10 @@
        "EDAD": "40",
        "CIUDAD": "2"
       },
+      "duracion": {
+       "palabras": 12,
+       "respuestas": 2
+      },
       "guia": {
        "edad": 54,
        "nombre": "Ana",
@@ -2857,6 +3392,10 @@
       "respuestas": {
        "EDAD": "85",
        "CIUDAD": "2"
+      },
+      "duracion": {
+       "palabras": 12,
+       "respuestas": 2
       },
       "guia": {
        "edad": 35,
@@ -2880,6 +3419,10 @@
        "CIUDAD": "1",
        "JUB": "1"
       },
+      "duracion": {
+       "palabras": 19,
+       "respuestas": 3
+      },
       "guia": {
        "edad": 73,
        "nombre": null,
@@ -2902,6 +3445,10 @@
        "CIUDAD": "1",
        "JUB": "1"
       },
+      "duracion": {
+       "palabras": 19,
+       "respuestas": 3
+      },
       "guia": {
        "edad": 83,
        "nombre": null,
@@ -2921,6 +3468,10 @@
       "respuestas": {
        "EDAD": "49",
        "BARRIO": "1"
+      },
+      "duracion": {
+       "palabras": 11,
+       "respuestas": 2
       },
       "guia": {
        "edad": 39,
@@ -2944,6 +3495,10 @@
        "CIUDAD": "2",
        "JUB": "1"
       },
+      "duracion": {
+       "palabras": 19,
+       "respuestas": 3
+      },
       "guia": {
        "edad": 69,
        "nombre": null,
@@ -2963,6 +3518,10 @@
       "respuestas": {
        "EDAD": "68",
        "BARRIO": "1"
+      },
+      "duracion": {
+       "palabras": 11,
+       "respuestas": 2
       },
       "guia": {
        "edad": 52,
@@ -2984,6 +3543,10 @@
        "EDAD": "46",
        "BARRIO": "2"
       },
+      "duracion": {
+       "palabras": 11,
+       "respuestas": 2
+      },
       "guia": {
        "edad": 72,
        "nombre": null,
@@ -3003,6 +3566,10 @@
       "respuestas": {
        "EDAD": "57",
        "CIUDAD": "2"
+      },
+      "duracion": {
+       "palabras": 12,
+       "respuestas": 2
       },
       "guia": {
        "edad": 55,
@@ -3026,6 +3593,10 @@
        "CIUDAD": "2",
        "JUB": "2"
       },
+      "duracion": {
+       "palabras": 19,
+       "respuestas": 3
+      },
       "guia": {
        "edad": 81,
        "nombre": null,
@@ -3047,6 +3618,10 @@
        "EDAD": "66",
        "CIUDAD": "2",
        "JUB": "2"
+      },
+      "duracion": {
+       "palabras": 19,
+       "respuestas": 3
       },
       "guia": {
        "edad": 84,
@@ -3144,6 +3719,27 @@
     },
     "ramas": {},
     "errores": [],
+    "lectura": {
+     "S1": {
+      "visitas": 12,
+      "palabras": 60,
+      "respuestas": 36
+     },
+     "S2": {
+      "visitas": 0,
+      "palabras": 0,
+      "respuestas": 0
+     },
+     "S3": {
+      "visitas": 10,
+      "palabras": 30,
+      "respuestas": 10
+     }
+    },
+    "fatiga": {
+     "grillas": [],
+     "abiertas": []
+    },
     "entrevistas": [
      {
       "numero": 1,
@@ -3159,6 +3755,10 @@
        "A": "2",
        "B": "3",
        "C": "2"
+      },
+      "duracion": {
+       "palabras": 8,
+       "respuestas": 4
       }
      },
      {
@@ -3174,6 +3774,10 @@
       "respuestas": {
        "A": "1",
        "B": "9"
+      },
+      "duracion": {
+       "palabras": 5,
+       "respuestas": 3
       }
      },
      {
@@ -3189,6 +3793,10 @@
       "respuestas": {
        "A": "1",
        "B": "7"
+      },
+      "duracion": {
+       "palabras": 5,
+       "respuestas": 3
       }
      },
      {
@@ -3205,6 +3813,10 @@
        "A": "2",
        "B": "9",
        "C": "2"
+      },
+      "duracion": {
+       "palabras": 8,
+       "respuestas": 4
       }
      },
      {
@@ -3221,6 +3833,10 @@
        "A": "2",
        "B": "8",
        "C": "1"
+      },
+      "duracion": {
+       "palabras": 8,
+       "respuestas": 4
       }
      },
      {
@@ -3237,6 +3853,10 @@
        "A": "2",
        "B": "4",
        "C": "1"
+      },
+      "duracion": {
+       "palabras": 8,
+       "respuestas": 4
       }
      },
      {
@@ -3253,6 +3873,10 @@
        "A": "2",
        "B": "7",
        "C": "1"
+      },
+      "duracion": {
+       "palabras": 8,
+       "respuestas": 4
       }
      },
      {
@@ -3269,6 +3893,10 @@
        "A": "2",
        "B": "7",
        "C": "2"
+      },
+      "duracion": {
+       "palabras": 8,
+       "respuestas": 4
       }
      },
      {
@@ -3285,6 +3913,10 @@
        "A": "2",
        "B": "8",
        "C": "1"
+      },
+      "duracion": {
+       "palabras": 8,
+       "respuestas": 4
       }
      },
      {
@@ -3301,6 +3933,10 @@
        "A": "2",
        "B": "8",
        "C": "2"
+      },
+      "duracion": {
+       "palabras": 8,
+       "respuestas": 4
       }
      },
      {
@@ -3317,6 +3953,10 @@
        "A": "2",
        "B": "7",
        "C": "2"
+      },
+      "duracion": {
+       "palabras": 8,
+       "respuestas": 4
       }
      },
      {
@@ -3333,6 +3973,10 @@
        "A": "2",
        "B": "0",
        "C": "2"
+      },
+      "duracion": {
+       "palabras": 8,
+       "respuestas": 4
       }
      }
     ]
@@ -3394,6 +4038,32 @@
     },
     "ramas": {},
     "errores": [],
+    "lectura": {
+     "P1": {
+      "visitas": 10,
+      "palabras": 60,
+      "respuestas": 10
+     },
+     "P2": {
+      "visitas": 0,
+      "palabras": 0,
+      "respuestas": 0
+     },
+     "P3": {
+      "visitas": 10,
+      "palabras": 50,
+      "respuestas": 10
+     },
+     "P4": {
+      "visitas": 4,
+      "palabras": 32,
+      "respuestas": 4
+     }
+    },
+    "fatiga": {
+     "grillas": [],
+     "abiertas": []
+    },
     "entrevistas": [
      {
       "numero": 1,
@@ -3410,6 +4080,10 @@
        "EDAD": "79",
        "CIUDAD": "2",
        "JUB": "2"
+      },
+      "duracion": {
+       "palabras": 19,
+       "respuestas": 3
       },
       "guia": {
        "edad": 70,
@@ -3430,6 +4104,10 @@
        "EDAD": "25",
        "CIUDAD": "2"
       },
+      "duracion": {
+       "palabras": 11,
+       "respuestas": 2
+      },
       "guia": {
        "edad": null,
        "zona": "int"
@@ -3448,6 +4126,10 @@
       "respuestas": {
        "EDAD": "42",
        "CIUDAD": "1"
+      },
+      "duracion": {
+       "palabras": 11,
+       "respuestas": 2
       },
       "guia": {
        "edad": null,
@@ -3468,6 +4150,10 @@
        "EDAD": "25",
        "CIUDAD": "2"
       },
+      "duracion": {
+       "palabras": 11,
+       "respuestas": 2
+      },
       "guia": {
        "edad": null,
        "zona": "int"
@@ -3487,6 +4173,10 @@
        "EDAD": "52",
        "CIUDAD": "1"
       },
+      "duracion": {
+       "palabras": 11,
+       "respuestas": 2
+      },
       "guia": {
        "edad": null,
        "zona": "int"
@@ -3505,6 +4195,10 @@
       "respuestas": {
        "EDAD": "37",
        "CIUDAD": "1"
+      },
+      "duracion": {
+       "palabras": 11,
+       "respuestas": 2
       },
       "guia": {
        "edad": null,
@@ -3527,6 +4221,10 @@
        "CIUDAD": "2",
        "JUB": "2"
       },
+      "duracion": {
+       "palabras": 19,
+       "respuestas": 3
+      },
       "guia": {
        "edad": 70,
        "zona": "int"
@@ -3547,6 +4245,10 @@
        "EDAD": "84",
        "CIUDAD": "1",
        "JUB": "2"
+      },
+      "duracion": {
+       "palabras": 19,
+       "respuestas": 3
       },
       "guia": {
        "edad": 70,
@@ -3569,6 +4271,10 @@
        "CIUDAD": "2",
        "JUB": "2"
       },
+      "duracion": {
+       "palabras": 19,
+       "respuestas": 3
+      },
       "guia": {
        "edad": 70,
        "zona": "int"
@@ -3587,6 +4293,10 @@
       "respuestas": {
        "EDAD": "82",
        "CIUDAD": "1"
+      },
+      "duracion": {
+       "palabras": 11,
+       "respuestas": 2
       },
       "guia": {
        "edad": null,
@@ -3644,6 +4354,27 @@
     },
     "ramas": {},
     "errores": [],
+    "lectura": {
+     "K1": {
+      "visitas": 12,
+      "palabras": 48,
+      "respuestas": 12
+     },
+     "K2": {
+      "visitas": 12,
+      "palabras": 114,
+      "respuestas": 60
+     },
+     "K3": {
+      "visitas": 12,
+      "palabras": 12,
+      "respuestas": 12
+     }
+    },
+    "fatiga": {
+     "grillas": [],
+     "abiertas": []
+    },
     "entrevistas": [
      {
       "numero": 1,
@@ -3663,6 +4394,10 @@
        "GASTO.b.pct": "94",
        "GASTO.b.veces": "9",
        "FIN": "respuesta simulada"
+      },
+      "duracion": {
+       "palabras": 14,
+       "respuestas": 6
       }
      },
      {
@@ -3683,6 +4418,10 @@
        "GASTO.b.pct": "76",
        "GASTO.b.veces": "46",
        "FIN": "respuesta simulada"
+      },
+      "duracion": {
+       "palabras": 14,
+       "respuestas": 6
       }
      },
      {
@@ -3705,6 +4444,10 @@
        "GASTO.c.pct": "64",
        "GASTO.c.veces": "59",
        "FIN": "respuesta simulada"
+      },
+      "duracion": {
+       "palabras": 15,
+       "respuestas": 8
       }
      },
      {
@@ -3725,6 +4468,10 @@
        "GASTO.b.pct": "95",
        "GASTO.b.veces": "28",
        "FIN": "respuesta simulada"
+      },
+      "duracion": {
+       "palabras": 14,
+       "respuestas": 6
       }
      },
      {
@@ -3747,6 +4494,10 @@
        "GASTO.c.pct": "21",
        "GASTO.c.veces": "49",
        "FIN": "respuesta simulada"
+      },
+      "duracion": {
+       "palabras": 15,
+       "respuestas": 8
       }
      },
      {
@@ -3769,6 +4520,10 @@
        "GASTO.c.pct": "20",
        "GASTO.c.veces": "33",
        "FIN": "respuesta simulada"
+      },
+      "duracion": {
+       "palabras": 15,
+       "respuestas": 8
       }
      },
      {
@@ -3791,6 +4546,10 @@
        "GASTO.c.pct": "9",
        "GASTO.c.veces": "21",
        "FIN": "respuesta simulada"
+      },
+      "duracion": {
+       "palabras": 15,
+       "respuestas": 8
       }
      },
      {
@@ -3811,6 +4570,10 @@
        "GASTO.b.pct": "76",
        "GASTO.b.veces": "44",
        "FIN": "respuesta simulada"
+      },
+      "duracion": {
+       "palabras": 14,
+       "respuestas": 6
       }
      },
      {
@@ -3831,6 +4594,10 @@
        "GASTO.b.pct": "100",
        "GASTO.b.veces": "48",
        "FIN": "respuesta simulada"
+      },
+      "duracion": {
+       "palabras": 14,
+       "respuestas": 6
       }
      },
      {
@@ -3853,6 +4620,10 @@
        "GASTO.c.pct": "0",
        "GASTO.c.veces": "0",
        "FIN": "respuesta simulada"
+      },
+      "duracion": {
+       "palabras": 15,
+       "respuestas": 8
       }
      },
      {
@@ -3875,6 +4646,10 @@
        "GASTO.c.pct": "8",
        "GASTO.c.veces": "57",
        "FIN": "respuesta simulada"
+      },
+      "duracion": {
+       "palabras": 15,
+       "respuestas": 8
       }
      },
      {
@@ -3895,6 +4670,10 @@
        "GASTO.b.pct": "50",
        "GASTO.b.veces": "53",
        "FIN": "respuesta simulada"
+      },
+      "duracion": {
+       "palabras": 14,
+       "respuestas": 6
       }
      }
     ]
@@ -3931,6 +4710,47 @@
     },
     "ramas": {},
     "errores": [],
+    "lectura": {
+     "T0": {
+      "visitas": 10,
+      "palabras": 140,
+      "respuestas": 30
+     },
+     "T1": {
+      "visitas": 10,
+      "palabras": 20,
+      "respuestas": 0
+     },
+     "T2": {
+      "visitas": 10,
+      "palabras": 20,
+      "respuestas": 0
+     },
+     "T3": {
+      "visitas": 10,
+      "palabras": 20,
+      "respuestas": 0
+     },
+     "T4": {
+      "visitas": 10,
+      "palabras": 30,
+      "respuestas": 30
+     },
+     "T5": {
+      "visitas": 10,
+      "palabras": 70,
+      "respuestas": 40
+     },
+     "T6": {
+      "visitas": 20,
+      "palabras": 80,
+      "respuestas": 20
+     }
+    },
+    "fatiga": {
+     "grillas": [],
+     "abiertas": []
+    },
     "entrevistas": [
      {
       "numero": 1,
@@ -3959,6 +4779,10 @@
        "G.c": "1",
        "G.z": "2",
        "V[1]": "27"
+      },
+      "duracion": {
+       "palabras": 34,
+       "respuestas": 11
       }
      },
      {
@@ -3996,6 +4820,10 @@
        "V[4]": "19",
        "V[5]": "92",
        "V[1]": "91"
+      },
+      "duracion": {
+       "palabras": 50,
+       "respuestas": 15
       }
      },
      {
@@ -4025,6 +4853,10 @@
        "Q1": "respuesta simulada",
        "Q2": "respuesta simulada",
        "V[1]": "54"
+      },
+      "duracion": {
+       "palabras": 34,
+       "respuestas": 11
       }
      },
      {
@@ -4060,6 +4892,10 @@
        "V[1]": "63",
        "V[2]": "44",
        "V[3]": "32"
+      },
+      "duracion": {
+       "palabras": 46,
+       "respuestas": 14
       }
      },
      {
@@ -4091,6 +4927,10 @@
        "G.z": "1",
        "V[1]": "77",
        "V[2]": "98"
+      },
+      "duracion": {
+       "palabras": 38,
+       "respuestas": 12
       }
      },
      {
@@ -4118,6 +4958,10 @@
        "Q3": "respuesta simulada",
        "Q1": "respuesta simulada",
        "Q2": "respuesta simulada"
+      },
+      "duracion": {
+       "palabras": 30,
+       "respuestas": 10
       }
      },
      {
@@ -4151,6 +4995,10 @@
        "V[1]": "35",
        "V[2]": "58",
        "V[3]": "83"
+      },
+      "duracion": {
+       "palabras": 42,
+       "respuestas": 13
       }
      },
      {
@@ -4178,6 +5026,10 @@
        "G.c": "2",
        "G.a": "1",
        "G.z": "1"
+      },
+      "duracion": {
+       "palabras": 30,
+       "respuestas": 10
       }
      },
      {
@@ -4205,6 +5057,10 @@
        "Q3": "respuesta simulada",
        "Q1": "respuesta simulada",
        "Q2": "respuesta simulada"
+      },
+      "duracion": {
+       "palabras": 30,
+       "respuestas": 10
       }
      },
      {
@@ -4240,6 +5096,921 @@
        "V[3]": "21",
        "V[4]": "62",
        "V[1]": "26"
+      },
+      "duracion": {
+       "palabras": 46,
+       "respuestas": 14
+      }
+     }
+    ]
+   }
+  },
+  {
+   "nombre": "C83: duración y fatiga",
+   "definicion": "duracion",
+   "n": 12,
+   "semilla": 6,
+   "esperado": {
+    "n": 12,
+    "semilla": 6,
+    "fines": {
+     "3": 12
+    },
+    "sin_fin": 0,
+    "alcanzadas": {
+     "S1": 12,
+     "S2": 12,
+     "S3": 12,
+     "S4": 4,
+     "S5": 4,
+     "S6": 12,
+     "S7": 12,
+     "S8": 24,
+     "S9": 12
+    },
+    "nunca": [],
+    "bloqueos": [],
+    "avisos": [],
+    "largo": {
+     "media": 15.33,
+     "minimo": 13,
+     "maximo": 18
+    },
+    "ramas": {},
+    "errores": [],
+    "lectura": {
+     "S1": {
+      "visitas": 12,
+      "palabras": 264,
+      "respuestas": 36
+     },
+     "S2": {
+      "visitas": 12,
+      "palabras": 612,
+      "respuestas": 144
+     },
+     "S3": {
+      "visitas": 12,
+      "palabras": 420,
+      "respuestas": 120
+     },
+     "S4": {
+      "visitas": 4,
+      "palabras": 44,
+      "respuestas": 8
+     },
+     "S5": {
+      "visitas": 4,
+      "palabras": 16,
+      "respuestas": 8
+     },
+     "S6": {
+      "visitas": 12,
+      "palabras": 204,
+      "respuestas": 48
+     },
+     "S7": {
+      "visitas": 12,
+      "palabras": 156,
+      "respuestas": 84
+     },
+     "S8": {
+      "visitas": 24,
+      "palabras": 216,
+      "respuestas": 24
+     },
+     "S9": {
+      "visitas": 12,
+      "palabras": 48,
+      "respuestas": 12
+     }
+    },
+    "fatiga": {
+     "grillas": [
+      {
+       "pantalla": "S2",
+       "pregunta": "G12",
+       "filas": 12,
+       "veces": 12
+      }
+     ],
+     "abiertas": [
+      {
+       "pantalla": "S4",
+       "desde": "A1",
+       "hasta": "A4",
+       "preguntas": 4,
+       "veces": 4
+      }
+     ]
+    },
+    "entrevistas": [
+     {
+      "numero": 1,
+      "semilla": 76386299,
+      "rotacion": 0,
+      "rama": null,
+      "fin": 3,
+      "visitadas": [
+       "S1",
+       "S2",
+       "S3",
+       "S4",
+       "S5",
+       "S6",
+       "S7",
+       "S8[2]",
+       "S9"
+      ],
+      "respuestas": {
+       "DEP": "11",
+       "P2": "1",
+       "P3": [
+        "2"
+       ],
+       "G12.f1": "2",
+       "G12.f2": "1",
+       "G12.f3": "2",
+       "G12.f4": "1",
+       "G12.f5": "1",
+       "G12.f6": "2",
+       "G12.f7": "3",
+       "G12.f8": "3",
+       "G12.f9": "2",
+       "G12.f10": "2",
+       "G12.f11": "2",
+       "G12.f12": "3",
+       "G10.f1": "2",
+       "G10.f2": "1",
+       "G10.f3": "2",
+       "G10.f4": "2",
+       "G10.f5": "1",
+       "G10.f6": "1",
+       "G10.f7": "2",
+       "G10.f8": "2",
+       "G10.f9": "1",
+       "G10.f10": "2",
+       "A1": "respuesta simulada",
+       "A2": "respuesta simulada",
+       "A3": "respuesta simulada",
+       "A4": "respuesta simulada",
+       "FA": 2,
+       "N": "9",
+       "B1T": "respuesta simulada",
+       "B2T": "respuesta simulada",
+       "B3T": "respuesta simulada",
+       "SUMA.a": "81",
+       "SUMA.b": "16",
+       "SUMA.c": "3",
+       "T.1.edad": "54",
+       "T.1.sexo": "2",
+       "T.2.edad": "109",
+       "T.2.sexo": "2",
+       "Q8[2]": "1",
+       "FIN": "1"
+      },
+      "duracion": {
+       "palabras": 166,
+       "respuestas": 42
+      }
+     },
+     {
+      "numero": 2,
+      "semilla": 59608680,
+      "rotacion": 1,
+      "rama": null,
+      "fin": 3,
+      "visitadas": [
+       "S1",
+       "S2",
+       "S3",
+       "S6",
+       "S7",
+       "S8[2]",
+       "S9"
+      ],
+      "respuestas": {
+       "DEP": "32",
+       "P2": "2",
+       "P3": [
+        "2"
+       ],
+       "G12.f1": "1",
+       "G12.f2": "1",
+       "G12.f3": "3",
+       "G12.f4": "1",
+       "G12.f5": "2",
+       "G12.f6": "1",
+       "G12.f7": "3",
+       "G12.f8": "3",
+       "G12.f9": "1",
+       "G12.f10": "3",
+       "G12.f11": "2",
+       "G12.f12": "3",
+       "G10.f1": "1",
+       "G10.f2": "2",
+       "G10.f3": "2",
+       "G10.f4": "1",
+       "G10.f5": "1",
+       "G10.f6": "1",
+       "G10.f7": "2",
+       "G10.f8": "2",
+       "G10.f9": "1",
+       "G10.f10": "2",
+       "N": "8",
+       "B1T": "respuesta simulada",
+       "B2T": "respuesta simulada",
+       "B3T": "respuesta simulada",
+       "SUMA.a": "12",
+       "SUMA.b": "46",
+       "SUMA.c": "42",
+       "T.1.edad": "25",
+       "T.1.sexo": "1",
+       "T.2.edad": "41",
+       "T.2.sexo": "2",
+       "Q8[2]": "1",
+       "FIN": "2"
+      },
+      "duracion": {
+       "palabras": 151,
+       "respuestas": 38
+      }
+     },
+     {
+      "numero": 3,
+      "semilla": 109941537,
+      "rotacion": 2,
+      "rama": null,
+      "fin": 3,
+      "visitadas": [
+       "S1",
+       "S2",
+       "S3",
+       "S6",
+       "S7",
+       "S8[3]",
+       "S9"
+      ],
+      "respuestas": {
+       "DEP": "12",
+       "P2": "2",
+       "P3": [
+        "3"
+       ],
+       "G12.f1": "3",
+       "G12.f2": "1",
+       "G12.f3": "2",
+       "G12.f4": "2",
+       "G12.f5": "3",
+       "G12.f6": "1",
+       "G12.f7": "2",
+       "G12.f8": "1",
+       "G12.f9": "2",
+       "G12.f10": "2",
+       "G12.f11": "2",
+       "G12.f12": "3",
+       "G10.f1": "2",
+       "G10.f2": "2",
+       "G10.f3": "2",
+       "G10.f4": "1",
+       "G10.f5": "1",
+       "G10.f6": "1",
+       "G10.f7": "1",
+       "G10.f8": "2",
+       "G10.f9": "2",
+       "G10.f10": "1",
+       "N": "9",
+       "B1T": "respuesta simulada",
+       "B2T": "respuesta simulada",
+       "B3T": "respuesta simulada",
+       "SUMA.a": "7",
+       "SUMA.b": "4",
+       "SUMA.c": "89",
+       "T.1.edad": "46",
+       "T.1.sexo": "2",
+       "T.2.edad": "44",
+       "T.2.sexo": "2",
+       "Q8[3]": "2",
+       "FIN": "1"
+      },
+      "duracion": {
+       "palabras": 151,
+       "respuestas": 38
+      }
+     },
+     {
+      "numero": 4,
+      "semilla": 93163918,
+      "rotacion": 3,
+      "rama": null,
+      "fin": 3,
+      "visitadas": [
+       "S1",
+       "S2",
+       "S3",
+       "S6",
+       "S7",
+       "S8[1]",
+       "S8[2]",
+       "S8[3]",
+       "S9"
+      ],
+      "respuestas": {
+       "DEP": "29",
+       "P2": "2",
+       "P3": [
+        "1",
+        "2",
+        "3"
+       ],
+       "G12.f1": "1",
+       "G12.f2": "3",
+       "G12.f3": "2",
+       "G12.f4": "2",
+       "G12.f5": "1",
+       "G12.f6": "1",
+       "G12.f7": "3",
+       "G12.f8": "1",
+       "G12.f9": "2",
+       "G12.f10": "3",
+       "G12.f11": "1",
+       "G12.f12": "3",
+       "G10.f1": "2",
+       "G10.f2": "2",
+       "G10.f3": "2",
+       "G10.f4": "1",
+       "G10.f5": "2",
+       "G10.f6": "2",
+       "G10.f7": "1",
+       "G10.f8": "2",
+       "G10.f9": "1",
+       "G10.f10": "1",
+       "N": "7",
+       "B1T": "respuesta simulada",
+       "B2T": "respuesta simulada",
+       "B3T": "respuesta simulada",
+       "SUMA.a": "63",
+       "SUMA.b": "1",
+       "SUMA.c": "36",
+       "T.1.edad": "58",
+       "T.1.sexo": "1",
+       "T.2.edad": "61",
+       "T.2.sexo": "1",
+       "Q8[1]": "2",
+       "Q8[2]": "1",
+       "Q8[3]": "1",
+       "FIN": "2"
+      },
+      "duracion": {
+       "palabras": 169,
+       "respuestas": 40
+      }
+     },
+     {
+      "numero": 5,
+      "semilla": 143496775,
+      "rotacion": 4,
+      "rama": null,
+      "fin": 3,
+      "visitadas": [
+       "S1",
+       "S2",
+       "S3",
+       "S4",
+       "S5",
+       "S6",
+       "S7",
+       "S8[2]",
+       "S9"
+      ],
+      "respuestas": {
+       "DEP": "12",
+       "P2": "1",
+       "P3": [
+        "2"
+       ],
+       "G12.f1": "3",
+       "G12.f2": "1",
+       "G12.f3": "1",
+       "G12.f4": "3",
+       "G12.f5": "3",
+       "G12.f6": "2",
+       "G12.f7": "1",
+       "G12.f8": "2",
+       "G12.f9": "2",
+       "G12.f10": "1",
+       "G12.f11": "2",
+       "G12.f12": "3",
+       "G10.f1": "2",
+       "G10.f2": "2",
+       "G10.f3": "1",
+       "G10.f4": "1",
+       "G10.f5": "2",
+       "G10.f6": "1",
+       "G10.f7": "1",
+       "G10.f8": "2",
+       "G10.f9": "1",
+       "G10.f10": "2",
+       "A1": "respuesta simulada",
+       "A2": "respuesta simulada",
+       "A3": "respuesta simulada",
+       "A4": "respuesta simulada",
+       "FA": 2,
+       "N": "7",
+       "B1T": "respuesta simulada",
+       "B2T": "respuesta simulada",
+       "B3T": "respuesta simulada",
+       "SUMA.a": "98",
+       "SUMA.b": "1",
+       "SUMA.c": "1",
+       "T.1.edad": "14",
+       "T.1.sexo": "2",
+       "T.2.edad": "36",
+       "T.2.sexo": "2",
+       "Q8[2]": "1",
+       "FIN": "1"
+      },
+      "duracion": {
+       "palabras": 166,
+       "respuestas": 42
+      }
+     },
+     {
+      "numero": 6,
+      "semilla": 126719156,
+      "rotacion": 5,
+      "rama": null,
+      "fin": 3,
+      "visitadas": [
+       "S1",
+       "S2",
+       "S3",
+       "S6",
+       "S7",
+       "S8[1]",
+       "S8[2]",
+       "S8[3]",
+       "S9"
+      ],
+      "respuestas": {
+       "DEP": "3",
+       "P2": "2",
+       "P3": [
+        "1",
+        "2",
+        "3"
+       ],
+       "G12.f1": "1",
+       "G12.f2": "3",
+       "G12.f3": "1",
+       "G12.f4": "3",
+       "G12.f5": "2",
+       "G12.f6": "1",
+       "G12.f7": "1",
+       "G12.f8": "1",
+       "G12.f9": "3",
+       "G12.f10": "1",
+       "G12.f11": "1",
+       "G12.f12": "2",
+       "G10.f1": "1",
+       "G10.f2": "2",
+       "G10.f3": "1",
+       "G10.f4": "2",
+       "G10.f5": "2",
+       "G10.f6": "1",
+       "G10.f7": "1",
+       "G10.f8": "2",
+       "G10.f9": "2",
+       "G10.f10": "1",
+       "N": "2",
+       "B1T": "respuesta simulada",
+       "B2T": "respuesta simulada",
+       "B3T": "respuesta simulada",
+       "SUMA.a": "34",
+       "SUMA.b": "27",
+       "SUMA.c": "39",
+       "T.1.edad": "107",
+       "T.1.sexo": "1",
+       "T.2.edad": "67",
+       "T.2.sexo": "2",
+       "Q8[1]": "2",
+       "Q8[2]": "1",
+       "Q8[3]": "2",
+       "FIN": "2"
+      },
+      "duracion": {
+       "palabras": 169,
+       "respuestas": 40
+      }
+     },
+     {
+      "numero": 7,
+      "semilla": 177052013,
+      "rotacion": 6,
+      "rama": null,
+      "fin": 3,
+      "visitadas": [
+       "S1",
+       "S2",
+       "S3",
+       "S6",
+       "S7",
+       "S8[1]",
+       "S8[2]",
+       "S8[3]",
+       "S9"
+      ],
+      "respuestas": {
+       "DEP": "23",
+       "P2": "2",
+       "P3": [
+        "1",
+        "2",
+        "3"
+       ],
+       "G12.f1": "1",
+       "G12.f2": "2",
+       "G12.f3": "2",
+       "G12.f4": "3",
+       "G12.f5": "1",
+       "G12.f6": "1",
+       "G12.f7": "2",
+       "G12.f8": "1",
+       "G12.f9": "2",
+       "G12.f10": "1",
+       "G12.f11": "3",
+       "G12.f12": "2",
+       "G10.f1": "1",
+       "G10.f2": "1",
+       "G10.f3": "1",
+       "G10.f4": "1",
+       "G10.f5": "1",
+       "G10.f6": "2",
+       "G10.f7": "2",
+       "G10.f8": "1",
+       "G10.f9": "2",
+       "G10.f10": "1",
+       "N": "7",
+       "B1T": "respuesta simulada",
+       "B2T": "respuesta simulada",
+       "B3T": "respuesta simulada",
+       "SUMA.a": "77",
+       "SUMA.b": "6",
+       "SUMA.c": "17",
+       "T.1.edad": "17",
+       "T.1.sexo": "2",
+       "T.2.edad": "39",
+       "T.2.sexo": "1",
+       "Q8[1]": "2",
+       "Q8[2]": "1",
+       "Q8[3]": "1",
+       "FIN": "2"
+      },
+      "duracion": {
+       "palabras": 169,
+       "respuestas": 40
+      }
+     },
+     {
+      "numero": 8,
+      "semilla": 160274394,
+      "rotacion": 7,
+      "rama": null,
+      "fin": 3,
+      "visitadas": [
+       "S1",
+       "S2",
+       "S3",
+       "S4",
+       "S5",
+       "S6",
+       "S7",
+       "S8[1]",
+       "S8[3]",
+       "S9"
+      ],
+      "respuestas": {
+       "DEP": "3",
+       "P2": "1",
+       "P3": [
+        "1",
+        "3"
+       ],
+       "G12.f1": "1",
+       "G12.f2": "1",
+       "G12.f3": "3",
+       "G12.f4": "2",
+       "G12.f5": "3",
+       "G12.f6": "2",
+       "G12.f7": "1",
+       "G12.f8": "2",
+       "G12.f9": "2",
+       "G12.f10": "3",
+       "G12.f11": "2",
+       "G12.f12": "3",
+       "G10.f1": "1",
+       "G10.f2": "2",
+       "G10.f3": "1",
+       "G10.f4": "2",
+       "G10.f5": "1",
+       "G10.f6": "1",
+       "G10.f7": "1",
+       "G10.f8": "2",
+       "G10.f9": "1",
+       "G10.f10": "1",
+       "A1": "respuesta simulada",
+       "A2": "respuesta simulada",
+       "A3": "respuesta simulada",
+       "A4": "respuesta simulada",
+       "FA": 2,
+       "N": "8",
+       "B1T": "respuesta simulada",
+       "B2T": "respuesta simulada",
+       "B3T": "respuesta simulada",
+       "SUMA.a": "89",
+       "SUMA.b": "1",
+       "SUMA.c": "10",
+       "T.1.edad": "89",
+       "T.1.sexo": "1",
+       "T.2.edad": "16",
+       "T.2.sexo": "1",
+       "Q8[1]": "2",
+       "Q8[3]": "1",
+       "FIN": "1"
+      },
+      "duracion": {
+       "palabras": 175,
+       "respuestas": 43
+      }
+     },
+     {
+      "numero": 9,
+      "semilla": 4237132643,
+      "rotacion": 8,
+      "rama": null,
+      "fin": 3,
+      "visitadas": [
+       "S1",
+       "S2",
+       "S3",
+       "S6",
+       "S7",
+       "S8[1]",
+       "S8[2]",
+       "S8[3]",
+       "S9"
+      ],
+      "respuestas": {
+       "DEP": "3",
+       "P2": "2",
+       "P3": [
+        "1",
+        "2",
+        "3"
+       ],
+       "G12.f1": "3",
+       "G12.f2": "3",
+       "G12.f3": "2",
+       "G12.f4": "1",
+       "G12.f5": "2",
+       "G12.f6": "3",
+       "G12.f7": "2",
+       "G12.f8": "1",
+       "G12.f9": "1",
+       "G12.f10": "3",
+       "G12.f11": "3",
+       "G12.f12": "2",
+       "G10.f1": "2",
+       "G10.f2": "2",
+       "G10.f3": "1",
+       "G10.f4": "2",
+       "G10.f5": "1",
+       "G10.f6": "1",
+       "G10.f7": "1",
+       "G10.f8": "1",
+       "G10.f9": "1",
+       "G10.f10": "2",
+       "N": "2",
+       "B1T": "respuesta simulada",
+       "B2T": "respuesta simulada",
+       "B3T": "respuesta simulada",
+       "SUMA.a": "29",
+       "SUMA.b": "8",
+       "SUMA.c": "63",
+       "T.1.edad": "38",
+       "T.1.sexo": "2",
+       "T.2.edad": "106",
+       "T.2.sexo": "1",
+       "Q8[1]": "1",
+       "Q8[2]": "1",
+       "Q8[3]": "1",
+       "FIN": "1"
+      },
+      "duracion": {
+       "palabras": 169,
+       "respuestas": 40
+      }
+     },
+     {
+      "numero": 10,
+      "semilla": 4220355024,
+      "rotacion": 9,
+      "rama": null,
+      "fin": 3,
+      "visitadas": [
+       "S1",
+       "S2",
+       "S3",
+       "S4",
+       "S5",
+       "S6",
+       "S7",
+       "S8[1]",
+       "S8[2]",
+       "S9"
+      ],
+      "respuestas": {
+       "DEP": "26",
+       "P2": "1",
+       "P3": [
+        "1",
+        "2"
+       ],
+       "G12.f1": "2",
+       "G12.f2": "2",
+       "G12.f3": "3",
+       "G12.f4": "1",
+       "G12.f5": "2",
+       "G12.f6": "1",
+       "G12.f7": "3",
+       "G12.f8": "3",
+       "G12.f9": "3",
+       "G12.f10": "2",
+       "G12.f11": "3",
+       "G12.f12": "2",
+       "G10.f1": "1",
+       "G10.f2": "1",
+       "G10.f3": "2",
+       "G10.f4": "1",
+       "G10.f5": "2",
+       "G10.f6": "1",
+       "G10.f7": "2",
+       "G10.f8": "1",
+       "G10.f9": "2",
+       "G10.f10": "1",
+       "A1": "respuesta simulada",
+       "A2": "respuesta simulada",
+       "A3": "respuesta simulada",
+       "A4": "respuesta simulada",
+       "FA": 2,
+       "N": "7",
+       "B1T": "respuesta simulada",
+       "B2T": "respuesta simulada",
+       "B3T": "respuesta simulada",
+       "SUMA.a": "48",
+       "SUMA.b": "33",
+       "SUMA.c": "19",
+       "T.1.edad": "77",
+       "T.1.sexo": "2",
+       "T.2.edad": "106",
+       "T.2.sexo": "1",
+       "Q8[1]": "1",
+       "Q8[2]": "1",
+       "FIN": "2"
+      },
+      "duracion": {
+       "palabras": 175,
+       "respuestas": 43
+      }
+     },
+     {
+      "numero": 11,
+      "semilla": 4023850120,
+      "rotacion": 10,
+      "rama": null,
+      "fin": 3,
+      "visitadas": [
+       "S1",
+       "S2",
+       "S3",
+       "S6",
+       "S7",
+       "S8[1]",
+       "S8[2]",
+       "S8[3]",
+       "S9"
+      ],
+      "respuestas": {
+       "DEP": "32",
+       "P2": "2",
+       "P3": [
+        "1",
+        "2",
+        "3"
+       ],
+       "G12.f1": "2",
+       "G12.f2": "2",
+       "G12.f3": "3",
+       "G12.f4": "2",
+       "G12.f5": "2",
+       "G12.f6": "1",
+       "G12.f7": "1",
+       "G12.f8": "2",
+       "G12.f9": "3",
+       "G12.f10": "3",
+       "G12.f11": "3",
+       "G12.f12": "2",
+       "G10.f1": "2",
+       "G10.f2": "2",
+       "G10.f3": "2",
+       "G10.f4": "1",
+       "G10.f5": "2",
+       "G10.f6": "1",
+       "G10.f7": "1",
+       "G10.f8": "2",
+       "G10.f9": "2",
+       "G10.f10": "2",
+       "N": "8",
+       "B1T": "respuesta simulada",
+       "B2T": "respuesta simulada",
+       "B3T": "respuesta simulada",
+       "SUMA.a": "15",
+       "SUMA.b": "57",
+       "SUMA.c": "28",
+       "T.1.edad": "60",
+       "T.1.sexo": "2",
+       "T.2.edad": "22",
+       "T.2.sexo": "1",
+       "Q8[1]": "2",
+       "Q8[2]": "1",
+       "Q8[3]": "1",
+       "FIN": "1"
+      },
+      "duracion": {
+       "palabras": 169,
+       "respuestas": 40
+      }
+     },
+     {
+      "numero": 12,
+      "semilla": 4040627739,
+      "rotacion": 11,
+      "rama": null,
+      "fin": 3,
+      "visitadas": [
+       "S1",
+       "S2",
+       "S3",
+       "S6",
+       "S7",
+       "S8[3]",
+       "S9"
+      ],
+      "respuestas": {
+       "DEP": "1",
+       "P2": "2",
+       "P3": [
+        "3"
+       ],
+       "G12.f1": "3",
+       "G12.f2": "2",
+       "G12.f3": "3",
+       "G12.f4": "1",
+       "G12.f5": "3",
+       "G12.f6": "2",
+       "G12.f7": "1",
+       "G12.f8": "2",
+       "G12.f9": "1",
+       "G12.f10": "2",
+       "G12.f11": "1",
+       "G12.f12": "2",
+       "G10.f1": "2",
+       "G10.f2": "1",
+       "G10.f3": "1",
+       "G10.f4": "1",
+       "G10.f5": "2",
+       "G10.f6": "2",
+       "G10.f7": "2",
+       "G10.f8": "1",
+       "G10.f9": "1",
+       "G10.f10": "1",
+       "N": "8",
+       "B1T": "respuesta simulada",
+       "B2T": "respuesta simulada",
+       "B3T": "respuesta simulada",
+       "SUMA.a": "0",
+       "SUMA.b": "98",
+       "SUMA.c": "2",
+       "T.1.edad": "21",
+       "T.1.sexo": "2",
+       "T.2.edad": "29",
+       "T.2.sexo": "1",
+       "Q8[3]": "2",
+       "FIN": "2"
+      },
+      "duracion": {
+       "palabras": 151,
+       "respuestas": 38
       }
      }
     ]
