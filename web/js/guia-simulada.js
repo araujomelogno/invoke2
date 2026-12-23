@@ -5,6 +5,7 @@
  * desde los dos lados) y el cuadro de cantidades por valor de la simulación (R58.1, R58.2).
  * Sin DOM.
  */
+import { normalizado } from './guardar.js';
 
 export const RESERVADAS_GUIA = ['estrato', 'area'];
 const LLAVE = /\{([^{}]*)\}/g;
@@ -249,10 +250,8 @@ export function cuadroParaGuardar(cuadro, n) {
 
 /** Dos cuadros guardados son el mismo (null es «sin cuadro»). @param {CuadroGuardado|null|undefined} a @param {CuadroGuardado|null|undefined} b */
 export function mismoCuadro(a, b) {
-  /** @param {any} x @returns {any} */
-  const canon = (x) => (Array.isArray(x) ? x.map(canon) : x && typeof x === 'object'
-    ? Object.fromEntries(Object.keys(x).sort().map((k) => [k, canon(x[k])])) : x);
-  return JSON.stringify(canon(a ?? null)) === JSON.stringify(canon(b ?? null));
+  // C97: la misma normalización que el botón Guardar (guardar.js), una sola definición.
+  return normalizado(a ?? null) === normalizado(b ?? null);
 }
 
 /**

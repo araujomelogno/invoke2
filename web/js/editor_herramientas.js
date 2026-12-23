@@ -22,7 +22,7 @@ import {
  *   cambiar: (def: any, sel?: any) => void,
  *   operandos: () => any,
  *   leerCond: (e: unknown) => string,
- *   recargar: () => Promise<void>,
+ *   recargar: (o?: {descartar?: boolean}) => Promise<void>,
  *   guardar: () => Promise<any>,
  *   pintar: () => void,
  *   elemento: () => ({tipo: 'bloque'|'pantalla'|'pregunta', id: string, definicion: any} | null),
@@ -341,8 +341,8 @@ export async function armarDesdeWord(ctx) {
           <p class="small muted">No se guardó nada. Se usaron ${tokens} en ${r.intentos} intento${r.intentos > 1 ? 's' : ''}.</p>` });
       return;
     }
-    S.sucio = false;
-    await ctx.recargar();
+    // C97: lo de pantalla se descarta sin volver a preguntar (ya se preguntó arriba); S.sucio es de solo lectura.
+    await ctx.recargar({ descartar: true });
     notasDelWord(r, f.name, tokens);
   };
   i.click();

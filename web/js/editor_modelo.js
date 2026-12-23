@@ -12,6 +12,7 @@
  */
 import { origenes, preguntasEnOrden } from './estructura.js';
 import { variables as variablesExpr } from './expresiones.js';
+import { normalizado } from './guardar.js';
 
 // ───────────────────────────── formularios (C34) ─────────────────────────────
 
@@ -829,8 +830,9 @@ export const claveBorradorLocal = (uid, estudio) => `invoke.editor.borrador.${ui
  */
 export function recuperacionLocal(local, servidor) {
   if (!local || !local.def) return 'ninguna';
-  const cuadroIgual = !('cuadro' in local) || JSON.stringify(local.cuadro ?? null) === JSON.stringify(servidor.cuadro ?? null);
-  if (JSON.stringify(local.def) === JSON.stringify(servidor.def) && cuadroIgual) return 'descartar';
+  // C97 (R97.2): comparado normalizado: jsonb reordena las claves y una copia igual en contenido no es «tus cambios».
+  const cuadroIgual = !('cuadro' in local) || normalizado(local.cuadro ?? null) === normalizado(servidor.cuadro ?? null);
+  if (normalizado(local.def) === normalizado(servidor.def) && cuadroIgual) return 'descartar';
   if ((local.cuestionarioId ?? null) === (servidor.cuestionarioId ?? null) && (local.revision ?? 0) === (servidor.revision ?? 0)) return 'restaurar';
   return 'preguntar';
 }

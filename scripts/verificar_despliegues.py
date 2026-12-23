@@ -296,6 +296,7 @@ GUIAS: tuple[Guia, ...] = (
         Web("admin.js", "tope-llamadas"),
         Web("estacion-reglas.js", "export function esSinCanales"),
         Web("acciones.js", "d.sin_canales"),
+        Web("guardar.js", "No hay cambios para guardar"),
         Validada("invoke.evento", "evento_tipo_check"),
         AMano("el tope bajado de 200 a 30 en Administración → Telefonía → Llamadas simultáneas, con todo ya desplegado"),
     )),

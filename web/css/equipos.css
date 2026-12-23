@@ -444,6 +444,8 @@ tbody tr:hover td { background: #FAFAFA; }
 .ed-presencia { margin-bottom: 0.8rem; }
 .ed-sin-guardar { font-size: 0.7rem; }
 .btn.ed-pendiente { box-shadow: 0 0 0 3px rgba(232,93,4,0.35); }
+/* C97 (R97.6): la envoltura muestra la explicación del botón Guardar aun apagado (hay navegadores que no muestran el title de un botón disabled). */
+.ed-guardar { display: inline-block; }
 .ed-no-aplicado { margin-top: 0.6rem; padding: 0.5rem 0.7rem; border-radius: 4px; background: var(--red-light); color: var(--red); font-size: 0.78rem; font-weight: 600; }
 .item-ref.activo { border-color: var(--orange); background: var(--gray-xlight); }
 .arbol { font-size: 0.8rem; }
