@@ -262,14 +262,15 @@ GUIAS: tuple[Guia, ...] = (
     Guia("DESPLIEGUE - C81 a C89 lo que quedó pendiente del editor y el simulador.md", (
         _migraciones("0038", "0039", "0040", "0041"),
         Ruta("/api/plantilla-documento"),
+        Ruta("/api/cuestionarios/1/duracion-real"),
         Web("plantilla-documento.js", "TIPOGRAFIAS"),
         Web("editor_herramientas.js", "documentoConCambios"),
-        Web("preguntas.js", "conTotales"),
-        Web("motor.js", "export function rotar"),
-        Ruta("/api/cuestionarios/1/duracion-real"),
         Web("duracion-simulada.js", "PALABRAS_POR_MINUTO"),
+        Web("motor.js", "export function rotar"),
+        Web("preguntas.js", "conTotales"),
         Web("guia-simulada.js", "cuadroDesdeGuardado"),
         Web("prueba-reglas.js", "preguntasComentables"),
+        AMano("la plantilla de Equipos cargada una sola vez en Administración → Plantilla del documento: la parte E de la guía"),
     )),
 )
 
