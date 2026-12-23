@@ -286,3 +286,43 @@ def test_r58_4_la_exportacion_lleva_una_columna_por_propiedad():
     assert guia == [f"guia.{k}" for k in sorted(c["guia"])] and columnas[-1] == "simulado"
     assert [f["guia.zona"] for f in filas] == [e["guia"]["zona"] for e in res["entrevistas"]]
     assert all(k in meta for k in guia)
+
+
+# ───────────────────────── C98: la pregunta oculta (criterio 38) ─────────────────────────
+
+OCULTA = json.loads((RAIZ / "tests/compartidos/oculta.json").read_text())
+
+
+@pytest.mark.parametrize("caso", OCULTA["casos"], ids=lambda c: c["nombre"])
+def test_oculta(caso):
+    """La misma batería corre en tests/js/compartidos.test.mjs: no se muestra y no corre nada suyo."""
+    m = Motor(OCULTA["definicion"], {}, caso["semilla"])
+    res = m.recorrer(caso["respuestas"])
+    r = res.get("respuestas", caso["respuestas"])
+    esp = caso["esperado"]
+    assert (res["visitadas"], res["fin"], res["errores"]) == (esp["visitadas"], esp["fin"], esp["errores"])
+    assert res.get("respuestas") == esp.get("respuestas")
+    assert [m.describir_pantalla(pid, r) for pid in res["visitadas"]] == esp["pantallas"]
+    assert m.secuencia_de(r) == esp["secuencia_de"]
+    assert m.fuera_de_recorrido(r, res["visitadas"]) == esp["fuera_de_recorrido"]
+
+
+@pytest.mark.parametrize("caso", OCULTA["referencias"], ids=lambda c: c["nombre"])
+def test_oculta_referencias(caso):
+    """R98.4: los usos de una oculta, igual que ocultasReferenciadas (web/js/editor_modelo.js)."""
+    from invoke.dominio.cuestionario import ocultas_referenciadas
+    from tests.compartidos.generar_oculta import normalizar
+
+    assert [list(x) for x in normalizar(ocultas_referenciadas(caso["definicion"]))] == caso["esperado"]
+
+
+def test_oculta_cuotas():
+    from invoke.dominio.cuestionario import ocultas_referenciadas
+    from tests.compartidos.generar_oculta import normalizar
+
+    c = OCULTA["cuotas"]
+    assert [list(x) for x in normalizar(ocultas_referenciadas(c["definicion"], c["cuotas"]))] == c["esperado"]
+
+
+def test_oculta_definicion_valida():
+    assert validar_definicion(OCULTA["definicion"]) == []

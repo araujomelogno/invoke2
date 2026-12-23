@@ -383,7 +383,8 @@ export class Motor {
     const p = this.pantallas[base];
     if (!(this.visible(this.bloqueDe[base], r, it) && this.visible(p, r, it))) return false;
     // C91: un enunciado vale como el texto de la pantalla: no sostiene una lista que quedó vacía.
-    if (p.preguntas.length && p.preguntas.some((/** @type {any} */ q) => DINAMICAS.some((k) => k in q))) return this.preguntas(pid, r).some((q) => q.tipo !== ENUNCIADO);
+    // C98: una dinámica oculta no cuenta (no se arma nunca): la pantalla sigue la regla de C75.
+    if (p.preguntas.some((/** @type {any} */ q) => !q.oculta && DINAMICAS.some((k) => k in q))) return this.preguntas(pid, r).some((q) => q.tipo !== ENUNCIADO);
     // C75: una pantalla sin ninguna pregunta visible y sin texto no se muestra, y como no se visita,
     // tampoco corren sus reglas de flujo (R75.5). Una de solo texto sí (R75.2). Una fórmula cuenta
     // como pregunta: si la pantalla se salteara, la fórmula no se calcularía. Un enunciado visible
@@ -400,6 +401,9 @@ export class Motor {
     qs = this.ordenar(qs, p.aleatorizar, `${pid}:preguntas`, esEnunciado);
     /** @type {any[]} */ const out = [];
     for (const q of qs) {
+      // C98 (R98.2, R98.3): una oculta no se muestra y no corre nada suyo (ni su condición, ni sus saltos, ni
+      // su fórmula, ni su validación). Se saca después de ordenar: el orden de las demás no cambia.
+      if (q.oculta) continue;
       const qi = this.instancia(q, it);
       if (this.visible(q, r, it) && !this.listaVacia(qi, r)) out.push(qi);
     }

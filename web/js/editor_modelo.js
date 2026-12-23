@@ -50,6 +50,10 @@ export const AYUDA_ORDEN = 'Aleatorizar: cada caso ve un orden al azar. Rotar: l
 /** @param {string} k @param {string} etiqueta @returns {Campo} */
 const orden = (k, etiqueta) => c(k, etiqueta, { tipo: 'orden', opciones: MODOS_ORDEN, ayuda: AYUDA_ORDEN });
 
+/** C98, R98.1: la casilla de la pregunta oculta. */
+export const AYUDA_OCULTA = 'No se le muestra al encuestador y no corre su lógica. Lo ya respondido queda en la base, la exportación y el diccionario. No se puede ocultar si otra cosa la usa.';
+const campoOculta = () => c('oculta', 'Oculta: no se le muestra al encuestador (C98)', { tipo: 'check', porDefecto: false, ayuda: AYUDA_OCULTA });
+
 /**
  * Los campos simples que muestra el formulario de cada elemento. Lo que tiene su propio editor
  * (opciones, filas, columnas, condiciones, flujo, validaciones, origen, repetir, precargar) no está acá.
@@ -86,11 +90,11 @@ export function camposDe(tipo, obj) {
   // C91: un enunciado se lee y no pregunta nada: sin variable, obligatoria, error ni simulador.
   if (t === 'enunciado') {
     return [c('id', 'Identificador', { requerido: true }), c('tipo', 'Tipo', { tipo: 'select', opciones: TIPOS_PREGUNTA.map((y) => [y, y]) }),
-      c('texto', 'Texto que se lee', { tipo: 'area', rico: true }), c('ayuda', 'Ayuda', { tipo: 'area', rico: true })];
+      c('texto', 'Texto que se lee', { tipo: 'area', rico: true }), c('ayuda', 'Ayuda', { tipo: 'area', rico: true }), campoOculta()];
   }
   const x = [c('id', 'Variable', { requerido: true }), c('tipo', 'Tipo', { tipo: 'select', opciones: TIPOS_PREGUNTA.map((y) => [y, y]) }),
     c('texto', 'Texto', { tipo: 'area', rico: true }), c('ayuda', 'Ayuda', { tipo: 'area', rico: true }),
-    c('obligatoria', 'Obligatoria', { tipo: 'check', porDefecto: true })];
+    c('obligatoria', 'Obligatoria', { tipo: 'check', porDefecto: true }), campoOculta()];
   if (['simple', 'multiple', 'ranking'].includes(t)) {
     x.push(orden('aleatorizar_opciones', 'Orden de las opciones: Aleatorizar opciones o Rotar'),
       c('opciones_al_azar', 'Mostrar solo k opciones al azar, más las fijas (C42)', { tipo: 'numero' }));
@@ -310,8 +314,78 @@ export function quienCita(def, que) {
   reescribir(def, { variable: anotar('variable'), pantalla: anotar('pantalla'), bloque: anotar('bloque') });
   // Lo que se cita desde adentro de sí mismo no impide borrarlo.
   const propio = que.variable ? `Pregunta ${que.variable}` : que.pantalla ? `Pantalla ${que.pantalla}` : `Bloque ${que.bloque}`;
-  const unicos = new Map(r.filter((x) => !x.lugar.startsWith(propio)).map((x) => [`${x.lugar}|${x.campo}`, x]));
+  // Exacto: «Pregunta P50» no es de P5 (antes un startsWith lo confundía).
+  const unicos = new Map(r.filter((x) => x.lugar !== propio && !x.lugar.startsWith(`${propio},`)).map((x) => [`${x.lugar}|${x.campo}`, x]));
   return [...unicos.values()];
+}
+
+// ───────────────────────────── C98: preguntas ocultas ─────────────────────────────
+
+/** @type {Record<string, string>} De qué se trata cada campo que reescribir() anota (las fuentes de cuestionario.py). */
+const FUENTE_DE_CAMPO = { 'Mostrar solo si': 'condicion', Flujo: 'flujo', Validación: 'validacion', Fórmula: 'formula',
+  'Cantidad de filas': 'filas_veces', Repetir: 'repetir', 'Opciones de otra pregunta': 'opciones_desde',
+  'Filas de otra pregunta': 'filas_desde', 'En cascada de': 'cascada_de', Precargar: 'precargar', Texto: 'texto', Ayuda: 'texto', Mensaje: 'texto' };
+
+/** @typedef {{pregunta: string, fuente: string, lugar: string, campo: string, desde: string|null}} UsoDeOculta */
+
+/**
+ * C98, R98.4: cada uso de una pregunta oculta (una condición, un salto, una validación, una fórmula, una lista,
+ * una cascada, una precarga, las vueltas de un bloque, una llave {X} o una cuota activa). Lo que está dentro de
+ * una oculta, incluida ella misma, no cuenta: no corre. La regla es sobre el documento entero, así que cubre ocultar
+ * algo que se usa y usar algo oculto. Gemelo de ocultas_referenciadas de cuestionario.py (batería oculta.json).
+ * @param {any} def @param {{nombre: string, activa?: boolean, variables?: string[]}[]} [cuotas]
+ * @returns {UsoDeOculta[]}
+ */
+export function ocultasReferenciadas(def, cuotas = []) {
+  const ocultas = new Set(preguntasEnOrden(def).filter((x) => x.q.oculta).map((x) => x.q.id));
+  if (!ocultas.size) return [];
+  /** @type {Map<string, UsoDeOculta>} */ const usos = new Map();
+  const anotar = (/** @type {string} */ x, /** @type {string} */ lugar, /** @type {string} */ campo) => {
+    const fuente = FUENTE_DE_CAMPO[campo];
+    // El mensaje de error propio de una pregunta no reemplaza llaves: solo el de una validación de pantalla.
+    const esTexto = campo === 'Mensaje' && !lugar.includes(', validación ');
+    const desde = /^Pregunta ([^,]+)/.exec(lugar)?.[1] ?? null;
+    if (fuente && !esTexto && ocultas.has(x) && !(desde !== null && ocultas.has(desde))) {
+      const u = { pregunta: x, fuente, lugar, campo, desde };
+      usos.set(`${x}|${lugar}|${campo}`, u);
+    }
+    return x;
+  };
+  reescribir(def, { variable: anotar, pantalla: (p) => p, bloque: (b) => b });
+  const out = [...usos.values()];
+  for (const q of cuotas) {
+    if (q.activa === false) continue;
+    for (const v of [...new Set((q.variables ?? []).map(baseDe))].sort()) {
+      if (ocultas.has(v)) out.push({ pregunta: v, fuente: 'cuota', lugar: `Cuota «${q.nombre}»`, campo: 'Condición', desde: null });
+    }
+  }
+  return out;
+}
+
+/**
+ * C98, R98.5: el rechazo nombra a quién usa cada oculta, para arreglarlo primero. Lo mismo que dice el servidor
+ * (texto_ocultas de cuestionario.py), con los lugares del editor.
+ * @param {{pregunta: string, lugar?: string, ubicacion?: string, campo: string}[]} usos
+ */
+export function textoOcultas(usos) {
+  /** @type {Map<string, string[]>} */ const por = new Map();
+  for (const u of usos) {
+    const l = por.get(u.pregunta) ?? [];
+    const t = `${u.lugar ?? u.ubicacion} (${u.campo})`;
+    if (!l.includes(t)) l.push(t);
+    por.set(u.pregunta, l);
+  }
+  return [...por].map(([q, l]) => `${q} está oculta y la usan: ${l.join('; ')}. Quitá esas referencias o volvé a mostrarla`).join(' · ');
+}
+
+/**
+ * Los usos de ocultas que aparecen con un cambio (los que ya estaban no frenan otra edición).
+ * @param {any} antes @param {any} despues @param {{nombre: string, activa?: boolean, variables?: string[]}[]} [cuotas]
+ */
+export function ocultasNuevas(antes, despues, cuotas = []) {
+  const clave = (/** @type {UsoDeOculta} */ u) => `${u.pregunta}|${u.lugar}|${u.campo}`;
+  const ya = new Set(ocultasReferenciadas(antes, cuotas).map(clave));
+  return ocultasReferenciadas(despues, cuotas).filter((u) => !ya.has(clave(u)));
 }
 
 /** Todos los ids del documento, de cualquier tipo. @param {any} def */

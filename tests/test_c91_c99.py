@@ -530,5 +530,281 @@ def test_c91_la_bateria_suma_sin_cambiar_lo_anterior():
 
 # ─────────────────────────── C98 oculta ───────────────────────────
 
+# La batería de referencias (tests/compartidos/generar_oculta.py): P5 oculta en S1 y, en cada definición, una sola
+# cosa que la usa. Por fuente: qué definición y qué lugar tiene que nombrar el rechazo (R98.5).
+FUENTES_C98 = {
+    "condicion": ("condición de una pregunta", "Pantalla S2 › Pregunta P12", "mostrar solo si"),
+    "condicion de pantalla": ("condición de una pantalla", "Pantalla S2", "mostrar solo si"),
+    "condicion de bloque": ("condición de un bloque", "Bloque B2", "mostrar solo si"),
+    "condicion de opcion": ("condición de una opción", "Pregunta P14", "mostrar solo si de 1"),
+    "flujo": ("regla de flujo", "Pantalla S2", "flujo, regla 1"),
+    "validacion": ("validación de pantalla", "Pantalla S2", "validación 1"),
+    "opciones_desde": ("opciones_desde", "Pregunta P14", "opciones_desde"),
+    "filas_desde": ("filas_desde", "Pregunta G", "filas_desde"),
+    "cascada_de": ("cascada_de", "Pregunta P6", "cascada_de"),
+    "precargar": ("precargar", "Pregunta P14", "precargar"),
+    "formula": ("fórmula", "Pregunta FX", "fórmula"),
+    "filas_veces": ("cantidad de filas", "Pregunta T", "cantidad de filas"),
+    "repetir.por": ("repetir.por", "Bloque B2", "se repite por"),
+    "repetir.veces": ("repetir.veces", "Bloque B2", "cantidad de vueltas"),
+    "texto": ("llave en un texto", "Pregunta P12", "texto de la pregunta"),
+    "mensaje": ("llave en el mensaje de una validación", "Pantalla S2", "mensaje de la validación 1"),
+}
+
+
+def _def_ref(nombre):
+    from tests.compartidos.generar_oculta import REFERENCIAS
+
+    return copy.deepcopy(dict(REFERENCIAS)[nombre])
+
+
+def _visible(d, qid="P5"):
+    d = copy.deepcopy(d)
+    for b in d["bloques"]:
+        for p in b["pantallas"]:
+            for q in p["preguntas"]:
+                if q["id"] == qid:
+                    q.pop("oculta", None)
+    return d
+
+
+def _pedir(u, metodo, ruta, cuerpo=None):
+    import json
+
+    from invoke import api
+    from invoke.enrutador import Peticion
+
+    r = api.despachar(Peticion(metodo, ruta, {}, json.dumps(cuerpo).encode() if cuerpo is not None else b"",
+                               {"X-Dev-Uid": u.uid}))
+    return r.estado, json.loads(r.cuerpo)
+
+
+@pytest.fixture
+def inv(monkeypatch, esc):
+    monkeypatch.setenv("INVOKE_AUTH_DEV", "1")
+    return esc.usuario("Inv", roles=("investigador",))
+
+
+@pytest.mark.usefixtures("dsn_base")
+@pytest.mark.parametrize("fuente", [*FUENTES_C98, "cuota"])
+def test_c98_bloquea_referenciadas(fuente, conn, esc, inv):
+    """Criterio 39 (R98.4 y R98.5): no se guarda una pregunta oculta que algo usa, y el rechazo nombra quién la usa.
+    Un caso por fuente, la cuota de tipo pregunta incluida (una cuota activa del estudio cuya condición lee P5)."""
+    e = esc.estudio()
+    if fuente == "cuota":
+        d = _def_ref("nadie la usa")
+        _publicar(esc.cur, e["id"], _visible(d))
+        cuotas.crear(esc.cur, e["id"], {"nombre": "Jóvenes", "objetivo": 10, "condicion": _cond("P5")})
+        lugar, campo = "Cuota «Jóvenes»", "condición"
+    else:
+        nombre, lugar, campo = FUENTES_C98[fuente]
+        d = _def_ref(nombre)
+        # Lo mismo sin ocultar se guarda: lo que se rechaza es la combinación.
+        st, r = _pedir(inv, "PUT", f"/api/estudios/{e['id']}/cuestionario", _visible(d))
+        assert st == 200, r
+    st, err = _pedir(inv, "PUT", f"/api/estudios/{e['id']}/cuestionario", d)
+    assert st == 422, err
+    assert "P5 está oculta y la usan" in err["error"] and lugar in err["error"] and f"({campo})" in err["error"], err["error"]
+    usos = err["detalle"]["ocultas"]
+    assert [(u["pregunta"], u["campo"]) for u in usos if lugar in u["ubicacion"]] == [("P5", campo)], usos
+    # El servicio dice lo mismo (desde-Word y los scripts guardan por acá).
+    from invoke.servicios import cuestionarios
+    with pytest.raises(ErrorHttp) as x:
+        with esc.cur.connection.transaction():
+            cuestionarios.guardar(esc.cur, e["id"], d, inv.uid)
+    assert x.value.estado == 422 and lugar in x.value.mensaje
+
+
+@pytest.mark.usefixtures("dsn_base")
+def test_c98_referenciar_una_oculta_tambien_se_rechaza(conn, esc, inv):
+    """La regla es sobre el documento: tampoco se puede usar algo oculto, ni volver a mostrar una pregunta que usa
+    a una oculta."""
+    e = esc.estudio()
+    d = _def_ref("nadie la usa")
+    assert _pedir(inv, "PUT", f"/api/estudios/{e['id']}/cuestionario", d)[0] == 200
+    d2 = copy.deepcopy(d)
+    _pantalla(d2, "S3")["preguntas"][0]["mostrar_si"] = _cond("P5")
+    st, err = _pedir(inv, "PUT", f"/api/estudios/{e['id']}/cuestionario", d2)
+    assert st == 422 and "Pregunta P13" in err["error"]
+    # Una que usa a P5 desde adentro de otra oculta no frena; mostrarla de nuevo, sí.
+    d3 = _def_ref("desde adentro de otra oculta no cuenta")
+    assert _pedir(inv, "PUT", f"/api/estudios/{e['id']}/cuestionario", d3)[0] == 200
+    _pantalla(d3, "S2")["preguntas"][0].pop("oculta")
+    st, err = _pedir(inv, "PUT", f"/api/estudios/{e['id']}/cuestionario", d3)
+    assert st == 422 and "Pregunta P12" in err["error"]
+
+
+def test_c98_lo_citado_desde_otra_oculta_no_bloquea():
+    """Decisión: lo que está dentro de una oculta (incluida ella misma) no corre, así que no cuenta. P50 no es P5."""
+    from invoke.dominio.cuestionario import ocultas_referenciadas, validar_definicion
+
+    for nombre in ("desde adentro de otra oculta no cuenta", "P50 no es P5", "nadie la usa"):
+        d = _def_ref(nombre)
+        assert ocultas_referenciadas(d) == [] and validar_definicion(d) == [], nombre
+    d = _def_ref("nadie la usa")
+    _pantalla(d, "S1")["preguntas"][0].update(texto="¿{P5}?", opciones=[{"codigo": "1", "texto": "x", "mostrar_si": _cond("P5")}])
+    assert validar_definicion(d) == []
+
+
+@pytest.mark.usefixtures("dsn_base")
+def test_c98_una_cuota_inactiva_no_bloquea(conn, esc, inv):
+    """Una cuota apagada no se llena igual, y la base no deja volver a prenderla sobre una oculta (0043)."""
+    e = esc.estudio()
+    d = _def_ref("nadie la usa")
+    _publicar(esc.cur, e["id"], _visible(d))
+    q = cuotas.crear(esc.cur, e["id"], {"nombre": "Apagada", "objetivo": 10, "activa": False, "condicion": _cond("P5")})
+    st, r = _pedir(inv, "PUT", f"/api/estudios/{e['id']}/cuestionario", d)
+    assert st == 200, r
+    with pytest.raises(psycopg.errors.CheckViolation, match="oculta"):
+        with esc.cur.connection.transaction():
+            cuotas.actualizar(esc.cur, q["id"], {"activa": True})
+
+
+@pytest.mark.usefixtures("dsn_base")
+def test_c98_publicar_revisa_las_cuotas(conn, esc, inv):
+    """Un borrador que no pasó por el guardado (un script) tampoco se publica si una cuota usa una oculta."""
+    from invoke.servicios import cuestionarios
+
+    e = esc.estudio()
+    d = _def_ref("nadie la usa")
+    _publicar(esc.cur, e["id"], _visible(d))
+    cuotas.crear(esc.cur, e["id"], {"nombre": "Jóvenes", "objetivo": 10, "condicion": _cond("P5")})
+    borrador = db.uno(esc.cur, """INSERT INTO invoke.cuestionario (estudio_id, version, definicion)
+                                  SELECT %s, max(version) + 1, %s FROM invoke.cuestionario WHERE estudio_id = %s RETURNING id""",
+                      (e["id"], db.Jsonb(d), e["id"]))
+    st, err = _pedir(inv, "POST", f"/api/cuestionarios/{borrador['id']}/publicar")
+    assert st == 422 and "Cuota «Jóvenes»" in err["error"] and err["detalle"]["ocultas"][0]["fuente"] == "cuota", err
+    with pytest.raises(ErrorHttp):
+        with esc.cur.connection.transaction():
+            cuestionarios.publicar(esc.cur, borrador["id"])
+
+
+@pytest.mark.usefixtures("dsn_base")
+def test_c98_las_cuotas_con_sus_preguntas(conn, esc, inv):
+    """GET /api/estudios/{id}/cuotas/variables: lo que el editor necesita para avisar antes de guardar."""
+    e = esc.estudio()
+    d = _def_ref("nadie la usa")
+    _publicar(esc.cur, e["id"], _visible(d))
+    cuotas.crear(esc.cur, e["id"], {"nombre": "Jóvenes", "objetivo": 10,
+                                    "condicion": {"op": "and", "args": [_cond("P5"), _cond("P50", "2")]}})
+    cuotas.crear(esc.cur, e["id"], {"nombre": "Apagada", "objetivo": 1, "activa": False, "condicion": _cond("P50")})
+    st, r = _pedir(inv, "GET", f"/api/estudios/{e['id']}/cuotas/variables")
+    assert st == 200
+    assert [(x["nombre"], x["activa"], x["variables"], x["momento"]) for x in r] == [
+        ("Apagada", False, ["P50"], "entrevista"), ("Jóvenes", True, ["P5", "P50"], "entrevista")]
+    enc = esc.usuario("Enc")
+    assert _pedir(enc, "GET", f"/api/estudios/{e['id']}/cuotas/variables")[0] == 403
+
+
+def _cuestionario_p5(oculta):
+    """P5 sola en su pantalla, entre SEXO y NOTA."""
+    d = copy.deepcopy(CUESTIONARIO_MINIMO)
+    p5 = {"id": "P5", "tipo": "texto", "texto": "¿Por qué?", **({"oculta": True} if oculta else {})}
+    d["bloques"][0]["pantallas"].insert(1, {"id": "SP5", "preguntas": [p5]})
+    return d
+
+
+@pytest.mark.usefixtures("dsn_base")
+def test_c98_no_borra_nada(cur, esc):
+    """Criterio 40 (R98.6 y R98.7): lo respondido antes de ocultar sigue en la exportación (CSV y Excel) y la
+    variable sigue en el diccionario. Un caso que contestó P5 con la versión anterior y se completa con la nueva
+    no la pierde: el descarte de C52 no la toca."""
+    import csv
+    import io
+
+    import openpyxl
+
+    from invoke.servicios import exportacion
+    from tests.test_c24_c33 import COMPLETA, CONTESTA, _caso_en_mano, _d, _llamada
+
+    e = esc.estudio(cuestionario=_cuestionario_p5(False), modo_discado="preview")
+
+    def empezar(nombre, respuestas):
+        u = esc.usuario(nombre)
+        c = _caso_en_mano(esc, u, e)
+        ll = _llamada(esc, u, c)
+        estacion.calificar_llamada(cur, u, _d(c, ll, codigo=CONTESTA))
+        estacion.calificar_encuesta(cur, u, _d(c, ll, salida="acepta"))
+        estacion.guardar_respuestas(cur, u, c["id"], respuestas, ll)
+        return u, c, ll
+
+    def terminar(u, c, ll):
+        estacion.terminar_encuesta(cur, u, _d(c, ll, codigo=COMPLETA))
+
+    from invoke.servicios import estacion
+
+    terminar(*empezar("Ana", {"SEXO": "1", "P5": "porque sí", "NOTA": 7}))
+    en_curso = empezar("Caro", {"SEXO": "2", "P5": "antes de ocultarla"})
+    _publicar(cur, e["id"], _cuestionario_p5(True))
+    sin_p5 = empezar("Beto", {"SEXO": "1", "NOTA": 5})
+    terminar(*sin_p5)
+    u3, c3, ll3 = en_curso
+    estacion.guardar_respuestas(cur, u3, c3["id"], {"NOTA": 9}, ll3)
+    terminar(*en_curso)
+
+    assert not db.todos(cur, "SELECT 1 FROM invoke.evento WHERE tipo = 'respuesta_descartada' AND caso_id = %s", (c3["id"],))
+    assert [r["valor"] for r in db.todos(cur, "SELECT valor FROM invoke.respuesta WHERE caso_id = %s AND variable = 'P5'",
+                                         (c3["id"],))] == ["antes de ocultarla"]
+    columnas, filas, meta = exportacion.datos(cur, e["id"])
+    assert "P5" in columnas and "P5" in meta
+    p5 = {f["caso_id"]: f["P5"] for f in filas}
+    assert p5[c3["id"]] == "antes de ocultarla" and p5[sin_p5[1]["id"]] is None
+    assert sorted(v for v in p5.values() if v) == ["antes de ocultarla", "porque sí"]
+    texto, _, _ = exportacion.exportar(cur, e["id"], "csv")
+    lector = list(csv.DictReader(io.StringIO(texto.decode("utf-8-sig"))))
+    assert sorted(f["P5"] for f in lector) == ["", "antes de ocultarla", "porque sí"]
+    libro = openpyxl.load_workbook(io.BytesIO(exportacion.exportar(cur, e["id"], "xlsx")[0]))
+    assert "P5" in [c.value for c in libro.worksheets[0][1]]
+    dic = libro["diccionario"]
+    assert any(fila[0].value == "P5" for fila in dic.iter_rows()), "la variable sigue explicada en el diccionario"
+
+
+def test_c98_no_cuenta_en_la_duracion():
+    """R98.8: una oculta no se lee, así que no suma palabras ni respuestas a la duración de C83, ni entra en la
+    racha de abiertas del aviso de fatiga. La simulación da lo mismo que sin la pregunta."""
+    from invoke.dominio.simulador import simular
+
+    def con(oculta):
+        qs = [{"id": f"A{i}", "tipo": "texto", "texto": f"Abierta número {i}"} for i in range(1, 6)]
+        extra = [{"id": "H", "tipo": "texto", "texto": "Una pregunta larga que nadie lee en voz alta", "oculta": True},
+                 {"id": "HG", "tipo": "grilla", "texto": "Grilla oculta", "oculta": True, "opciones": [{"codigo": "1", "texto": "Sí"}],
+                  "filas": [{"codigo": "a", "texto": "Fila a"}]}] if oculta else []
+        return {"formato": 1, "id": "d", "nombre": "d", "bloques": [{"id": "B", "pantallas": [
+            {"id": "S", "preguntas": qs[:2] + extra + qs[2:]}, {"id": "T", "preguntas": [{"id": "N", "tipo": "numero", "texto": "¿Cuántos?"}]}]}]}
+
+    a, b = simular(con(True), 15, 4), simular(con(False), 15, 4)
+    assert a["fatiga"] == b["fatiga"] and a["fatiga"]["abiertas"]
+    assert a["largo"] == b["largo"]
+    for x, y in zip(a["entrevistas"], b["entrevistas"]):
+        assert x["duracion"] == y["duracion"] and x["respuestas"] == y["respuestas"]
+    assert "H" not in a["entrevistas"][0]["respuestas"]
+
+
+def test_c98_al_aleatorizar_las_demas_no_cambian_de_orden():
+    """Decisión: la oculta se saca después de ordenar, así que ocultar no corre la semilla (oculta.json lo repite
+    en los dos motores)."""
+    import json
+
+    from invoke.dominio.cuestionario import Motor
+
+    d = json.loads((RAIZ / "tests" / "compartidos" / "oculta.json").read_text(encoding="utf-8"))["definicion"]
+    sin = _visible(d, "Q2")
+    for semilla in range(20):
+        con_ids = [q["id"] for q in Motor(d, {}, semilla).preguntas("S7", {})]
+        sin_ids = [q["id"] for q in Motor(sin, {}, semilla).preguntas("S7", {})]
+        assert con_ids == [x for x in sin_ids if x != "Q2"]
+
+
+def test_c98_sale_en_el_documento_marcada():
+    """La versión la sigue teniendo: el documento la lista con la marca de oculta (no la esconde)."""
+    from invoke.servicios import documento
+
+    d = _cuestionario_p5(True)
+    doc = documento.armar_definicion(d, [])
+    assert any(p[0] == "titulo" and p[2].startswith("P5 · ") and "oculta" in p[2] for p in doc.piezas)
+    assert sum(p[0] == "logica" and p[2] == documento.OCULTA_DOC for p in doc.piezas) == 1
+    assert not any(p[0] == "titulo" and p[2].startswith("NOTA · ") and "oculta" in p[2] for p in doc.piezas)
+
+
 
 # ─────────────────────────── C99 inactividad ───────────────────────────

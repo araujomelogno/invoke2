@@ -523,6 +523,7 @@ input.arm-texto { width: auto; flex: 1 1 160px; }
 .filtro-vacio .btn { margin-left: 0.5rem; }
 mark { background: #ffe08a; color: inherit; padding: 0 1px; border-radius: 2px; }
 .arbol .item.preg.fuera { opacity: 0.55; }
+.arbol .item.preg.oculta { opacity: 0.6; font-style: italic; } /* C98 */
 .arbol .preg-texto { display: block; font-size: 0.72rem; font-weight: 400; margin-top: 0.15rem; white-space: normal; }
 
 /* C18b: agendas y asignación */

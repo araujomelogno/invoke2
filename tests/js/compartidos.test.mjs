@@ -145,3 +145,33 @@ for (const c of claves.casos) {
     assert.deepEqual(clavesGuia(d), c.esperado);
   });
 }
+
+// C98 (criterio 38): la pregunta oculta no se muestra y no corre nada suyo; lo mismo que Python.
+import { ocultasReferenciadas } from '../../web/js/editor_modelo.js';
+const oculta = leer('tests/compartidos/oculta.json');
+for (const c of oculta.casos) {
+  test(`oculta: ${c.nombre}`, () => {
+    const m = new Motor(oculta.definicion, {}, c.semilla);
+    const res = m.recorrer(c.respuestas);
+    const e = c.esperado;
+    assert.deepEqual(res.visitadas, e.visitadas);
+    assert.deepEqual(res.fin, e.fin);
+    assert.deepEqual(res.errores, e.errores);
+    if (e.respuestas) assert.deepEqual(res.respuestas, e.respuestas);
+    const r = res.respuestas ?? c.respuestas;
+    assert.deepEqual(m.secuencia, e.secuencia);
+    assert.deepEqual(m.secuenciaDe(r), e.secuencia_de);
+    assert.deepEqual(res.visitadas.map((pid) => m.describirPantalla(pid, r)), e.pantallas);
+  });
+}
+/** @param {{pregunta: string, fuente: string, desde: string|null}[]} usos */
+const normalizarUsos = (usos) => [...new Set(usos.map((u) => JSON.stringify([u.pregunta, u.fuente, u.desde ?? ''])))].sort().map((x) => JSON.parse(x));
+for (const c of oculta.referencias) {
+  test(`oculta (referencias): ${c.nombre}`, () => {
+    assert.deepEqual(normalizarUsos(ocultasReferenciadas(c.definicion)), c.esperado);
+  });
+}
+test('oculta (referencias): las cuotas activas', () => {
+  const c = oculta.cuotas;
+  assert.deepEqual(normalizarUsos(ocultasReferenciadas(c.definicion, c.cuotas)), c.esperado);
+});

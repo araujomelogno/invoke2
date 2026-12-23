@@ -115,7 +115,7 @@ function mostrar(e) {
     <div id="pr-preguntas">${m.preguntas(pid, S.r).map((/** @type {any} */ q) => htmlPregunta(m, q, S.r)).join('')}</div>
     <div id="pr-err"></div><div class="row between mt"><button class="btn btn-outline btn-sm" id="pr-atras" ${e.recorrido?.length ? '' : 'disabled'}>Atrás</button>
     <button class="btn btn-orange" id="pr-sig">Siguiente</button></div>
-    ${htmlComentar(p.preguntas.some((/** @type {any} */ q) => q.tipo !== 'formula'))}`);
+    ${htmlComentar(p.preguntas.some((/** @type {any} */ q) => q.tipo !== 'formula' && !q.oculta))}`);
   enlazar();
   enlazarComentario();
 }

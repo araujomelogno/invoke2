@@ -288,7 +288,8 @@ export function paraGuardar(r) {
 export function limpiarCascadas(m, preguntas, r) {
   const limpias = [];
   for (const q of preguntas) {
-    if (!q.cascada_de || r[q.id] == null) continue;
+    // C98 (R98.6): lo contestado de una oculta no se toca (no se muestra, así que tampoco se corrige).
+    if (q.oculta || !q.cascada_de || r[q.id] == null) continue;
     if (!m.opciones(q, r).some((/** @type {any} */ o) => o.codigo === String(r[q.id]))) { r[q.id] = null; limpias.push(q.id); }
   }
   return limpias;

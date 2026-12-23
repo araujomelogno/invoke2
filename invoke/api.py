@@ -355,6 +355,14 @@ def cq_versiones(p):
         return cuestionarios.versiones(cur, p.entero("id"))
 
 
+# C98: las cuotas del estudio con las preguntas que leen. El editor no deja ocultar una pregunta que una cuota
+# usa (R98.4); el guardado y la publicación lo vuelven a controlar.
+@app.ruta("GET", "/api/estudios/{id}/cuotas/variables", "administrador", "investigador")
+def cq_cuotas_variables(p):
+    with db.transaccion() as cur:
+        return cuestionarios.cuotas_variables(cur, p.entero("id"))
+
+
 @app.ruta("GET", "/api/cuestionarios/{id}", "administrador", "investigador")
 def cq_obtener(p):
     with db.transaccion() as cur:

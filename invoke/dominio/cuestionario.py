@@ -21,7 +21,7 @@ import json
 import pathlib
 import re
 from dataclasses import dataclass, field
-from typing import Any, Mapping
+from typing import Any, Iterable, Mapping
 
 from . import expresiones as ex
 
@@ -222,6 +222,7 @@ def validar_definicion(definicion: Mapping[str, Any]) -> list[str]:
         errores.extend(f"{ruta}: {e}" for e in ex.validar(expr))
     errores.extend(_validar_origenes(definicion))
     errores.extend(_validar_enunciados(definicion))
+    errores.extend(texto_ocultas(ocultas_referenciadas(definicion)))
     bloque_de_pantalla = {p["id"]: b for b in definicion["bloques"] for p in b["pantallas"]}
     for b in definicion["bloques"]:
         for p in b["pantallas"]:
@@ -411,6 +412,50 @@ def referencias_a_preguntas(definicion: Mapping[str, Any]):
     for lugar, campo, t in textos(definicion):
         desde = lugar.rsplit(" › Pregunta ", 1)[1] if " › Pregunta " in lugar else None
         yield from de_texto(t, lugar, campo, desde)
+
+
+# C98, R98.5: lo que dice el rechazo. El editor (textoOcultas de web/js/editor_modelo.js) dice lo mismo.
+OCULTA_USADA = "está oculta y la usan"
+
+
+def ocultas_referenciadas(definicion: Mapping[str, Any], cuotas: Iterable[Mapping[str, Any]] = ()) -> list[dict]:
+    """C98, R98.4: cada uso de una pregunta oculta. Una oculta no se contesta nunca, así que lo que la nombra
+    (una condición, un salto, una validación, una fórmula, una lista, una cascada, una precarga, las vueltas de
+    un bloque, una llave {X} de un texto o una cuota) dejaría de funcionar en silencio.
+
+    La regla es sobre el documento entero, así cubre las dos direcciones: ocultar algo que se usa y usar algo
+    oculto (o volver a mostrar una pregunta que usa a una oculta). Lo que está dentro de una oculta (incluida
+    ella misma) no cuenta: no corre. `cuotas` son las del estudio, {nombre, activa, variables}; una inactiva
+    no cuenta (la base no la deja reactivar sobre una oculta). Devuelve dicts {pregunta, fuente, ubicacion,
+    campo, desde}, sin repetidos y en el orden del documento. Gemelo de ocultasReferenciadas (editor_modelo.js)."""
+    ocultas = {qid for qid, l in _orden(definicion).items() if l["q"].get("oculta")}
+    if not ocultas:
+        return []
+    out: list[dict] = []
+    vistos: set[tuple] = set()
+    for r in referencias_a_preguntas(definicion):
+        if r["pregunta"] not in ocultas or r["desde"] in ocultas:
+            continue
+        clave = (r["pregunta"], r["fuente"], r["ubicacion"], r["campo"])
+        if clave not in vistos:
+            vistos.add(clave)
+            out.append({k: r[k] for k in ("pregunta", "fuente", "ubicacion", "campo", "desde")})
+    for c in cuotas:
+        if not c.get("activa", True):
+            continue
+        for qid in sorted({_base(v) for v in c.get("variables") or ()} & ocultas):
+            out.append({"pregunta": qid, "fuente": "cuota", "ubicacion": f"Cuota «{c['nombre']}»", "campo": "condición",
+                        "desde": None})
+    return out
+
+
+def texto_ocultas(usos: Iterable[Mapping[str, Any]]) -> list[str]:
+    """C98, R98.5: un mensaje por pregunta oculta que nombra a quién la usa, para arreglarlo primero."""
+    por: dict[str, list[str]] = {}
+    for u in usos:
+        por.setdefault(u["pregunta"], []).append(f"{u['ubicacion']} ({u['campo']})")
+    return [f"{q} {OCULTA_USADA}: {'; '.join(lugares)}. Quitá esas referencias o volvé a mostrarla"
+            for q, lugares in por.items()]
 
 
 # C44, R44.2: qué tipo de origen sirve para precargar cada tipo de pregunta.
@@ -786,7 +831,8 @@ def pantallas_que_pueden_quedar_vacias(definicion: Mapping[str, Any]) -> list[di
                 continue
             # Una pregunta sin condición ni lista que se arme en el momento siempre se ve. Un enunciado
             # sin condición también (C91): se lee, como el texto de la pantalla.
-            if any("mostrar_si" not in q and not any(k in q for k in _DINAMICAS) for q in p.get("preguntas", [])):
+            if any("mostrar_si" not in q and not any(k in q for k in _DINAMICAS) and not q.get("oculta")
+                   for q in p.get("preguntas", [])):
                 continue
             out.append({"bloque": b["id"], "pantalla": p["id"], "con_reglas": bool(p.get("siguiente"))})
     return out
@@ -1074,8 +1120,9 @@ class Motor:
         p = self._pantallas[base]
         if not (self._visible(self._bloque_de[base], respuestas, it) and self._visible(p, respuestas, it)):
             return False
-        if p["preguntas"] and any(k in q for q in p["preguntas"] for k in _DINAMICAS):
+        if any(k in q for q in p["preguntas"] if not q.get("oculta") for k in _DINAMICAS):
             # C91: un enunciado vale como el texto de la pantalla: no sostiene una lista que quedó vacía.
+            # C98: una dinámica oculta no cuenta (no se arma nunca): la pantalla sigue la regla de C75.
             return any(q["tipo"] != ENUNCIADO for q in self.preguntas(pid, respuestas))
         # C75: una pantalla sin ninguna pregunta visible y sin texto no se muestra, y como no se
         # visita, tampoco corren sus reglas de flujo (R75.5). Una de solo texto sí (R75.2). Una
@@ -1091,6 +1138,10 @@ class Motor:
         qs = self._ordenar(list(p["preguntas"]), p.get("aleatorizar"), pid + ":preguntas", fijo=es_enunciado)
         out = []
         for q in qs:
+            if q.get("oculta"):
+                # C98 (R98.2, R98.3): no se muestra y no corre nada suyo (ni su condición, ni sus saltos, ni su
+                # fórmula, ni su validación). Se saca después de ordenar: el orden de las demás no cambia.
+                continue
             qi = self._instancia(q, it)
             if self._visible(q, respuestas, it) and not self._lista_vacia(qi, respuestas):
                 out.append(qi)
@@ -1471,8 +1522,11 @@ class Motor:
                 continue
             base, _ = partir(k)
             raiz = k.split(".", 1)[0]
-            if base.split(".", 1)[0] not in self._preguntas or es_enunciado(self._preguntas[base.split(".", 1)[0]]):
+            q = self._preguntas.get(base.split(".", 1)[0])
+            if q is None or es_enunciado(q):
                 continue                      # C91: un valor que diga ser de un enunciado no es una respuesta
+            if q.get("oculta"):
+                continue                      # C98 (R98.6): lo que se contestó antes de ocultarla queda
             if raiz in propias or any(k == x or k.startswith(x + ".") for x in propias):
                 continue
             out.append(k)

@@ -1,0 +1,4523 @@
+{
+ "definicion": {
+  "formato": 1,
+  "id": "oculta",
+  "nombre": "C98 pregunta oculta",
+  "bloques": [
+   {
+    "id": "B1",
+    "pantallas": [
+     {
+      "id": "S1",
+      "preguntas": [
+       {
+        "id": "A",
+        "tipo": "simple",
+        "texto": "¿A?",
+        "opciones": [
+         {
+          "codigo": "1",
+          "texto": "Sí"
+         },
+         {
+          "codigo": "2",
+          "texto": "No"
+         }
+        ]
+       },
+       {
+        "id": "P5",
+        "tipo": "simple",
+        "texto": "¿P5?",
+        "oculta": true,
+        "opciones": [
+         {
+          "codigo": "1",
+          "texto": "Salta",
+          "ir_a": "S6"
+         },
+         {
+          "codigo": "2",
+          "texto": "Sigue"
+         }
+        ]
+       }
+      ]
+     },
+     {
+      "id": "S2",
+      "preguntas": [
+       {
+        "id": "N",
+        "tipo": "numero",
+        "texto": "¿Cuántos?",
+        "minimo": 0,
+        "maximo": 10
+       },
+       {
+        "id": "OB",
+        "tipo": "texto",
+        "texto": "Obligatoria y oculta",
+        "oculta": true
+       },
+       {
+        "id": "OV",
+        "tipo": "numero",
+        "texto": "Con mínimo y oculta",
+        "minimo": 5,
+        "oculta": true
+       }
+      ]
+     },
+     {
+      "id": "S3",
+      "preguntas": [
+       {
+        "id": "X",
+        "tipo": "texto",
+        "texto": "¿X?",
+        "obligatoria": false
+       },
+       {
+        "id": "F",
+        "tipo": "formula",
+        "oculta": true,
+        "expresion": {
+         "op": "+",
+         "args": [
+          {
+           "var": "N"
+          },
+          1
+         ]
+        }
+       }
+      ]
+     },
+     {
+      "id": "S4",
+      "preguntas": [
+       {
+        "id": "H",
+        "tipo": "texto",
+        "texto": "Sola y oculta",
+        "oculta": true
+       }
+      ],
+      "siguiente": [
+       {
+        "fin": 20
+       }
+      ]
+     },
+     {
+      "id": "S5",
+      "texto": "Le leo esto.",
+      "preguntas": [
+       {
+        "id": "H2",
+        "tipo": "texto",
+        "texto": "Oculta con speech",
+        "oculta": true
+       }
+      ],
+      "siguiente": [
+       {
+        "si": {
+         "op": "==",
+         "args": [
+          {
+           "var": "A"
+          },
+          "2"
+         ]
+        },
+        "fin": 21
+       }
+      ]
+     },
+     {
+      "id": "S6",
+      "texto": "Ahora, de lo que eligió.",
+      "preguntas": [
+       {
+        "id": "D",
+        "tipo": "simple",
+        "texto": "¿Cuál?",
+        "oculta": true,
+        "opciones_desde": {
+         "pregunta": "A"
+        }
+       }
+      ]
+     },
+     {
+      "id": "S7",
+      "aleatorizar": true,
+      "preguntas": [
+       {
+        "id": "Q1",
+        "tipo": "simple",
+        "texto": "¿Q1?",
+        "opciones": [
+         {
+          "codigo": "1",
+          "texto": "Sí"
+         },
+         {
+          "codigo": "2",
+          "texto": "No"
+         }
+        ]
+       },
+       {
+        "id": "Q2",
+        "tipo": "simple",
+        "texto": "¿Q2?",
+        "opciones": [
+         {
+          "codigo": "1",
+          "texto": "Sí"
+         },
+         {
+          "codigo": "2",
+          "texto": "No"
+         }
+        ],
+        "oculta": true
+       },
+       {
+        "id": "Q3",
+        "tipo": "simple",
+        "texto": "¿Q3?",
+        "opciones": [
+         {
+          "codigo": "1",
+          "texto": "Sí"
+         },
+         {
+          "codigo": "2",
+          "texto": "No"
+         }
+        ]
+       },
+       {
+        "id": "Q4",
+        "tipo": "simple",
+        "texto": "¿Q4?",
+        "opciones": [
+         {
+          "codigo": "1",
+          "texto": "Sí"
+         },
+         {
+          "codigo": "2",
+          "texto": "No"
+         }
+        ]
+       },
+       {
+        "id": "Q5",
+        "tipo": "simple",
+        "texto": "¿Q5?",
+        "opciones": [
+         {
+          "codigo": "1",
+          "texto": "Sí"
+         },
+         {
+          "codigo": "2",
+          "texto": "No"
+         }
+        ]
+       }
+      ]
+     }
+    ]
+   },
+   {
+    "id": "B2",
+    "repetir": {
+     "veces": 2
+    },
+    "pantallas": [
+     {
+      "id": "R1",
+      "preguntas": [
+       {
+        "id": "RV",
+        "tipo": "texto",
+        "texto": "Vuelta {iter.texto}"
+       },
+       {
+        "id": "RH",
+        "tipo": "texto",
+        "texto": "Oculta en cada vuelta",
+        "oculta": true
+       }
+      ]
+     }
+    ]
+   }
+  ]
+ },
+ "casos": [
+  {
+   "nombre": "C98: la oculta no aparece en la pantalla",
+   "semilla": 1,
+   "respuestas": {
+    "A": "1",
+    "N": 3,
+    "X": "x",
+    "Q1": "1",
+    "Q3": "2",
+    "Q4": "1",
+    "Q5": "2",
+    "RV[1]": "uno",
+    "RV[2]": "dos"
+   },
+   "esperado": {
+    "visitadas": [
+     "S1",
+     "S2",
+     "S3",
+     "S5",
+     "S6",
+     "S7",
+     "R1[1]",
+     "R1[2]"
+    ],
+    "fin": 3,
+    "errores": {},
+    "respuestas": {
+     "A": "1",
+     "N": 3,
+     "X": "x",
+     "Q1": "1",
+     "Q3": "2",
+     "Q4": "1",
+     "Q5": "2",
+     "RV[1]": "uno",
+     "RV[2]": "dos"
+    },
+    "secuencia": [
+     "S1",
+     "S2",
+     "S3",
+     "S4",
+     "S5",
+     "S6",
+     "S7",
+     "R1"
+    ],
+    "secuencia_de": [
+     "S1",
+     "S2",
+     "S3",
+     "S4",
+     "S5",
+     "S6",
+     "S7",
+     "R1[1]",
+     "R1[2]"
+    ],
+    "pantallas": [
+     {
+      "pantalla": "S1",
+      "texto": "",
+      "preguntas": [
+       {
+        "id": "A",
+        "tipo": "simple",
+        "texto": "¿A?",
+        "opciones": [
+         [
+          "1",
+          "Sí"
+         ],
+         [
+          "2",
+          "No"
+         ]
+        ]
+       }
+      ]
+     },
+     {
+      "pantalla": "S2",
+      "texto": "",
+      "preguntas": [
+       {
+        "id": "N",
+        "tipo": "numero",
+        "texto": "¿Cuántos?"
+       }
+      ]
+     },
+     {
+      "pantalla": "S3",
+      "texto": "",
+      "preguntas": [
+       {
+        "id": "X",
+        "tipo": "texto",
+        "texto": "¿X?"
+       }
+      ]
+     },
+     {
+      "pantalla": "S5",
+      "texto": "Le leo esto.",
+      "preguntas": []
+     },
+     {
+      "pantalla": "S6",
+      "texto": "Ahora, de lo que eligió.",
+      "preguntas": []
+     },
+     {
+      "pantalla": "S7",
+      "texto": "",
+      "preguntas": [
+       {
+        "id": "Q5",
+        "tipo": "simple",
+        "texto": "¿Q5?",
+        "opciones": [
+         [
+          "1",
+          "Sí"
+         ],
+         [
+          "2",
+          "No"
+         ]
+        ]
+       },
+       {
+        "id": "Q4",
+        "tipo": "simple",
+        "texto": "¿Q4?",
+        "opciones": [
+         [
+          "1",
+          "Sí"
+         ],
+         [
+          "2",
+          "No"
+         ]
+        ]
+       },
+       {
+        "id": "Q3",
+        "tipo": "simple",
+        "texto": "¿Q3?",
+        "opciones": [
+         [
+          "1",
+          "Sí"
+         ],
+         [
+          "2",
+          "No"
+         ]
+        ]
+       },
+       {
+        "id": "Q1",
+        "tipo": "simple",
+        "texto": "¿Q1?",
+        "opciones": [
+         [
+          "1",
+          "Sí"
+         ],
+         [
+          "2",
+          "No"
+         ]
+        ]
+       }
+      ]
+     },
+     {
+      "pantalla": "R1[1]",
+      "texto": "",
+      "preguntas": [
+       {
+        "id": "RV[1]",
+        "tipo": "texto",
+        "texto": "Vuelta 1"
+       }
+      ],
+      "vuelta": "1 (1 de 2)"
+     },
+     {
+      "pantalla": "R1[2]",
+      "texto": "",
+      "preguntas": [
+       {
+        "id": "RV[2]",
+        "tipo": "texto",
+        "texto": "Vuelta 2"
+       }
+      ],
+      "vuelta": "2 (2 de 2)"
+     }
+    ],
+    "avisos": {},
+    "rama": null,
+    "fuera_de_recorrido": []
+   }
+  },
+  {
+   "nombre": "C98: el salto de una oculta no corre aunque tenga una respuesta vieja",
+   "semilla": 1,
+   "respuestas": {
+    "A": "1",
+    "N": 3,
+    "X": "x",
+    "Q1": "1",
+    "Q3": "2",
+    "Q4": "1",
+    "Q5": "2",
+    "RV[1]": "uno",
+    "RV[2]": "dos",
+    "P5": "1"
+   },
+   "esperado": {
+    "visitadas": [
+     "S1",
+     "S2",
+     "S3",
+     "S5",
+     "S6",
+     "S7",
+     "R1[1]",
+     "R1[2]"
+    ],
+    "fin": 3,
+    "errores": {},
+    "respuestas": {
+     "A": "1",
+     "N": 3,
+     "X": "x",
+     "Q1": "1",
+     "Q3": "2",
+     "Q4": "1",
+     "Q5": "2",
+     "RV[1]": "uno",
+     "RV[2]": "dos",
+     "P5": "1"
+    },
+    "secuencia": [
+     "S1",
+     "S2",
+     "S3",
+     "S4",
+     "S5",
+     "S6",
+     "S7",
+     "R1"
+    ],
+    "secuencia_de": [
+     "S1",
+     "S2",
+     "S3",
+     "S4",
+     "S5",
+     "S6",
+     "S7",
+     "R1[1]",
+     "R1[2]"
+    ],
+    "pantallas": [
+     {
+      "pantalla": "S1",
+      "texto": "",
+      "preguntas": [
+       {
+        "id": "A",
+        "tipo": "simple",
+        "texto": "¿A?",
+        "opciones": [
+         [
+          "1",
+          "Sí"
+         ],
+         [
+          "2",
+          "No"
+         ]
+        ]
+       }
+      ]
+     },
+     {
+      "pantalla": "S2",
+      "texto": "",
+      "preguntas": [
+       {
+        "id": "N",
+        "tipo": "numero",
+        "texto": "¿Cuántos?"
+       }
+      ]
+     },
+     {
+      "pantalla": "S3",
+      "texto": "",
+      "preguntas": [
+       {
+        "id": "X",
+        "tipo": "texto",
+        "texto": "¿X?"
+       }
+      ]
+     },
+     {
+      "pantalla": "S5",
+      "texto": "Le leo esto.",
+      "preguntas": []
+     },
+     {
+      "pantalla": "S6",
+      "texto": "Ahora, de lo que eligió.",
+      "preguntas": []
+     },
+     {
+      "pantalla": "S7",
+      "texto": "",
+      "preguntas": [
+       {
+        "id": "Q5",
+        "tipo": "simple",
+        "texto": "¿Q5?",
+        "opciones": [
+         [
+          "1",
+          "Sí"
+         ],
+         [
+          "2",
+          "No"
+         ]
+        ]
+       },
+       {
+        "id": "Q4",
+        "tipo": "simple",
+        "texto": "¿Q4?",
+        "opciones": [
+         [
+          "1",
+          "Sí"
+         ],
+         [
+          "2",
+          "No"
+         ]
+        ]
+       },
+       {
+        "id": "Q3",
+        "tipo": "simple",
+        "texto": "¿Q3?",
+        "opciones": [
+         [
+          "1",
+          "Sí"
+         ],
+         [
+          "2",
+          "No"
+         ]
+        ]
+       },
+       {
+        "id": "Q1",
+        "tipo": "simple",
+        "texto": "¿Q1?",
+        "opciones": [
+         [
+          "1",
+          "Sí"
+         ],
+         [
+          "2",
+          "No"
+         ]
+        ]
+       }
+      ]
+     },
+     {
+      "pantalla": "R1[1]",
+      "texto": "",
+      "preguntas": [
+       {
+        "id": "RV[1]",
+        "tipo": "texto",
+        "texto": "Vuelta 1"
+       }
+      ],
+      "vuelta": "1 (1 de 2)"
+     },
+     {
+      "pantalla": "R1[2]",
+      "texto": "",
+      "preguntas": [
+       {
+        "id": "RV[2]",
+        "tipo": "texto",
+        "texto": "Vuelta 2"
+       }
+      ],
+      "vuelta": "2 (2 de 2)"
+     }
+    ],
+    "avisos": {},
+    "rama": null,
+    "fuera_de_recorrido": []
+   }
+  },
+  {
+   "nombre": "C98: una oculta obligatoria sin respuesta no frena y termina completa",
+   "semilla": 2,
+   "respuestas": {
+    "A": "1",
+    "N": 3,
+    "X": "x",
+    "Q1": "1",
+    "Q3": "2",
+    "Q4": "1",
+    "Q5": "2",
+    "RV[1]": "uno",
+    "RV[2]": "dos",
+    "OV": 1
+   },
+   "esperado": {
+    "visitadas": [
+     "S1",
+     "S2",
+     "S3",
+     "S5",
+     "S6",
+     "S7",
+     "R1[1]",
+     "R1[2]"
+    ],
+    "fin": 3,
+    "errores": {},
+    "respuestas": {
+     "A": "1",
+     "N": 3,
+     "X": "x",
+     "Q1": "1",
+     "Q3": "2",
+     "Q4": "1",
+     "Q5": "2",
+     "RV[1]": "uno",
+     "RV[2]": "dos",
+     "OV": 1
+    },
+    "secuencia": [
+     "S1",
+     "S2",
+     "S3",
+     "S4",
+     "S5",
+     "S6",
+     "S7",
+     "R1"
+    ],
+    "secuencia_de": [
+     "S1",
+     "S2",
+     "S3",
+     "S4",
+     "S5",
+     "S6",
+     "S7",
+     "R1[1]",
+     "R1[2]"
+    ],
+    "pantallas": [
+     {
+      "pantalla": "S1",
+      "texto": "",
+      "preguntas": [
+       {
+        "id": "A",
+        "tipo": "simple",
+        "texto": "¿A?",
+        "opciones": [
+         [
+          "1",
+          "Sí"
+         ],
+         [
+          "2",
+          "No"
+         ]
+        ]
+       }
+      ]
+     },
+     {
+      "pantalla": "S2",
+      "texto": "",
+      "preguntas": [
+       {
+        "id": "N",
+        "tipo": "numero",
+        "texto": "¿Cuántos?"
+       }
+      ]
+     },
+     {
+      "pantalla": "S3",
+      "texto": "",
+      "preguntas": [
+       {
+        "id": "X",
+        "tipo": "texto",
+        "texto": "¿X?"
+       }
+      ]
+     },
+     {
+      "pantalla": "S5",
+      "texto": "Le leo esto.",
+      "preguntas": []
+     },
+     {
+      "pantalla": "S6",
+      "texto": "Ahora, de lo que eligió.",
+      "preguntas": []
+     },
+     {
+      "pantalla": "S7",
+      "texto": "",
+      "preguntas": [
+       {
+        "id": "Q3",
+        "tipo": "simple",
+        "texto": "¿Q3?",
+        "opciones": [
+         [
+          "1",
+          "Sí"
+         ],
+         [
+          "2",
+          "No"
+         ]
+        ]
+       },
+       {
+        "id": "Q4",
+        "tipo": "simple",
+        "texto": "¿Q4?",
+        "opciones": [
+         [
+          "1",
+          "Sí"
+         ],
+         [
+          "2",
+          "No"
+         ]
+        ]
+       },
+       {
+        "id": "Q5",
+        "tipo": "simple",
+        "texto": "¿Q5?",
+        "opciones": [
+         [
+          "1",
+          "Sí"
+         ],
+         [
+          "2",
+          "No"
+         ]
+        ]
+       },
+       {
+        "id": "Q1",
+        "tipo": "simple",
+        "texto": "¿Q1?",
+        "opciones": [
+         [
+          "1",
+          "Sí"
+         ],
+         [
+          "2",
+          "No"
+         ]
+        ]
+       }
+      ]
+     },
+     {
+      "pantalla": "R1[1]",
+      "texto": "",
+      "preguntas": [
+       {
+        "id": "RV[1]",
+        "tipo": "texto",
+        "texto": "Vuelta 1"
+       }
+      ],
+      "vuelta": "1 (1 de 2)"
+     },
+     {
+      "pantalla": "R1[2]",
+      "texto": "",
+      "preguntas": [
+       {
+        "id": "RV[2]",
+        "tipo": "texto",
+        "texto": "Vuelta 2"
+       }
+      ],
+      "vuelta": "2 (2 de 2)"
+     }
+    ],
+    "avisos": {},
+    "rama": null,
+    "fuera_de_recorrido": []
+   }
+  },
+  {
+   "nombre": "C98: una fórmula oculta no se calcula",
+   "semilla": 3,
+   "respuestas": {
+    "A": "1",
+    "N": 7,
+    "X": "x",
+    "Q1": "1",
+    "Q3": "2",
+    "Q4": "1",
+    "Q5": "2",
+    "RV[1]": "uno",
+    "RV[2]": "dos"
+   },
+   "esperado": {
+    "visitadas": [
+     "S1",
+     "S2",
+     "S3",
+     "S5",
+     "S6",
+     "S7",
+     "R1[1]",
+     "R1[2]"
+    ],
+    "fin": 3,
+    "errores": {},
+    "respuestas": {
+     "A": "1",
+     "N": 7,
+     "X": "x",
+     "Q1": "1",
+     "Q3": "2",
+     "Q4": "1",
+     "Q5": "2",
+     "RV[1]": "uno",
+     "RV[2]": "dos"
+    },
+    "secuencia": [
+     "S1",
+     "S2",
+     "S3",
+     "S4",
+     "S5",
+     "S6",
+     "S7",
+     "R1"
+    ],
+    "secuencia_de": [
+     "S1",
+     "S2",
+     "S3",
+     "S4",
+     "S5",
+     "S6",
+     "S7",
+     "R1[1]",
+     "R1[2]"
+    ],
+    "pantallas": [
+     {
+      "pantalla": "S1",
+      "texto": "",
+      "preguntas": [
+       {
+        "id": "A",
+        "tipo": "simple",
+        "texto": "¿A?",
+        "opciones": [
+         [
+          "1",
+          "Sí"
+         ],
+         [
+          "2",
+          "No"
+         ]
+        ]
+       }
+      ]
+     },
+     {
+      "pantalla": "S2",
+      "texto": "",
+      "preguntas": [
+       {
+        "id": "N",
+        "tipo": "numero",
+        "texto": "¿Cuántos?"
+       }
+      ]
+     },
+     {
+      "pantalla": "S3",
+      "texto": "",
+      "preguntas": [
+       {
+        "id": "X",
+        "tipo": "texto",
+        "texto": "¿X?"
+       }
+      ]
+     },
+     {
+      "pantalla": "S5",
+      "texto": "Le leo esto.",
+      "preguntas": []
+     },
+     {
+      "pantalla": "S6",
+      "texto": "Ahora, de lo que eligió.",
+      "preguntas": []
+     },
+     {
+      "pantalla": "S7",
+      "texto": "",
+      "preguntas": [
+       {
+        "id": "Q3",
+        "tipo": "simple",
+        "texto": "¿Q3?",
+        "opciones": [
+         [
+          "1",
+          "Sí"
+         ],
+         [
+          "2",
+          "No"
+         ]
+        ]
+       },
+       {
+        "id": "Q5",
+        "tipo": "simple",
+        "texto": "¿Q5?",
+        "opciones": [
+         [
+          "1",
+          "Sí"
+         ],
+         [
+          "2",
+          "No"
+         ]
+        ]
+       },
+       {
+        "id": "Q4",
+        "tipo": "simple",
+        "texto": "¿Q4?",
+        "opciones": [
+         [
+          "1",
+          "Sí"
+         ],
+         [
+          "2",
+          "No"
+         ]
+        ]
+       },
+       {
+        "id": "Q1",
+        "tipo": "simple",
+        "texto": "¿Q1?",
+        "opciones": [
+         [
+          "1",
+          "Sí"
+         ],
+         [
+          "2",
+          "No"
+         ]
+        ]
+       }
+      ]
+     },
+     {
+      "pantalla": "R1[1]",
+      "texto": "",
+      "preguntas": [
+       {
+        "id": "RV[1]",
+        "tipo": "texto",
+        "texto": "Vuelta 1"
+       }
+      ],
+      "vuelta": "1 (1 de 2)"
+     },
+     {
+      "pantalla": "R1[2]",
+      "texto": "",
+      "preguntas": [
+       {
+        "id": "RV[2]",
+        "tipo": "texto",
+        "texto": "Vuelta 2"
+       }
+      ],
+      "vuelta": "2 (2 de 2)"
+     }
+    ],
+    "avisos": {},
+    "rama": null,
+    "fuera_de_recorrido": []
+   }
+  },
+  {
+   "nombre": "C98: sola en una pantalla sin texto, la pantalla no se visita y su regla no corre",
+   "semilla": 4,
+   "respuestas": {
+    "A": "1",
+    "N": 3,
+    "X": "x",
+    "Q1": "1",
+    "Q3": "2",
+    "Q4": "1",
+    "Q5": "2",
+    "RV[1]": "uno",
+    "RV[2]": "dos",
+    "H": "viejo"
+   },
+   "esperado": {
+    "visitadas": [
+     "S1",
+     "S2",
+     "S3",
+     "S5",
+     "S6",
+     "S7",
+     "R1[1]",
+     "R1[2]"
+    ],
+    "fin": 3,
+    "errores": {},
+    "respuestas": {
+     "A": "1",
+     "N": 3,
+     "X": "x",
+     "Q1": "1",
+     "Q3": "2",
+     "Q4": "1",
+     "Q5": "2",
+     "RV[1]": "uno",
+     "RV[2]": "dos",
+     "H": "viejo"
+    },
+    "secuencia": [
+     "S1",
+     "S2",
+     "S3",
+     "S4",
+     "S5",
+     "S6",
+     "S7",
+     "R1"
+    ],
+    "secuencia_de": [
+     "S1",
+     "S2",
+     "S3",
+     "S4",
+     "S5",
+     "S6",
+     "S7",
+     "R1[1]",
+     "R1[2]"
+    ],
+    "pantallas": [
+     {
+      "pantalla": "S1",
+      "texto": "",
+      "preguntas": [
+       {
+        "id": "A",
+        "tipo": "simple",
+        "texto": "¿A?",
+        "opciones": [
+         [
+          "1",
+          "Sí"
+         ],
+         [
+          "2",
+          "No"
+         ]
+        ]
+       }
+      ]
+     },
+     {
+      "pantalla": "S2",
+      "texto": "",
+      "preguntas": [
+       {
+        "id": "N",
+        "tipo": "numero",
+        "texto": "¿Cuántos?"
+       }
+      ]
+     },
+     {
+      "pantalla": "S3",
+      "texto": "",
+      "preguntas": [
+       {
+        "id": "X",
+        "tipo": "texto",
+        "texto": "¿X?"
+       }
+      ]
+     },
+     {
+      "pantalla": "S5",
+      "texto": "Le leo esto.",
+      "preguntas": []
+     },
+     {
+      "pantalla": "S6",
+      "texto": "Ahora, de lo que eligió.",
+      "preguntas": []
+     },
+     {
+      "pantalla": "S7",
+      "texto": "",
+      "preguntas": [
+       {
+        "id": "Q1",
+        "tipo": "simple",
+        "texto": "¿Q1?",
+        "opciones": [
+         [
+          "1",
+          "Sí"
+         ],
+         [
+          "2",
+          "No"
+         ]
+        ]
+       },
+       {
+        "id": "Q4",
+        "tipo": "simple",
+        "texto": "¿Q4?",
+        "opciones": [
+         [
+          "1",
+          "Sí"
+         ],
+         [
+          "2",
+          "No"
+         ]
+        ]
+       },
+       {
+        "id": "Q5",
+        "tipo": "simple",
+        "texto": "¿Q5?",
+        "opciones": [
+         [
+          "1",
+          "Sí"
+         ],
+         [
+          "2",
+          "No"
+         ]
+        ]
+       },
+       {
+        "id": "Q3",
+        "tipo": "simple",
+        "texto": "¿Q3?",
+        "opciones": [
+         [
+          "1",
+          "Sí"
+         ],
+         [
+          "2",
+          "No"
+         ]
+        ]
+       }
+      ]
+     },
+     {
+      "pantalla": "R1[1]",
+      "texto": "",
+      "preguntas": [
+       {
+        "id": "RV[1]",
+        "tipo": "texto",
+        "texto": "Vuelta 1"
+       }
+      ],
+      "vuelta": "1 (1 de 2)"
+     },
+     {
+      "pantalla": "R1[2]",
+      "texto": "",
+      "preguntas": [
+       {
+        "id": "RV[2]",
+        "tipo": "texto",
+        "texto": "Vuelta 2"
+       }
+      ],
+      "vuelta": "2 (2 de 2)"
+     }
+    ],
+    "avisos": {},
+    "rama": null,
+    "fuera_de_recorrido": []
+   }
+  },
+  {
+   "nombre": "C98: sola con speech, la pantalla se muestra y su regla corre",
+   "semilla": 1,
+   "respuestas": {
+    "A": "2",
+    "N": 3,
+    "X": "x",
+    "Q1": "1",
+    "Q3": "2",
+    "Q4": "1",
+    "Q5": "2",
+    "RV[1]": "uno",
+    "RV[2]": "dos"
+   },
+   "esperado": {
+    "visitadas": [
+     "S1",
+     "S2",
+     "S3",
+     "S5"
+    ],
+    "fin": 21,
+    "errores": {},
+    "respuestas": {
+     "A": "2",
+     "N": 3,
+     "X": "x",
+     "Q1": "1",
+     "Q3": "2",
+     "Q4": "1",
+     "Q5": "2",
+     "RV[1]": "uno",
+     "RV[2]": "dos"
+    },
+    "secuencia": [
+     "S1",
+     "S2",
+     "S3",
+     "S4",
+     "S5",
+     "S6",
+     "S7",
+     "R1"
+    ],
+    "secuencia_de": [
+     "S1",
+     "S2",
+     "S3",
+     "S4",
+     "S5",
+     "S6",
+     "S7",
+     "R1[1]",
+     "R1[2]"
+    ],
+    "pantallas": [
+     {
+      "pantalla": "S1",
+      "texto": "",
+      "preguntas": [
+       {
+        "id": "A",
+        "tipo": "simple",
+        "texto": "¿A?",
+        "opciones": [
+         [
+          "1",
+          "Sí"
+         ],
+         [
+          "2",
+          "No"
+         ]
+        ]
+       }
+      ]
+     },
+     {
+      "pantalla": "S2",
+      "texto": "",
+      "preguntas": [
+       {
+        "id": "N",
+        "tipo": "numero",
+        "texto": "¿Cuántos?"
+       }
+      ]
+     },
+     {
+      "pantalla": "S3",
+      "texto": "",
+      "preguntas": [
+       {
+        "id": "X",
+        "tipo": "texto",
+        "texto": "¿X?"
+       }
+      ]
+     },
+     {
+      "pantalla": "S5",
+      "texto": "Le leo esto.",
+      "preguntas": []
+     }
+    ],
+    "avisos": {},
+    "rama": null,
+    "fuera_de_recorrido": [
+     "Q1",
+     "Q3",
+     "Q4",
+     "Q5",
+     "RV[1]",
+     "RV[2]"
+    ]
+   }
+  },
+  {
+   "nombre": "C98: una dinámica oculta en una pantalla con texto: se ve",
+   "semilla": 5,
+   "respuestas": {
+    "A": "1",
+    "N": 3,
+    "X": "x",
+    "Q1": "1",
+    "Q3": "2",
+    "Q4": "1",
+    "Q5": "2",
+    "RV[1]": "uno",
+    "RV[2]": "dos",
+    "D": "1"
+   },
+   "esperado": {
+    "visitadas": [
+     "S1",
+     "S2",
+     "S3",
+     "S5",
+     "S6",
+     "S7",
+     "R1[1]",
+     "R1[2]"
+    ],
+    "fin": 3,
+    "errores": {},
+    "respuestas": {
+     "A": "1",
+     "N": 3,
+     "X": "x",
+     "Q1": "1",
+     "Q3": "2",
+     "Q4": "1",
+     "Q5": "2",
+     "RV[1]": "uno",
+     "RV[2]": "dos",
+     "D": "1"
+    },
+    "secuencia": [
+     "S1",
+     "S2",
+     "S3",
+     "S4",
+     "S5",
+     "S6",
+     "S7",
+     "R1"
+    ],
+    "secuencia_de": [
+     "S1",
+     "S2",
+     "S3",
+     "S4",
+     "S5",
+     "S6",
+     "S7",
+     "R1[1]",
+     "R1[2]"
+    ],
+    "pantallas": [
+     {
+      "pantalla": "S1",
+      "texto": "",
+      "preguntas": [
+       {
+        "id": "A",
+        "tipo": "simple",
+        "texto": "¿A?",
+        "opciones": [
+         [
+          "1",
+          "Sí"
+         ],
+         [
+          "2",
+          "No"
+         ]
+        ]
+       }
+      ]
+     },
+     {
+      "pantalla": "S2",
+      "texto": "",
+      "preguntas": [
+       {
+        "id": "N",
+        "tipo": "numero",
+        "texto": "¿Cuántos?"
+       }
+      ]
+     },
+     {
+      "pantalla": "S3",
+      "texto": "",
+      "preguntas": [
+       {
+        "id": "X",
+        "tipo": "texto",
+        "texto": "¿X?"
+       }
+      ]
+     },
+     {
+      "pantalla": "S5",
+      "texto": "Le leo esto.",
+      "preguntas": []
+     },
+     {
+      "pantalla": "S6",
+      "texto": "Ahora, de lo que eligió.",
+      "preguntas": []
+     },
+     {
+      "pantalla": "S7",
+      "texto": "",
+      "preguntas": [
+       {
+        "id": "Q1",
+        "tipo": "simple",
+        "texto": "¿Q1?",
+        "opciones": [
+         [
+          "1",
+          "Sí"
+         ],
+         [
+          "2",
+          "No"
+         ]
+        ]
+       },
+       {
+        "id": "Q4",
+        "tipo": "simple",
+        "texto": "¿Q4?",
+        "opciones": [
+         [
+          "1",
+          "Sí"
+         ],
+         [
+          "2",
+          "No"
+         ]
+        ]
+       },
+       {
+        "id": "Q3",
+        "tipo": "simple",
+        "texto": "¿Q3?",
+        "opciones": [
+         [
+          "1",
+          "Sí"
+         ],
+         [
+          "2",
+          "No"
+         ]
+        ]
+       },
+       {
+        "id": "Q5",
+        "tipo": "simple",
+        "texto": "¿Q5?",
+        "opciones": [
+         [
+          "1",
+          "Sí"
+         ],
+         [
+          "2",
+          "No"
+         ]
+        ]
+       }
+      ]
+     },
+     {
+      "pantalla": "R1[1]",
+      "texto": "",
+      "preguntas": [
+       {
+        "id": "RV[1]",
+        "tipo": "texto",
+        "texto": "Vuelta 1"
+       }
+      ],
+      "vuelta": "1 (1 de 2)"
+     },
+     {
+      "pantalla": "R1[2]",
+      "texto": "",
+      "preguntas": [
+       {
+        "id": "RV[2]",
+        "tipo": "texto",
+        "texto": "Vuelta 2"
+       }
+      ],
+      "vuelta": "2 (2 de 2)"
+     }
+    ],
+    "avisos": {},
+    "rama": null,
+    "fuera_de_recorrido": []
+   }
+  },
+  {
+   "nombre": "C98: al aleatorizar, las demás quedan en el mismo orden (semilla 7)",
+   "semilla": 7,
+   "respuestas": {
+    "A": "1",
+    "N": 3,
+    "X": "x",
+    "Q1": "1",
+    "Q3": "2",
+    "Q4": "1",
+    "Q5": "2",
+    "RV[1]": "uno",
+    "RV[2]": "dos"
+   },
+   "esperado": {
+    "visitadas": [
+     "S1",
+     "S2",
+     "S3",
+     "S5",
+     "S6",
+     "S7",
+     "R1[1]",
+     "R1[2]"
+    ],
+    "fin": 3,
+    "errores": {},
+    "respuestas": {
+     "A": "1",
+     "N": 3,
+     "X": "x",
+     "Q1": "1",
+     "Q3": "2",
+     "Q4": "1",
+     "Q5": "2",
+     "RV[1]": "uno",
+     "RV[2]": "dos"
+    },
+    "secuencia": [
+     "S1",
+     "S2",
+     "S3",
+     "S4",
+     "S5",
+     "S6",
+     "S7",
+     "R1"
+    ],
+    "secuencia_de": [
+     "S1",
+     "S2",
+     "S3",
+     "S4",
+     "S5",
+     "S6",
+     "S7",
+     "R1[1]",
+     "R1[2]"
+    ],
+    "pantallas": [
+     {
+      "pantalla": "S1",
+      "texto": "",
+      "preguntas": [
+       {
+        "id": "A",
+        "tipo": "simple",
+        "texto": "¿A?",
+        "opciones": [
+         [
+          "1",
+          "Sí"
+         ],
+         [
+          "2",
+          "No"
+         ]
+        ]
+       }
+      ]
+     },
+     {
+      "pantalla": "S2",
+      "texto": "",
+      "preguntas": [
+       {
+        "id": "N",
+        "tipo": "numero",
+        "texto": "¿Cuántos?"
+       }
+      ]
+     },
+     {
+      "pantalla": "S3",
+      "texto": "",
+      "preguntas": [
+       {
+        "id": "X",
+        "tipo": "texto",
+        "texto": "¿X?"
+       }
+      ]
+     },
+     {
+      "pantalla": "S5",
+      "texto": "Le leo esto.",
+      "preguntas": []
+     },
+     {
+      "pantalla": "S6",
+      "texto": "Ahora, de lo que eligió.",
+      "preguntas": []
+     },
+     {
+      "pantalla": "S7",
+      "texto": "",
+      "preguntas": [
+       {
+        "id": "Q3",
+        "tipo": "simple",
+        "texto": "¿Q3?",
+        "opciones": [
+         [
+          "1",
+          "Sí"
+         ],
+         [
+          "2",
+          "No"
+         ]
+        ]
+       },
+       {
+        "id": "Q1",
+        "tipo": "simple",
+        "texto": "¿Q1?",
+        "opciones": [
+         [
+          "1",
+          "Sí"
+         ],
+         [
+          "2",
+          "No"
+         ]
+        ]
+       },
+       {
+        "id": "Q4",
+        "tipo": "simple",
+        "texto": "¿Q4?",
+        "opciones": [
+         [
+          "1",
+          "Sí"
+         ],
+         [
+          "2",
+          "No"
+         ]
+        ]
+       },
+       {
+        "id": "Q5",
+        "tipo": "simple",
+        "texto": "¿Q5?",
+        "opciones": [
+         [
+          "1",
+          "Sí"
+         ],
+         [
+          "2",
+          "No"
+         ]
+        ]
+       }
+      ]
+     },
+     {
+      "pantalla": "R1[1]",
+      "texto": "",
+      "preguntas": [
+       {
+        "id": "RV[1]",
+        "tipo": "texto",
+        "texto": "Vuelta 1"
+       }
+      ],
+      "vuelta": "1 (1 de 2)"
+     },
+     {
+      "pantalla": "R1[2]",
+      "texto": "",
+      "preguntas": [
+       {
+        "id": "RV[2]",
+        "tipo": "texto",
+        "texto": "Vuelta 2"
+       }
+      ],
+      "vuelta": "2 (2 de 2)"
+     }
+    ],
+    "avisos": {},
+    "rama": null,
+    "fuera_de_recorrido": []
+   }
+  },
+  {
+   "nombre": "C98: al aleatorizar, las demás quedan en el mismo orden (semilla 19)",
+   "semilla": 19,
+   "respuestas": {
+    "A": "1",
+    "N": 3,
+    "X": "x",
+    "Q1": "1",
+    "Q3": "2",
+    "Q4": "1",
+    "Q5": "2",
+    "RV[1]": "uno",
+    "RV[2]": "dos"
+   },
+   "esperado": {
+    "visitadas": [
+     "S1",
+     "S2",
+     "S3",
+     "S5",
+     "S6",
+     "S7",
+     "R1[1]",
+     "R1[2]"
+    ],
+    "fin": 3,
+    "errores": {},
+    "respuestas": {
+     "A": "1",
+     "N": 3,
+     "X": "x",
+     "Q1": "1",
+     "Q3": "2",
+     "Q4": "1",
+     "Q5": "2",
+     "RV[1]": "uno",
+     "RV[2]": "dos"
+    },
+    "secuencia": [
+     "S1",
+     "S2",
+     "S3",
+     "S4",
+     "S5",
+     "S6",
+     "S7",
+     "R1"
+    ],
+    "secuencia_de": [
+     "S1",
+     "S2",
+     "S3",
+     "S4",
+     "S5",
+     "S6",
+     "S7",
+     "R1[1]",
+     "R1[2]"
+    ],
+    "pantallas": [
+     {
+      "pantalla": "S1",
+      "texto": "",
+      "preguntas": [
+       {
+        "id": "A",
+        "tipo": "simple",
+        "texto": "¿A?",
+        "opciones": [
+         [
+          "1",
+          "Sí"
+         ],
+         [
+          "2",
+          "No"
+         ]
+        ]
+       }
+      ]
+     },
+     {
+      "pantalla": "S2",
+      "texto": "",
+      "preguntas": [
+       {
+        "id": "N",
+        "tipo": "numero",
+        "texto": "¿Cuántos?"
+       }
+      ]
+     },
+     {
+      "pantalla": "S3",
+      "texto": "",
+      "preguntas": [
+       {
+        "id": "X",
+        "tipo": "texto",
+        "texto": "¿X?"
+       }
+      ]
+     },
+     {
+      "pantalla": "S5",
+      "texto": "Le leo esto.",
+      "preguntas": []
+     },
+     {
+      "pantalla": "S6",
+      "texto": "Ahora, de lo que eligió.",
+      "preguntas": []
+     },
+     {
+      "pantalla": "S7",
+      "texto": "",
+      "preguntas": [
+       {
+        "id": "Q3",
+        "tipo": "simple",
+        "texto": "¿Q3?",
+        "opciones": [
+         [
+          "1",
+          "Sí"
+         ],
+         [
+          "2",
+          "No"
+         ]
+        ]
+       },
+       {
+        "id": "Q5",
+        "tipo": "simple",
+        "texto": "¿Q5?",
+        "opciones": [
+         [
+          "1",
+          "Sí"
+         ],
+         [
+          "2",
+          "No"
+         ]
+        ]
+       },
+       {
+        "id": "Q4",
+        "tipo": "simple",
+        "texto": "¿Q4?",
+        "opciones": [
+         [
+          "1",
+          "Sí"
+         ],
+         [
+          "2",
+          "No"
+         ]
+        ]
+       },
+       {
+        "id": "Q1",
+        "tipo": "simple",
+        "texto": "¿Q1?",
+        "opciones": [
+         [
+          "1",
+          "Sí"
+         ],
+         [
+          "2",
+          "No"
+         ]
+        ]
+       }
+      ]
+     },
+     {
+      "pantalla": "R1[1]",
+      "texto": "",
+      "preguntas": [
+       {
+        "id": "RV[1]",
+        "tipo": "texto",
+        "texto": "Vuelta 1"
+       }
+      ],
+      "vuelta": "1 (1 de 2)"
+     },
+     {
+      "pantalla": "R1[2]",
+      "texto": "",
+      "preguntas": [
+       {
+        "id": "RV[2]",
+        "tipo": "texto",
+        "texto": "Vuelta 2"
+       }
+      ],
+      "vuelta": "2 (2 de 2)"
+     }
+    ],
+    "avisos": {},
+    "rama": null,
+    "fuera_de_recorrido": []
+   }
+  },
+  {
+   "nombre": "C98: al aleatorizar, las demás quedan en el mismo orden (semilla 42)",
+   "semilla": 42,
+   "respuestas": {
+    "A": "1",
+    "N": 3,
+    "X": "x",
+    "Q1": "1",
+    "Q3": "2",
+    "Q4": "1",
+    "Q5": "2",
+    "RV[1]": "uno",
+    "RV[2]": "dos"
+   },
+   "esperado": {
+    "visitadas": [
+     "S1",
+     "S2",
+     "S3",
+     "S5",
+     "S6",
+     "S7",
+     "R1[1]",
+     "R1[2]"
+    ],
+    "fin": 3,
+    "errores": {},
+    "respuestas": {
+     "A": "1",
+     "N": 3,
+     "X": "x",
+     "Q1": "1",
+     "Q3": "2",
+     "Q4": "1",
+     "Q5": "2",
+     "RV[1]": "uno",
+     "RV[2]": "dos"
+    },
+    "secuencia": [
+     "S1",
+     "S2",
+     "S3",
+     "S4",
+     "S5",
+     "S6",
+     "S7",
+     "R1"
+    ],
+    "secuencia_de": [
+     "S1",
+     "S2",
+     "S3",
+     "S4",
+     "S5",
+     "S6",
+     "S7",
+     "R1[1]",
+     "R1[2]"
+    ],
+    "pantallas": [
+     {
+      "pantalla": "S1",
+      "texto": "",
+      "preguntas": [
+       {
+        "id": "A",
+        "tipo": "simple",
+        "texto": "¿A?",
+        "opciones": [
+         [
+          "1",
+          "Sí"
+         ],
+         [
+          "2",
+          "No"
+         ]
+        ]
+       }
+      ]
+     },
+     {
+      "pantalla": "S2",
+      "texto": "",
+      "preguntas": [
+       {
+        "id": "N",
+        "tipo": "numero",
+        "texto": "¿Cuántos?"
+       }
+      ]
+     },
+     {
+      "pantalla": "S3",
+      "texto": "",
+      "preguntas": [
+       {
+        "id": "X",
+        "tipo": "texto",
+        "texto": "¿X?"
+       }
+      ]
+     },
+     {
+      "pantalla": "S5",
+      "texto": "Le leo esto.",
+      "preguntas": []
+     },
+     {
+      "pantalla": "S6",
+      "texto": "Ahora, de lo que eligió.",
+      "preguntas": []
+     },
+     {
+      "pantalla": "S7",
+      "texto": "",
+      "preguntas": [
+       {
+        "id": "Q1",
+        "tipo": "simple",
+        "texto": "¿Q1?",
+        "opciones": [
+         [
+          "1",
+          "Sí"
+         ],
+         [
+          "2",
+          "No"
+         ]
+        ]
+       },
+       {
+        "id": "Q3",
+        "tipo": "simple",
+        "texto": "¿Q3?",
+        "opciones": [
+         [
+          "1",
+          "Sí"
+         ],
+         [
+          "2",
+          "No"
+         ]
+        ]
+       },
+       {
+        "id": "Q5",
+        "tipo": "simple",
+        "texto": "¿Q5?",
+        "opciones": [
+         [
+          "1",
+          "Sí"
+         ],
+         [
+          "2",
+          "No"
+         ]
+        ]
+       },
+       {
+        "id": "Q4",
+        "tipo": "simple",
+        "texto": "¿Q4?",
+        "opciones": [
+         [
+          "1",
+          "Sí"
+         ],
+         [
+          "2",
+          "No"
+         ]
+        ]
+       }
+      ]
+     },
+     {
+      "pantalla": "R1[1]",
+      "texto": "",
+      "preguntas": [
+       {
+        "id": "RV[1]",
+        "tipo": "texto",
+        "texto": "Vuelta 1"
+       }
+      ],
+      "vuelta": "1 (1 de 2)"
+     },
+     {
+      "pantalla": "R1[2]",
+      "texto": "",
+      "preguntas": [
+       {
+        "id": "RV[2]",
+        "tipo": "texto",
+        "texto": "Vuelta 2"
+       }
+      ],
+      "vuelta": "2 (2 de 2)"
+     }
+    ],
+    "avisos": {},
+    "rama": null,
+    "fuera_de_recorrido": []
+   }
+  },
+  {
+   "nombre": "C98: oculta en todas las vueltas de un bloque que se repite",
+   "semilla": 1,
+   "respuestas": {
+    "A": "1",
+    "N": 3,
+    "X": "x",
+    "Q1": "1",
+    "Q3": "2",
+    "Q4": "1",
+    "Q5": "2",
+    "RV[1]": "uno",
+    "RV[2]": "dos",
+    "RH[1]": "viejo",
+    "RH[2]": "viejo"
+   },
+   "esperado": {
+    "visitadas": [
+     "S1",
+     "S2",
+     "S3",
+     "S5",
+     "S6",
+     "S7",
+     "R1[1]",
+     "R1[2]"
+    ],
+    "fin": 3,
+    "errores": {},
+    "respuestas": {
+     "A": "1",
+     "N": 3,
+     "X": "x",
+     "Q1": "1",
+     "Q3": "2",
+     "Q4": "1",
+     "Q5": "2",
+     "RV[1]": "uno",
+     "RV[2]": "dos",
+     "RH[1]": "viejo",
+     "RH[2]": "viejo"
+    },
+    "secuencia": [
+     "S1",
+     "S2",
+     "S3",
+     "S4",
+     "S5",
+     "S6",
+     "S7",
+     "R1"
+    ],
+    "secuencia_de": [
+     "S1",
+     "S2",
+     "S3",
+     "S4",
+     "S5",
+     "S6",
+     "S7",
+     "R1[1]",
+     "R1[2]"
+    ],
+    "pantallas": [
+     {
+      "pantalla": "S1",
+      "texto": "",
+      "preguntas": [
+       {
+        "id": "A",
+        "tipo": "simple",
+        "texto": "¿A?",
+        "opciones": [
+         [
+          "1",
+          "Sí"
+         ],
+         [
+          "2",
+          "No"
+         ]
+        ]
+       }
+      ]
+     },
+     {
+      "pantalla": "S2",
+      "texto": "",
+      "preguntas": [
+       {
+        "id": "N",
+        "tipo": "numero",
+        "texto": "¿Cuántos?"
+       }
+      ]
+     },
+     {
+      "pantalla": "S3",
+      "texto": "",
+      "preguntas": [
+       {
+        "id": "X",
+        "tipo": "texto",
+        "texto": "¿X?"
+       }
+      ]
+     },
+     {
+      "pantalla": "S5",
+      "texto": "Le leo esto.",
+      "preguntas": []
+     },
+     {
+      "pantalla": "S6",
+      "texto": "Ahora, de lo que eligió.",
+      "preguntas": []
+     },
+     {
+      "pantalla": "S7",
+      "texto": "",
+      "preguntas": [
+       {
+        "id": "Q5",
+        "tipo": "simple",
+        "texto": "¿Q5?",
+        "opciones": [
+         [
+          "1",
+          "Sí"
+         ],
+         [
+          "2",
+          "No"
+         ]
+        ]
+       },
+       {
+        "id": "Q4",
+        "tipo": "simple",
+        "texto": "¿Q4?",
+        "opciones": [
+         [
+          "1",
+          "Sí"
+         ],
+         [
+          "2",
+          "No"
+         ]
+        ]
+       },
+       {
+        "id": "Q3",
+        "tipo": "simple",
+        "texto": "¿Q3?",
+        "opciones": [
+         [
+          "1",
+          "Sí"
+         ],
+         [
+          "2",
+          "No"
+         ]
+        ]
+       },
+       {
+        "id": "Q1",
+        "tipo": "simple",
+        "texto": "¿Q1?",
+        "opciones": [
+         [
+          "1",
+          "Sí"
+         ],
+         [
+          "2",
+          "No"
+         ]
+        ]
+       }
+      ]
+     },
+     {
+      "pantalla": "R1[1]",
+      "texto": "",
+      "preguntas": [
+       {
+        "id": "RV[1]",
+        "tipo": "texto",
+        "texto": "Vuelta 1"
+       }
+      ],
+      "vuelta": "1 (1 de 2)"
+     },
+     {
+      "pantalla": "R1[2]",
+      "texto": "",
+      "preguntas": [
+       {
+        "id": "RV[2]",
+        "tipo": "texto",
+        "texto": "Vuelta 2"
+       }
+      ],
+      "vuelta": "2 (2 de 2)"
+     }
+    ],
+    "avisos": {},
+    "rama": null,
+    "fuera_de_recorrido": []
+   }
+  },
+  {
+   "nombre": "C98: lo contestado antes de ocultarla no queda fuera del recorrido",
+   "semilla": 1,
+   "respuestas": {
+    "A": "1",
+    "N": 3,
+    "X": "x",
+    "Q1": "1",
+    "Q3": "2",
+    "Q4": "1",
+    "Q5": "2",
+    "RV[1]": "uno",
+    "RV[2]": "dos",
+    "P5": "2",
+    "H": "viejo",
+    "H2": "viejo",
+    "OB": "viejo",
+    "D": "1",
+    "Q2": "1",
+    "RH[1]": "x"
+   },
+   "esperado": {
+    "visitadas": [
+     "S1",
+     "S2",
+     "S3",
+     "S5",
+     "S6",
+     "S7",
+     "R1[1]",
+     "R1[2]"
+    ],
+    "fin": 3,
+    "errores": {},
+    "respuestas": {
+     "A": "1",
+     "N": 3,
+     "X": "x",
+     "Q1": "1",
+     "Q3": "2",
+     "Q4": "1",
+     "Q5": "2",
+     "RV[1]": "uno",
+     "RV[2]": "dos",
+     "P5": "2",
+     "H": "viejo",
+     "H2": "viejo",
+     "OB": "viejo",
+     "D": "1",
+     "Q2": "1",
+     "RH[1]": "x"
+    },
+    "secuencia": [
+     "S1",
+     "S2",
+     "S3",
+     "S4",
+     "S5",
+     "S6",
+     "S7",
+     "R1"
+    ],
+    "secuencia_de": [
+     "S1",
+     "S2",
+     "S3",
+     "S4",
+     "S5",
+     "S6",
+     "S7",
+     "R1[1]",
+     "R1[2]"
+    ],
+    "pantallas": [
+     {
+      "pantalla": "S1",
+      "texto": "",
+      "preguntas": [
+       {
+        "id": "A",
+        "tipo": "simple",
+        "texto": "¿A?",
+        "opciones": [
+         [
+          "1",
+          "Sí"
+         ],
+         [
+          "2",
+          "No"
+         ]
+        ]
+       }
+      ]
+     },
+     {
+      "pantalla": "S2",
+      "texto": "",
+      "preguntas": [
+       {
+        "id": "N",
+        "tipo": "numero",
+        "texto": "¿Cuántos?"
+       }
+      ]
+     },
+     {
+      "pantalla": "S3",
+      "texto": "",
+      "preguntas": [
+       {
+        "id": "X",
+        "tipo": "texto",
+        "texto": "¿X?"
+       }
+      ]
+     },
+     {
+      "pantalla": "S5",
+      "texto": "Le leo esto.",
+      "preguntas": []
+     },
+     {
+      "pantalla": "S6",
+      "texto": "Ahora, de lo que eligió.",
+      "preguntas": []
+     },
+     {
+      "pantalla": "S7",
+      "texto": "",
+      "preguntas": [
+       {
+        "id": "Q5",
+        "tipo": "simple",
+        "texto": "¿Q5?",
+        "opciones": [
+         [
+          "1",
+          "Sí"
+         ],
+         [
+          "2",
+          "No"
+         ]
+        ]
+       },
+       {
+        "id": "Q4",
+        "tipo": "simple",
+        "texto": "¿Q4?",
+        "opciones": [
+         [
+          "1",
+          "Sí"
+         ],
+         [
+          "2",
+          "No"
+         ]
+        ]
+       },
+       {
+        "id": "Q3",
+        "tipo": "simple",
+        "texto": "¿Q3?",
+        "opciones": [
+         [
+          "1",
+          "Sí"
+         ],
+         [
+          "2",
+          "No"
+         ]
+        ]
+       },
+       {
+        "id": "Q1",
+        "tipo": "simple",
+        "texto": "¿Q1?",
+        "opciones": [
+         [
+          "1",
+          "Sí"
+         ],
+         [
+          "2",
+          "No"
+         ]
+        ]
+       }
+      ]
+     },
+     {
+      "pantalla": "R1[1]",
+      "texto": "",
+      "preguntas": [
+       {
+        "id": "RV[1]",
+        "tipo": "texto",
+        "texto": "Vuelta 1"
+       }
+      ],
+      "vuelta": "1 (1 de 2)"
+     },
+     {
+      "pantalla": "R1[2]",
+      "texto": "",
+      "preguntas": [
+       {
+        "id": "RV[2]",
+        "tipo": "texto",
+        "texto": "Vuelta 2"
+       }
+      ],
+      "vuelta": "2 (2 de 2)"
+     }
+    ],
+    "avisos": {},
+    "rama": null,
+    "fuera_de_recorrido": []
+   }
+  }
+ ],
+ "referencias": [
+  {
+   "nombre": "condición de una pregunta",
+   "definicion": {
+    "formato": 1,
+    "id": "ref",
+    "nombre": "C98 referencias",
+    "bloques": [
+     {
+      "id": "B1",
+      "pantallas": [
+       {
+        "id": "S1",
+        "preguntas": [
+         {
+          "id": "P5",
+          "tipo": "simple",
+          "texto": "¿P5?",
+          "oculta": true,
+          "opciones": [
+           {
+            "codigo": "1",
+            "texto": "Sí"
+           },
+           {
+            "codigo": "2",
+            "texto": "No"
+           }
+          ]
+         },
+         {
+          "id": "P50",
+          "tipo": "simple",
+          "texto": "¿P50?",
+          "opciones": [
+           {
+            "codigo": "1",
+            "texto": "Sí"
+           },
+           {
+            "codigo": "2",
+            "texto": "No"
+           }
+          ]
+         }
+        ]
+       },
+       {
+        "id": "S2",
+        "preguntas": [
+         {
+          "id": "P12",
+          "tipo": "texto",
+          "texto": "¿P12?",
+          "mostrar_si": {
+           "op": "==",
+           "args": [
+            {
+             "var": "P5"
+            },
+            "1"
+           ]
+          }
+         }
+        ]
+       },
+       {
+        "id": "S3",
+        "preguntas": [
+         {
+          "id": "P13",
+          "tipo": "texto",
+          "texto": "¿P13?"
+         }
+        ]
+       }
+      ]
+     }
+    ]
+   },
+   "esperado": [
+    [
+     "P5",
+     "condicion",
+     "P12"
+    ]
+   ]
+  },
+  {
+   "nombre": "condición de una pantalla",
+   "definicion": {
+    "formato": 1,
+    "id": "ref",
+    "nombre": "C98 referencias",
+    "bloques": [
+     {
+      "id": "B1",
+      "pantallas": [
+       {
+        "id": "S1",
+        "preguntas": [
+         {
+          "id": "P5",
+          "tipo": "simple",
+          "texto": "¿P5?",
+          "oculta": true,
+          "opciones": [
+           {
+            "codigo": "1",
+            "texto": "Sí"
+           },
+           {
+            "codigo": "2",
+            "texto": "No"
+           }
+          ]
+         },
+         {
+          "id": "P50",
+          "tipo": "simple",
+          "texto": "¿P50?",
+          "opciones": [
+           {
+            "codigo": "1",
+            "texto": "Sí"
+           },
+           {
+            "codigo": "2",
+            "texto": "No"
+           }
+          ]
+         }
+        ]
+       },
+       {
+        "id": "S2",
+        "preguntas": [
+         {
+          "id": "P12",
+          "tipo": "texto",
+          "texto": "¿P12?"
+         }
+        ],
+        "mostrar_si": {
+         "op": "==",
+         "args": [
+          {
+           "var": "P5"
+          },
+          "1"
+         ]
+        }
+       },
+       {
+        "id": "S3",
+        "preguntas": [
+         {
+          "id": "P13",
+          "tipo": "texto",
+          "texto": "¿P13?"
+         }
+        ]
+       }
+      ]
+     }
+    ]
+   },
+   "esperado": [
+    [
+     "P5",
+     "condicion",
+     ""
+    ]
+   ]
+  },
+  {
+   "nombre": "condición de un bloque",
+   "definicion": {
+    "formato": 1,
+    "id": "ref",
+    "nombre": "C98 referencias",
+    "bloques": [
+     {
+      "id": "B1",
+      "pantallas": [
+       {
+        "id": "S1",
+        "preguntas": [
+         {
+          "id": "P5",
+          "tipo": "simple",
+          "texto": "¿P5?",
+          "oculta": true,
+          "opciones": [
+           {
+            "codigo": "1",
+            "texto": "Sí"
+           },
+           {
+            "codigo": "2",
+            "texto": "No"
+           }
+          ]
+         },
+         {
+          "id": "P50",
+          "tipo": "simple",
+          "texto": "¿P50?",
+          "opciones": [
+           {
+            "codigo": "1",
+            "texto": "Sí"
+           },
+           {
+            "codigo": "2",
+            "texto": "No"
+           }
+          ]
+         }
+        ]
+       },
+       {
+        "id": "S2",
+        "preguntas": [
+         {
+          "id": "P12",
+          "tipo": "texto",
+          "texto": "¿P12?"
+         }
+        ]
+       },
+       {
+        "id": "S3",
+        "preguntas": [
+         {
+          "id": "P13",
+          "tipo": "texto",
+          "texto": "¿P13?"
+         }
+        ]
+       }
+      ]
+     },
+     {
+      "id": "B2",
+      "mostrar_si": {
+       "op": "==",
+       "args": [
+        {
+         "var": "P5"
+        },
+        "1"
+       ]
+      },
+      "pantallas": [
+       {
+        "id": "S9",
+        "preguntas": [
+         {
+          "id": "P90",
+          "tipo": "texto",
+          "texto": "x"
+         }
+        ]
+       }
+      ]
+     }
+    ]
+   },
+   "esperado": [
+    [
+     "P5",
+     "condicion",
+     ""
+    ]
+   ]
+  },
+  {
+   "nombre": "condición de una opción",
+   "definicion": {
+    "formato": 1,
+    "id": "ref",
+    "nombre": "C98 referencias",
+    "bloques": [
+     {
+      "id": "B1",
+      "pantallas": [
+       {
+        "id": "S1",
+        "preguntas": [
+         {
+          "id": "P5",
+          "tipo": "simple",
+          "texto": "¿P5?",
+          "oculta": true,
+          "opciones": [
+           {
+            "codigo": "1",
+            "texto": "Sí"
+           },
+           {
+            "codigo": "2",
+            "texto": "No"
+           }
+          ]
+         },
+         {
+          "id": "P50",
+          "tipo": "simple",
+          "texto": "¿P50?",
+          "opciones": [
+           {
+            "codigo": "1",
+            "texto": "Sí"
+           },
+           {
+            "codigo": "2",
+            "texto": "No"
+           }
+          ]
+         }
+        ]
+       },
+       {
+        "id": "S2",
+        "preguntas": [
+         {
+          "id": "P12",
+          "tipo": "texto",
+          "texto": "¿P12?"
+         }
+        ]
+       },
+       {
+        "id": "S3",
+        "preguntas": [
+         {
+          "id": "P13",
+          "tipo": "texto",
+          "texto": "¿P13?"
+         },
+         {
+          "id": "P14",
+          "tipo": "simple",
+          "texto": "¿P14?",
+          "opciones": [
+           {
+            "codigo": "1",
+            "texto": "a",
+            "mostrar_si": {
+             "op": "==",
+             "args": [
+              {
+               "var": "P5"
+              },
+              "1"
+             ]
+            }
+           },
+           {
+            "codigo": "2",
+            "texto": "b"
+           }
+          ]
+         }
+        ]
+       }
+      ]
+     }
+    ]
+   },
+   "esperado": [
+    [
+     "P5",
+     "condicion",
+     "P14"
+    ]
+   ]
+  },
+  {
+   "nombre": "regla de flujo",
+   "definicion": {
+    "formato": 1,
+    "id": "ref",
+    "nombre": "C98 referencias",
+    "bloques": [
+     {
+      "id": "B1",
+      "pantallas": [
+       {
+        "id": "S1",
+        "preguntas": [
+         {
+          "id": "P5",
+          "tipo": "simple",
+          "texto": "¿P5?",
+          "oculta": true,
+          "opciones": [
+           {
+            "codigo": "1",
+            "texto": "Sí"
+           },
+           {
+            "codigo": "2",
+            "texto": "No"
+           }
+          ]
+         },
+         {
+          "id": "P50",
+          "tipo": "simple",
+          "texto": "¿P50?",
+          "opciones": [
+           {
+            "codigo": "1",
+            "texto": "Sí"
+           },
+           {
+            "codigo": "2",
+            "texto": "No"
+           }
+          ]
+         }
+        ]
+       },
+       {
+        "id": "S2",
+        "preguntas": [
+         {
+          "id": "P12",
+          "tipo": "texto",
+          "texto": "¿P12?"
+         }
+        ],
+        "siguiente": [
+         {
+          "si": {
+           "op": "==",
+           "args": [
+            {
+             "var": "P5"
+            },
+            "1"
+           ]
+          },
+          "ir_a": "S3"
+         }
+        ]
+       },
+       {
+        "id": "S3",
+        "preguntas": [
+         {
+          "id": "P13",
+          "tipo": "texto",
+          "texto": "¿P13?"
+         }
+        ]
+       }
+      ]
+     }
+    ]
+   },
+   "esperado": [
+    [
+     "P5",
+     "flujo",
+     ""
+    ]
+   ]
+  },
+  {
+   "nombre": "validación de pantalla",
+   "definicion": {
+    "formato": 1,
+    "id": "ref",
+    "nombre": "C98 referencias",
+    "bloques": [
+     {
+      "id": "B1",
+      "pantallas": [
+       {
+        "id": "S1",
+        "preguntas": [
+         {
+          "id": "P5",
+          "tipo": "simple",
+          "texto": "¿P5?",
+          "oculta": true,
+          "opciones": [
+           {
+            "codigo": "1",
+            "texto": "Sí"
+           },
+           {
+            "codigo": "2",
+            "texto": "No"
+           }
+          ]
+         },
+         {
+          "id": "P50",
+          "tipo": "simple",
+          "texto": "¿P50?",
+          "opciones": [
+           {
+            "codigo": "1",
+            "texto": "Sí"
+           },
+           {
+            "codigo": "2",
+            "texto": "No"
+           }
+          ]
+         }
+        ]
+       },
+       {
+        "id": "S2",
+        "preguntas": [
+         {
+          "id": "P12",
+          "tipo": "texto",
+          "texto": "¿P12?"
+         }
+        ],
+        "validaciones": [
+         {
+          "si": {
+           "op": "==",
+           "args": [
+            {
+             "var": "P5"
+            },
+            "1"
+           ]
+          },
+          "error": "no"
+         }
+        ]
+       },
+       {
+        "id": "S3",
+        "preguntas": [
+         {
+          "id": "P13",
+          "tipo": "texto",
+          "texto": "¿P13?"
+         }
+        ]
+       }
+      ]
+     }
+    ]
+   },
+   "esperado": [
+    [
+     "P5",
+     "validacion",
+     ""
+    ]
+   ]
+  },
+  {
+   "nombre": "opciones_desde",
+   "definicion": {
+    "formato": 1,
+    "id": "ref",
+    "nombre": "C98 referencias",
+    "bloques": [
+     {
+      "id": "B1",
+      "pantallas": [
+       {
+        "id": "S1",
+        "preguntas": [
+         {
+          "id": "P5",
+          "tipo": "simple",
+          "texto": "¿P5?",
+          "oculta": true,
+          "opciones": [
+           {
+            "codigo": "1",
+            "texto": "Sí"
+           },
+           {
+            "codigo": "2",
+            "texto": "No"
+           }
+          ]
+         },
+         {
+          "id": "P50",
+          "tipo": "simple",
+          "texto": "¿P50?",
+          "opciones": [
+           {
+            "codigo": "1",
+            "texto": "Sí"
+           },
+           {
+            "codigo": "2",
+            "texto": "No"
+           }
+          ]
+         }
+        ]
+       },
+       {
+        "id": "S2",
+        "preguntas": [
+         {
+          "id": "P12",
+          "tipo": "texto",
+          "texto": "¿P12?"
+         }
+        ]
+       },
+       {
+        "id": "S3",
+        "preguntas": [
+         {
+          "id": "P13",
+          "tipo": "texto",
+          "texto": "¿P13?"
+         },
+         {
+          "id": "P14",
+          "tipo": "simple",
+          "texto": "¿P14?",
+          "opciones_desde": {
+           "pregunta": "P5"
+          }
+         }
+        ]
+       }
+      ]
+     }
+    ]
+   },
+   "esperado": [
+    [
+     "P5",
+     "opciones_desde",
+     "P14"
+    ]
+   ]
+  },
+  {
+   "nombre": "filas_desde",
+   "definicion": {
+    "formato": 1,
+    "id": "ref",
+    "nombre": "C98 referencias",
+    "bloques": [
+     {
+      "id": "B1",
+      "pantallas": [
+       {
+        "id": "S1",
+        "preguntas": [
+         {
+          "id": "P5",
+          "tipo": "simple",
+          "texto": "¿P5?",
+          "oculta": true,
+          "opciones": [
+           {
+            "codigo": "1",
+            "texto": "Sí"
+           },
+           {
+            "codigo": "2",
+            "texto": "No"
+           }
+          ]
+         },
+         {
+          "id": "P50",
+          "tipo": "simple",
+          "texto": "¿P50?",
+          "opciones": [
+           {
+            "codigo": "1",
+            "texto": "Sí"
+           },
+           {
+            "codigo": "2",
+            "texto": "No"
+           }
+          ]
+         }
+        ]
+       },
+       {
+        "id": "S2",
+        "preguntas": [
+         {
+          "id": "P12",
+          "tipo": "texto",
+          "texto": "¿P12?"
+         }
+        ]
+       },
+       {
+        "id": "S3",
+        "preguntas": [
+         {
+          "id": "P13",
+          "tipo": "texto",
+          "texto": "¿P13?"
+         },
+         {
+          "id": "G",
+          "tipo": "grilla",
+          "texto": "g",
+          "opciones": [
+           {
+            "codigo": "1",
+            "texto": "Sí"
+           },
+           {
+            "codigo": "2",
+            "texto": "No"
+           }
+          ],
+          "filas_desde": {
+           "pregunta": "P5"
+          }
+         }
+        ]
+       }
+      ]
+     }
+    ]
+   },
+   "esperado": [
+    [
+     "P5",
+     "filas_desde",
+     "G"
+    ]
+   ]
+  },
+  {
+   "nombre": "cascada_de",
+   "definicion": {
+    "formato": 1,
+    "id": "ref",
+    "nombre": "C98 referencias",
+    "bloques": [
+     {
+      "id": "B1",
+      "pantallas": [
+       {
+        "id": "S1",
+        "preguntas": [
+         {
+          "id": "P5",
+          "tipo": "simple",
+          "texto": "¿P5?",
+          "oculta": true,
+          "opciones": [
+           {
+            "codigo": "1",
+            "texto": "Sí"
+           },
+           {
+            "codigo": "2",
+            "texto": "No"
+           }
+          ]
+         },
+         {
+          "id": "P50",
+          "tipo": "simple",
+          "texto": "¿P50?",
+          "opciones": [
+           {
+            "codigo": "1",
+            "texto": "Sí"
+           },
+           {
+            "codigo": "2",
+            "texto": "No"
+           }
+          ]
+         },
+         {
+          "id": "P6",
+          "tipo": "simple",
+          "texto": "¿P6?",
+          "cascada_de": "P5",
+          "opciones": [
+           {
+            "codigo": "1",
+            "texto": "x",
+            "padre": "1"
+           }
+          ]
+         }
+        ]
+       },
+       {
+        "id": "S2",
+        "preguntas": [
+         {
+          "id": "P12",
+          "tipo": "texto",
+          "texto": "¿P12?"
+         }
+        ]
+       },
+       {
+        "id": "S3",
+        "preguntas": [
+         {
+          "id": "P13",
+          "tipo": "texto",
+          "texto": "¿P13?"
+         }
+        ]
+       }
+      ]
+     }
+    ]
+   },
+   "esperado": [
+    [
+     "P5",
+     "cascada_de",
+     "P6"
+    ]
+   ]
+  },
+  {
+   "nombre": "precargar",
+   "definicion": {
+    "formato": 1,
+    "id": "ref",
+    "nombre": "C98 referencias",
+    "bloques": [
+     {
+      "id": "B1",
+      "pantallas": [
+       {
+        "id": "S1",
+        "preguntas": [
+         {
+          "id": "P5",
+          "tipo": "simple",
+          "texto": "¿P5?",
+          "oculta": true,
+          "opciones": [
+           {
+            "codigo": "1",
+            "texto": "Sí"
+           },
+           {
+            "codigo": "2",
+            "texto": "No"
+           }
+          ]
+         },
+         {
+          "id": "P50",
+          "tipo": "simple",
+          "texto": "¿P50?",
+          "opciones": [
+           {
+            "codigo": "1",
+            "texto": "Sí"
+           },
+           {
+            "codigo": "2",
+            "texto": "No"
+           }
+          ]
+         }
+        ]
+       },
+       {
+        "id": "S2",
+        "preguntas": [
+         {
+          "id": "P12",
+          "tipo": "texto",
+          "texto": "¿P12?"
+         }
+        ]
+       },
+       {
+        "id": "S3",
+        "preguntas": [
+         {
+          "id": "P13",
+          "tipo": "texto",
+          "texto": "¿P13?"
+         },
+         {
+          "id": "P14",
+          "tipo": "simple",
+          "texto": "¿P14?",
+          "opciones": [
+           {
+            "codigo": "1",
+            "texto": "Sí"
+           },
+           {
+            "codigo": "2",
+            "texto": "No"
+           }
+          ],
+          "precargar": {
+           "pregunta": "P5"
+          }
+         }
+        ]
+       }
+      ]
+     }
+    ]
+   },
+   "esperado": [
+    [
+     "P5",
+     "precargar",
+     "P14"
+    ]
+   ]
+  },
+  {
+   "nombre": "fórmula",
+   "definicion": {
+    "formato": 1,
+    "id": "ref",
+    "nombre": "C98 referencias",
+    "bloques": [
+     {
+      "id": "B1",
+      "pantallas": [
+       {
+        "id": "S1",
+        "preguntas": [
+         {
+          "id": "P5",
+          "tipo": "simple",
+          "texto": "¿P5?",
+          "oculta": true,
+          "opciones": [
+           {
+            "codigo": "1",
+            "texto": "Sí"
+           },
+           {
+            "codigo": "2",
+            "texto": "No"
+           }
+          ]
+         },
+         {
+          "id": "P50",
+          "tipo": "simple",
+          "texto": "¿P50?",
+          "opciones": [
+           {
+            "codigo": "1",
+            "texto": "Sí"
+           },
+           {
+            "codigo": "2",
+            "texto": "No"
+           }
+          ]
+         }
+        ]
+       },
+       {
+        "id": "S2",
+        "preguntas": [
+         {
+          "id": "P12",
+          "tipo": "texto",
+          "texto": "¿P12?"
+         }
+        ]
+       },
+       {
+        "id": "S3",
+        "preguntas": [
+         {
+          "id": "P13",
+          "tipo": "texto",
+          "texto": "¿P13?"
+         },
+         {
+          "id": "FX",
+          "tipo": "formula",
+          "expresion": {
+           "op": "+",
+           "args": [
+            {
+             "var": "P5"
+            },
+            1
+           ]
+          }
+         }
+        ]
+       }
+      ]
+     }
+    ]
+   },
+   "esperado": [
+    [
+     "P5",
+     "formula",
+     "FX"
+    ]
+   ]
+  },
+  {
+   "nombre": "cantidad de filas",
+   "definicion": {
+    "formato": 1,
+    "id": "ref",
+    "nombre": "C98 referencias",
+    "bloques": [
+     {
+      "id": "B1",
+      "pantallas": [
+       {
+        "id": "S1",
+        "preguntas": [
+         {
+          "id": "P5",
+          "tipo": "simple",
+          "texto": "¿P5?",
+          "oculta": true,
+          "opciones": [
+           {
+            "codigo": "1",
+            "texto": "Sí"
+           },
+           {
+            "codigo": "2",
+            "texto": "No"
+           }
+          ]
+         },
+         {
+          "id": "P50",
+          "tipo": "simple",
+          "texto": "¿P50?",
+          "opciones": [
+           {
+            "codigo": "1",
+            "texto": "Sí"
+           },
+           {
+            "codigo": "2",
+            "texto": "No"
+           }
+          ]
+         }
+        ]
+       },
+       {
+        "id": "S2",
+        "preguntas": [
+         {
+          "id": "P12",
+          "tipo": "texto",
+          "texto": "¿P12?"
+         }
+        ]
+       },
+       {
+        "id": "S3",
+        "preguntas": [
+         {
+          "id": "P13",
+          "tipo": "texto",
+          "texto": "¿P13?"
+         },
+         {
+          "id": "T",
+          "tipo": "tabla",
+          "texto": "t",
+          "filas_veces": {
+           "var": "P5"
+          },
+          "columnas": [
+           {
+            "id": "c",
+            "tipo": "texto"
+           }
+          ]
+         }
+        ]
+       }
+      ]
+     }
+    ]
+   },
+   "esperado": [
+    [
+     "P5",
+     "filas_veces",
+     "T"
+    ]
+   ]
+  },
+  {
+   "nombre": "repetir.por",
+   "definicion": {
+    "formato": 1,
+    "id": "ref",
+    "nombre": "C98 referencias",
+    "bloques": [
+     {
+      "id": "B1",
+      "pantallas": [
+       {
+        "id": "S1",
+        "preguntas": [
+         {
+          "id": "P5",
+          "tipo": "simple",
+          "texto": "¿P5?",
+          "oculta": true,
+          "opciones": [
+           {
+            "codigo": "1",
+            "texto": "Sí"
+           },
+           {
+            "codigo": "2",
+            "texto": "No"
+           }
+          ]
+         },
+         {
+          "id": "P50",
+          "tipo": "simple",
+          "texto": "¿P50?",
+          "opciones": [
+           {
+            "codigo": "1",
+            "texto": "Sí"
+           },
+           {
+            "codigo": "2",
+            "texto": "No"
+           }
+          ]
+         }
+        ]
+       },
+       {
+        "id": "S2",
+        "preguntas": [
+         {
+          "id": "P12",
+          "tipo": "texto",
+          "texto": "¿P12?"
+         }
+        ]
+       },
+       {
+        "id": "S3",
+        "preguntas": [
+         {
+          "id": "P13",
+          "tipo": "texto",
+          "texto": "¿P13?"
+         }
+        ]
+       }
+      ]
+     },
+     {
+      "id": "B2",
+      "repetir": {
+       "por": "P5"
+      },
+      "pantallas": [
+       {
+        "id": "S9",
+        "preguntas": [
+         {
+          "id": "P90",
+          "tipo": "texto",
+          "texto": "x"
+         }
+        ]
+       }
+      ]
+     }
+    ]
+   },
+   "esperado": [
+    [
+     "P5",
+     "repetir",
+     ""
+    ]
+   ]
+  },
+  {
+   "nombre": "repetir.veces",
+   "definicion": {
+    "formato": 1,
+    "id": "ref",
+    "nombre": "C98 referencias",
+    "bloques": [
+     {
+      "id": "B1",
+      "pantallas": [
+       {
+        "id": "S1",
+        "preguntas": [
+         {
+          "id": "P5",
+          "tipo": "simple",
+          "texto": "¿P5?",
+          "oculta": true,
+          "opciones": [
+           {
+            "codigo": "1",
+            "texto": "Sí"
+           },
+           {
+            "codigo": "2",
+            "texto": "No"
+           }
+          ]
+         },
+         {
+          "id": "P50",
+          "tipo": "simple",
+          "texto": "¿P50?",
+          "opciones": [
+           {
+            "codigo": "1",
+            "texto": "Sí"
+           },
+           {
+            "codigo": "2",
+            "texto": "No"
+           }
+          ]
+         }
+        ]
+       },
+       {
+        "id": "S2",
+        "preguntas": [
+         {
+          "id": "P12",
+          "tipo": "texto",
+          "texto": "¿P12?"
+         }
+        ]
+       },
+       {
+        "id": "S3",
+        "preguntas": [
+         {
+          "id": "P13",
+          "tipo": "texto",
+          "texto": "¿P13?"
+         }
+        ]
+       }
+      ]
+     },
+     {
+      "id": "B2",
+      "repetir": {
+       "veces": {
+        "var": "P5"
+       }
+      },
+      "pantallas": [
+       {
+        "id": "S9",
+        "preguntas": [
+         {
+          "id": "P90",
+          "tipo": "texto",
+          "texto": "x"
+         }
+        ]
+       }
+      ]
+     }
+    ]
+   },
+   "esperado": [
+    [
+     "P5",
+     "repetir",
+     ""
+    ]
+   ]
+  },
+  {
+   "nombre": "llave en un texto",
+   "definicion": {
+    "formato": 1,
+    "id": "ref",
+    "nombre": "C98 referencias",
+    "bloques": [
+     {
+      "id": "B1",
+      "pantallas": [
+       {
+        "id": "S1",
+        "preguntas": [
+         {
+          "id": "P5",
+          "tipo": "simple",
+          "texto": "¿P5?",
+          "oculta": true,
+          "opciones": [
+           {
+            "codigo": "1",
+            "texto": "Sí"
+           },
+           {
+            "codigo": "2",
+            "texto": "No"
+           }
+          ]
+         },
+         {
+          "id": "P50",
+          "tipo": "simple",
+          "texto": "¿P50?",
+          "opciones": [
+           {
+            "codigo": "1",
+            "texto": "Sí"
+           },
+           {
+            "codigo": "2",
+            "texto": "No"
+           }
+          ]
+         }
+        ]
+       },
+       {
+        "id": "S2",
+        "preguntas": [
+         {
+          "id": "P12",
+          "tipo": "texto",
+          "texto": "Dijo {P5.texto}: ¿por qué?"
+         }
+        ]
+       },
+       {
+        "id": "S3",
+        "preguntas": [
+         {
+          "id": "P13",
+          "tipo": "texto",
+          "texto": "¿P13?"
+         }
+        ]
+       }
+      ]
+     }
+    ]
+   },
+   "esperado": [
+    [
+     "P5",
+     "texto",
+     "P12"
+    ]
+   ]
+  },
+  {
+   "nombre": "llave en el mensaje de una validación",
+   "definicion": {
+    "formato": 1,
+    "id": "ref",
+    "nombre": "C98 referencias",
+    "bloques": [
+     {
+      "id": "B1",
+      "pantallas": [
+       {
+        "id": "S1",
+        "preguntas": [
+         {
+          "id": "P5",
+          "tipo": "simple",
+          "texto": "¿P5?",
+          "oculta": true,
+          "opciones": [
+           {
+            "codigo": "1",
+            "texto": "Sí"
+           },
+           {
+            "codigo": "2",
+            "texto": "No"
+           }
+          ]
+         },
+         {
+          "id": "P50",
+          "tipo": "simple",
+          "texto": "¿P50?",
+          "opciones": [
+           {
+            "codigo": "1",
+            "texto": "Sí"
+           },
+           {
+            "codigo": "2",
+            "texto": "No"
+           }
+          ]
+         }
+        ]
+       },
+       {
+        "id": "S2",
+        "preguntas": [
+         {
+          "id": "P12",
+          "tipo": "texto",
+          "texto": "¿P12?"
+         }
+        ],
+        "validaciones": [
+         {
+          "si": {
+           "op": "==",
+           "args": [
+            {
+             "var": "P50"
+            },
+            "1"
+           ]
+          },
+          "error": "Dijo {P5}"
+         }
+        ]
+       },
+       {
+        "id": "S3",
+        "preguntas": [
+         {
+          "id": "P13",
+          "tipo": "texto",
+          "texto": "¿P13?"
+         }
+        ]
+       }
+      ]
+     }
+    ]
+   },
+   "esperado": [
+    [
+     "P5",
+     "texto",
+     ""
+    ]
+   ]
+  },
+  {
+   "nombre": "desde adentro de otra oculta no cuenta",
+   "definicion": {
+    "formato": 1,
+    "id": "ref",
+    "nombre": "C98 referencias",
+    "bloques": [
+     {
+      "id": "B1",
+      "pantallas": [
+       {
+        "id": "S1",
+        "preguntas": [
+         {
+          "id": "P5",
+          "tipo": "simple",
+          "texto": "¿P5?",
+          "oculta": true,
+          "opciones": [
+           {
+            "codigo": "1",
+            "texto": "Sí"
+           },
+           {
+            "codigo": "2",
+            "texto": "No"
+           }
+          ]
+         },
+         {
+          "id": "P50",
+          "tipo": "simple",
+          "texto": "¿P50?",
+          "opciones": [
+           {
+            "codigo": "1",
+            "texto": "Sí"
+           },
+           {
+            "codigo": "2",
+            "texto": "No"
+           }
+          ]
+         }
+        ]
+       },
+       {
+        "id": "S2",
+        "preguntas": [
+         {
+          "id": "P12",
+          "tipo": "texto",
+          "texto": "{P5}",
+          "oculta": true,
+          "mostrar_si": {
+           "op": "==",
+           "args": [
+            {
+             "var": "P5"
+            },
+            "1"
+           ]
+          }
+         }
+        ]
+       },
+       {
+        "id": "S3",
+        "preguntas": [
+         {
+          "id": "P13",
+          "tipo": "texto",
+          "texto": "¿P13?"
+         }
+        ]
+       }
+      ]
+     }
+    ]
+   },
+   "esperado": []
+  },
+  {
+   "nombre": "P50 no es P5",
+   "definicion": {
+    "formato": 1,
+    "id": "ref",
+    "nombre": "C98 referencias",
+    "bloques": [
+     {
+      "id": "B1",
+      "pantallas": [
+       {
+        "id": "S1",
+        "preguntas": [
+         {
+          "id": "P5",
+          "tipo": "simple",
+          "texto": "¿P5?",
+          "oculta": true,
+          "opciones": [
+           {
+            "codigo": "1",
+            "texto": "Sí"
+           },
+           {
+            "codigo": "2",
+            "texto": "No"
+           }
+          ]
+         },
+         {
+          "id": "P50",
+          "tipo": "simple",
+          "texto": "¿P50?",
+          "opciones": [
+           {
+            "codigo": "1",
+            "texto": "Sí"
+           },
+           {
+            "codigo": "2",
+            "texto": "No"
+           }
+          ]
+         }
+        ]
+       },
+       {
+        "id": "S2",
+        "preguntas": [
+         {
+          "id": "P12",
+          "tipo": "texto",
+          "texto": "Dijo {P50}",
+          "mostrar_si": {
+           "op": "==",
+           "args": [
+            {
+             "var": "P50"
+            },
+            "1"
+           ]
+          }
+         }
+        ]
+       },
+       {
+        "id": "S3",
+        "preguntas": [
+         {
+          "id": "P13",
+          "tipo": "texto",
+          "texto": "¿P13?"
+         }
+        ]
+       }
+      ]
+     }
+    ]
+   },
+   "esperado": []
+  },
+  {
+   "nombre": "nadie la usa",
+   "definicion": {
+    "formato": 1,
+    "id": "ref",
+    "nombre": "C98 referencias",
+    "bloques": [
+     {
+      "id": "B1",
+      "pantallas": [
+       {
+        "id": "S1",
+        "preguntas": [
+         {
+          "id": "P5",
+          "tipo": "simple",
+          "texto": "¿P5?",
+          "oculta": true,
+          "opciones": [
+           {
+            "codigo": "1",
+            "texto": "Sí"
+           },
+           {
+            "codigo": "2",
+            "texto": "No"
+           }
+          ]
+         },
+         {
+          "id": "P50",
+          "tipo": "simple",
+          "texto": "¿P50?",
+          "opciones": [
+           {
+            "codigo": "1",
+            "texto": "Sí"
+           },
+           {
+            "codigo": "2",
+            "texto": "No"
+           }
+          ]
+         }
+        ]
+       },
+       {
+        "id": "S2",
+        "preguntas": [
+         {
+          "id": "P12",
+          "tipo": "texto",
+          "texto": "¿P12?"
+         }
+        ]
+       },
+       {
+        "id": "S3",
+        "preguntas": [
+         {
+          "id": "P13",
+          "tipo": "texto",
+          "texto": "¿P13?"
+         }
+        ]
+       }
+      ]
+     }
+    ]
+   },
+   "esperado": []
+  }
+ ],
+ "cuotas": {
+  "definicion": {
+   "formato": 1,
+   "id": "ref",
+   "nombre": "C98 referencias",
+   "bloques": [
+    {
+     "id": "B1",
+     "pantallas": [
+      {
+       "id": "S1",
+       "preguntas": [
+        {
+         "id": "P5",
+         "tipo": "simple",
+         "texto": "¿P5?",
+         "oculta": true,
+         "opciones": [
+          {
+           "codigo": "1",
+           "texto": "Sí"
+          },
+          {
+           "codigo": "2",
+           "texto": "No"
+          }
+         ]
+        },
+        {
+         "id": "P50",
+         "tipo": "simple",
+         "texto": "¿P50?",
+         "opciones": [
+          {
+           "codigo": "1",
+           "texto": "Sí"
+          },
+          {
+           "codigo": "2",
+           "texto": "No"
+          }
+         ]
+        }
+       ]
+      },
+      {
+       "id": "S2",
+       "preguntas": [
+        {
+         "id": "P12",
+         "tipo": "texto",
+         "texto": "¿P12?"
+        }
+       ]
+      },
+      {
+       "id": "S3",
+       "preguntas": [
+        {
+         "id": "P13",
+         "tipo": "texto",
+         "texto": "¿P13?"
+        }
+       ]
+      }
+     ]
+    }
+   ]
+  },
+  "cuotas": [
+   {
+    "nombre": "Jóvenes",
+    "activa": true,
+    "variables": [
+     "P5"
+    ]
+   },
+   {
+    "nombre": "Apagada",
+    "activa": false,
+    "variables": [
+     "P5"
+    ]
+   },
+   {
+    "nombre": "Otra",
+    "activa": true,
+    "variables": [
+     "P50"
+    ]
+   }
+  ],
+  "esperado": [
+   [
+    "P5",
+    "cuota",
+    ""
+   ]
+  ]
+ }
+}

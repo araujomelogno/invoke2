@@ -76,7 +76,8 @@ test('C91: los tipos del editor son los del esquema, con enunciado', () => {
 });
 
 test('C91: un enunciado solo muestra identificador, tipo, texto y ayuda (ni obligatoria, ni error, ni simulador)', () => {
-  assert.deepEqual(camposDe('pregunta', { tipo: 'enunciado' }).map((c) => c.k), ['id', 'tipo', 'texto', 'ayuda']);
+  // Y la casilla de oculta (C98): un enunciado también se puede ocultar.
+  assert.deepEqual(camposDe('pregunta', { tipo: 'enunciado' }).map((c) => c.k), ['id', 'tipo', 'texto', 'ayuda', 'oculta']);
   assert.equal(camposDe('pregunta', { tipo: 'enunciado' })[0].etiqueta, 'Identificador');
   // Lo mismo que acepta el servidor (CAMPOS_ENUNCIADO de cuestionario.py), con la condición y oculta (C98).
   assert.deepEqual([...CAMPOS_ENUNCIADO].sort(), ['ayuda', 'id', 'mostrar_si', 'oculta', 'texto', 'tipo']);
@@ -126,4 +127,94 @@ test('C91 no es referenciable: ni en el armador, ni en las cuotas, ni en {VAR}, 
   assert.equal(referenciable({ id: 'E', tipo: 'enunciado' }), false);
   assert.equal(referenciable({ id: 'P', tipo: 'simple', oculta: true }), false);
   assert.equal(referenciable({ id: 'P', tipo: 'simple' }), true);
+});
+
+// ─────────────────────────── C98 ───────────────────────────
+
+import { AYUDA_OCULTA, ocultasNuevas, ocultasReferenciadas, quienCita, textoOcultas } from '../../web/js/editor_modelo.js';
+import { limpiarCascadas } from '../../web/js/preguntas.js';
+import { simular } from '../../web/js/simulador.js';
+
+const OCULTA = leerJson('../compartidos/oculta.json');
+/** @param {string} nombre */
+const defRef = (nombre) => structuredClone(OCULTA.referencias.find((/** @type {any} */ r) => r.nombre === nombre).definicion);
+
+test('R98.1: la casilla Oculta está en toda pregunta, apagada por omisión, con su ayuda', () => {
+  for (const tipo of ['simple', 'texto', 'formula', 'grilla', 'enunciado']) {
+    const c = camposDe('pregunta', { tipo }).find((x) => x.k === 'oculta');
+    assert.ok(c && c.tipo === 'check' && c.porDefecto === false, tipo);
+    assert.equal(c.ayuda, AYUDA_OCULTA);
+  }
+  const esquema = leerJson('../../schemas/cuestionario.schema.json');
+  assert.deepEqual(esquema.$defs.pregunta.properties.oculta.type, 'boolean');
+});
+
+test('criterio 39: el editor nombra quién usa la oculta, la cuota incluida (R98.4 y R98.5)', () => {
+  const d = defRef('condición de una pregunta');
+  const usos = ocultasReferenciadas(d, [{ nombre: 'Jóvenes', activa: true, variables: ['P5'] },
+    { nombre: 'Apagada', activa: false, variables: ['P5'] }, { nombre: 'Otra', activa: true, variables: ['P50'] }]);
+  assert.deepEqual(usos.map((u) => [u.pregunta, u.fuente, u.lugar, u.campo, u.desde]), [
+    ['P5', 'condicion', 'Pregunta P12', 'Mostrar solo si', 'P12'],
+    ['P5', 'cuota', 'Cuota «Jóvenes»', 'Condición', null]]);
+  assert.equal(textoOcultas(usos),
+    'P5 está oculta y la usan: Pregunta P12 (Mostrar solo si); Cuota «Jóvenes» (Condición). Quitá esas referencias o volvé a mostrarla');
+  // Una variable de cuota con vuelta o campo nombra la misma pregunta.
+  assert.equal(ocultasReferenciadas(defRef('nadie la usa'), [{ nombre: 'q', variables: ['P5[2].otro'] }])[0].pregunta, 'P5');
+});
+
+test('criterio 39: «Pregunta P50» no es P5 (ni al ocultar ni al borrar)', () => {
+  assert.deepEqual(ocultasReferenciadas(defRef('P50 no es P5')), []);
+  // R35.5: antes un startsWith confundía las citas que salen de P50 con las de P5 al borrar P5.
+  const d = defRef('nadie la usa');
+  d.bloques[0].pantallas[0].preguntas[1].mostrar_si = { op: '==', args: [{ var: 'P5' }, '1'] };
+  assert.deepEqual(quienCita(d, { variable: 'P5' }), [{ lugar: 'Pregunta P50', campo: 'Mostrar solo si' }]);
+  d.bloques[0].pantallas[0].preguntas[0].opciones[0].mostrar_si = { op: '==', args: [{ var: 'P5' }, '2'] };
+  assert.equal(quienCita(d, { variable: 'P5' }).length, 1, 'lo de adentro de la propia P5 no cuenta');
+});
+
+test('C98: solo frena lo que el cambio agrega (enVivo): ocultar algo usado y usar algo oculto', () => {
+  const usada = defRef('condición de una pregunta');
+  const visible = structuredClone(usada);
+  delete visible.bloques[0].pantallas[0].preguntas[0].oculta;
+  assert.equal(ocultasNuevas(visible, usada).length, 1, 'ocultar una pregunta usada');
+  assert.equal(ocultasNuevas(defRef('nadie la usa'), usada).length, 1, 'usar una oculta');
+  assert.equal(ocultasNuevas(usada, usada).length, 0, 'lo que ya estaba no frena otra edición');
+  assert.equal(ocultasNuevas(usada, visible).length, 0, 'mostrarla de nuevo arregla');
+  const cuotas = [{ nombre: 'Jóvenes', activa: true, variables: ['P5'] }];
+  assert.equal(ocultasNuevas(visible, defRef('nadie la usa'), cuotas)[0].fuente, 'cuota');
+});
+
+test('C98: una oculta no se ofrece como origen, ni para precargar, ni como operando', () => {
+  const d = defRef('nadie la usa');
+  assert.ok(!origenesPosibles(d, 'P12', { tipos: ['simple'] }).some((q) => q.id === 'P5'));
+  assert.ok(origenesPosibles(d, 'P12', { tipos: ['simple'] }).some((q) => q.id === 'P50'));
+  assert.ok(!anterioresReferenciables(d, 'P12').some((x) => x.q.id === 'P5'));
+  assert.ok(!variablesDelCuestionario(d).some((v) => v.variable === 'P5'));
+});
+
+test('R98.6: limpiarCascadas no toca lo contestado de una cascada oculta', () => {
+  const d = defRef('cascada_de');
+  const p6 = d.bloques[0].pantallas[0].preguntas[2];
+  const m = new Motor(d, {}, 1);
+  const r = { P5: '2', P6: '1' };
+  assert.deepEqual(limpiarCascadas(m, [p6], { ...r }), ['P6'], 'visible, el padre cambió: se limpia');
+  p6.oculta = true;
+  const r2 = { ...r };
+  assert.deepEqual(limpiarCascadas(m, [p6], r2), []);
+  assert.equal(r2.P6, '1');
+});
+
+test('R98.8: en el simulador una oculta no suma a la duración ni corta la racha de abiertas', () => {
+  /** @param {boolean} oculta */
+  const con = (oculta) => {
+    const qs = [1, 2, 3, 4, 5].map((i) => ({ id: `A${i}`, tipo: 'texto', texto: `Abierta número ${i}` }));
+    const extra = oculta ? [{ id: 'H', tipo: 'texto', texto: 'Una pregunta larga que nadie lee en voz alta', oculta: true }] : [];
+    return { formato: 1, id: 'd', nombre: 'd', bloques: [{ id: 'B', pantallas: [{ id: 'S', preguntas: [...qs.slice(0, 2), ...extra, ...qs.slice(2)] }] }] };
+  };
+  const a = simular(con(true), { n: 12, semilla: 4 });
+  const b = simular(con(false), { n: 12, semilla: 4 });
+  assert.deepEqual(a.fatiga, b.fatiga);
+  assert.ok(a.fatiga.abiertas.length);
+  assert.deepEqual(a.entrevistas.map((/** @type {any} */ e) => e.duracion), b.entrevistas.map((/** @type {any} */ e) => e.duracion));
+  assert.ok(a.entrevistas.every((/** @type {any} */ e) => !('H' in e.respuestas)));
 });

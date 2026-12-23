@@ -28,7 +28,7 @@ import { opcionesEstaticas, preguntasEnOrden } from './estructura.js';
 import {
   CAMPOS_ENUNCIADO, CON_FILAS, CON_OPCIONES, Historial, TIPOS_COLUMNA, anterioresReferenciables, aplicarCampos, camposDe, condicionAplicada, crudosDe, duplicar, idNuevo, idsUsados,
   importarOpciones, mover, moverEn, origenes, quienCita, referenciasAdelante, renombrar, ubicarPantalla, ubicarPregunta,
-  anuncioInsertarOpciones, claveBorradorLocal, etiquetaEstudio, insertarOpciones, recuperacionLocal, textoPresencia, actualDe, cabeceraComentario,
+  ocultasNuevas, ocultasReferenciadas, textoOcultas, anuncioInsertarOpciones, claveBorradorLocal, etiquetaEstudio, insertarOpciones, recuperacionLocal, textoPresencia, actualDe, cabeceraComentario,
 } from './editor_modelo.js';
 import { htmlPregunta, htmlResultados, leerPregunta, limpiarCascadas, paraGuardar, precargar, rico, rotuloVuelta, conTotales, pintarTotales } from './preguntas.js';
 import * as H from './editor_herramientas.js';
@@ -58,6 +58,7 @@ const S = {
   /** C72 */ relojPresencia: 0,
   /** C88 (R88.1): el último cuadro de la guía simulada, que se guarda con el borrador @type {import('./guia-simulada.js').CuadroGuardado|null} */ cuadroGuia: null,
   /** C88: el cuadro que tiene el servidor, para saber si el de pantalla ya está guardado */ cuadroGuardado: null,
+  /** C98: las cuotas del estudio con las preguntas que leen (una pregunta que usa una cuota no se oculta) @type {{nombre: string, activa: boolean, variables: string[]}[]} */ cuotasVars: [],
 };
 
 /**
@@ -304,6 +305,8 @@ async function cargar(estudioId, info, o = {}) {
   S.versiones = await api('GET', `/api/estudios/${estudioId}/cuestionarios`);
   // C68, R68.2: la lista sale de la versión del diccionario que fijó el estudio, no de la última.
   S.finales = (await api('GET', `/api/estudios/${estudioId}/disposiciones-fin`)).disposiciones;
+  // C98 (R98.4): si falla, el editor no avisa de las cuotas; el guardado igual lo controla.
+  S.cuotasVars = await api('GET', `/api/estudios/${estudioId}/cuotas/variables`).catch(() => []);
   S.publicadas = new Map();
   const ultima = S.versiones[0];
   const c = ultima ? await api('GET', `/api/cuestionarios/${ultima.id}`) : null;
@@ -560,7 +563,9 @@ function pintarArbol() {
   const pregunta = (/** @type {any} */ q) => {
     const fuera = activo && !halladas.has(q);
     const texto = activo && !fuera && q.texto ? `<span class="preg-texto">${marca(q.texto)}</span>` : '';
-    return `<button class="item preg ${s?.tipo === 'pregunta' && s.pregunta === q.id ? 'activo' : ''} ${fuera ? 'fuera' : ''}" data-pregunta="${esc(q.id)}">${fuera ? esc(q.id) : marca(q.id)} · ${esc(q.tipo)}${q.mostrar_si ? ' ⓘ' : ''}${marcaComentario(q.id)}${texto}</button>`;
+    // C98: la oculta se ve atenuada y con su marca.
+    const oculta = q.oculta ? ' <span class="badge badge-user" title="Oculta: no se le muestra al encuestador (C98)">oculta</span>' : '';
+    return `<button class="item preg ${s?.tipo === 'pregunta' && s.pregunta === q.id ? 'activo' : ''} ${fuera ? 'fuera' : ''} ${q.oculta ? 'oculta' : ''}" data-pregunta="${esc(q.id)}">${fuera ? esc(q.id) : marca(q.id)} · ${esc(q.tipo)}${q.mostrar_si ? ' ⓘ' : ''}${oculta}${marcaComentario(q.id)}${texto}</button>`;
   };
   // C84: 🔀 aleatoriza, 🔄 rota.
   const marcaOrden = (/** @type {unknown} */ v) => (v === 'rotar' ? '🔄' : v ? '🔀' : '');
@@ -766,6 +771,10 @@ function enVivo(c, aplicar, o = {}) {
     if (!c.isConnected && !repintar) { /* el formulario ya no está: igual se vuelca lo escrito */ }
     try {
       const r = aplicar();
+      // C98 (R98.4 y R98.5): no entra un cambio que oculta algo que se usa, o que usa algo oculto. Un solo
+      // punto para todos los formularios (la casilla, el armador, el flujo, el origen, la precarga, la fórmula).
+      const nuevas = ocultasNuevas(S.def, r.def, S.cuotasVars);
+      if (nuevas.length) throw new Error(textoOcultas(nuevas));
       aviso.hidden = true;
       if (repintar) cambiar(r.def, r.sel); else cambiarEnVivo(r.def);
       r.despues?.();
@@ -1731,6 +1740,16 @@ function pintarReferencias(refs, bloquea, avisos = []) {
 }
 
 /**
+ * C98 (R98.5): el rechazo del servidor por preguntas ocultas en uso, con quién usa cada una.
+ * @param {{pregunta: string, ubicacion: string, campo: string}[]} usos @param {string} titulo
+ */
+function pintarOcultas(usos, titulo) {
+  $('#errores').innerHTML = `<div class="alert alert-error" id="ocultas-en-uso"><div><b>${esc(titulo)} Hay preguntas ocultas que se usan.</b>
+    Quitá esas referencias o volvé a mostrarlas.<table class="tabla-mini mt"><tbody>${usos.map((u) => `<tr><td class="mono">${esc(u.pregunta)}</td>
+    <td>${esc(u.ubicacion)}</td><td>${esc(u.campo)}</td></tr>`).join('')}</tbody></table></div></div>`;
+}
+
+/**
  * @param {() => void} f
  */
 function intentar(f) {
@@ -1753,6 +1772,9 @@ function validarLocal() {
   }
   try { new Motor(S.def, {}, 1); } catch (e) { errores.push(/** @type {any} */ (e).message); }
   const adelante = referenciasAdelante(S.def);
+  // C98: lo que entró sin pasar por un formulario (el JSON, una copia recuperada) y el servidor va a rechazar.
+  const ocultas = ocultasReferenciadas(S.def, S.cuotasVars);
+  if (ocultas.length) errores.push(`${textoOcultas(ocultas)}.`);
   $('#errores').innerHTML = (errores.length ? `<div class="alert alert-error">${errores.map(esc).join('<br>')}</div>` : '')
     + (adelante.length ? `<div class="alert alert-warn" id="adelante"><div><b>Condiciones que usan una respuesta que se pregunta después</b> (R35.6; no impide guardar):<br>${adelante.map(esc).join('<br>')}</div></div>` : '');
 }
@@ -1942,6 +1964,7 @@ async function guardar() {
     pintarGuardar();
     const x = /** @type {any} */ (e);
     if (x.estado === 409 && x.detalle?.conflicto) { await conflicto(x.message, x.detalle.conflicto); return null; }
+    if (x.detalle?.ocultas) { pintarOcultas(x.detalle.ocultas, 'No se guardó.'); return null; }
     $('#errores').innerHTML = `<div class="alert alert-error">${esc(x.message)}</div>`;
     return null;
   } finally {
@@ -1979,8 +2002,10 @@ async function publicar() {
   try { await api('POST', `/api/cuestionarios/${r.id}/publicar`); toast(`Versión ${r.version} publicada.`, 'ok'); await cargar(S.estudio, undefined, { descartar: true }); }
   catch (e) {
     const refs = /** @type {any} */ (e).detalle?.referencias;
+    const ocultas = /** @type {any} */ (e).detalle?.ocultas;
     if (refs) pintarReferencias(refs, true);
-    toast(refs ? 'No se publicó: hay referencias rotas.' : /** @type {any} */ (e).message, 'err');
+    if (ocultas) pintarOcultas(ocultas, 'No se publicó.');
+    toast(refs ? 'No se publicó: hay referencias rotas.' : ocultas ? 'No se publicó: hay preguntas ocultas en uso.' : /** @type {any} */ (e).message, 'err');
   }
 }
 

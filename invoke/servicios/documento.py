@@ -138,16 +138,24 @@ def armar_definicion(d: dict, catalogo: list[dict]) -> _Doc:
     return doc
 
 
+# C98: la pregunta sigue en el documento (es parte de la versión), con la marca de que no se muestra.
+OCULTA_DOC = "Oculta (C98): no se le muestra al encuestador y no corre su lógica; lo ya respondido queda en la base."
+
+
 def _pregunta(doc: _Doc, d: dict, q: dict, leer) -> None:
     t = q["tipo"]
     if t == "enunciado":
         # C91, R91.5: sale sin número de pregunta, con el estilo del texto que se lee, para que se lea como lo que es.
         doc.texto(q.get("texto"), "speech enunciado")
         doc.texto(q.get("ayuda"), "ayuda")
+        if q.get("oculta"):
+            doc.logica(OCULTA_DOC)
         if q.get("mostrar_si") is not None:
             doc.logica(f"Mostrar solo si {leer(q['mostrar_si'])}.")
         return
     detalles = [TIPOS.get(t, t)]
+    if q.get("oculta"):
+        detalles.append("oculta")
     if q.get("obligatoria") is False:
         detalles.append("no obligatoria")
     for k, etq in (("minimo", "mínimo"), ("maximo", "máximo"), ("decimales", "decimales"), ("largo_maximo", "largo máximo"),
@@ -161,6 +169,8 @@ def _pregunta(doc: _Doc, d: dict, q: dict, leer) -> None:
     doc.titulo(4, f"{q['id']} · {', '.join(detalles)}")
     doc.texto(q.get("texto"))
     doc.texto(q.get("ayuda"), "ayuda")
+    if q.get("oculta"):
+        doc.logica(OCULTA_DOC)
     if q.get("mostrar_si") is not None:
         doc.logica(f"Mostrar solo si {leer(q['mostrar_si'])}.")
     if q.get("opciones_desde"):
