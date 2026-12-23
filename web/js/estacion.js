@@ -16,7 +16,7 @@ import { htmlPregunta, htmlResultados, leerPregunta, limpiarCascadas, paraGuarda
 import { vigilar } from './calidad.js';
 import { DESACTIVADO, ESPERA_AUTO_MS, NO_ATENDIO, NO_DISCABLE, avisoCierre, cuerpoSalteo, esAuto, puedeLlamar,
   textoCierre, tipoDeCierre, CLASES_AGENDA, agendaCompleta, hastaSugerido, textoNoSeDisca, cambioDeEstudio, estudiosParaCambiar,
-  CAMBIO_SIN_PRUEBA } from './estacion-reglas.js';
+  CAMBIO_SIN_PRUEBA, esSinCanales } from './estacion-reglas.js';
 import { AVISO_DISPARO, CALIFICAR_LLAMADA, CASO_CERRADO, ERROR_INESPERADO, MOMENTOS, NOTA_MAX, NOTAS_AYUDA, SALIDAS_ENCUESTA, TIPO_NOTA,
   atajo, contadorNota, cuerpoInterrupcion, despuesDeCerrar, fila, momento, pideMotivo, textoDisparo, textoLiberados,
   tituloNotas, rotacionNueva } from './acciones.js';
@@ -586,6 +586,8 @@ async function resincronizar() {
  * @param {any} e
  */
 function alFallar(e) {
+  // C90, R90.6: sin canales libres nada cambió (ni el caso ni la pantalla): aviso neutro y sin resincronizar.
+  if (esSinCanales(e)) { toast(String(e.message), ''); return; }
   toast(String(e?.message || e), 'err');
   if (e instanceof ErrorApi && e.estado === 409 && S.sesion) resincronizar().catch(() => { /* el próximo pedido */ });
 }
@@ -1059,7 +1061,10 @@ async function reintentarDisparo() {
     avisarDisparo();
     pintarEstado(); pintarFicha(); pintarLlamada();
     await refrescarIntento();
-  } catch (e) { alFallar(e); }
+  } catch (e) {
+    if (esSinCanales(e) && S.caso) { S.caso.disparo = { ok: false, motivo: /** @type {any} */ (e).message, reintentar: true, sin_canales: true }; pintarFicha(); }
+    alFallar(e);
+  }
 }
 
 // ───────────────────────────── llamada ─────────────────────────────
@@ -1145,7 +1150,7 @@ async function marcarManual(numero, administrativa = false) {
       S.caso.telefonos.push({ id: r.telefono_id, numero, bloqueado: false });
     }
     await llamar(r.telefono_id);
-  } catch (e) { toast(/** @type {any} */ (e).message, 'err'); }
+  } catch (e) { toast(/** @type {any} */ (e).message, esSinCanales(e) ? '' : 'err'); }
 }
 
 /** @param {string} numero */

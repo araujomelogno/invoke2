@@ -12,7 +12,7 @@ from .auth import autenticar
 from .config import config
 from .enrutador import Enrutador, ErrorHttp, Peticion, Respuesta
 from .servicios import (agendas, cuestionarios, cuotas, descargas, desde_word, detalle_llamadas, diccionario, documento, estacion, estudios, exportacion, grabaciones, libreria, lista_negra,
-                        mis_numeros, muestra, observabilidad, plantilla_documento, propiedades, pruebas, reclasificar, simulacion,
+                        mis_numeros, muestra, observabilidad, parametros, plantilla_documento, propiedades, pruebas, reclasificar, simulacion,
                         reportes, sesiones, supervision, tablero, tablero_excel, telefonia, usuarios)
 
 log = logging.getLogger("invoke.api")
@@ -221,6 +221,20 @@ def categorias_borrar(p):
 def telefonia_listar(p):
     with db.transaccion() as cur:
         return telefonia.listar(cur)
+
+
+# C90, R90.1 y R90.2: los parámetros globales del sistema (el tope de llamadas simultáneas y el umbral de
+# las huérfanas). Solo el administrador los ve y los cambia; cada cambio queda con quién y cuándo.
+@app.ruta("GET", "/api/parametros-globales", *ADMIN)
+def parametros_globales(p):
+    with db.transaccion() as cur:
+        return parametros.listar(cur)
+
+
+@app.ruta("PUT", "/api/parametros-globales/{clave}", *ADMIN)
+def parametro_global_fijar(p):
+    with db.transaccion() as cur:
+        return parametros.fijar(cur, p.usuario, p.params["clave"], p.json().get("valor"))
 
 
 @app.ruta("POST", "/api/telefonia/tipos", *ADMIN)
@@ -1057,13 +1071,20 @@ def est_clasificar(p):
 
 def _sin_prohibidos(p, hacer):
     """Lo que puede terminar en un discado: si el número está en la lista de los que nunca se
-    discan, no queda nada de lo que se iba a hacer, pero sí el intento y quién (C17, R17.4)."""
+    discan, no queda nada de lo que se iba a hacer, pero sí el intento y quién (C17, R17.4).
+
+    C90, R90.6: si el tope global de llamadas está lleno tampoco queda nada (ni evento, ni intento, ni
+    disposición: el caso sigue como estaba), y el rechazo se cuenta aparte, para Observabilidad (R90.11)."""
     try:
         with db.transaccion() as cur:
             return hacer(cur)
     except estacion.DiscadoProhibido as e:
         with db.transaccion() as cur:
             estacion.registrar_prohibido(cur, p.usuario, e.numero, e.normalizado)
+        raise
+    except estacion.SinCanales as e:
+        with db.transaccion() as cur:
+            estacion.registrar_sin_canales(cur, e)
         raise
 
 

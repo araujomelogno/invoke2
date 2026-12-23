@@ -808,7 +808,7 @@ const ACCION_TEL = /** @type {Record<string, string>} */ ({ alta: 'Alta', cambio
 
 /** Tipos de número discables, sus plantillas, la prueba de discado y los números que nunca se discan. */
 async function telefonia() {
-  const d = await api('GET', '/api/telefonia');
+  const [d, pg] = await Promise.all([api('GET', '/api/telefonia'), api('GET', '/api/parametros-globales')]);
   const si = (/** @type {boolean} */ v) => (v ? '<span class="badge badge-on">sí</span>' : '<span class="badge badge-off">no</span>');
   const fila = (/** @type {any} */ t) => `<tr data-busca="${esc(`${t.nombre} ${t.clave}`)}"><td style="min-width:200px"><span class="td-strong">${esc(t.nombre)}</span> <span class="kbd small">${esc(t.clave)}</span><div class="small muted">${esc(t.en_palabras)}</div></td>
       <td class="mono small nowrap">${esc(t.patron)}</td><td class="small"><span class="mono">${esc(t.ejemplo)}</span><div class="muted mono">→ ${esc(t.cadena_ejemplo).replace('@', '<wbr>@')}</div></td>
@@ -818,6 +818,7 @@ async function telefonia() {
   // C64: el catálogo trae un destino por código de país; van aparte, plegados y con buscador.
   const externos = d.tipos.filter((/** @type {any} */ t) => t.internacional);
   $('#main').innerHTML = encabezado('Telefonía', '', 'Qué números se pueden discar, con qué cadena sale cada tipo hacia el tronco y qué números no se discan nunca.') +
+    htmlTopeLlamadas(pg) +
     `<div class="card mb"><div class="card-header"><b>Tipos de número</b><div class="small muted">Un número se disca si es de algún tipo. La plantilla arma la cadena que recibe Asterisk; {numero} es el número normalizado (sin 0 ni 598). Cambiar una plantilla afecta solo a las llamadas que empiezan después.</div></div>
     <div class="card-body tight"><div class="table-wrap"><table>${cabeza}<tbody>
     ${d.tipos.filter((/** @type {any} */ t) => !t.internacional).map(fila).join('')}
@@ -840,6 +841,21 @@ async function telefonia() {
     </tbody></table></div></div></div>`;
   $('#ph-acciones').innerHTML = '<button class="btn btn-orange" id="nuevo-tipo">Nuevo tipo</button>';
   $('#nuevo-tipo').onclick = () => editarTipo(null);
+  $$('[data-parametro]').forEach((b) => {
+    b.onclick = async () => {
+      const clave = b.dataset.parametro || '';
+      const campo = /** @type {HTMLInputElement} */ ($(`#${b.dataset.campo}`));
+      const valor = Number(campo.value);
+      const minimo = Number(campo.min || 1);
+      // Lo hace cumplir la base (0042); acá solo para decirlo en palabras antes de mandarlo.
+      if (!Number.isInteger(valor) || valor < minimo) { toast(`Poné un número entero, ${minimo} o más.`, 'err'); return; }
+      try {
+        await api('PUT', `/api/parametros-globales/${encodeURIComponent(clave)}`, { valor });
+        toast('Guardado. Rige desde la próxima llamada, sin reiniciar nada.', 'ok');
+        telefonia();
+      } catch (err) { toast(/** @type {any} */ (err).message, 'err'); }
+    };
+  });
   const buscar = $('#buscar-tipo');
   if (buscar) {
     buscar.oninput = () => $$('details [data-busca]').forEach((tr) => { tr.hidden = !coincideBusqueda(tr.dataset.busca || '', buscar.value); });
@@ -864,6 +880,32 @@ async function telefonia() {
       telefonia();
     } catch (err) { toast(/** @type {any} */ (err).message, 'err'); }
   };
+}
+
+const NOMBRE_PARAMETRO = /** @type {Record<string, string>} */ ({ max_llamadas_simultaneas: 'Llamadas simultáneas', umbral_huerfanas_min: 'Umbral de huérfanas (min)' });
+
+/**
+ * C90 (R90.2): el tope global de llamadas simultáneas, con lo que está en uso y el historial. La sección
+ * Telefonía es solo del administrador. @param {any} pg lo que devuelve GET /api/parametros-globales
+ */
+function htmlTopeLlamadas(pg) {
+  const p = (/** @type {string} */ k) => pg.parametros.find((/** @type {any} */ x) => x.clave === k) || {};
+  const tope = p('max_llamadas_simultaneas');
+  const umbral = p('umbral_huerfanas_min');
+  const u = pg.uso || {};
+  const hist = pg.historial.length
+    ? pg.historial.map((/** @type {any} */ h) => `<tr><td class="td-muted nowrap">${fechaHora(h.en)}</td><td>${esc(h.autor_nombre)}</td><td class="small">${esc(NOMBRE_PARAMETRO[h.clave] || h.clave)}: ${h.antes == null ? 'alta' : esc(h.antes)} → ${esc(h.despues)}</td></tr>`).join('')
+    : '<tr><td colspan="3" class="empty-state">Sin cambios.</td></tr>';
+  return `<div class="card mb" id="card-tope"><div class="card-header"><b>Llamadas simultáneas</b><div class="small muted">La cantidad de canales que da el tronco contratado (Antel: 30). Ninguna llamada nueva sale, ni del discador ni a mano, mientras haya esa cantidad en curso en todos los estudios juntos. Bajarlo no corta las llamadas que están en curso: solo frena las nuevas hasta que bajen. Rige al instante, sin reiniciar nada.</div></div>
+    <div class="card-body"><div class="row" style="gap:8px;align-items:flex-end;flex-wrap:wrap">
+      <div class="form-group" style="margin:0"><label for="tope-llamadas">Tope</label><input type="number" id="tope-llamadas" min="1" step="1" value="${esc(tope.valor)}" style="max-width:120px" /></div>
+      <button class="btn btn-orange" data-parametro="max_llamadas_simultaneas" data-campo="tope-llamadas">Guardar</button>
+      <span class="small muted">En curso ahora: <b>${esc(u.en_curso)} / ${esc(u.tope)}</b>${tope.modificado_por_nombre ? ` · último cambio: ${esc(tope.modificado_por_nombre)}, ${fechaHora(tope.modificado_en)}` : ''}</span></div>
+    <details class="mt"><summary class="small">Avanzado: llamadas huérfanas</summary>
+      <p class="small muted mt">Una llamada que empezó hace más de estos minutos y nunca terminó (por ejemplo, porque ari se cayó en medio) deja de contar para el tope: si no, el contador subiría y no bajaría nunca. Observabilidad las muestra aparte. Mínimo 10: más corto arriesga descontar llamadas vivas.</p>
+      <div class="row" style="gap:8px;align-items:flex-end"><div class="form-group" style="margin:0"><label for="umbral-huerfanas">Minutos</label><input type="number" id="umbral-huerfanas" min="10" step="1" value="${esc(umbral.valor)}" style="max-width:120px" /></div>
+      <button class="btn btn-outline" data-parametro="umbral_huerfanas_min" data-campo="umbral-huerfanas">Guardar</button></div></details>
+    <details class="mt"><summary class="small">Historial</summary><div class="table-wrap mt"><table><thead><tr><th>Cuándo</th><th>Quién</th><th>Qué</th></tr></thead><tbody>${hist}</tbody></table></div></details></div></div>`;
 }
 
 /** Una línea del historial de telefonía, en palabras. @param {any} h */

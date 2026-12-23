@@ -15,6 +15,11 @@ C16, la sesión del encuestador. El pacer es el único proceso que cierra sesion
   * en cada ciclo de un estudio en power o predictivo, pasa a pausa al puesto que recibió
     una llamada y no interactuó en 15 s (motivo no_atendio);
   * un puesto sin latido no cuenta como agente disponible.
+
+C90, el tope global de llamadas simultáneas (R90.7). Antes de pedir, el pacer resta de su objetivo las
+llamadas en curso de TODO el sistema contra `max_llamadas_simultaneas`: el tronco es uno y lo comparten
+los estudios y el discado manual. Si igual pierde una carrera, `invoke.reservar_casos_pacer` corta la
+ráfaga y cuenta el rechazo sin lanzar: el ciclo no ve ninguna excepción.
 """
 from __future__ import annotations
 
@@ -56,12 +61,15 @@ def observar(cur, est: dict) -> pc.Observacion:
                       (est["id"], franja, ahora - dt.timedelta(days=DIAS_CONTACTO)))
     ventana = ahora - dt.timedelta(minutes=est["ventana_abandono_min"])
     ab = db.uno(cur, "SELECT * FROM invoke.tasa_abandono(%s, %s, %s)", (est["id"], ventana, ahora))
+    # C90, R90.7: lo que queda del tronco, con el mismo conteo que hace cumplir la base.
+    g = db.uno(cur, "SELECT invoke.llamadas_en_curso() AS n, invoke.valor_parametro('max_llamadas_simultaneas') AS tope")
     return pc.Observacion(
         agentes_disponibles=agentes["n"], llamadas_en_curso=en_curso,
         tasa_contacto=float(contacto["tasa"]) if contacto["tasa"] is not None else None,
         intentos_observados=contacto["intentos"],
         abandonadas_ventana=ab["abandonadas"], conectadas_ventana=ab["conectadas"], fp_amd_ventana=ab["fp_amd"],
-        ocio_promedio_s=float(agentes["ocio"]))
+        ocio_promedio_s=float(agentes["ocio"]),
+        canales_libres=None if g["tope"] is None else g["tope"] - g["n"])
 
 
 def parametros(est: dict) -> pc.ParametrosEstudio:

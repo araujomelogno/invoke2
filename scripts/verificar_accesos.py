@@ -5,8 +5,11 @@ Falla (código 1) si:
     figura en db/accesos_esperados.txt (o figura y ya no existe),
   * PUBLIC tiene cualquier privilegio en esos esquemas,
   * algún rol puede modificar una tabla de hechos (evento, respuesta, calidad_red, calidad_tronco,
-    propiedad_guia_cambio, telefonia_cambio, estudio_tipo_numero_cambio)
-    o escribir una proyección (caso_estado, participante_estado, lista_negra, tablero_dia, tablero_marca).
+    propiedad_guia_cambio, telefonia_cambio, estudio_tipo_numero_cambio, parametro_global_cambio,
+    rechazo_por_tope) o escribir una proyección (caso_estado, participante_estado, lista_negra, tablero_dia,
+    tablero_marca),
+  * algún rol puede escribir directo una tabla de solo lectura (parametro_global: se cambia solo por
+    invoke.fijar_parametro_global, que deja el autor y el historial).
 
 Uso:
     python scripts/verificar_accesos.py --dsn postgresql://...
@@ -27,8 +30,9 @@ ROLES = ("invoke_app", "invoke_lectura", "asterisk_rt")
 ESQUEMAS = ("invoke", "asterisk")
 
 HECHOS = {"evento", "respuesta", "calidad_red", "calidad_tronco", "propiedad_guia_cambio", "telefonia_cambio",
-          "estudio_tipo_numero_cambio"}
+          "estudio_tipo_numero_cambio", "parametro_global_cambio", "rechazo_por_tope"}
 PROYECCIONES = {"caso_estado", "participante_estado", "lista_negra", "tablero_dia", "tablero_marca"}
+SOLO_LECTURA = {"parametro_global"}   # C90, R90.1: la aplicación la lee; la cambia una función con autor
 ESCRITURA = {"INSERT", "UPDATE", "DELETE", "TRUNCATE"}
 
 SQL_TABLAS = """
@@ -78,6 +82,8 @@ def verificar(dsn: str) -> list[str]:
             problemas.append(f"PROHIBIDO modificar un hecho: {fila}")
         if nombre in PROYECCIONES and priv in ESCRITURA:
             problemas.append(f"PROHIBIDO escribir una proyección: {fila}")
+        if nombre in SOLO_LECTURA and priv in ESCRITURA:
+            problemas.append(f"PROHIBIDO escribir directo una tabla de solo lectura: {fila}")
     esperados = set()
     if ESPERADOS.exists():
         esperados = {l.strip() for l in ESPERADOS.read_text().splitlines() if l.strip() and not l.startswith("#")}

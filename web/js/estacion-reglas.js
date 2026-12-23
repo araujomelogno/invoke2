@@ -173,3 +173,12 @@ export function estudiosParaCambiar(estudios, actual) {
 
 /** R66.2: lo que dice el diálogo sobre el audio: la prueba no se repite. */
 export const CAMBIO_SIN_PRUEBA = 'No se repite la prueba de audio: el audio del puesto se reconecta solo con el estudio nuevo.';
+
+/**
+ * C90, R90.6: el discado no salió porque el tope global de llamadas simultáneas está lleno. No es un error
+ * ni culpa del número: nunca hubo llamada, el caso sigue igual y se reintenta sin recargar.
+ * @param {any} e lo que lanzó `api` (un ErrorApi con `detalle`) @returns {boolean}
+ */
+export function esSinCanales(e) {
+  return e?.detalle?.motivo === 'sin_canales';
+}

@@ -55,6 +55,7 @@ funcion invoke_app EXECUTE invoke.evaluar_cuotas(bigint,jsonb)
 funcion invoke_app EXECUTE invoke.expr_igual(jsonb,jsonb)
 funcion invoke_app EXECUTE invoke.expr_numero(jsonb)
 funcion invoke_app EXECUTE invoke.expr_verdadero(jsonb)
+funcion invoke_app EXECUTE invoke.fijar_parametro_global(text,integer)
 funcion invoke_app EXECUTE invoke.forma_nacional(text)
 funcion invoke_app EXECUTE invoke.franja_de(bigint,timestamp with time zone)
 funcion invoke_app EXECUTE invoke.latir_servicio(text,text,text,jsonb)
@@ -62,6 +63,7 @@ funcion invoke_app EXECUTE invoke.liberar_no_discable(bigint,bigint)
 funcion invoke_app EXECUTE invoke.liberar_reserva(bigint,text)
 funcion invoke_app EXECUTE invoke.liberar_reservas_guia(bigint,text)
 funcion invoke_app EXECUTE invoke.lista_negra_historial(text)
+funcion invoke_app EXECUTE invoke.llamadas_en_curso()
 funcion invoke_app EXECUTE invoke.llamadas_para_descarga(bigint,jsonb)
 funcion invoke_app EXECUTE invoke.medir_base()
 funcion invoke_app EXECUTE invoke.mis_estudios(bigint,date,date,bigint)
@@ -97,6 +99,7 @@ funcion invoke_app EXECUTE invoke.puede_descargar(text,bigint)
 funcion invoke_app EXECUTE invoke.puede_descargar_detalle(text,bigint)
 funcion invoke_app EXECUTE invoke.registrar_detalle_llamadas(bigint,text,jsonb,text,integer)
 funcion invoke_app EXECUTE invoke.registrar_detalle_sistema(text,jsonb,integer)
+funcion invoke_app EXECUTE invoke.registrar_rechazo_por_tope(text,bigint,bigint)
 funcion invoke_app EXECUTE invoke.regla_telefono()
 funcion invoke_app EXECUTE invoke.regla_telefono(bigint)
 funcion invoke_app EXECUTE invoke.reintentar_descarga(bigint,text)
@@ -124,6 +127,8 @@ funcion invoke_app EXECUTE invoke.tipo_habilitado(bigint,text)
 funcion invoke_app EXECUTE invoke.tomar_descarga()
 funcion invoke_app EXECUTE invoke.tomar_participante_para(uuid,interval)
 funcion invoke_app EXECUTE invoke.ultima_version_diccionario()
+funcion invoke_app EXECUTE invoke.uso_del_tronco()
+funcion invoke_app EXECUTE invoke.valor_parametro(text)
 funcion invoke_app EXECUTE invoke.vencer_reservas(bigint)
 funcion invoke_app EXECUTE invoke.vencimiento_presencia_editor()
 funcion invoke_lectura EXECUTE invoke.caso_cumple(jsonb,bigint,jsonb)
@@ -263,6 +268,8 @@ tabla invoke_app SELECT invoke.medicion_base
 tabla invoke_app SELECT invoke.motivo_interrupcion
 tabla invoke_app SELECT invoke.motivo_lista_negra
 tabla invoke_app SELECT invoke.numero_prohibido
+tabla invoke_app SELECT invoke.parametro_global
+tabla invoke_app SELECT invoke.parametro_global_cambio
 tabla invoke_app SELECT invoke.participante
 tabla invoke_app SELECT invoke.participante_estado
 tabla invoke_app SELECT invoke.plantilla_documento
@@ -271,6 +278,7 @@ tabla invoke_app SELECT invoke.presencia_editor
 tabla invoke_app SELECT invoke.propiedad_categoria
 tabla invoke_app SELECT invoke.propiedad_guia
 tabla invoke_app SELECT invoke.propiedad_guia_cambio
+tabla invoke_app SELECT invoke.rechazo_por_tope
 tabla invoke_app SELECT invoke.regla_reintento
 tabla invoke_app SELECT invoke.regla_reintento_defecto
 tabla invoke_app SELECT invoke.respuesta

@@ -272,6 +272,15 @@ GUIAS: tuple[Guia, ...] = (
         Web("prueba-reglas.js", "preguntasComentables"),
         AMano("la plantilla de Equipos cargada una sola vez en Administración → Plantilla del documento: la parte E de la guía"),
     )),
+    Guia("DESPLIEGUE - C90 a C99 tope de llamadas, editor, exportación, suplentes e inactividad.md", (
+        _migraciones("0042"),
+        Ruta("/api/parametros-globales"),
+        Web("observabilidad.js", "Ignoradas por antigüedad"),
+        Web("admin.js", "tope-llamadas"),
+        Web("estacion-reglas.js", "export function esSinCanales"),
+        Web("acciones.js", "d.sin_canales"),
+        AMano("el tope bajado de 200 a 30 en Administración → Telefonía → Llamadas simultáneas, con todo ya desplegado"),
+    )),
 )
 
 

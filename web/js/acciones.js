@@ -241,9 +241,12 @@ export function textoLiberados(liberados) {
 export const AVISO_DISPARO = 'En este estudio la llamada sale sola al llegar el caso: no hace falta tocar «Llamar».';
 
 /**
- * R25.4: qué dice la pantalla cuando el disparo no salió. @param {{ok: boolean, motivo?: string, reintentar?: boolean}|null|undefined} d
+ * R25.4: qué dice la pantalla cuando el disparo no salió. C90, R90.6: si fue por el tope global
+ * (`sin_canales`), el motivo ya dice que se reintente; no es el audio.
+ * @param {{ok: boolean, motivo?: string, reintentar?: boolean, sin_canales?: boolean}|null|undefined} d
  */
 export function textoDisparo(d) {
   if (!d || d.ok) return '';
+  if (d.sin_canales) return `La llamada no salió: ${d.motivo}`;
   return d.reintentar ? `La llamada no salió: ${d.motivo}. Revisá el audio y reintentá.` : `La llamada no salió: ${d.motivo}`;
 }
