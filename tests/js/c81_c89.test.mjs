@@ -487,3 +487,116 @@ test('C83 R83.5: sin completas no hay columna real y no falla', () => {
   const sinFin = { ...RES_C83, entrevistas: RES_C83.entrevistas.map((/** @type {any} */ e) => ({ ...e, fin: null })) };
   assert.match(htmlDuracion(sinFin, null), /Completas \(fin 3\)<\/td><td>0<\/td><td>—<\/td><td>—/);
 });
+
+// ─────────────── C88: guardar el cuadro de la simulación (R58.6 → R88.1 a R88.3) ───────────────
+import {
+  cuadroDesdeGuardado, cuadroInicial as cuadroInicialC88, cuadroParaGuardar, mismoCuadro, paraSimular as paraSimularC88, problemaPropiedad as problemaC88,
+} from '../../web/js/guia-simulada.js';
+import { recuperacionLocal as recuperacionC88 } from '../../web/js/editor_modelo.js';
+
+const CAT_C88 = [
+  { clave: 'zona', etiqueta: 'Zona', tipo: 'categorica', categorias: [{ clave: 'mvd', etiqueta: 'Montevideo' }, { clave: 'int', etiqueta: 'Interior' }] },
+  { clave: 'edad', etiqueta: 'Edad', tipo: 'numerica', categorias: [] },
+  { clave: 'nombre', etiqueta: 'Nombre', tipo: 'texto', categorias: [] },
+];
+/** Un cuadro cargado a mano en el diálogo, con N 200. */
+const cuadroC88 = () => {
+  const c = cuadroInicialC88(['zona', 'edad', 'nombre'], CAT_C88, 200);
+  c.zona.filas = [{ valor: 'mvd', texto: 'Montevideo', n: 120 }, { valor: 'int', texto: 'Interior', n: 80 }, { sin_valor: true, n: 0 }];
+  c.edad.filas = [{ desde: 18, hasta: 40, n: 100 }, { desde: 41, hasta: 90, n: 90 }, { sin_valor: true, n: 10 }];
+  c.nombre.filas = [{ valor: 'Ana', n: 150 }, { sin_valor: true, n: 50 }];
+  return c;
+};
+
+test('C88 R88.1 (criterio 1): el cuadro guardado vuelve tal cual, con su N', () => {
+  const guardado = JSON.parse(JSON.stringify(cuadroParaGuardar(cuadroC88(), 200)));   // ida y vuelta por el servidor
+  assert.equal(guardado.n, 200);
+  const vuelto = cuadroDesdeGuardado(guardado, ['zona', 'edad', 'nombre'], CAT_C88, 200);
+  const sinIndefinidos = (/** @type {any} */ x) => JSON.parse(JSON.stringify(x));
+  assert.deepEqual(sinIndefinidos(vuelto), sinIndefinidos(cuadroC88()));
+  for (const p of Object.values(vuelto)) assert.equal(problemaC88(p, 200), '');
+  assert.deepEqual(paraSimularC88(vuelto), paraSimularC88(cuadroC88()), 'el simulador recibe lo mismo que en la sesión en que se cargó');
+});
+
+test('C88 R88.2: lo que se guarda conserva las filas en cero y no lleva avisos', () => {
+  const c = cuadroC88();
+  c.zona.filas[1].n = 0; c.zona.filas[2].n = 80;
+  c.zona.aviso = 'la propiedad de guía «zona» está desactivada';
+  const g = cuadroParaGuardar(c, 200);
+  assert.deepEqual(g.propiedades.zona, { tipo: 'categorica', filas: [{ valor: 'mvd', texto: 'Montevideo', n: 120 }, { valor: 'int', texto: 'Interior', n: 0 }, { sin_valor: true, n: 80 }] });
+  assert.ok(!('aviso' in g.propiedades.zona));
+  // Lo que viene del formulario como texto se guarda como número.
+  c.edad.filas[0] = { desde: /** @type {any} */ ('18'), hasta: /** @type {any} */ ('40'), n: /** @type {any} */ ('100') };
+  assert.deepEqual(cuadroParaGuardar(c, 200).propiedades.edad.filas[0], { desde: 18, hasta: 40, n: 100 });
+});
+
+test('C88 R88.2 (criterio 2): otro cuadro reemplaza al anterior; mismoCuadro no mira el orden de las claves', () => {
+  const a = cuadroParaGuardar(cuadroC88(), 200);
+  const otro = cuadroC88(); otro.zona.filas[0].n = 100; otro.zona.filas[1].n = 100;
+  const b = cuadroParaGuardar(otro, 200);
+  assert.ok(!mismoCuadro(a, b));
+  assert.ok(mismoCuadro(a, JSON.parse(JSON.stringify({ propiedades: a.propiedades, n: a.n }))));
+  assert.ok(mismoCuadro(null, undefined));
+  assert.ok(!mismoCuadro(a, null));
+  assert.deepEqual(cuadroDesdeGuardado(b, ['zona'], CAT_C88, 200).zona.filas.map((f) => f.n), [100, 100, 0]);
+});
+
+test('C88 R88.1: una propiedad nueva entra con su cuadro inicial y la que ya no se usa se ignora', () => {
+  const g = cuadroParaGuardar(cuadroC88(), 200);
+  const c = cuadroDesdeGuardado(g, ['zona', 'region'], CAT_C88, 200);
+  assert.deepEqual(Object.keys(c), ['zona', 'region']);
+  assert.deepEqual(c.zona.filas.map((f) => f.n), [120, 80, 0], 'la zona se conserva aunque haya una clave nueva (antes se perdía todo)');
+  assert.deepEqual(c.region, cuadroInicialC88(['region'], CAT_C88, 200).region);
+  // Una propiedad que cambió de tipo en el catálogo arranca de cero.
+  const cat = CAT_C88.map((p) => (p.clave === 'edad' ? { ...p, tipo: 'texto' } : p));
+  assert.deepEqual(cuadroDesdeGuardado(g, ['edad'], cat, 200).edad, cuadroInicialC88(['edad'], cat, 200).edad);
+});
+
+test('C88 R88.1: una categoría desactivada sale con aviso y la fila dice cuánto falta; una nueva entra en 0', () => {
+  const g = cuadroParaGuardar(cuadroC88(), 200);
+  const cat = [{ ...CAT_C88[0], categorias: [{ clave: 'mvd', etiqueta: 'Montevideo' }, { clave: 'int', etiqueta: 'Interior', activa: false }, { clave: 'can', etiqueta: 'Canelones' }] }];
+  const z = cuadroDesdeGuardado(g, ['zona'], cat, 200).zona;
+  assert.deepEqual(z.filas, [{ valor: 'mvd', texto: 'Montevideo', n: 120 }, { valor: 'can', texto: 'Canelones', n: 0 }, { sin_valor: true, n: 0 }]);
+  assert.match(z.aviso ?? '', /la categoría «Interior» ya no está activa: se sacó del cuadro/);
+  assert.equal(problemaC88(z, 200), 'Faltan 80 para llegar a 200.');
+});
+
+test('C88 R88.1: con otra N se reescala manteniendo las proporciones', () => {
+  const g = cuadroParaGuardar(cuadroC88(), 200);
+  const c = cuadroDesdeGuardado(g, ['zona', 'region'], CAT_C88, 50);
+  assert.deepEqual(c.zona.filas.map((f) => f.n), [30, 20, 0]);
+  assert.deepEqual(c.region.filas.map((f) => f.n), [50], 'lo que arranca de cero ya está en la N nueva');
+});
+
+test('C88 (criterio 3): sin cuadro guardado se comporta como hoy', () => {
+  for (const g of [null, undefined, /** @type {any} */ ({})]) {
+    assert.deepEqual(cuadroDesdeGuardado(g, ['zona', 'edad', 'nombre'], CAT_C88, 500), cuadroInicialC88(['zona', 'edad', 'nombre'], CAT_C88, 500));
+  }
+});
+
+test('C88 R88.3: la copia del navegador lleva el cuadro', () => {
+  const srv = { def: { a: 1 }, cuadro: { n: 10, propiedades: {} }, cuestionarioId: 5, revision: 3 };
+  assert.equal(recuperacionC88({ def: { a: 1 }, cuadro: { n: 10, propiedades: {} }, cuestionarioId: 5, revision: 3 }, srv), 'descartar');
+  assert.equal(recuperacionC88({ def: { a: 1 }, cuadro: { n: 20, propiedades: {} }, cuestionarioId: 5, revision: 3 }, srv), 'restaurar',
+    'solo cambió el cuadro: no se tira');
+  assert.equal(recuperacionC88({ def: { a: 1 }, cuadro: null, cuestionarioId: 5, revision: 3 }, srv), 'restaurar', 'se borró y no se guardó');
+  assert.equal(recuperacionC88({ def: { a: 1 }, cuadro: { n: 20, propiedades: {} }, cuestionarioId: 5, revision: 2 }, srv), 'preguntar');
+  assert.equal(recuperacionC88({ def: { a: 1 }, cuestionarioId: 5, revision: 3 }, srv), 'descartar', 'una copia de antes de C88 no tiene cuadro: no cuenta');
+  assert.equal(recuperacionC88({ def: { a: 1 }, cuadro: null, cuestionarioId: 5, revision: 3 }, { def: { a: 1 }, cuestionarioId: 5, revision: 3 }), 'descartar');
+});
+
+test('C88 R88.3: el editor manda el cuadro en el mismo guardado y en la copia del navegador', () => {
+  const ed = readFileSync(new URL('../../web/js/editor.js', import.meta.url), 'utf8');
+  assert.match(ed, /api\('PUT', `\/api\/estudios\/\$\{S\.estudio\}\/cuestionario\?revision=\$\{S\.revision\}`, \{ definicion: S\.def, cuadro_guia: S\.cuadroGuia \}\)/);
+  assert.match(ed, /JSON\.stringify\(\{ def: S\.def, cuadro: S\.cuadroGuia,/);
+  // Al abrir: el cuadro del servidor antes de recuperar la copia del navegador, y nada lo pisa después.
+  const cargar = ed.slice(ed.indexOf('async function cargar('), ed.indexOf('// ───────────────────────────── C70: buscar el estudio'));
+  assert.ok(cargar.indexOf('S.cuadroGuia = S.cuadroGuardado = c?.cuadro_guia ?? null') < cargar.indexOf('await recuperarLocal()'));
+  assert.equal(cargar.match(/S\.cuadroGuia =/g)?.length, 1);
+  const h = readFileSync(new URL('../../web/js/editor_herramientas.js', import.meta.url), 'utf8');
+  assert.match(h, /cuadroDesdeGuardado\(S\.cuadroGuia, claves, S\.catalogo, n0\)/);
+  assert.match(h, /ctx\.cuadroUsado\(cuadroParaGuardar\(cuadro, n\)\)/, 'correr con otro cuadro lo reemplaza');
+  assert.match(h, /ctx\.cuadroUsado\(null\)/, 'borrarlo');
+  assert.match(h, /Borrar el cuadro guardado/);
+  assert.match(h, /Empezar de cero/);
+});

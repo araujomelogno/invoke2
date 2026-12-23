@@ -349,9 +349,21 @@ def cq_obtener(p):
 
 @app.ruta("PUT", "/api/estudios/{id}/cuestionario", "administrador", "investigador")
 def cq_guardar(p):
+    # C88 (R88.3): el editor manda {definicion, cuadro_guia} en el mismo guardado. El cuerpo de siempre,
+    # la definición sola, se sigue aceptando y no toca el cuadro. No se confunden: una definición siempre
+    # trae «bloques» y el esquema no admite «definicion» en la raíz.
+    cuerpo = p.json()
+    cuadro = cuestionarios.SIN_CAMBIO
+    if isinstance(cuerpo, dict) and "definicion" in cuerpo and "bloques" not in cuerpo:
+        sobran = set(cuerpo) - {"definicion", "cuadro_guia"}
+        if sobran:
+            raise ErrorHttp(422, "el guardado lleva solo definicion y cuadro_guia; sobra " + ", ".join(sorted(sobran)))
+        cuadro = cuerpo.get("cuadro_guia", cuestionarios.SIN_CAMBIO)
+        cuerpo = cuerpo["definicion"]
     with db.transaccion() as cur:
         rev = p.query.get("revision")
-        return cuestionarios.guardar(cur, p.entero("id"), p.json(), p.usuario.uid, int(rev) if rev not in (None, "") else None)
+        return cuestionarios.guardar(cur, p.entero("id"), cuerpo, p.usuario.uid, int(rev) if rev not in (None, "") else None,
+                                     cuadro_guia=cuadro)
 
 
 # C47: armar un borrador desde un Word con la API de Claude. Entra siempre como borrador (R47.2).

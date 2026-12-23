@@ -184,6 +184,78 @@ export function paraSimular(cuadro) {
   return out;
 }
 
+// ───────────────────────────── C88: el cuadro guardado con el borrador ─────────────────────────────
+
+/**
+ * Lo que se guarda con el borrador (cuestionario.cuadro_guia, R88.1): N y las filas de cada propiedad.
+ * @typedef {{n: number, propiedades: Record<string, {tipo: 'categorica' | 'numerica' | 'texto', filas: Fila[]}>}} CuadroGuardado
+ */
+
+/**
+ * R88.1: el cuadro con que se corrió, listo para guardar. A diferencia de `paraSimular`, conserva las
+ * filas en cero (en una categórica tienen que seguir apareciendo); los avisos de C13 no se guardan
+ * porque salen del catálogo cada vez.
+ * @param {Record<string, Propiedad>} cuadro @param {number} n @returns {CuadroGuardado}
+ */
+export function cuadroParaGuardar(cuadro, n) {
+  /** @type {CuadroGuardado['propiedades']} */ const propiedades = {};
+  for (const [k, p] of Object.entries(cuadro)) {
+    propiedades[k] = { tipo: p.tipo, filas: p.filas.map((f) => {
+      const x = /** @type {Fila} */ ({ n: Math.trunc(Number(f.n)) || 0 });
+      if (f.sin_valor) x.sin_valor = true;
+      else if (p.tipo === 'numerica') { x.desde = Number(f.desde); x.hasta = Number(f.hasta); }
+      else { x.valor = String(f.valor ?? ''); if (f.texto) x.texto = String(f.texto); }
+      return x;
+    }) };
+  }
+  return { n: Math.trunc(n), propiedades };
+}
+
+/** Dos cuadros guardados son el mismo (null es «sin cuadro»). @param {CuadroGuardado|null|undefined} a @param {CuadroGuardado|null|undefined} b */
+export function mismoCuadro(a, b) {
+  /** @param {any} x @returns {any} */
+  const canon = (x) => (Array.isArray(x) ? x.map(canon) : x && typeof x === 'object'
+    ? Object.fromEntries(Object.keys(x).sort().map((k) => [k, canon(x[k])])) : x);
+  return JSON.stringify(canon(a ?? null)) === JSON.stringify(canon(b ?? null));
+}
+
+/**
+ * R88.1: el cuadro del diálogo a partir del guardado, propiedad por propiedad. Cada propiedad que el
+ * cuestionario usa toma la guardada si su tipo sigue siendo el del catálogo (o 'texto', si ya no está
+ * en el catálogo); si no, arranca con su cuadro inicial. En una categórica, la categoría que dejó de
+ * estar activa sale con aviso y la nueva entra con 0: si ya no suma N, la fila dice cuánto falta
+ * (R58.1). Lo guardado que el cuestionario ya no usa se ignora. Con otra N, se reescala.
+ * Sin cuadro guardado es exactamente el cuadro inicial: la simulación se comporta como antes de C88.
+ * @param {CuadroGuardado|null|undefined} guardado @param {string[]} claves @param {any[]} catalogo @param {number} n
+ * @returns {Record<string, Propiedad>}
+ */
+export function cuadroDesdeGuardado(guardado, claves, catalogo, n) {
+  const inicial = cuadroInicial(claves, catalogo, n);
+  if (!guardado || !guardado.propiedades) return inicial;
+  /** @type {Record<string, Propiedad>} */ const tomado = {};
+  for (const k of claves) {
+    const g = guardado.propiedades[k];
+    const base = inicial[k];
+    if (!g || g.tipo !== base.tipo || !Array.isArray(g.filas)) { tomado[k] = base; continue; }
+    /** @type {Fila[]} */ let filas = g.filas.map((f) => ({ ...f }));
+    /** @type {string[]} */ const avisos = base.aviso ? [base.aviso] : [];
+    if (base.tipo === 'categorica') {
+      const activas = new Map(base.filas.filter((f) => !f.sin_valor).map((f) => [String(f.valor), f]));
+      const fuera = filas.filter((f) => !f.sin_valor && !activas.has(String(f.valor)));
+      for (const f of fuera) avisos.push(`la categoría «${f.texto ?? f.valor}» ya no está activa: se sacó del cuadro`);
+      const guardadas = new Map(filas.filter((f) => !f.sin_valor).map((f) => [String(f.valor), f]));
+      const sin = filas.find((f) => f.sin_valor) ?? { sin_valor: true, n: 0 };
+      // El orden y los textos son los del catálogo; las cantidades, las guardadas.
+      filas = [...[...activas.values()].map((f) => ({ ...f, n: guardadas.get(String(f.valor))?.n ?? 0 })), { ...sin }];
+    }
+    tomado[k] = { tipo: base.tipo, filas, ...(avisos.length ? { aviso: avisos.join('. ') } : {}) };
+  }
+  if (Number(guardado.n) === n) return tomado;
+  // Solo se reescala lo que vino guardado: el cuadro inicial ya está en N.
+  const reescalado = reescalar(Object.fromEntries(claves.filter((k) => tomado[k] !== inicial[k]).map((k) => [k, tomado[k]])), n);
+  return Object.fromEntries(claves.map((k) => [k, reescalado[k] ?? tomado[k]]));
+}
+
 /**
  * R58.2: el cuadro a partir de la guía real (la API devuelve las cantidades reales), escalado a N.
  * @param {Record<string, {tipo: string, filas: Fila[]}>} real @param {Record<string, Propiedad>} cuadro @param {number} n

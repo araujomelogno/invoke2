@@ -28,7 +28,7 @@ import {
 } from './editor_modelo.js';
 import { htmlPregunta, htmlResultados, leerPregunta, limpiarCascadas, paraGuardar, precargar, rico, rotuloVuelta, conTotales, pintarTotales } from './preguntas.js';
 import * as H from './editor_herramientas.js';
-import { clavesGuia, guiaElegida, htmlSelectorGuia } from './guia-simulada.js';
+import { clavesGuia, guiaElegida, htmlSelectorGuia, mismoCuadro } from './guia-simulada.js';
 import { finPrecargado, fueraDeLista, leerFin, opcionesFin, textoFin } from './disposiciones-fin.js';
 
 /** @typedef {import('./editor_modelo.js').Campo} Campo */
@@ -47,6 +47,8 @@ const S = {
   /** C79: desde cuándo hay cambios sin guardar en el servidor */ sucioDesde: null,
   /** C79: el cambio del formulario que espera su turno (se escribe con una pausa) @type {(() => void)|null} */ pendiente: null,
   /** C72 */ relojPresencia: 0,
+  /** C88 (R88.1): el último cuadro de la guía simulada, que se guarda con el borrador @type {import('./guia-simulada.js').CuadroGuardado|null} */ cuadroGuia: null,
+  /** C88: el cuadro que tiene el servidor, para saber si el de pantalla ya está guardado */ cuadroGuardado: null,
 };
 
 /**
@@ -221,7 +223,21 @@ function contexto() {
     recargar: async () => { await cargar(S.estudio); }, guardar: () => guardar(),
     pintar: () => pintarEditor(),
     elemento: () => elementoSel(),
+    cuadroUsado,
   };
+}
+
+/**
+ * C88, R88.2: el cuadro con que se simuló reemplaza al anterior, o null lo borra. Entra al borrador como
+ * cualquier cambio («Cambios sin guardar», la copia del navegador) y viaja con el próximo Guardar (R88.3),
+ * sin pasar por deshacer. Si lo abierto es una versión publicada sin cambios, no hay borrador al que
+ * sumarlo: queda en memoria y va con el primer guardado, que abre la versión nueva.
+ * @param {import('./guia-simulada.js').CuadroGuardado|null} c
+ */
+function cuadroUsado(c) {
+  if (mismoCuadro(c, S.cuadroGuia)) return;
+  S.cuadroGuia = c;
+  if (S.cuestionarioId || S.sucio) marcarSucio();
 }
 
 function botones() {
@@ -261,10 +277,12 @@ async function cargar(estudioId, info) {
   S.hist = new Historial();
   S.sucio = false;
   S.sucioDesde = null;
+  // C88 (R88.1): el cuadro viene con el borrador (o el congelado de la publicada, que la versión nueva hereda).
+  // Antes de recuperar la copia del navegador, que puede traer uno sin guardar.
+  S.cuadroGuia = S.cuadroGuardado = c?.cuadro_guia ?? null;
   await recuperarLocal();
   S.sel = { tipo: 'cuestionario' };
   S.previa = { r: {}, pantalla: null, pila: [], fin: null, semilla: 1, avisos: new Set(), guia: {} };
-  S.cuadroGuia = null;
   pintarVersion();
   pintarEstudioElegido();
   pintarSinGuardar();
@@ -365,7 +383,7 @@ const claveLocal = () => claveBorradorLocal(S.yo.uid, S.estudio);
 function guardarLocal() {
   if (!S.estudio || !S.def) return;
   try {
-    localStorage.setItem(claveLocal(), JSON.stringify({ def: S.def, cuestionarioId: S.cuestionarioId, revision: S.revision,
+    localStorage.setItem(claveLocal(), JSON.stringify({ def: S.def, cuadro: S.cuadroGuia, cuestionarioId: S.cuestionarioId, revision: S.revision,
       version: S.versionVista?.version ?? null, desde: S.sucioDesde, escrito: new Date().toISOString() }));
   } catch { /* sin lugar o sin almacenamiento: queda en memoria, como antes */ }
 }
@@ -376,10 +394,11 @@ function borrarLocal() { try { if (S.estudio) localStorage.removeItem(claveLocal
 async function recuperarLocal() {
   /** @type {any} */ let local = null;
   try { local = JSON.parse(localStorage.getItem(claveLocal()) ?? 'null'); } catch { local = null; }
-  const que = recuperacionLocal(local, { def: S.def, cuestionarioId: S.cuestionarioId, revision: S.revision });
+  const que = recuperacionLocal(local, { def: S.def, cuadro: S.cuadroGuia, cuestionarioId: S.cuestionarioId, revision: S.revision });
   if (que === 'descartar') borrarLocal();
   if (que === 'restaurar') {
     S.def = local.def; S.sucio = true; S.sucioDesde = local.desde;
+    if ('cuadro' in local) S.cuadroGuia = local.cuadro ?? null;
     toast(`Se recuperaron tus cambios sin guardar de este navegador (desde ${fechaHora(local.desde)}).`, 'ok');
   }
   if (que !== 'preguntar') return;
@@ -397,6 +416,7 @@ async function recuperarLocal() {
   (caja, cerrar) => { $$('[data-x]', caja).forEach((b) => { b.onclick = () => cerrar(b.dataset.x); }); });
   if (que2 === 'mio') {
     S.def = local.def; S.sucio = true; S.sucioDesde = local.desde;
+    if ('cuadro' in local) S.cuadroGuia = local.cuadro ?? null;
     // R79.6: se guarda contra la revisión sobre la que se trabajó (0 si se partió de una publicada):
     // si otro guardó el borrador en el medio, el 409 de C46 lo frena y ofrece ver la diferencia.
     S.revision = local.revision ?? 0;
@@ -1798,7 +1818,9 @@ async function guardar() {
   volcar();
   try {
     // R79.2: un solo guardado manda todo lo que se cambió. R79.6: con la revisión de C46.
-    const r = await api('PUT', `/api/estudios/${S.estudio}/cuestionario?revision=${S.revision}`, S.def);
+    // C88 (R88.3): el cuadro de la simulación va en el mismo guardado; si el 409 frena el documento, lo frena a él también.
+    const r = await api('PUT', `/api/estudios/${S.estudio}/cuestionario?revision=${S.revision}`, { definicion: S.def, cuadro_guia: S.cuadroGuia });
+    S.cuadroGuardado = r.cuadro_guia ?? null;
     S.cuestionarioId = r.id;
     S.revision = r.revision;
     S.versionVista = r;

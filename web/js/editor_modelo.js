@@ -821,13 +821,16 @@ export const claveBorradorLocal = (uid, estudio) => `invoke.editor.borrador.${ui
  * - «descartar»: no hay nada propio que recuperar (es igual a lo guardado).
  * - «restaurar»: se hizo sobre lo mismo que hay en el servidor: se recupera.
  * - «preguntar»: mientras tanto alguien guardó o publicó: se avisa y se deja elegir.
- * @param {{def: any, cuestionarioId: number|null, revision: number}|null} local
- * @param {{def: any, cuestionarioId: number|null, revision: number}} servidor
+ * C88 (R88.3): el cuadro de la simulación viaja en la misma copia. Una copia que solo cambió el cuadro
+ * también se recupera; una copia de antes de C88 (sin la clave `cuadro`) se compara solo por la definición.
+ * @param {{def: any, cuadro?: any, cuestionarioId: number|null, revision: number}|null} local
+ * @param {{def: any, cuadro?: any, cuestionarioId: number|null, revision: number}} servidor
  * @returns {'ninguna'|'descartar'|'restaurar'|'preguntar'}
  */
 export function recuperacionLocal(local, servidor) {
   if (!local || !local.def) return 'ninguna';
-  if (JSON.stringify(local.def) === JSON.stringify(servidor.def)) return 'descartar';
+  const cuadroIgual = !('cuadro' in local) || JSON.stringify(local.cuadro ?? null) === JSON.stringify(servidor.cuadro ?? null);
+  if (JSON.stringify(local.def) === JSON.stringify(servidor.def) && cuadroIgual) return 'descartar';
   if ((local.cuestionarioId ?? null) === (servidor.cuestionarioId ?? null) && (local.revision ?? 0) === (servidor.revision ?? 0)) return 'restaurar';
   return 'preguntar';
 }

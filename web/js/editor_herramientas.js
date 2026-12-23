@@ -8,7 +8,9 @@ import {
   ubicarPregunta, versionesParaAnexo,
 } from './editor_modelo.js';
 import { MAX_ENTREVISTAS, MIN_ENTREVISTAS, simular as correrSimulacion } from './simulador.js';
-import { clavesGuia, cuadroInicial, desdeReal, htmlSelectorGuia, paraSimular, problemaPropiedad, reescalar } from './guia-simulada.js';
+import {
+  clavesGuia, cuadroDesdeGuardado, cuadroInicial, cuadroParaGuardar, desdeReal, htmlSelectorGuia, mismoCuadro, paraSimular, problemaPropiedad, reescalar,
+} from './guia-simulada.js';
 import {
   PALABRAS_POR_MINUTO, SEGUNDOS_POR_RESPUESTA, avisosFatiga, htmlAvisos, htmlDuracion, leerValores,
 } from './duracion-simulada.js';
@@ -23,6 +25,7 @@ import {
  *   guardar: () => Promise<any>,
  *   pintar: () => void,
  *   elemento: () => ({tipo: 'bloque'|'pantalla'|'pregunta', id: string, definicion: any} | null),
+ *   cuadroUsado: (c: import('./guia-simulada.js').CuadroGuardado | null) => void,
  * }} Ctx
  */
 
@@ -571,13 +574,16 @@ export async function simular(ctx) {
   const claves = clavesGuia(S.def);
   const idGuardado = S.cuestionarioId ?? S.versionVista?.id;
   await modal({ titulo: 'Simular entrevistas', ancho: 980,
-    cuerpo: `<div class="form-row form-row-auto"><div class="form-group"><label>Entrevistas</label><input type="number" id="s-n" min="${MIN_ENTREVISTAS}" max="${MAX_ENTREVISTAS}" value="${S.simulacionN ?? 500}"></div>
+    cuerpo: `<div class="form-row form-row-auto"><div class="form-group"><label>Entrevistas</label><input type="number" id="s-n" min="${MIN_ENTREVISTAS}" max="${MAX_ENTREVISTAS}" value="${S.cuadroGuia?.n ?? S.simulacionN ?? 500}"></div>
       <div class="form-group"><label>Semilla</label><input type="number" id="s-semilla" value="${1 + Math.floor(Math.random() * 9999)}"><div class="field-hint">La misma semilla repite la misma corrida.</div></div>
       <div class="form-group"><label>Respuestas fijadas</label><textarea class="finput" id="s-fijadas" placeholder="P1=1&#10;P4=1,3"></textarea>
         <div class="field-hint">Una por línea, para probar una rama. En una múltiple, los códigos separados por coma.</div></div></div>
       ${claves.length ? `<details open class="mb"><summary><b>Guía simulada</b> <span class="small muted">· ${claves.length} ${claves.length === 1 ? 'propiedad' : 'propiedades'} que el cuestionario usa</span></summary>
         <div class="field-hint">Cuántas entrevistas tienen cada valor; en cada propiedad tienen que sumar las entrevistas. Cada propiedad se sortea por separado.</div>
         <div class="row mb"><button class="btn btn-outline btn-sm" id="s-copiar" disabled>Copiar de la guía del estudio</button><span id="s-copiar-motivo" class="small muted"></span></div>
+        <div class="row mb small"><span id="s-cuadro-estado" class="muted"></span>
+          <button class="btn btn-ghost btn-sm" id="s-de-cero" title="Vuelve al cuadro inicial en pantalla; lo guardado no cambia hasta que simules">Empezar de cero</button>
+          <button class="btn btn-ghost btn-sm" id="s-borrar-cuadro" title="Saca el cuadro del borrador; se guarda con Guardar">Borrar el cuadro guardado</button></div>
         <div id="s-guia"></div></details>` : ''}
       <div class="row"><button class="btn btn-orange" id="s-correr">Simular</button><span id="s-estado" class="small muted"></span></div>
       <div id="s-informe" class="mt"></div>
@@ -615,11 +621,22 @@ export async function simular(ctx) {
         .catch(() => { real = null; });
     }
     const leerN = () => Number(/** @type {HTMLInputElement} */ ($('#s-n', caja)).value);
-    // R58.6 (en la sesión del editor): el último cuadro usado vuelve al abrir de nuevo, con las mismas claves.
-    const previo = S.cuadroGuia && claves.every((k) => k in S.cuadroGuia) ? S.cuadroGuia : null;
+    // R58.6 y R88.1: el último cuadro usado vuelve con el borrador, aunque sea otro día u otra computadora.
+    // Se reconcilia propiedad por propiedad con lo que el cuestionario usa y el catálogo; sin cuadro, el inicial.
     let n0 = leerN();
     /** @type {Record<string, import('./guia-simulada.js').Propiedad>} */
-    let cuadro = claves.length ? (previo ? reescalar(Object.fromEntries(claves.map((k) => [k, previo[k]])), n0) : cuadroInicial(claves, S.catalogo, n0)) : {};
+    let cuadro = claves.length ? cuadroDesdeGuardado(S.cuadroGuia, claves, S.catalogo, n0) : {};
+    // R88.2: dónde está el cuadro: guardado con el borrador, por guardar, o sin cuadro.
+    const pintarEstadoCuadro = () => {
+      const el = $('#s-cuadro-estado', caja);
+      if (!el) return;
+      const hay = !!S.cuadroGuia;
+      el.textContent = !hay && !S.cuadroGuardado ? 'Sin cuadro guardado: al simular, el cuadro queda con el borrador.'
+        : mismoCuadro(S.cuadroGuia, S.cuadroGuardado) ? 'Cuadro guardado con el borrador.'
+        : !S.cuestionarioId && !S.sucio ? 'Lo abierto es una versión publicada: el cuadro se guarda con el borrador que abras al guardar.'
+        : hay ? 'El cuadro cambió: se guarda con Guardar.' : 'Cuadro borrado: se saca del borrador con Guardar.';
+      /** @type {HTMLButtonElement} */ ($('#s-borrar-cuadro', caja)).disabled = !hay;
+    };
     const problemas = () => Object.values(cuadro).map((p) => problemaPropiedad(p, leerN())).filter(Boolean);
     const habilitar = () => {
       const b = /** @type {HTMLButtonElement} */ ($('#s-correr', caja));
@@ -645,6 +662,17 @@ export async function simular(ctx) {
     };
     if (claves.length) {
       pintarGuia();
+      pintarEstadoCuadro();
+      // R88.2: volver al cuadro inicial en pantalla; reemplaza al guardado recién al simular con él.
+      $('#s-de-cero', caja).onclick = () => { cuadro = cuadroInicial(claves, S.catalogo, leerN()); n0 = leerN(); pintarGuia(); };
+      // R88.2: sacarlo del borrador.
+      $('#s-borrar-cuadro', caja).onclick = () => {
+        ctx.cuadroUsado(null);
+        cuadro = cuadroInicial(claves, S.catalogo, leerN());
+        n0 = leerN();
+        pintarGuia();
+        pintarEstadoCuadro();
+      };
       const zona = /** @type {HTMLElement} */ ($('#s-guia', caja));
       zona.addEventListener('input', (ev) => {
         const t = /** @type {HTMLInputElement} */ (ev.target);
@@ -712,7 +740,8 @@ export async function simular(ctx) {
           informe = res;
           $('#s-estado', caja).textContent = `${n} entrevistas en ${Math.round(performance.now() - t0)} ms.`;
           ultima = guia ? { n, semilla, fijadas, guia } : { n, semilla, fijadas };
-          if (claves.length) S.cuadroGuia = cuadro;
+          // R88.2: correr con otro cuadro reemplaza al guardado; viaja con el próximo Guardar (R88.3).
+          if (claves.length) { ctx.cuadroUsado(cuadroParaGuardar(cuadro, n)); pintarEstadoCuadro(); }
           S.simulacionN = n;
           $('#s-exportar', caja).hidden = false;
         } catch (e) { $('#s-estado', caja).textContent = ''; toast(/** @type {Error} */ (e).message, 'err'); }

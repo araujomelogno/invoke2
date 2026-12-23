@@ -1522,3 +1522,174 @@ def test_r83_5_sin_completas_no_hay_duracion_real(cur, esc):
     with pytest.raises(ErrorHttp) as x:
         simulacion.duracion_real(cur, 999999999)
     assert x.value.estado == 404
+
+
+# ─────────────── C88: guardar el cuadro de la simulación (R58.6 → R88.1 a R88.3) ───────────────
+
+def _cuadro_c88(mvd=300, interior=200, n=500):
+    return {"n": n, "propiedades": {
+        "zona": {"tipo": "categorica", "filas": [{"valor": "mvd", "texto": "Montevideo", "n": mvd},
+                                                 {"valor": "int", "texto": "Interior", "n": interior}, {"sin_valor": True, "n": 0}]},
+        "edad": {"tipo": "numerica", "filas": [{"desde": 18, "hasta": 40, "n": n // 2}, {"desde": 41, "hasta": 90.5, "n": n - n // 2}]},
+        "nombre": {"tipo": "texto", "filas": [{"sin_valor": True, "n": n}]},
+    }}
+
+
+def _borrador_c88(esc, **kw):
+    from invoke.servicios import cuestionarios
+    from tests.datos import CUESTIONARIO_MINIMO
+
+    adm = esc.usuario("Admin", ("administrador",))
+    e = esc.estudio()
+    b = cuestionarios.guardar(esc.cur, e["id"], CUESTIONARIO_MINIMO, adm.uid, **kw)
+    return adm, e, b
+
+
+def test_r88_1_el_cuadro_se_guarda_con_el_borrador(cur, esc):
+    """Criterio 1, lado servidor: lo que se guarda con el borrador vuelve al abrirlo, desde cualquier computadora."""
+    from invoke.servicios import cuestionarios
+
+    adm, e, b = _borrador_c88(esc, cuadro_guia=_cuadro_c88())
+    assert b["cuadro_guia"] == _cuadro_c88()
+    assert cuestionarios.obtener(cur, b["id"])["cuadro_guia"] == _cuadro_c88()
+
+
+def test_r88_1_por_la_ruta_con_el_sobre_y_la_definicion_sola_sigue_andando(conn, esc, monkeypatch):
+    from tests.datos import CUESTIONARIO_MINIMO
+
+    monkeypatch.setenv("INVOKE_AUTH_DEV", "1")
+    inv = esc.usuario("Inv", ("investigador",))
+    e = esc.estudio()
+    st, r = _pedir("PUT", f"/api/estudios/{e['id']}/cuestionario", inv.uid,
+                   {"definicion": CUESTIONARIO_MINIMO, "cuadro_guia": _cuadro_c88()}, {"revision": "0"})
+    assert st == 200 and r["cuadro_guia"] == _cuadro_c88() and r["definicion"] == CUESTIONARIO_MINIMO
+    st, g = _pedir("GET", f"/api/cuestionarios/{r['id']}", inv.uid)
+    assert st == 200 and g["cuadro_guia"] == _cuadro_c88()
+    # El cuerpo de siempre (la definición sola: test_api, scripts) se sigue aceptando y no toca el cuadro.
+    st, r2 = _pedir("PUT", f"/api/estudios/{e['id']}/cuestionario", inv.uid, CUESTIONARIO_MINIMO, {"revision": str(r["revision"])})
+    assert st == 200 and r2["id"] == r["id"] and r2["cuadro_guia"] == _cuadro_c88()
+    # El sobre no acepta otras claves, y el encuestador no guarda.
+    st, x = _pedir("PUT", f"/api/estudios/{e['id']}/cuestionario", inv.uid, {"definicion": CUESTIONARIO_MINIMO, "cuadro": {}})
+    assert st == 422 and "cuadro" in x["error"]
+    assert _pedir("PUT", f"/api/estudios/{e['id']}/cuestionario", esc.usuario("Enc").uid,
+                  {"definicion": CUESTIONARIO_MINIMO, "cuadro_guia": None})[0] == 403
+
+
+def test_r88_1_un_guardado_sin_cuadro_lo_conserva(cur, esc):
+    """Un guardado que no trae cuadro (la definición sola, un script, armar desde Word) no lo borra."""
+    from invoke.servicios import cuestionarios
+    from tests.datos import CUESTIONARIO_MINIMO
+
+    adm, e, b = _borrador_c88(esc, cuadro_guia=_cuadro_c88())
+    otra = {**CUESTIONARIO_MINIMO, "nombre": "Otro nombre"}
+    c = cuestionarios.guardar(cur, e["id"], otra, adm.uid, b["revision"])
+    assert c["id"] == b["id"] and c["revision"] == b["revision"] + 1
+    assert c["cuadro_guia"] == _cuadro_c88() and c["definicion"]["nombre"] == "Otro nombre"
+
+
+def test_r88_2_otro_cuadro_reemplaza_y_null_lo_borra(cur, esc):
+    """Criterio 2: cargar otro reemplaza al anterior. Y se puede borrar (R88.2)."""
+    from invoke.servicios import cuestionarios
+    from tests.datos import CUESTIONARIO_MINIMO
+
+    adm, e, b = _borrador_c88(esc, cuadro_guia=_cuadro_c88())
+    c = cuestionarios.guardar(cur, e["id"], CUESTIONARIO_MINIMO, adm.uid, b["revision"], cuadro_guia=_cuadro_c88(100, 400))
+    assert cuestionarios.obtener(cur, b["id"])["cuadro_guia"] == _cuadro_c88(100, 400)
+    c = cuestionarios.guardar(cur, e["id"], CUESTIONARIO_MINIMO, adm.uid, c["revision"], cuadro_guia=None)
+    assert c["cuadro_guia"] is None and cuestionarios.obtener(cur, b["id"])["cuadro_guia"] is None
+
+
+def test_r88_3_el_409_frena_tambien_el_cuadro(cur, esc):
+    """R88.3: el cuadro viaja en el mismo guardado; si otro guardó en el medio, no se guarda ni el documento ni el cuadro."""
+    from invoke.servicios import cuestionarios
+    from tests.datos import CUESTIONARIO_MINIMO
+
+    adm, e, b = _borrador_c88(esc, cuadro_guia=_cuadro_c88())
+    otro = esc.usuario("Otra", ("investigador",))
+    c = cuestionarios.guardar(cur, e["id"], CUESTIONARIO_MINIMO, otro.uid, b["revision"])
+    with pytest.raises(ErrorHttp) as x:
+        cuestionarios.guardar(cur, e["id"], {**CUESTIONARIO_MINIMO, "nombre": "Mío"}, adm.uid, b["revision"], cuadro_guia=_cuadro_c88(0, 500))
+    assert x.value.estado == 409
+    ahora = cuestionarios.obtener(cur, b["id"])
+    assert ahora["revision"] == c["revision"] and ahora["cuadro_guia"] == _cuadro_c88() and ahora["definicion"]["nombre"] == "Mínimo"
+
+
+def test_r88_la_version_nueva_hereda_el_cuadro_y_la_publicada_lo_congela(cur, esc):
+    from invoke.servicios import cuestionarios
+    from tests.datos import CUESTIONARIO_MINIMO
+
+    adm, e, b = _borrador_c88(esc, cuadro_guia=_cuadro_c88())
+    v = cuestionarios.publicar(cur, b["id"])
+    assert v["cuadro_guia"] == _cuadro_c88()
+    with pytest.raises(Exception, match="ya está publicado"):
+        with cur.connection.transaction():
+            cur.execute("UPDATE invoke.cuestionario SET cuadro_guia = NULL WHERE id = %s", (b["id"],))
+    # Un guardado sin cuadro (desde Word, un script) abre la versión nueva con el cuadro de la publicada.
+    n = cuestionarios.guardar(cur, e["id"], CUESTIONARIO_MINIMO, adm.uid)
+    assert n["version"] == v["version"] + 1 and n["cuadro_guia"] == _cuadro_c88()
+    # El editor, que manda el cuadro, lo puede cambiar en la versión nueva; la publicada queda igual.
+    n2 = cuestionarios.guardar(cur, e["id"], CUESTIONARIO_MINIMO, adm.uid, n["revision"], cuadro_guia=_cuadro_c88(250, 250))
+    assert n2["id"] == n["id"] and n2["cuadro_guia"] == _cuadro_c88(250, 250)
+    assert cuestionarios.obtener(cur, b["id"])["cuadro_guia"] == _cuadro_c88()
+    # Un estudio sin cuadro en ninguna versión: la nueva sale sin cuadro, como antes de C88.
+    e2 = esc.estudio()
+    assert cuestionarios.guardar(cur, e2["id"], CUESTIONARIO_MINIMO, adm.uid)["cuadro_guia"] is None
+
+
+@pytest.mark.parametrize("cuadro, motivo", [
+    ([], "{n, propiedades}"),
+    ({"n": 500}, "{n, propiedades}"),
+    ({"n": 9, "propiedades": {}}, "de 10 a 5000"),
+    ({"n": 5001, "propiedades": {}}, "de 10 a 5000"),
+    ({"n": True, "propiedades": {}}, "de 10 a 5000"),
+    ({"n": 500, "propiedades": []}, "objeto"),
+    ({"n": 500, "propiedades": {"zona": {"tipo": "fecha", "filas": []}}}, "tipo"),
+    ({"n": 500, "propiedades": {"zona": {"tipo": "texto", "filas": {}}}}, "lista"),
+    ({"n": 500, "propiedades": {"zona": {"tipo": "texto", "filas": [{"n": -1, "sin_valor": True}]}}}, "enteros desde 0"),
+    ({"n": 500, "propiedades": {"zona": {"tipo": "texto", "filas": [{"n": 1.5, "valor": "a"}]}}}, "enteros desde 0"),
+    ({"n": 500, "propiedades": {"zona": {"tipo": "texto", "filas": [{"valor": "a"}]}}}, "lleva n"),
+    ({"n": 500, "propiedades": {"zona": {"tipo": "texto", "filas": [{"n": 1, "script": "x"}]}}}, "lleva n"),
+    ({"n": 500, "propiedades": {"edad": {"tipo": "numerica", "filas": [{"n": 1, "desde": "0", "hasta": 9}]}}}, "otro tipo"),
+    ({"n": 500, "propiedades": {"edad": {"tipo": "numerica", "filas": [{"n": 1, "desde": float("nan"), "hasta": 9}]}}}, "otro tipo"),
+    ({"n": 500, "propiedades": {f"p{i}": {"tipo": "texto", "filas": []} for i in range(201)}}, "hasta 200"),
+    ({"n": 500, "propiedades": {"t": {"tipo": "texto", "filas": [{"n": 1, "valor": "x" * 400}] * 500},
+                                "u": {"tipo": "texto", "filas": [{"n": 1, "valor": "x" * 400}] * 500}}}, "KB"),
+])
+def test_r88_un_cuadro_invalido_no_se_guarda(cur, esc, cuadro, motivo):
+    from invoke.servicios import cuestionarios
+    from tests.datos import CUESTIONARIO_MINIMO
+
+    adm, e, b = _borrador_c88(esc, cuadro_guia=_cuadro_c88())
+    with pytest.raises(ErrorHttp) as x:
+        cuestionarios.guardar(cur, e["id"], {**CUESTIONARIO_MINIMO, "nombre": "Otro"}, adm.uid, b["revision"], cuadro_guia=cuadro)
+    assert x.value.estado == 422 and "cuadro de la guía simulada inválido" in x.value.mensaje and motivo in x.value.mensaje
+    ahora = cuestionarios.obtener(cur, b["id"])
+    assert ahora["revision"] == b["revision"] and ahora["cuadro_guia"] == _cuadro_c88() and ahora["definicion"]["nombre"] == "Mínimo"
+
+
+def test_r88_la_base_solo_acepta_un_objeto_acotado(cur, esc):
+    """La base no confía en Python: el cuadro es NULL o un objeto de hasta 256 KB (0039)."""
+    adm, e, b = _borrador_c88(esc)
+    for malo in ([1, 2], {"x": "y" * 270000}):
+        with pytest.raises(Exception, match="cuestionario_cuadro_guia_forma"):
+            with cur.connection.transaction():
+                cur.execute("UPDATE invoke.cuestionario SET cuadro_guia = %s WHERE id = %s", (db.Jsonb(malo), b["id"]))
+
+
+def test_r88_el_cuadro_no_entra_a_la_definicion(cur, esc):
+    """El cuadro es un dato de trabajo del editor: no cambia el esquema, ni lo que se publica, ni lo que ejecuta el puesto."""
+    from invoke.dominio.cuestionario import validar_definicion
+    from invoke.servicios import cuestionarios
+    from tests.datos import CUESTIONARIO_MINIMO
+
+    adm, e, b = _borrador_c88(esc, cuadro_guia=_cuadro_c88())
+    assert "cuadro_guia" not in cuestionarios.obtener(cur, b["id"])["definicion"]
+    assert validar_definicion({**CUESTIONARIO_MINIMO, "cuadro_guia": _cuadro_c88()})   # el esquema no lo admite adentro
+    cuestionarios.publicar(cur, b["id"])
+    assert "cuadro_guia" not in cuestionarios.vigente(cur, e["id"])                   # la vista del puesto no lo trae
+
+
+def test_r88_desde_word_no_borra_el_cuadro():
+    """armar desde Word guarda sin cuadro (SIN_CAMBIO): no lo pisa."""
+    fuente = (RAIZ / "invoke/servicios/desde_word.py").read_text()
+    assert "cuestionarios.guardar(cur, estudio_id, r[\"definicion\"], autor)" in fuente
