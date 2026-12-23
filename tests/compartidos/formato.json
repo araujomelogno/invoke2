@@ -1,60 +1,143 @@
 {
- "nota": "C51: generado con invoke/dominio/formato.py; tests/js/compartidos.test.mjs exige lo mismo de web/js/formato.js",
+ "nota": "C51: generado con invoke/dominio/formato.py; tests/js/compartidos.test.mjs exige lo mismo de web/js/formato.js; C83: «palabras» es contar_palabras(sin_marcas(texto)) y contarPalabras(sinMarcas(texto)); los casos con U+0085, U+FEFF y U+001C a U+001F fijan el mismo conjunto de separadores en los dos",
  "casos": [
   {
    "texto": "Texto **en negrita** y *cursiva* y __subrayado__",
    "html": "Texto <b>en negrita</b> y <i>cursiva</i> y <u>subrayado</u>",
-   "plano": "Texto en negrita y cursiva y subrayado"
+   "plano": "Texto en negrita y cursiva y subrayado",
+   "palabras": 7
   },
   {
    "texto": "NO LEER: **<script>alert(1)</script>**",
    "html": "NO LEER: <b>&lt;script&gt;alert(1)&lt;/script&gt;</b>",
-   "plano": "NO LEER: <script>alert(1)</script>"
+   "plano": "NO LEER: <script>alert(1)</script>",
+   "palabras": 3
   },
   {
    "texto": "línea 1\nlínea 2",
    "html": "línea 1<br>línea 2",
-   "plano": "línea 1\nlínea 2"
+   "plano": "línea 1\nlínea 2",
+   "palabras": 4
   },
   {
    "texto": "a * b * c",
    "html": "a * b * c",
-   "plano": "a * b * c"
+   "plano": "a * b * c",
+   "palabras": 3
   },
   {
    "texto": "**sin cerrar",
    "html": "**sin cerrar",
-   "plano": "**sin cerrar"
+   "plano": "**sin cerrar",
+   "palabras": 2
   },
   {
    "texto": "Precio: 5 * 3 = 15 & \"comillas\" 'simples'",
    "html": "Precio: 5 * 3 = 15 &amp; &quot;comillas&quot; &#39;simples&#39;",
-   "plano": "Precio: 5 * 3 = 15 & \"comillas\" 'simples'"
+   "plano": "Precio: 5 * 3 = 15 & \"comillas\" 'simples'",
+   "palabras": 6
   },
   {
    "texto": "__**ambas**__",
    "html": "<u><b>ambas</b></u>",
-   "plano": "ambas"
+   "plano": "ambas",
+   "palabras": 1
   },
   {
    "texto": "*uno* y *dos*",
    "html": "<i>uno</i> y <i>dos</i>",
-   "plano": "uno y dos"
+   "plano": "uno y dos",
+   "palabras": 3
   },
   {
    "texto": "**NO LEER** la opción *Ns/Nc*",
    "html": "<b>NO LEER</b> la opción <i>Ns/Nc</i>",
-   "plano": "NO LEER la opción Ns/Nc"
+   "plano": "NO LEER la opción Ns/Nc",
+   "palabras": 5
   },
   {
    "texto": "\r\nwin",
    "html": "<br>win",
-   "plano": "\nwin"
+   "plano": "\nwin",
+   "palabras": 1
   },
   {
    "texto": "nombre_de_variable y __ espacios __",
    "html": "nombre_de_variable y __ espacios __",
-   "plano": "nombre_de_variable y __ espacios __"
+   "plano": "nombre_de_variable y __ espacios __",
+   "palabras": 3
+  },
+  {
+   "texto": "Dos  espacios\ty tab",
+   "html": "Dos  espacios\ty tab",
+   "plano": "Dos  espacios\ty tab",
+   "palabras": 4
+  },
+  {
+   "texto": "Con NBSP entre palabras",
+   "html": "Con NBSP entre palabras",
+   "plano": "Con NBSP entre palabras",
+   "palabras": 4
+  },
+  {
+   "texto": "— ¿? ¡! … : sueltos no cuentan",
+   "html": "— ¿? ¡! … : sueltos no cuentan",
+   "plano": "— ¿? ¡! … : sueltos no cuentan",
+   "palabras": 3
+  },
+  {
+   "texto": "Tiene 3 hijos de 12 años",
+   "html": "Tiene 3 hijos de 12 años",
+   "plano": "Tiene 3 hijos de 12 años",
+   "palabras": 6
+  },
+  {
+   "texto": "NO LEER: **Ns/Nc**",
+   "html": "NO LEER: <b>Ns/Nc</b>",
+   "plano": "NO LEER: Ns/Nc",
+   "palabras": 3
+  },
+  {
+   "texto": "línea uno\nlínea dos\r\nlínea tres",
+   "html": "línea uno<br>línea dos<br>línea tres",
+   "plano": "línea uno\nlínea dos\nlínea tres",
+   "palabras": 6
+  },
+  {
+   "texto": "  ",
+   "html": "  ",
+   "plano": "  ",
+   "palabras": 0
+  },
+  {
+   "texto": "**Hola**, {guia.nombre}. ¿Cómo está?",
+   "html": "<b>Hola</b>, {guia.nombre}. ¿Cómo está?",
+   "plano": "Hola, {guia.nombre}. ¿Cómo está?",
+   "palabras": 4
+  },
+  {
+   "texto": "hola\u0085mundo",
+   "html": "hola\u0085mundo",
+   "plano": "hola\u0085mundo",
+   "palabras": 2
+  },
+  {
+   "texto": "hola\ufeffmundo",
+   "html": "hola\ufeffmundo",
+   "plano": "hola\ufeffmundo",
+   "palabras": 2
+  },
+  {
+   "texto": "a\u001cb\u001dc\u001ed\u001fe",
+   "html": "a\u001cb\u001dc\u001ed\u001fe",
+   "plano": "a\u001cb\u001dc\u001ed\u001fe",
+   "palabras": 5
+  },
+  {
+   "texto": "\ufeff**Pregunta** copiada\u00a0de Word\u0085…",
+   "html": "\ufeff<b>Pregunta</b> copiada\u00a0de Word\u0085…",
+   "plano": "\ufeffPregunta copiada\u00a0de Word\u0085…",
+   "palabras": 4
   }
  ]
 }

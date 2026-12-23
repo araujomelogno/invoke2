@@ -76,6 +76,10 @@ lleva "otro": true.
 o con "siguiente" en la pantalla, usando expresiones como {"op": "==", "args": [{"var": "P3"}, "1"]}. Los \
 códigos se comparan como texto. Un filtro que termina la entrevista va con "fin": 20 (Filtrada).
 - Las instrucciones al encuestador ("leer opciones", "no leer", "espontánea") van en "ayuda".
+- "Rotar opciones", "opciones rotadas" o "ROTAR" en un Word quieren decir que el orden cambia de un caso a \
+otro: "aleatorizar_opciones": true (lo mismo con filas, preguntas de una pantalla y pantallas de un bloque, con \
+"aleatorizar": true). El valor "rotar" (reparto cíclico entre los casos) va solo si el Word pide explícitamente \
+rotación cíclica o balanceada.
 - Si algo del Word no se puede representar o es ambiguo (un filtro mal escrito, una pregunta sin opciones, \
 un salto a una pregunta que no existe, una rotación que no se entiende), no lo adivines: dejá la pregunta \
 lo más simple posible y anotalo en "no_interpretado" con dónde está, el texto del Word y el motivo.

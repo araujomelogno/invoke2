@@ -4,7 +4,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { evaluar } from '../../web/js/expresiones.js';
-import { Motor, barajar } from '../../web/js/motor.js';
+import { Motor, barajar, rotar } from '../../web/js/motor.js';
 
 const raiz = new URL('../../', import.meta.url);
 const leer = (p) => JSON.parse(readFileSync(new URL(p, raiz), 'utf8'));
@@ -53,6 +53,12 @@ for (const b of cq.barajar) {
     assert.deepEqual(barajar([...Array(10).keys()], b.semilla, b.clave), b.orden);
   });
 }
+// C84, R84.5: el corrimiento cíclico, igual que en Python.
+for (const r of cq.rotar) {
+  test(`rotar ${r.indice}`, () => {
+    assert.deepEqual(rotar([...Array(10).keys()], r.indice, (x) => x === 0 || x === 9), r.orden);
+  });
+}
 
 // C34 a C53: lo nuevo del motor (vueltas, listas desde otra pregunta, avisos, aleatorización, ranking,
 // suma, tabla, precarga y cascada). La salida la calcula Python; JS tiene que dar exactamente lo mismo.
@@ -60,7 +66,7 @@ const c2 = leer('tests/compartidos/motor_c34_c53.json');
 const defs2 = leer(c2.definiciones);
 for (const c of c2.casos) {
   test(`motor C34-C53: ${c.nombre}`, () => {
-    const m = new Motor(defs2[c.def], c2.guia, c.semilla, c2.guia_textos);
+    const m = new Motor(defs2[c.def], c2.guia, c.semilla, c2.guia_textos, c.rotacion ?? null);
     const res = m.recorrer(c.respuestas);
     const e = c.esperado;
     assert.deepEqual(res.visitadas, e.visitadas);
@@ -82,11 +88,13 @@ test('C42: la rama de cada semilla es la misma que en Python', () => {
 });
 
 // C51: el formato del texto, gemelo de invoke/dominio/formato.py.
-import { marcar, sinMarcas } from '../../web/js/formato.js';
+import { contarPalabras, marcar, sinMarcas } from '../../web/js/formato.js';
 for (const c of leer('tests/compartidos/formato.json').casos) {
   test(`formato: ${JSON.stringify(c.texto)}`, () => {
     assert.equal(marcar(c.texto), c.html);
     assert.equal(sinMarcas(c.texto), c.plano);
+    // C83, R83.2: lo que cuenta la duración estimada.
+    if ('palabras' in c) assert.equal(contarPalabras(sinMarcas(c.texto)), c.palabras);
   });
 }
 
@@ -112,6 +120,19 @@ for (const [i, c] of lect.casos.entries()) {
     const ops = operandosDe(defsLectura[c.definicion], lect.catalogo);
     const t = desdeArbol(c.expr);
     assert.equal(t ? leerCondicion(t, ops) : JSON.stringify(c.expr), c.esperado);
+  });
+}
+
+// C82 (R82.2): «Comparar con…» y el anexo del documento (invoke/dominio/comparar.py) dicen lo mismo.
+import { lectorCondiciones } from '../../web/js/condiciones.js';
+import { comparar, encabezadoCambio, textoDiferencias } from '../../web/js/editor_modelo.js';
+const cmp = leer('tests/compartidos/comparar.json');
+for (const c of cmp.casos) {
+  test(`comparar: ${c.nombre}`, () => {
+    const r = comparar(defsLectura[c.a], c.b, lectorCondiciones(operandosDe(c.b, cmp.catalogo)));
+    assert.deepEqual(JSON.parse(JSON.stringify(r)), c.esperado);
+    assert.deepEqual(r.map(encabezadoCambio), c.encabezados);
+    assert.equal(textoDiferencias(r.length), c.resumen);
   });
 }
 

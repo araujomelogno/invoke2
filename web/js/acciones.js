@@ -28,8 +28,22 @@ export const MOMENTOS = [
 
 /**
  * @typedef {{llamada_id?: string|null, en_curso?: boolean, conectada?: boolean, terminada?: boolean,
- *   disp_tel?: number|null, disp_tel_sistema?: boolean, encuesta_iniciada?: boolean}} Intento
+ *   disp_tel?: number|null, disp_tel_sistema?: boolean, encuesta_iniciada?: boolean, rotacion?: number|null}} Intento
  */
+
+/**
+ * C84, R84.3 y R84.5: el ordinal de rotación lo fija la base en el primer `encuesta_iniciada` del caso
+ * y llega con el intento. Si el motor del puesto no lo tiene, hay que rearmarlo con ese ordinal: así
+ * el puesto pinta el mismo orden que el servidor valida. Devuelve el ordinal nuevo, o null si no
+ * hace falta rearmar.
+ * @param {number|null|undefined} delMotor la rotación con la que está armado el motor
+ * @param {Intento|null|undefined} intento
+ * @returns {number|null}
+ */
+export function rotacionNueva(delMotor, intento) {
+  const r = intento?.rotacion;
+  return r != null && r !== delMotor ? r : null;
+}
 
 /** Disposición de teléfono 4: la puerta de la encuesta (estado `habilita_encuesta`). */
 export const CONTESTA = 4;

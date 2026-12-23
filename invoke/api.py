@@ -12,7 +12,7 @@ from .auth import autenticar
 from .config import config
 from .enrutador import Enrutador, ErrorHttp, Peticion, Respuesta
 from .servicios import (agendas, cuestionarios, cuotas, descargas, desde_word, detalle_llamadas, diccionario, documento, estacion, estudios, exportacion, grabaciones, libreria, lista_negra,
-                        mis_numeros, muestra, observabilidad, propiedades, pruebas, reclasificar, simulacion,
+                        mis_numeros, muestra, observabilidad, plantilla_documento, propiedades, pruebas, reclasificar, simulacion,
                         reportes, sesiones, supervision, tablero, tablero_excel, telefonia, usuarios)
 
 log = logging.getLogger("invoke.api")
@@ -349,9 +349,21 @@ def cq_obtener(p):
 
 @app.ruta("PUT", "/api/estudios/{id}/cuestionario", "administrador", "investigador")
 def cq_guardar(p):
+    # C88 (R88.3): el editor manda {definicion, cuadro_guia} en el mismo guardado. El cuerpo de siempre,
+    # la definición sola, se sigue aceptando y no toca el cuadro. No se confunden: una definición siempre
+    # trae «bloques» y el esquema no admite «definicion» en la raíz.
+    cuerpo = p.json()
+    cuadro = cuestionarios.SIN_CAMBIO
+    if isinstance(cuerpo, dict) and "definicion" in cuerpo and "bloques" not in cuerpo:
+        sobran = set(cuerpo) - {"definicion", "cuadro_guia"}
+        if sobran:
+            raise ErrorHttp(422, "el guardado lleva solo definicion y cuadro_guia; sobra " + ", ".join(sorted(sobran)))
+        cuadro = cuerpo.get("cuadro_guia", cuestionarios.SIN_CAMBIO)
+        cuerpo = cuerpo["definicion"]
     with db.transaccion() as cur:
         rev = p.query.get("revision")
-        return cuestionarios.guardar(cur, p.entero("id"), p.json(), p.usuario.uid, int(rev) if rev not in (None, "") else None)
+        return cuestionarios.guardar(cur, p.entero("id"), cuerpo, p.usuario.uid, int(rev) if rev not in (None, "") else None,
+                                     cuadro_guia=cuadro)
 
 
 # C47: armar un borrador desde un Word con la API de Claude. Entra siempre como borrador (R47.2).
@@ -373,9 +385,30 @@ def cq_publicar(p):
 @app.ruta("GET", "/api/cuestionarios/{id}/documento", *INVEST)
 def cq_documento(p):
     with db.transaccion() as cur:
-        contenido, tipo, nombre = documento.documento(cur, p.entero("id"), p.query.get("formato", "docx"))
+        contenido, tipo, nombre = documento.documento(cur, p.entero("id"), p.query.get("formato", "docx"), desde=p.query.get("desde"))
     disposicion = "inline" if tipo.startswith("text/html") else "attachment"
     return Respuesta(200, contenido, tipo, {"Content-Disposition": f'{disposicion}; filename="{nombre}"'})
+
+
+# C81: la plantilla institucional del documento (logo, tipografía, color y pie). La investigación la ve; solo
+# administración la cambia. Cada cambio es una fila nueva y se aplica en la próxima exportación (R81.2).
+@app.ruta("GET", "/api/plantilla-documento", *INVEST)
+def plantilla_documento_ver(p):
+    with db.transaccion() as cur:
+        return plantilla_documento.ver(cur)
+
+
+@app.ruta("PUT", "/api/plantilla-documento", *ADMIN)
+def plantilla_documento_guardar(p):
+    with db.transaccion() as cur:
+        return plantilla_documento.guardar(cur, p.json(), p.usuario.uid)
+
+
+# R81.3: sin plantilla, el documento vuelve al formato de C39.
+@app.ruta("DELETE", "/api/plantilla-documento", *ADMIN)
+def plantilla_documento_quitar(p):
+    with db.transaccion() as cur:
+        return plantilla_documento.quitar(cur, p.usuario.uid)
 
 
 # C40, R40.3: la exportación de una simulación. No escribe nada.
@@ -391,6 +424,13 @@ def cq_simulacion(p):
 def cq_guia_real(p):
     with db.transaccion() as cur:
         return simulacion.guia_real(cur, p.entero("id"))
+
+
+# C83, R83.5: la duración real de las completas de la versión publicada, al lado de la estimada. Solo lee eventos.
+@app.ruta("GET", "/api/cuestionarios/{id}/duracion-real", *INVEST)
+def cq_duracion_real(p):
+    with db.transaccion() as cur:
+        return simulacion.duracion_real(cur, p.entero("id"))
 
 
 # C59: links de prueba del cuestionario. La investigación los crea y los mira; las rutas públicas
@@ -472,6 +512,13 @@ def prueba_pantalla(p):
 def prueba_atras(p):
     with db.transaccion() as cur:
         return pruebas.atras(cur, p.json())
+
+
+# C89 (R89.1, R89.5): comentar una pregunta desde el link. Pública como las demás: el token va en el cuerpo.
+@app.ruta("POST", "/api/prueba/comentar", publica=True)
+def prueba_comentar(p):
+    with db.transaccion() as cur:
+        return pruebas.comentar(cur, p.json())
 
 
 # C41: la librería; insertar es copiar, lo hace el editor.

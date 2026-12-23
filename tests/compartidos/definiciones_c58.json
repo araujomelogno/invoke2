@@ -250,5 +250,570 @@
     ]
    }
   ]
+ },
+ "duracion": {
+  "formato": 1,
+  "id": "duracion",
+  "nombre": "C83: duración estimada y avisos de fatiga",
+  "bloques": [
+   {
+    "id": "B1",
+    "pantallas": [
+     {
+      "id": "S1",
+      "texto": "**Hola**, {guia.nombre}. Le hablamos de *Equipos Consultores*.",
+      "ayuda": "NO LEER: es una instrucción para el encuestador",
+      "preguntas": [
+       {
+        "id": "DEP",
+        "tipo": "simple",
+        "texto": "¿En qué departamento vive?",
+        "ayuda": "NO LEER: es una instrucción para el encuestador",
+        "opciones": [
+         {
+          "codigo": "1",
+          "texto": "Departamento 1"
+         },
+         {
+          "codigo": "2",
+          "texto": "Departamento 2"
+         },
+         {
+          "codigo": "3",
+          "texto": "Departamento 3"
+         },
+         {
+          "codigo": "4",
+          "texto": "Departamento 4"
+         },
+         {
+          "codigo": "5",
+          "texto": "Departamento 5"
+         },
+         {
+          "codigo": "6",
+          "texto": "Departamento 6"
+         },
+         {
+          "codigo": "7",
+          "texto": "Departamento 7"
+         },
+         {
+          "codigo": "8",
+          "texto": "Departamento 8"
+         },
+         {
+          "codigo": "9",
+          "texto": "Departamento 9"
+         },
+         {
+          "codigo": "10",
+          "texto": "Departamento 10"
+         },
+         {
+          "codigo": "11",
+          "texto": "Departamento 11"
+         },
+         {
+          "codigo": "12",
+          "texto": "Departamento 12"
+         },
+         {
+          "codigo": "13",
+          "texto": "Departamento 13"
+         },
+         {
+          "codigo": "14",
+          "texto": "Departamento 14"
+         },
+         {
+          "codigo": "15",
+          "texto": "Departamento 15"
+         },
+         {
+          "codigo": "16",
+          "texto": "Departamento 16"
+         },
+         {
+          "codigo": "17",
+          "texto": "Departamento 17"
+         },
+         {
+          "codigo": "18",
+          "texto": "Departamento 18"
+         },
+         {
+          "codigo": "19",
+          "texto": "Departamento 19"
+         },
+         {
+          "codigo": "20",
+          "texto": "Departamento 20"
+         },
+         {
+          "codigo": "21",
+          "texto": "Departamento 21"
+         },
+         {
+          "codigo": "22",
+          "texto": "Departamento 22"
+         },
+         {
+          "codigo": "23",
+          "texto": "Departamento 23"
+         },
+         {
+          "codigo": "24",
+          "texto": "Departamento 24"
+         },
+         {
+          "codigo": "25",
+          "texto": "Departamento 25"
+         },
+         {
+          "codigo": "26",
+          "texto": "Departamento 26"
+         },
+         {
+          "codigo": "27",
+          "texto": "Departamento 27"
+         },
+         {
+          "codigo": "28",
+          "texto": "Departamento 28"
+         },
+         {
+          "codigo": "29",
+          "texto": "Departamento 29"
+         },
+         {
+          "codigo": "30",
+          "texto": "Departamento 30"
+         },
+         {
+          "codigo": "31",
+          "texto": "Departamento 31"
+         },
+         {
+          "codigo": "32",
+          "texto": "Departamento 32"
+         },
+         {
+          "codigo": "33",
+          "texto": "Departamento 33"
+         },
+         {
+          "codigo": "34",
+          "texto": "Departamento 34"
+         },
+         {
+          "codigo": "35",
+          "texto": "Departamento 35"
+         }
+        ]
+       },
+       {
+        "id": "P2",
+        "tipo": "simple",
+        "texto": "¿Trabaja?",
+        "ayuda": "NO LEER: es una instrucción para el encuestador",
+        "opciones": [
+         {
+          "codigo": "1",
+          "texto": "Sí"
+         },
+         {
+          "codigo": "2",
+          "texto": "No"
+         }
+        ]
+       },
+       {
+        "id": "P3",
+        "tipo": "multiple",
+        "texto": "¿Qué marcas usa?",
+        "ayuda": "NO LEER: es una instrucción para el encuestador",
+        "opciones": [
+         {
+          "codigo": "1",
+          "texto": "Marca A"
+         },
+         {
+          "codigo": "2",
+          "texto": "Marca B"
+         },
+         {
+          "codigo": "3",
+          "texto": "Marca C"
+         }
+        ]
+       }
+      ]
+     },
+     {
+      "id": "S2",
+      "ayuda": "NO LEER: es una instrucción para el encuestador",
+      "preguntas": [
+       {
+        "id": "G12",
+        "tipo": "grilla",
+        "texto": "¿Qué tan de acuerdo está con cada frase?",
+        "ayuda": "NO LEER: es una instrucción para el encuestador",
+        "tipo_celda": "simple",
+        "filas": [
+         {
+          "codigo": "f1",
+          "texto": "Frase número 1"
+         },
+         {
+          "codigo": "f2",
+          "texto": "Frase número 2"
+         },
+         {
+          "codigo": "f3",
+          "texto": "Frase número 3"
+         },
+         {
+          "codigo": "f4",
+          "texto": "Frase número 4"
+         },
+         {
+          "codigo": "f5",
+          "texto": "Frase número 5"
+         },
+         {
+          "codigo": "f6",
+          "texto": "Frase número 6"
+         },
+         {
+          "codigo": "f7",
+          "texto": "Frase número 7"
+         },
+         {
+          "codigo": "f8",
+          "texto": "Frase número 8"
+         },
+         {
+          "codigo": "f9",
+          "texto": "Frase número 9"
+         },
+         {
+          "codigo": "f10",
+          "texto": "Frase número 10"
+         },
+         {
+          "codigo": "f11",
+          "texto": "Frase número 11"
+         },
+         {
+          "codigo": "f12",
+          "texto": "Frase número 12"
+         }
+        ],
+        "opciones": [
+         {
+          "codigo": "1",
+          "texto": "Muy de acuerdo"
+         },
+         {
+          "codigo": "2",
+          "texto": "De acuerdo"
+         },
+         {
+          "codigo": "3",
+          "texto": "En desacuerdo"
+         }
+        ]
+       }
+      ]
+     },
+     {
+      "id": "S3",
+      "preguntas": [
+       {
+        "id": "G10",
+        "tipo": "grilla",
+        "texto": "¿Y con estas?",
+        "ayuda": "NO LEER: es una instrucción para el encuestador",
+        "tipo_celda": "simple",
+        "filas": [
+         {
+          "codigo": "f1",
+          "texto": "Otra frase 1"
+         },
+         {
+          "codigo": "f2",
+          "texto": "Otra frase 2"
+         },
+         {
+          "codigo": "f3",
+          "texto": "Otra frase 3"
+         },
+         {
+          "codigo": "f4",
+          "texto": "Otra frase 4"
+         },
+         {
+          "codigo": "f5",
+          "texto": "Otra frase 5"
+         },
+         {
+          "codigo": "f6",
+          "texto": "Otra frase 6"
+         },
+         {
+          "codigo": "f7",
+          "texto": "Otra frase 7"
+         },
+         {
+          "codigo": "f8",
+          "texto": "Otra frase 8"
+         },
+         {
+          "codigo": "f9",
+          "texto": "Otra frase 9"
+         },
+         {
+          "codigo": "f10",
+          "texto": "Otra frase 10"
+         }
+        ],
+        "opciones": [
+         {
+          "codigo": "1",
+          "texto": "Sí"
+         },
+         {
+          "codigo": "2",
+          "texto": "No"
+         }
+        ]
+       }
+      ]
+     },
+     {
+      "id": "S4",
+      "mostrar_si": {
+       "op": "==",
+       "args": [
+        {
+         "var": "P2"
+        },
+        "1"
+       ]
+      },
+      "texto": "Ahora unas preguntas abiertas.",
+      "preguntas": [
+       {
+        "id": "A1",
+        "tipo": "texto",
+        "texto": "¿En qué trabaja?",
+        "ayuda": "NO LEER: es una instrucción para el encuestador"
+       },
+       {
+        "id": "A2",
+        "tipo": "texto",
+        "texto": "¿Dónde queda su trabajo?",
+        "ayuda": "NO LEER: es una instrucción para el encuestador"
+       }
+      ]
+     },
+     {
+      "id": "S5",
+      "mostrar_si": {
+       "op": "==",
+       "args": [
+        {
+         "var": "P2"
+        },
+        "1"
+       ]
+      },
+      "preguntas": [
+       {
+        "id": "A3",
+        "tipo": "texto",
+        "texto": "¿Cómo llega?",
+        "ayuda": "NO LEER: es una instrucción para el encuestador"
+       },
+       {
+        "id": "FA",
+        "tipo": "formula",
+        "expresion": {
+         "op": "+",
+         "args": [
+          1,
+          1
+         ]
+        }
+       },
+       {
+        "id": "A4",
+        "tipo": "texto",
+        "texto": "¿Cuánto tarda?",
+        "ayuda": "NO LEER: es una instrucción para el encuestador"
+       }
+      ]
+     },
+     {
+      "id": "S6",
+      "preguntas": [
+       {
+        "id": "N",
+        "tipo": "numero",
+        "texto": "¿Cuántas personas viven en el hogar?",
+        "minimo": 1,
+        "maximo": 9
+       },
+       {
+        "id": "B1T",
+        "tipo": "texto",
+        "texto": "¿Qué le gusta del barrio?",
+        "ayuda": "NO LEER: es una instrucción para el encuestador"
+       },
+       {
+        "id": "B2T",
+        "tipo": "texto",
+        "texto": "¿Qué no le gusta?",
+        "ayuda": "NO LEER: es una instrucción para el encuestador"
+       },
+       {
+        "id": "B3T",
+        "tipo": "texto",
+        "texto": "¿Qué cambiaría?",
+        "ayuda": "NO LEER: es una instrucción para el encuestador"
+       }
+      ]
+     },
+     {
+      "id": "S7",
+      "preguntas": [
+       {
+        "id": "SUMA",
+        "tipo": "suma",
+        "texto": "Reparta 100 puntos",
+        "ayuda": "NO LEER: es una instrucción para el encuestador",
+        "total": 100,
+        "filas": [
+         {
+          "codigo": "a",
+          "texto": "Casa"
+         },
+         {
+          "codigo": "b",
+          "texto": "Trabajo"
+         },
+         {
+          "codigo": "c",
+          "texto": "Estudio"
+         }
+        ]
+       },
+       {
+        "id": "T",
+        "tipo": "tabla",
+        "texto": "Integrantes del hogar",
+        "ayuda": "NO LEER: es una instrucción para el encuestador",
+        "filas": [
+         {
+          "codigo": "1",
+          "texto": "Titular"
+         },
+         {
+          "codigo": "2",
+          "texto": "Cónyuge"
+         }
+        ],
+        "columnas": [
+         {
+          "id": "edad",
+          "texto": "Edad",
+          "tipo": "numero",
+          "minimo": 0,
+          "maximo": 120
+         },
+         {
+          "id": "sexo",
+          "texto": "Sexo",
+          "tipo": "simple",
+          "opciones": [
+           {
+            "codigo": "1",
+            "texto": "Varón"
+           },
+           {
+            "codigo": "2",
+            "texto": "Mujer"
+           }
+          ]
+         }
+        ]
+       }
+      ]
+     }
+    ]
+   },
+   {
+    "id": "B2",
+    "repetir": {
+     "por": "P3",
+     "tomar": "elegidas"
+    },
+    "pantallas": [
+     {
+      "id": "S8",
+      "texto": "Ahora sobre {iter.texto}",
+      "preguntas": [
+       {
+        "id": "Q8",
+        "tipo": "simple",
+        "texto": "¿Recomendaría {iter.texto}?",
+        "ayuda": "NO LEER: es una instrucción para el encuestador",
+        "opciones": [
+         {
+          "codigo": "1",
+          "texto": "Sí"
+         },
+         {
+          "codigo": "2",
+          "texto": "No"
+         }
+        ]
+       }
+      ]
+     }
+    ]
+   },
+   {
+    "id": "B3",
+    "pantallas": [
+     {
+      "id": "S9",
+      "preguntas": [
+       {
+        "id": "FIN",
+        "tipo": "simple",
+        "texto": "¿Algo más?",
+        "opciones": [
+         {
+          "codigo": "1",
+          "texto": "Sí"
+         },
+         {
+          "codigo": "2",
+          "texto": "No"
+         }
+        ]
+       }
+      ],
+      "siguiente": [
+       {
+        "fin": 3
+       }
+      ]
+     }
+    ]
+   }
+  ]
  }
 }

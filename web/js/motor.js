@@ -3,6 +3,9 @@
  * Motor de cuestionario del puesto — gemelo de invoke/dominio/cuestionario.py.
  * Misma aleatorización reproducible (FNV-1a + mulberry32), mismas validaciones,
  * mismo flujo. tests/compartidos/cuestionario.json corre contra los dos.
+ *
+ * C84: cada elemento que se ordena elige su modo. `true` es «Aleatorizar» (barajar con la semilla) y
+ * 'rotar' es «Rotar»: un corrimiento cíclico según el ordinal de rotación del caso en su estudio.
  */
 import { evaluar, verdadero } from './expresiones.js';
 import { escapar as escaparHtml } from './formato.js';
@@ -50,6 +53,27 @@ export function barajar(items, semilla, clave, fijo = () => false) {
   return res;
 }
 
+/**
+ * C84, R84.1: corrimiento cíclico de los movibles, `indice mod n` lugares. Los fijos no se mueven.
+ * @template T
+ * @param {T[]} items @param {number} indice
+ * @param {(x: T) => boolean} [fijo]
+ * @returns {T[]}
+ */
+export function rotar(items, indice, fijo = () => false) {
+  const movibles = items.map((x, i) => (fijo(x) ? -1 : i)).filter((i) => i >= 0);
+  const res = items.slice();
+  const n = movibles.length;
+  if (n < 2) return res;
+  const k = ((indice % n) + n) % n;
+  const valores = movibles.map((i) => items[i]);
+  const corridos = valores.slice(k).concat(valores.slice(0, k));
+  movibles.forEach((pos, j) => { res[pos] = corridos[j]; });
+  return res;
+}
+
+export const ROTAR = 'rotar';
+
 /** @param {unknown} v */
 const vacio = (v) => v === null || v === undefined || v === '' || (Array.isArray(v) && v.length === 0);
 const NUMERICO = /^[+-]?(\d+\.?\d*|\.\d+)([eE][+-]?\d+)?$/;
@@ -89,12 +113,14 @@ export class Motor {
    * @param {Record<string, unknown>} guia valores de las propiedades de guía del caso (C13): lo que ven las expresiones
    * @param {number} semilla
    * @param {Record<string, string>} guiaTextos lo que muestra {guia.clave}: la etiqueta de la categoría, no su clave
+   * @param {number|null} [rotacion] C84: el ordinal de rotación del caso en su estudio; null usa la semilla
    */
-  constructor(definicion, guia = {}, semilla = 0, guiaTextos = {}) {
+  constructor(definicion, guia = {}, semilla = 0, guiaTextos = {}, rotacion = null) {
     this.definicion = definicion;
     this.guia = guia;
     this.guiaTextos = guiaTextos;
     this.semilla = semilla;
+    /** @type {number|null} */ this.rotacion = rotacion ?? null;
     /** @type {Record<string, any>} */ this.pantallas = {};
     /** @type {Record<string, any>} */ this.bloqueDe = {};
     /** @type {string[]} */ this.secuencia = [];
@@ -112,9 +138,15 @@ export class Motor {
       const orden = barajar(pos.map((i) => bloques[i]), semilla, `bloques:${g}`);
       pos.forEach((i, k) => { bloques[i] = orden[k]; });
     });
+    // C84: los grupos de rotar_bloques se corren en forma cíclica entre las posiciones que ocupan.
+    for (const grupo of definicion.rotar_bloques ?? []) {
+      const pos = [...new Set(/** @type {string[]} */ (grupo))].filter((x) => x in indice).map((x) => indice[x]).sort((a, b) => a - b);
+      const orden = this.ordenar(pos.map((i) => bloques[i]), ROTAR, '');
+      pos.forEach((i, k) => { bloques[i] = orden[k]; });
+    }
+    /** @type {string[]} */ this.ordenBloques = bloques.map((/** @type {any} */ b) => b.id);
     for (const b of bloques) {
-      let ps = b.pantallas.slice();
-      if (b.aleatorizar) ps = barajar(ps, semilla, b.id);
+      const ps = this.ordenar(b.pantallas.slice(), b.aleatorizar, b.id);
       if (b.mostrar_al_azar) {
         const elegidas = new Set(barajar(b.pantallas.slice(), semilla, `${b.id}:al_azar`).slice(0, b.mostrar_al_azar).map((/** @type {any} */ p) => p.id));
         for (const p of b.pantallas) if (!elegidas.has(p.id)) this.excluidas.add(p.id);
@@ -133,6 +165,19 @@ export class Motor {
       }
     }
     /** @type {string|null} */ this.rama = this.elegirRama();
+  }
+
+  /**
+   * C84, R84.2: el modo es del elemento. 'rotar' corre en forma cíclica; cualquier otro valor
+   * verdadero baraja con la semilla, igual que antes de C84; falso deja el orden escrito.
+   * @template T
+   * @param {T[]} items @param {unknown} modo @param {string} clave @param {(x: T) => boolean} [fijo]
+   * @returns {T[]}
+   */
+  ordenar(items, modo, clave, fijo = () => false) {
+    if (modo === ROTAR) return rotar(items, this.rotacion ?? this.semilla, fijo);
+    if (modo) return barajar(items, this.semilla, clave, fijo);
+    return items.slice();
   }
 
   /** C42, R42.4: la rama del caso, determinística según la semilla y en proporción a los pesos. */
@@ -188,7 +233,7 @@ export class Motor {
     } else {
       items = this.deOrigen({ pregunta: rep.por, tomar: rep.tomar ?? 'elegidas' }, r).map((o) => ({ codigo: o.codigo, texto: this.texto(o.texto, r) }));
     }
-    if (b.aleatorizar) items = barajar(items, this.semilla, `${b.id}:vueltas`);
+    items = this.ordenar(items, b.aleatorizar, `${b.id}:vueltas`);
     return items;
   }
 
@@ -214,6 +259,12 @@ export class Motor {
       else out.push(...pids);
     }
     return out;
+  }
+
+  /** C84, R84.4: las pantallas de un bloque en el orden del caso, sin las que el k de n dejó fuera. @param {string} bid @returns {string[]} */
+  pantallasDe(bid) {
+    const par = this.porBloque.find(([b]) => b.id === bid);
+    return par ? par[1].filter((pid) => !this.excluidas.has(pid)) : [];
   }
 
   /** La definición de una pantalla, también de una vuelta. @param {string} pid */
@@ -288,7 +339,7 @@ export class Motor {
   opciones(q, r) {
     const it = q.iteracion ?? null;
     let ops = this.opcionesBase(q, r);
-    if (q.aleatorizar_opciones) ops = barajar(ops, this.semilla, `${q.id}:opciones`, (/** @type {any} */ o) => !!o.fija);
+    ops = this.ordenar(ops, q.aleatorizar_opciones, `${q.id}:opciones`, (/** @type {any} */ o) => !!o.fija);
     return ops.filter((/** @type {any} */ o) => this.visible(o, r, it)).map((/** @type {any} */ o) => this.conTexto(o, r, it));
   }
 
@@ -296,7 +347,7 @@ export class Motor {
   filas(q, r) {
     const it = q.iteracion ?? null;
     let fs = this.filasBase(q, r);
-    if (q.aleatorizar_filas) fs = barajar(fs, this.semilla, `${q.id}:filas`, (/** @type {any} */ o) => !!o.fija);
+    fs = this.ordenar(fs, q.aleatorizar_filas, `${q.id}:filas`, (/** @type {any} */ o) => !!o.fija);
     return fs.filter((/** @type {any} */ f) => this.visible(f, r, it)).map((/** @type {any} */ f) => this.conTexto(f, r, it));
   }
 
@@ -337,7 +388,7 @@ export class Motor {
     const p = this.pantalla(pid);
     const it = this.iteracion(pid, r);
     let qs = p.preguntas.slice();
-    if (p.aleatorizar) qs = barajar(qs, this.semilla, `${pid}:preguntas`);
+    qs = this.ordenar(qs, p.aleatorizar, `${pid}:preguntas`);
     /** @type {any[]} */ const out = [];
     for (const q of qs) {
       const qi = this.instancia(q, it);
@@ -476,27 +527,28 @@ export class Motor {
       return null;
     }
     if (q.tipo === 'suma') {
-      let total = 0;
-      for (const f of this.filas(q, r)) {
-        const v = r[`${q.id}.${f.codigo}`];
-        if (vacio(v)) continue;
-        if (Motor.numeroInvalido({ minimo: 0, ...q }, v)) return msg || `Valor inválido en «${f.texto}»`;
-        total += /** @type {number} */ (numero(v));
-      }
-      if ('total' in q && Math.abs(total - q.total) > 1e-9) return msg || `La suma tiene que dar ${normal(q.total)} (da ${normal(total)})`;
-      return null;
+      return Motor.sumaConstante(q, this.filas(q, r).map((f) => /** @type {[string, unknown]} */ ([f.texto, r[`${q.id}.${f.codigo}`]])), msg);
     }
     if (q.tipo === 'tabla') {
       const cols = this.columnas(q, r);
-      for (const f of this.filas(q, r)) {
+      const filas = this.filas(q, r);
+      for (const f of filas) {
         for (const c of cols) {
           /** @type {any} */ const celda = {};
-          for (const [k, x] of Object.entries(c)) if (!['id', 'texto', 'mostrar_si'].includes(k)) celda[k] = x;
+          for (const [k, x] of Object.entries(c)) if (!['id', 'texto', 'mostrar_si', 'total'].includes(k)) celda[k] = x;
           celda.id = `${q.id}.${f.codigo}.${c.id}`;
           celda.obligatoria = c.obligatoria ?? obligatoria;
           if (q.iteracion) celda.iteracion = q.iteracion;
           const e = this.validarPregunta(celda, r);
           if (e) return `Fila «${f.texto}», ${c.texto || c.id}: ${e}`;
+        }
+      }
+      // C86, R49.6: el total de una columna numérica, con la misma validación que la suma (R86.3)
+      // y solo sobre las filas y columnas visibles (R86.4). Va después de las celdas.
+      for (const c of cols) {
+        if (c.tipo === 'numero' && 'total' in c) {
+          const e = Motor.sumaConstante(c, filas.map((f) => /** @type {[string, unknown]} */ ([f.texto, r[`${q.id}.${f.codigo}.${c.id}`]])), null);
+          if (e) return `Columna «${c.texto || c.id}»: ${e}`;
         }
       }
       return null;
@@ -559,6 +611,24 @@ export class Motor {
   /** @param {any} q */
   static rango(q) {
     return 'minimo' in q && 'maximo' in q ? `Ingresá un valor entre ${normal(q.minimo)} y ${normal(q.maximo)}` : 'Valor numérico inválido';
+  }
+
+  /**
+   * R43.3 y R86.3, la única validación de una suma constante: la usan la pregunta `suma` y la columna
+   * numérica de una `tabla` con `total`. Cada ítem cargado es un número válido (desde 0 si no dice otro
+   * mínimo) y, si hay `total`, lo suman. Solo llegan los ítems visibles (R86.4).
+   * @param {any} spec @param {Array<[string, unknown]>} items @param {string | null | undefined} msg
+   * @returns {string | null}
+   */
+  static sumaConstante(spec, items, msg) {
+    let total = 0;
+    for (const [texto, v] of items) {
+      if (vacio(v)) continue;
+      if (Motor.numeroInvalido({ minimo: 0, ...spec }, v)) return msg || `Valor inválido en «${texto}»`;
+      total += /** @type {number} */ (numero(v));
+    }
+    if ('total' in spec && Math.abs(total - spec.total) > 1e-9) return msg || `La suma tiene que dar ${normal(spec.total)} (da ${normal(total)})`;
+    return null;
   }
 
   /** @param {any} q @param {unknown} v */

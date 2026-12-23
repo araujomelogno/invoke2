@@ -5,7 +5,7 @@ import pathlib
 import pytest
 
 from invoke.dominio import expresiones as ex
-from invoke.dominio.cuestionario import Motor, barajar, validar_definicion
+from invoke.dominio.cuestionario import Motor, barajar, rotar, validar_definicion
 
 RAIZ = pathlib.Path(__file__).resolve().parent.parent
 EXPR = json.loads((RAIZ / "tests/compartidos/expresiones.json").read_text())
@@ -43,6 +43,12 @@ def test_motor(caso):
 @pytest.mark.parametrize("b", CQ["barajar"], ids=lambda b: f"{b['semilla']}-{b['clave']}")
 def test_barajar(b):
     assert barajar(list(range(10)), b["semilla"], b["clave"]) == b["orden"]
+
+
+@pytest.mark.parametrize("r", CQ["rotar"], ids=lambda r: str(r["indice"]))
+def test_rotar(r):
+    """C84, R84.5: el corrimiento cíclico es el mismo en tests/js/compartidos.test.mjs."""
+    assert rotar(list(range(10)), r["indice"], lambda x: x in (0, 9)) == r["orden"]
 
 
 def test_semantica_motor():
@@ -91,7 +97,7 @@ FORMATO = json.loads((RAIZ / "tests/compartidos/formato.json").read_text())
 @pytest.mark.parametrize("caso", C2["casos"], ids=lambda c: c["nombre"])
 def test_motor_c34_c53(caso):
     """La batería que corre también en tests/js/compartidos.test.mjs: si Python cambia sin regenerarla, falla."""
-    m = Motor(DEFS2[caso["def"]], C2["guia"], caso["semilla"], C2["guia_textos"])
+    m = Motor(DEFS2[caso["def"]], C2["guia"], caso["semilla"], C2["guia_textos"], rotacion=caso.get("rotacion"))
     res = m.recorrer(caso["respuestas"])
     r = res.get("respuestas", caso["respuestas"])
     esp = caso["esperado"]
@@ -127,8 +133,10 @@ def test_r38_vueltas_iguales_a_las_del_origen_y_atras_no_pierde():
 
 @pytest.mark.parametrize("caso", FORMATO["casos"], ids=lambda c: c["texto"][:30])
 def test_r51_formato(caso):
-    from invoke.dominio.formato import marcar, sin_marcas
+    from invoke.dominio.formato import contar_palabras, marcar, sin_marcas
     assert marcar(caso["texto"]) == caso["html"] and sin_marcas(caso["texto"]) == caso["plano"]
+    if "palabras" in caso:   # C83, R83.2: lo que cuenta la duración estimada
+        assert contar_palabras(sin_marcas(caso["texto"])) == caso["palabras"]
 
 
 def test_r51_lo_que_trae_una_respuesta_no_se_vuelve_marca():
@@ -220,6 +228,21 @@ def test_lectura(caso):
     from invoke.dominio.lectura import leer, operandos
     from tests.compartidos.generar_lectura import definiciones
     assert leer(caso["expr"], operandos(definiciones()[caso["definicion"]], LECTURA["catalogo"])) == caso["esperado"]
+
+
+# ── C82 (R82.2): la comparación de C45, la misma en el anexo y en pantalla (tests/compartidos/generar_comparar.py) ──
+COMPARAR = json.loads((RAIZ / "tests/compartidos/comparar.json").read_text())
+
+
+@pytest.mark.parametrize("caso", COMPARAR["casos"], ids=lambda c: c["nombre"])
+def test_comparar(caso):
+    from invoke.dominio import comparar as cmp
+    from invoke.dominio.lectura import operandos
+    from tests.compartidos.generar_lectura import definiciones
+    r = cmp.comparar(definiciones()[caso["a"]], caso["b"], cmp.lector(operandos(caso["b"], COMPARAR["catalogo"])))
+    assert r == caso["esperado"]
+    assert [cmp.encabezado(c) for c in r] == caso["encabezados"]
+    assert cmp.texto_diferencias(len(r)) == caso["resumen"]
 
 
 # ── C58: las propiedades de guía que usa un cuestionario (gemelo de clavesGuia en web/js) ──

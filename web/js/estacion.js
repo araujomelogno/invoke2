@@ -12,14 +12,14 @@
  */
 import { $, $$, ErrorApi, api, conectarSala, crearFiltro, duracion, esc, exigir, fechaHora, hora, modal, salir, toast } from './comun.js';
 import { Motor, FUERA_DE_CUOTA } from './motor.js';
-import { htmlPregunta, htmlResultados, leerPregunta, limpiarCascadas, paraGuardar, precargar, rico, rotuloVuelta, totalSuma } from './preguntas.js';
+import { htmlPregunta, htmlResultados, leerPregunta, limpiarCascadas, paraGuardar, precargar, rico, rotuloVuelta, conTotales, pintarTotales } from './preguntas.js';
 import { vigilar } from './calidad.js';
 import { DESACTIVADO, ESPERA_AUTO_MS, NO_ATENDIO, NO_DISCABLE, avisoCierre, cuerpoSalteo, esAuto, puedeLlamar,
   textoCierre, tipoDeCierre, CLASES_AGENDA, agendaCompleta, hastaSugerido, textoNoSeDisca, cambioDeEstudio, estudiosParaCambiar,
   CAMBIO_SIN_PRUEBA } from './estacion-reglas.js';
 import { AVISO_DISPARO, CALIFICAR_LLAMADA, CASO_CERRADO, ERROR_INESPERADO, MOMENTOS, NOTA_MAX, NOTAS_AYUDA, SALIDAS_ENCUESTA, TIPO_NOTA,
   atajo, contadorNota, cuerpoInterrupcion, despuesDeCerrar, fila, momento, pideMotivo, textoDisparo, textoLiberados,
-  tituloNotas } from './acciones.js';
+  tituloNotas, rotacionNueva } from './acciones.js';
 import { textoAgendasHoy } from './agendas-reglas.js';
 import { AVISO_REPORTE, reportable } from './lista-negra-reglas.js';
 import { abrirMisNumeros, porQueApagado } from './mis-numeros.js';
@@ -796,6 +796,19 @@ async function devolverALaCola() {
 
 // ───────────────────────────── C27 a C29: la fila de acciones ─────────────────────────────
 
+/**
+ * Guarda el intento y, si trae el ordinal de rotación del caso (C84) y el motor no lo tiene, rearma
+ * el motor con él: «Acepta» y la recarga a mitad de entrevista pintan el orden que el servidor valida.
+ * @param {any} it
+ */
+function fijarIntento(it) {
+  S.intento = it;
+  const r = rotacionNueva(S.motor?.rotacion, it);
+  if (r == null || !S.caso || !S.cuestionario) return;
+  const caso = S.caso;
+  S.motor = new Motor(S.cuestionario.definicion, caso.guia || {}, caso.id, caso.guia_textos || {}, r);
+}
+
 /** Lo que el servidor sabe del intento (sobre los eventos, ADR-003). */
 async function refrescarIntento() {
   const caso = S.caso?.id;
@@ -804,7 +817,7 @@ async function refrescarIntento() {
   try {
     const it = await api('GET', `/api/estacion/intento?caso=${caso}&llamada=${encodeURIComponent(llamada)}`);
     if (S.caso?.id !== caso || S.llamada !== llamada) return;
-    S.intento = it;
+    fijarIntento(it);
     if (it.conectada) S.conectada = S.conectada || !it.terminada;
   } catch { /* el próximo */ }
   pintarAcciones();
@@ -873,7 +886,7 @@ async function accion(ruta, cuerpo) {
     // R29.4: «Pausa al terminar» sigue valiendo con todas las salidas.
     if (S.pausaAlTerminar) d.siguiente_estado = 'pausa';
     const r = await api('POST', ruta, d);
-    if (r.intento) { S.intento = r.intento; return r; }
+    if (r.intento) { fijarIntento(r.intento); return r; }
     S.pausaAlTerminar = false;
     await cerrado(r, d.siguiente_estado);
     return r;
@@ -1267,11 +1280,10 @@ function enlazarPreguntas() {
   };
   $('#preguntas').oninput = (/** @type {Event} */ e) => {
     const t = /** @type {HTMLInputElement} */ (e.target);
-    const q = m.preguntas(S.pantalla, S.respuestas).find((/** @type {any} */ x) => x.tipo === 'suma' && t.name?.startsWith(x.id + '.'));
+    const q = m.preguntas(S.pantalla, S.respuestas).find((/** @type {any} */ x) => conTotales(x) && t.name?.startsWith(x.id + '.'));
     if (!q) return;
     leerPantalla();
-    const total = $(`[data-total="${CSS.escape(q.id)}"]`);
-    if (total) total.textContent = String(totalSuma(m, q, S.respuestas));
+    pintarTotales($('#preguntas'), m, q, S.respuestas);
   };
   $('#preguntas').onchange = (/** @type {Event} */ e) => {
     const t = /** @type {HTMLInputElement} */ (e.target);

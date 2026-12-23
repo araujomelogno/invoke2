@@ -8,6 +8,11 @@ aceptarla como completa. Un agente de IA sería otro consumidor del mismo motor.
 
 La aleatorización es reproducible: la semilla es el id del caso, así que retomar
 una entrevista muestra el mismo orden. FNV-1a + mulberry32, idénticos en JS.
+
+C84: cada elemento que se ordena elige su modo. `true` es «Aleatorizar» (barajar con la semilla) y
+"rotar" es «Rotar»: un corrimiento cíclico según el ordinal de rotación del caso dentro del estudio
+(lo asigna la base en su primer `encuesta_iniciada`), así que con n ítems cada uno sale primero en uno
+de cada n casos. Sin ordinal (el link de prueba, la previa del editor) se usa la semilla.
 """
 from __future__ import annotations
 
@@ -64,6 +69,26 @@ def barajar(items: list, semilla: int, clave: str, fijo=lambda x: False) -> list
     for pos, v in zip(movibles, valores):
         resultado[pos] = v
     return resultado
+
+
+def rotar(items: list, indice: int, fijo=lambda x: False) -> list:
+    """C84, R84.1: corrimiento cíclico de los movibles, `indice mod n` lugares. Los fijos no se mueven.
+
+    Con n movibles, los casos con índice 0, 1, …, n-1 ven cada ítem primero exactamente una vez."""
+    movibles = [i for i, x in enumerate(items) if not fijo(x)]
+    resultado = list(items)
+    n = len(movibles)
+    if n < 2:
+        return resultado
+    k = indice % n
+    valores = [items[i] for i in movibles]
+    valores = valores[k:] + valores[:k]
+    for pos, v in zip(movibles, valores):
+        resultado[pos] = v
+    return resultado
+
+
+ROTAR = "rotar"
 
 
 # ───────────────────────────── validación de esquema ─────────────────────────────
@@ -162,6 +187,8 @@ def validar_definicion(definicion: Mapping[str, Any]) -> list[str]:
                 for c in q.get("columnas", []):
                     if c["tipo"] in ("simple", "multiple") and not c.get("opciones"):
                         errores.append(f"{q['id']}: la columna {c['id']} necesita opciones")
+                    if "total" in c and c["tipo"] != "numero":
+                        errores.append(f"{q['id']}: la columna {c['id']} tiene total y no es numérica")
                     codigos = [o["codigo"] for o in c.get("opciones", [])]
                     if len(codigos) != len(set(codigos)):
                         errores.append(f"{q['id']}: códigos repetidos en la columna {c['id']}")
@@ -187,13 +214,15 @@ def validar_definicion(definicion: Mapping[str, Any]) -> list[str]:
                                    f"pantalla del mismo bloque ({d} es de otro)")
     vistos: set[str] = set()
     bloques = {b["id"] for b in definicion["bloques"]}
-    for grupo in definicion.get("aleatorizar_bloques", []):
-        for x in grupo:
-            if x not in bloques:
-                errores.append(f"aleatorizar_bloques: el bloque {x} no existe")
-            elif x in vistos:
-                errores.append(f"aleatorizar_bloques: el bloque {x} está en más de un grupo")
-            vistos.add(x)
+    # C84: un bloque está a lo sumo en un grupo, sea para aleatorizar o para rotar.
+    for clave in ("aleatorizar_bloques", "rotar_bloques"):
+        for grupo in definicion.get(clave, []):
+            for x in grupo:
+                if x not in bloques:
+                    errores.append(f"{clave}: el bloque {x} no existe")
+                elif x in vistos:
+                    errores.append(f"{clave}: el bloque {x} está en más de un grupo")
+                vistos.add(x)
     ramas = [r["id"] for r in definicion.get("ramas", [])]
     if len(ramas) != len(set(ramas)):
         errores.append("ramas: ids repetidos")
@@ -304,6 +333,13 @@ def avisos_definicion(definicion: Mapping[str, Any]) -> list[str]:
                     if previo[0] != x["texto"]:
                         avisos.append(f"{qid}: el código {x['codigo']} es «{previo[0]}» en {previo[1]} y «{x['texto']}» "
                                       f"en {o['pregunta']}; se muestra el primero")
+        # C84: Rotar reparte parejo una lista fija; si la lista cambia de largo según el caso, deja de ser exacto.
+        variables = [k for k in ("opciones_desde", "cascada_de", "opciones_al_azar") if k in q] \
+            if q.get("aleatorizar_opciones") == ROTAR else []
+        variables += [k for k in ("filas_desde", "filas_veces") if k in q] if q.get("aleatorizar_filas") == ROTAR else []
+        if variables:
+            avisos.append(f"{qid}: rota una lista que cambia según el caso ({', '.join(variables)}); "
+                          "el reparto entre los casos no va a ser exacto")
     return avisos
 
 
@@ -578,6 +614,32 @@ def _vacio(v: Any) -> bool:
     return v is None or v == "" or v == []
 
 
+# C85, R85.1 y R85.3: la marca de la exportación que dice si se corrigió una precarga. Son tres estados:
+# 2 es «no se vio» (oculta por una condición, fuera del recorrido o la entrevista no llegó), que no es
+# ni corrección ni lo contrario. Sin marca (vacío) es que el caso no traía el dato: no hubo precarga.
+NO_CORREGIDA, CORREGIDA, NO_VISTA = 0, 1, 2
+ETIQUETAS_CORREGIDA = {"0": "No corregida", "1": "Corregida", "2": "No se vio"}
+
+
+def misma_respuesta(tipo: str, a: Any, b: Any) -> bool:
+    """C85, R85.2: si dos respuestas de una pregunta `tipo` son el mismo valor, no el mismo texto.
+
+    Un número reescrito igual («35», 35, «35.0») no cambia; una múltiple es un conjunto (el orden en que
+    se marcaron no importa) y acepta un código suelto, que es lo que precarga una simple; el resto se
+    compara como texto sin los blancos de los bordes, que el puesto recorta al leer. Borrar lo precargado
+    es cambiarlo. Solo lo usa el servidor (la exportación): el navegador no calcula la marca."""
+    if _vacio(a) or _vacio(b):
+        return _vacio(a) and _vacio(b)
+    if tipo == "multiple":
+        conjunto = lambda v: {str(x).strip() for x in (v if isinstance(v, list) else [v])}  # noqa: E731
+        return conjunto(a) == conjunto(b)
+    if tipo in ("numero", "codigo"):
+        na, nb = ex._numero(a), ex._numero(b)
+        if na is not None and nb is not None:
+            return na == nb
+    return str(a).strip() == str(b).strip()
+
+
 # {VAR}, {VAR.texto}, {P6[3]}, {P6[3].texto}, {T.3.edad}, {iter.codigo}, {guia.clave} (C13, C38, C49).
 _PIPE = re.compile(r"\{([A-Za-z_][A-Za-z0-9_]*(?:\[[A-Za-z0-9_-]+\])?(?:\.[A-Za-z0-9_]+)*)\}")
 _VUELTA = re.compile(r"^([A-Za-z_][A-Za-z0-9_]*)\[([A-Za-z0-9_-]+)\](.*)$")
@@ -637,6 +699,17 @@ class Motor:
     semilla: int = 0
     # Lo que se muestra de cada propiedad en un texto: la etiqueta de la categoría, no su clave.
     guia_textos: Mapping[str, str] = field(default_factory=dict)
+    # C84: el ordinal de rotación del caso en su estudio. None: se usa la semilla.
+    rotacion: int | None = None
+
+    def _ordenar(self, items: list, modo: Any, clave: str, fijo=lambda x: False) -> list:
+        """C84, R84.2: el modo es del elemento. "rotar" corre en forma cíclica; cualquier otro valor
+        verdadero baraja con la semilla, igual que antes de C84; falso deja el orden escrito."""
+        if modo == ROTAR:
+            return rotar(items, self.semilla if self.rotacion is None else self.rotacion, fijo)
+        if modo:
+            return barajar(items, self.semilla, clave, fijo)
+        return list(items)
 
     def __post_init__(self) -> None:
         self._pantallas: dict[str, dict] = {}
@@ -654,10 +727,14 @@ class Motor:
             pos = sorted(indice[x] for x in dict.fromkeys(grupo) if x in indice)
             for i, b in zip(pos, barajar([bloques[i] for i in pos], self.semilla, f"bloques:{g}")):
                 bloques[i] = b
+        # C84: los grupos de rotar_bloques se corren en forma cíclica entre las posiciones que ocupan.
+        for grupo in self.definicion.get("rotar_bloques", []):
+            pos = sorted(indice[x] for x in dict.fromkeys(grupo) if x in indice)
+            for i, b in zip(pos, self._ordenar([bloques[i] for i in pos], ROTAR, "")):
+                bloques[i] = b
+        self.orden_bloques: list[str] = [b["id"] for b in bloques]
         for b in bloques:
-            pantallas = list(b["pantallas"])
-            if b.get("aleatorizar"):
-                pantallas = barajar(pantallas, self.semilla, b["id"])
+            pantallas = self._ordenar(list(b["pantallas"]), b.get("aleatorizar"), b["id"])
             if b.get("mostrar_al_azar"):
                 # C42, R42.3: k de las pantallas; las otras quedan en la secuencia pero no se muestran.
                 elegidas = {p["id"] for p in barajar(list(b["pantallas"]), self.semilla, b["id"] + ":al_azar")[: b["mostrar_al_azar"]]}
@@ -725,9 +802,7 @@ class Motor:
         else:
             items = [{"codigo": o["codigo"], "texto": self.texto(o.get("texto"), r)}
                      for o in self._de_origen({"pregunta": rep["por"], "tomar": rep.get("tomar", "elegidas")}, r)]
-        if bloque.get("aleatorizar"):
-            items = barajar(items, self.semilla, bloque["id"] + ":vueltas")
-        return items
+        return self._ordenar(items, bloque.get("aleatorizar"), bloque["id"] + ":vueltas")
 
     def iteracion(self, pid: str, r: Mapping[str, Any]) -> dict | None:
         """La vuelta de una pantalla «S5[3]»: {bloque, codigo, texto, n, de}; None fuera de un bloque que se repite."""
@@ -763,6 +838,13 @@ class Motor:
             else:
                 out.extend(pids)
         return out
+
+    def pantallas_de(self, bid: str) -> list[str]:
+        """C84, R84.4: las pantallas de un bloque en el orden del caso, sin las que el k de n dejó fuera."""
+        for b, pids in self._por_bloque:
+            if b["id"] == bid:
+                return [pid for pid in pids if pid not in self._excluidas]
+        return []
 
     def pantalla(self, pid: str) -> dict:
         """La definición de una pantalla, también de una vuelta («S5[3]» → S5)."""
@@ -832,15 +914,15 @@ class Motor:
     def opciones(self, pregunta: Mapping[str, Any], respuestas: Mapping[str, Any]) -> list[dict]:
         it = pregunta.get("iteracion")
         ops = self._opciones_base(pregunta, respuestas)
-        if pregunta.get("aleatorizar_opciones"):
-            ops = barajar(ops, self.semilla, pregunta["id"] + ":opciones", fijo=lambda o: o.get("fija", False))
+        ops = self._ordenar(ops, pregunta.get("aleatorizar_opciones"), pregunta["id"] + ":opciones",
+                            fijo=lambda o: o.get("fija", False))
         return [self._con_texto(o, respuestas, it) for o in ops if self._visible(o, respuestas, it)]
 
     def filas(self, pregunta: Mapping[str, Any], respuestas: Mapping[str, Any]) -> list[dict]:
         it = pregunta.get("iteracion")
         fs = self._filas_base(pregunta, respuestas)
-        if pregunta.get("aleatorizar_filas"):
-            fs = barajar(fs, self.semilla, pregunta["id"] + ":filas", fijo=lambda o: o.get("fija", False))
+        fs = self._ordenar(fs, pregunta.get("aleatorizar_filas"), pregunta["id"] + ":filas",
+                           fijo=lambda o: o.get("fija", False))
         return [self._con_texto(f, respuestas, it) for f in fs if self._visible(f, respuestas, it)]
 
     def columnas(self, pregunta: Mapping[str, Any], respuestas: Mapping[str, Any]) -> list[dict]:
@@ -884,9 +966,7 @@ class Motor:
         base, _ = partir(pid)
         p = self._pantallas[base]
         it = self.iteracion(pid, respuestas)
-        qs = list(p["preguntas"])
-        if p.get("aleatorizar"):
-            qs = barajar(qs, self.semilla, pid + ":preguntas")
+        qs = self._ordenar(list(p["preguntas"]), p.get("aleatorizar"), pid + ":preguntas")
         out = []
         for q in qs:
             qi = self._instancia(q, it)
@@ -1053,28 +1133,26 @@ class Motor:
                     return msg or f"Valor fuera de rango en «{f['texto']}»"
             return None
         if tipo == "suma":
-            total = 0.0
-            for f in self.filas(q, r):
-                v = r.get(f"{q['id']}.{f['codigo']}")
-                if _vacio(v):
-                    continue
-                if self._numero_invalido({"minimo": 0, **q}, v):
-                    return msg or f"Valor inválido en «{f['texto']}»"
-                total += ex._numero(v)
-            if "total" in q and abs(total - q["total"]) > 1e-9:
-                return msg or f"La suma tiene que dar {ex._normalizar(q['total'])} (da {ex._normalizar(total)})"
-            return None
+            return self._suma_constante(q, [(f["texto"], r.get(f"{q['id']}.{f['codigo']}")) for f in self.filas(q, r)], msg)
         if tipo == "tabla":
             cols = self.columnas(q, r)
-            for f in self.filas(q, r):
+            filas = self.filas(q, r)
+            for f in filas:
                 for c in cols:
-                    celda = {k: x for k, x in c.items() if k not in ("id", "texto", "mostrar_si")}
+                    celda = {k: x for k, x in c.items() if k not in ("id", "texto", "mostrar_si", "total")}
                     celda.update(id=f"{q['id']}.{f['codigo']}.{c['id']}", obligatoria=c.get("obligatoria", obligatoria))
                     if q.get("iteracion"):
                         celda["iteracion"] = q["iteracion"]
                     e = self._validar_pregunta(celda, r)
                     if e:
                         return f"Fila «{f['texto']}», {c.get('texto') or c['id']}: {e}"
+            # C86, R49.6: el total de una columna numérica, con la misma validación que la suma (R86.3)
+            # y solo sobre las filas y columnas visibles (R86.4). Va después de las celdas.
+            for c in cols:
+                if c["tipo"] == "numero" and "total" in c:
+                    e = self._suma_constante(c, [(f["texto"], r.get(f"{q['id']}.{f['codigo']}.{c['id']}")) for f in filas], None)
+                    if e:
+                        return f"Columna «{c.get('texto') or c['id']}»: {e}"
             return None
 
         v = r.get(q["id"])
@@ -1141,6 +1219,21 @@ class Motor:
         if "minimo" in q and "maximo" in q:
             return f"Ingresá un valor entre {ex._normalizar(q['minimo'])} y {ex._normalizar(q['maximo'])}"
         return "Valor numérico inválido"
+
+    def _suma_constante(self, spec: Mapping[str, Any], items: list[tuple[str, Any]], msg: str | None) -> str | None:
+        """R43.3 y R86.3, la única validación de una suma constante: la usan la pregunta `suma` y la columna
+        numérica de una `tabla` con `total`. Cada ítem cargado es un número válido (desde 0 si no dice otro
+        mínimo) y, si hay `total`, lo suman. Solo llegan los ítems visibles (R86.4)."""
+        total = 0.0
+        for texto, v in items:
+            if _vacio(v):
+                continue
+            if self._numero_invalido({"minimo": 0, **spec}, v):
+                return msg or f"Valor inválido en «{texto}»"
+            total += ex._numero(v)
+        if "total" in spec and abs(total - spec["total"]) > 1e-9:
+            return msg or f"La suma tiene que dar {ex._normalizar(spec['total'])} (da {ex._normalizar(total)})"
+        return None
 
     @staticmethod
     def _numero_invalido(q: Mapping[str, Any], v: Any) -> bool:
@@ -1210,6 +1303,33 @@ class Motor:
                 return {"visitadas": visitadas, "fin": None, "errores": errores}
             paso = self.siguiente(pid, r)
         return {"visitadas": visitadas, "fin": paso.fin, "errores": errores, "respuestas": r}
+
+    # ── si se corrigió una precarga (C85) ──
+
+    def precargas_vistas(self, respuestas: Mapping[str, Any], recorrido: Mapping[str, Any] | None = None) -> dict[str, int | None]:
+        """C85, R85.1 a R85.3: por cada pregunta precargada que se vio, si la respuesta final difiere de
+        la precarga (CORREGIDA) o no (NO_CORREGIDA); None si se vio pero el caso no traía el dato.
+
+        Se vio quiere decir las tres cosas: su pantalla está en el recorrido final, la pregunta es visible
+        con las respuestas de ese momento y su variable se guardó alguna vez (el puesto guarda todas las
+        preguntas visibles de una pantalla al avanzar, aunque queden vacías). Lo que no está en el
+        resultado no se vio (NO_VISTA): lo decide quien llama. La precarga se recalcula con la guía del
+        caso, que no cambia después de cargada la muestra. `recorrido` es el de `recorrer(respuestas)`,
+        si ya se calculó."""
+        res = recorrido if recorrido is not None else self.recorrer(respuestas)
+        r = dict(respuestas)
+        out: dict[str, int | None] = {}
+        for pid in res["visitadas"]:
+            r = self.calcular_formulas(pid, r)
+            for q in self.preguntas(pid, r):
+                if not q.get("precargar") or q["id"] not in respuestas:
+                    continue
+                pre = self.precarga(q, r)
+                if pre is None:
+                    out[q["id"]] = None
+                else:
+                    out[q["id"]] = NO_CORREGIDA if misma_respuesta(q["tipo"], respuestas[q["id"]], pre) else CORREGIDA
+        return out
 
     # ── fuera del recorrido (C52) ──
 

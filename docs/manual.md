@@ -147,7 +147,7 @@ Escribí lo que ayuda a conseguir la entrevista: cuándo llamar, por quién preg
 
 ![Una pantalla del cuestionario: las opciones pueden aparecer en otro orden en cada caso, salvo «No sabe»](img/puesto-entrevista.jpg)
 
-**El orden de las opciones cambia.** Cuando el cuestionario lo pide, las opciones o las pantallas se aleatorizan. Es a propósito, y el orden es siempre el mismo para un mismo caso: si retomás la entrevista, la ves igual.
+**El orden de las opciones cambia.** Cuando el cuestionario lo pide, las opciones, las filas, las preguntas o las pantallas se aleatorizan (salen al azar) o rotan (cada caso las ve corridas un lugar respecto del anterior). Es a propósito, y el orden es siempre el mismo para un mismo caso: si retomás la entrevista, aunque sea en otra llamada, la ves igual.
 
 **Avisos que no frenan.** Algunas validaciones no son errores sino avisos, por ejemplo «¿seguro que tiene 95 años?». Aparecen con dos botones:
 - **Corregir** vuelve a la pantalla.
@@ -170,7 +170,7 @@ En una lista **en cascada** (por ejemplo, la localidad después del departamento
 **Ranking, suma y tablas.**
 - En un **ranking** se elige, para cada posición, qué opción va ahí, como se pregunta por teléfono: «¿cuál va primero?». No se puede repetir una opción.
 - En una **suma** (por ejemplo, porcentajes que tienen que dar 100), el total parcial está a la vista, y no deja seguir hasta que dé.
-- Una **tabla** se carga fila por fila, con Tab entre celdas.
+- Una **tabla** se carga fila por fila, con Tab entre celdas. Si una columna tiene que sumar un total (por ejemplo, porcentajes que cierran en 100), abajo, en la fila **Total**, se ve cuánto lleva, «90 de 100», y no deja seguir hasta que dé. Una fila que no se muestra no cuenta.
 
 **Texto con formato.** Las palabras en **negrita**, *cursiva* o subrayadas se leen con énfasis: así las marcó quien armó el cuestionario.
 
@@ -678,6 +678,18 @@ Cada estudio fija su versión del diccionario de disposiciones al crearse y la c
 
 Supervisión e investigación ven las versiones, sin editarlas.
 
+### Plantilla del documento
+
+**Administración → Plantilla del documento** define cómo salen el **Documento Word** y el PDF de un cuestionario (los del editor): el logo, la tipografía, el color de los títulos y el pie de cada página. La de Equipos es el logo naranja «EQUIPOS CONSULTORES», Montserrat, el naranja de siempre y el pie «Equipos Consultores», sin dirección ni teléfono, para que no quede viejo.
+
+- **Logo**: un PNG o JPEG de hasta 1 MB, mejor con fondo transparente. Reemplaza el actual al guardar. **Sin logo** lo saca.
+- **Tipografía**: Montserrat o Arial, las que el sistema ya usa. **Color de los títulos**, y **Pie de página**, en una sola línea de hasta 200 caracteres.
+- **Vista previa** muestra cómo queda mientras cambiás; con **como borrador**, el pie suma la marca «BORRADOR».
+- **Guardar** la aplica a la próxima exportación de cualquier cuestionario: **no hace falta desplegar**. Arriba dice desde cuándo está vigente y quién la guardó.
+- **Quitar la plantilla** (con confirmación) vuelve al documento de siempre, sin logo. El logo y el pie quedan guardados: **Guardar** los vuelve a aplicar.
+
+Con plantilla, el pie dice solo lo que se cargó; el código y la versión siguen en la portada. Un borrador lleva además, en rojo, «BORRADOR — no es la versión que se aplica». Montserrat no va dentro del Word: si la computadora que lo abre no la tiene, Word la reemplaza. Investigación ve la pantalla sin poder cambiarla.
+
 ### Encuestadores del estudio: marcar todos y quitar
 
 En **Parámetros → Encuestadores asignados**, arriba de la lista dice cuántos hay asignados («18 de 40 asignados»). **Marcar todos (N)** y **Desmarcar todos (N)** cambian solo a los que el filtro deja ver, y N dice cuántos cambian. Marcar saltea a los desactivados; desmarcar sí los quita. Ninguno guarda: lo hace **Guardar**.
@@ -736,13 +748,13 @@ El editor produce el mismo documento que ejecuta el puesto. La vista previa usa 
 
 ![Editor: estructura, propiedades de la pregunta y vista previa](img/editor.jpg)
 
-**Estructura.** El árbol de bloques, pantallas y preguntas está en la barra lateral, a la izquierda, con sus marcas (🔀 aleatorizado, 🔁 se repite, 🎲 al azar, ⓘ con condición, 💬 comentarios) y **+ Bloque**. En una pantalla angosta la barra se pliega: **☰ Estructura** la abre y **«** la cierra.
+**Estructura.** El árbol de bloques, pantallas y preguntas está en la barra lateral, a la izquierda, con sus marcas (🔀 aleatorizado, 🔄 rota, 🔁 se repite, 🎲 al azar, ⓘ con condición, 💬 comentarios) y **+ Bloque**. En una pantalla angosta la barra se pliega: **☰ Estructura** la abre y **«** la cierra.
 
 **Buscar en la estructura.** Arriba del árbol hay una caja de búsqueda por variable o por texto de la pregunta. No esconde el contexto: quedan las pantallas que tienen alguna coincidencia, enteras y dentro de su bloque, con lo que coincide resaltado y debajo el texto de la pregunta; las demás preguntas de esas pantallas se ven atenuadas. La cuenta dice cuántas preguntas coinciden del total. Elegir una pregunta no borra la búsqueda.
 
 ![La estructura filtrada por «edad»](img/editor-filtro.jpg)
 
-- **Bloques**: agrupan pantallas. Un bloque con **Aleatorizar el orden de sus pantallas** las muestra en orden aleatorio.
+- **Bloques**: agrupan pantallas. **Orden de sus pantallas** dice en qué orden se muestran: **Como está escrito**, **Aleatorizar** o **Rotar** (ver «Aleatorizar o rotar», abajo).
 - **Pantallas**: un speech y una o más preguntas. Una pantalla que se queda sin preguntas visibles (todas ocultas por sus condiciones) y no tiene texto propio **no se muestra**, ni corren sus reglas de flujo: se pasa a la siguiente. Si tiene texto, se muestra igual. Pueden tener reglas de **flujo** (ir a otra pantalla o terminar con una disposición) y **validaciones** que cruzan respuestas.
 - **Preguntas**: simple, múltiple, grilla, texto, número, código, fecha, hora y fórmula. Las opciones pueden ser «otro» (pide especificar), «exclusiva» (como Ns/Nc en una múltiple) o «fija» (no se aleatoriza).
 
@@ -818,12 +830,21 @@ Cada opción y cada fila tiene, además, sus propias acciones:
 | Validación que avisa | Validaciones de la pantalla: **Aviso: se confirma y sigue** en lugar de **Bloquea** | **Corregir** o **Confirmar y seguir**, y queda registrado |
 | Opciones o filas de otra pregunta | Opciones: **De otra pregunta**, con qué tomar (las elegidas, las no elegidas o todas). Puede haber varios orígenes | La lista con lo que se respondió antes |
 | Repetir un bloque | El bloque: por cada respuesta de una pregunta anterior, o un número de veces | Una vuelta por cada una, con «(2 de 3)». Las variables se llaman `P6[3]`; en el .sav, `P6_3` |
-| Azar | Bloques que se aleatorizan entre sí, preguntas de una pantalla, k de n pantallas u opciones, y **Ramas A/B** con su peso | El orden sale de la semilla del caso y no cambia si se retoma. La rama se exporta |
+| Azar | Bloques que se aleatorizan o rotan entre sí, el orden de las pantallas de un bloque, de las preguntas de una pantalla y de las opciones o filas de una pregunta (**Aleatorizar** o **Rotar**), k de n pantallas u opciones, y **Ramas A/B** con su peso | El orden no cambia si se retoma. La rama y el orden mostrado se exportan |
 | Grilla múltiple, ranking, suma constante, tabla | El tipo de la pregunta | Ver «Durante la entrevista». Ninguno de los cuatro puede usarse en una cuota |
-| Precargar | La pregunta: una propiedad de guía o una respuesta anterior, del mismo tipo | Viene marcada y se puede cambiar |
+| Precargar | La pregunta: una propiedad de guía o una respuesta anterior, del mismo tipo | Viene marcada y se puede cambiar; la exportación dice si se corrigió |
+| Total por columna | En una tabla, la columna numérica: **Tienen que sumar**. La lista de columnas lo muestra («· suman 100») | El total parcial a la vista, y no deja seguir hasta que dé. Las filas ocultas no cuentan |
 | Buscador y cascada | La pregunta simple: **buscar** (se prende solo con más de 30 opciones) y **cascada de** otra pregunta, con el **padre** de cada opción | Ver «Listas largas» |
 | Formato | Los botones de negrita, cursiva y subrayado de cada texto, con la vista previa al lado | El énfasis |
 | Respuestas fuera del recorrido | Por defecto se descartan al completar. El cuestionario puede pedir conservarlas | Se exportan marcadas |
+
+**Aleatorizar o rotar.** Bloques, pantallas, opciones y filas tienen un desplegable de orden con tres valores:
+
+- **Como está escrito**: el orden del editor.
+- **Aleatorizar**: cada caso ve un orden al azar.
+- **Rotar**: los órdenes se reparten en forma cíclica entre los casos. Con cuatro opciones, cada una sale primera en uno de cada cuatro casos, así que con pocos casos el reparto queda parejo. Las opciones fijas no se mueven.
+
+Se elige por elemento: se pueden rotar las opciones de una pregunta y dejar al azar las pantallas. En el cuestionario, **Rotar bloques entre sí (C84)** va al lado de **Aleatorizar bloques entre sí (C42)**: un grupo por línea, y un bloque va en un solo grupo de los dos. En los dos modos, un caso ve siempre el mismo orden, aunque se reabra. El reparto de **Rotar** es por entrevista que empieza: una que se acepta y después se interrumpe también ocupa su turno. No es exacto si la lista cambia según el caso (opciones de otra pregunta, en cascada, k al azar): el editor lo avisa al guardar. En el link de prueba y en la vista previa, el orden sale de la entrevista, no del reparto.
 
 **Reusar.**
 - **Traer de otro estudio** elige un estudio (con buscador), una versión publicada y qué copiar. Marcar en el árbol **agrega** bloques, pantallas o preguntas al borrador. **Traer entero** **reemplaza** el borrador por ese cuestionario, después de confirmar; Ctrl+Z lo deshace mientras no cierres el editor.
@@ -834,10 +855,11 @@ Cada opción y cada fila tiene, además, sus propias acciones:
 Si al insertar un código ya existe, la copia queda con `_2`, y sus condiciones se ajustan. El editor avisa de las propiedades de guía que la copia usa y no están activas.
 
 **Revisar antes de publicar.**
-- **Simular** corre entre 10 y 5000 entrevistas al azar con el mismo motor del puesto. Una pregunta marcada **El simulador no la responde** queda vacía en todas. Antes de simular se pueden fijar respuestas, por ejemplo P1 = 1 para probar una rama. El informe dice cuántas veces se vio cada pantalla y pregunta, cómo terminaron y qué validación trabó entrevistas. **Exportar la misma corrida** baja esas entrevistas con las columnas de la exportación real, con `SIMULADO` en el nombre, para armar la sintaxis antes de salir a campo.
+- **Simular** corre entre 10 y 5000 entrevistas al azar con el mismo motor del puesto. Una pregunta marcada **El simulador no la responde** queda vacía en todas. Antes de simular se pueden fijar respuestas, por ejemplo P1 = 1 para probar una rama. El informe dice cuántas veces se vio cada pantalla y pregunta, cómo terminaron y qué validación trabó entrevistas. **Duración estimada** da la mediana y el percentil 90 de lo que dura una entrevista, de todas y de las completas, en minutos y segundos: las palabras que lee el encuestador (el texto de la pantalla, las preguntas y las opciones que se leen; no la ayuda ni la presentación) a **Palabras por minuto**, más **Segundos por respuesta** por cada respuesta (150 y 5 de fábrica). Cambiá esos dos valores y las cifras se recalculan sin volver a simular. Si el estudio tiene completas de la versión publicada, al lado va la duración **Real**, para calibrarlos. **Avisos de fatiga** dice dónde hay una grilla de más de 10 filas, más de 3 preguntas abiertas seguidas o recorridos de más de 20 minutos. **Exportar la misma corrida** baja esas entrevistas con las columnas de la exportación real, con `SIMULADO` en el nombre, para armar la sintaxis antes de salir a campo.
 - **Comparar con…** muestra qué se agregó, quitó, movió o cambió entre esta versión y otra, campo por campo, con el antes y el después. Las condiciones se comparan leídas en castellano.
-- **Comentarios.** Sobre cualquier pregunta, pantalla o bloque del borrador, con **Comentar**. El botón cuenta los abiertos, y el árbol los marca con 💬. Se resuelven, no se borran. En una versión publicada se leen, pero no se agregan.
-- **Documento Word** y **Descargar PDF** arman el cuestionario para el cliente: las preguntas en orden, con sus opciones y las condiciones leídas en castellano. El PDF se abre para imprimir. Un borrador sale con **BORRADOR** en la portada y en el pie.
+- **Comentarios.** Sobre cualquier pregunta, pantalla o bloque del borrador, con **Comentar**. El botón cuenta los abiertos, y el árbol los marca con 💬. Se resuelven, no se borran, y no se editan. En una versión publicada se leen, pero no se agregan. Cada uno dice sobre qué versión y revisión se hizo («v3 rev. 5»); uno hecho antes de los últimos cambios guardados se ve con borde punteado y «sobre una revisión anterior». Los que dejan quienes prueban por un link llegan acá, con el nombre del link como autor.
+- **Documento Word** y **Descargar PDF** arman el cuestionario para el cliente: las preguntas en orden, con sus opciones y las condiciones leídas en castellano. El PDF se abre para imprimir. Un borrador sale con **BORRADOR** en la portada y en el pie. Salen con la plantilla de Equipos (logo, tipografía y pie) si administración la cargó (ver «Plantilla del documento»).
+- **Con cambios…** baja el mismo documento con un anexo al final, en página nueva, con lo que cambió desde la versión que elijas: lo mismo que muestra **Comparar con…**, con el antes y el después. Sirve para mandarle al cliente la versión nueva sin que tenga que leerla entera. Sale de la versión guardada: si hay cambios sin guardar, primero pregunta si guardarlos.
 
 **Armar desde Word.** Para empezar un cuestionario que llegó en un .docx. La API de Claude lee el documento y arma un borrador, que entra como cualquier otro: se valida, no se publica solo y se revisa como siempre. Tiene que ser un .docx de hasta 10 MB. Mientras tanto, no cierres la pestaña: puede tardar varios minutos. Al terminar, el editor lista lo que no pudo interpretar («si no contestó P3, saltar»: no hay P3), para resolverlo a mano. Si el estudio ya tenía un borrador, pregunta antes de reemplazarlo. Cada importación queda registrada con su tamaño y su costo en tokens. Si el botón dice que no está configurado, el despliegue todavía no lo prendió.
 
@@ -848,7 +870,7 @@ Si al insertar un código ya existe, la copia queda con `_2`, y sus condiciones 
 
 ### Probar el cuestionario antes del campo
 
-**Simular con la guía.** En **Simular**, el cuadro **Guía simulada** tiene una fila por cada propiedad de guía que el cuestionario usa (solo esas), con sus valores y «sin valor». Cada propiedad se reparte por separado; si una no suma N, **Simular** se apaga y dice cuál. Al cambiar N, las cantidades se reescalan. **Copiar de la guía del estudio** trae las proporciones de la guía real (categorías, tramos para las numéricas, los textos más frecuentes), nunca un caso. El informe muestra la guía usada, y la exportación lleva una columna `guia.clave` por propiedad. El cuadro vuelve igual mientras no cierres el editor.
+**Simular con la guía.** En **Simular**, el cuadro **Guía simulada** tiene una fila por cada propiedad de guía que el cuestionario usa (solo esas), con sus valores y «sin valor». Cada propiedad se reparte por separado; si una no suma N, **Simular** se apaga y dice cuál. Al cambiar N, las cantidades se reescalan. **Copiar de la guía del estudio** trae las proporciones de la guía real (categorías, tramos para las numéricas, los textos más frecuentes), nunca un caso. El informe muestra la guía usada, y la exportación lleva una columna `guia.clave` por propiedad. El último cuadro con que simulaste **se guarda con el borrador** al tocar **Guardar**, con su N: vuelve aunque abras el cuestionario otro día o en otra computadora, y una línea del diálogo dice si está guardado, si cambió (se guarda con **Guardar**) o si no hay. Simular con otro cuadro lo reemplaza. **Empezar de cero** vuelve al cuadro inicial en pantalla, sin tocar lo guardado hasta que simules, y **Borrar el cuadro guardado** lo saca del borrador. Si una categoría dejó de estar activa, sale del cuadro con un aviso. Una versión nueva arranca con el cuadro de la anterior.
 
 **La vista previa con una guía.** En la vista previa, **Guía del caso** elige un valor para cada propiedad, y el recorrido, las condiciones y los textos se calculan con esos valores.
 
@@ -858,6 +880,7 @@ Si al insertar un código ya existe, la copia queda con `_2`, y sus condiciones 
 - Se elige si la guía queda fija o si quien prueba la elige, el vencimiento (14 días por defecto, hasta 90) y el tope de entrevistas (200 por defecto).
 - El link completo se muestra **una sola vez**, al crearlo, con **Copiar el link**. Copialo en ese momento: el sistema guarda solo una huella y no lo puede volver a mostrar. Si lo perdés, generá otro.
 - Quien prueba no da nombre ni correo. Si recarga la página, sigue donde estaba.
+- Quien prueba puede comentar: debajo de los botones, **Comentar una pregunta**, elige la pregunta de la pantalla (si hay más de una), escribe hasta 2000 caracteres y **Enviar comentario**. El comentario llega a **Comentarios** del editor, sobre esa pregunta, con el nombre del link como autor. Cada link admite hasta 20 comentarios por cada entrevista de su tope. Con el link vencido o revocado, comentar da el mismo aviso que abrirlo.
 - Las entrevistas de prueba van aparte: no son casos, no cuentan para cuotas ni reportes y no salen en la exportación del estudio.
 - En la lista se ven las entrevistas de cada link, se exportan (con origen «prueba»), se borran (libera lugar en el tope) y se revoca el link. **Duplicar** crea otro con la misma foto y otra guía fija. Una entrevista sin tocar en 24 horas queda como abandonada.
 
@@ -889,6 +912,8 @@ Con menos de 30 casos en el denominador, la tasa se muestra como «x de y» y no
 - Un ranking sale como `R_1`, `R_2`…, con el código de cada posición.
 - Una grilla múltiple sale como una variable 0/1 por celda, y una tabla como una variable por celda, `T.fila.columna` (en el .sav, `T_fila_columna`).
 - Con ramas A/B sale la rama de cada caso.
+- Por cada elemento aleatorizado o rotado sale, al final, una columna con el orden en que se mostró: `_ORDEN_BLOQUES_`, `_ORDEN_PANTALLAS_`, `_ORDEN_VUELTAS_`, `_ORDEN_PREGUNTAS_`, `_ORDEN_OPCIONES_` o `_ORDEN_FILAS_` y el código del elemento (en el .sav, `V_ORDEN_…`). Trae los códigos en el orden en que se mostraron, separados por coma, y queda vacía si el elemento no se mostró. En un bloque que se repite, una por vuelta.
+- Al lado de cada pregunta precargada sale `P.corregida` (en el .sav, `P_corregida`): **1** se corrigió, **0** se vio y se dejó como venía (reescribir el mismo valor no es corregir), **2** no se vio (oculta por una condición o la entrevista no llegó). Queda vacía si el caso no traía el dato. En SPSS el 2 es valor perdido, así que la media de la columna es la tasa de corrección.
 - Opcionalmente sale la cantidad de avisos confirmados por caso, con una hoja de detalle. El .sav lleva etiquetas de variable y de valor.
 
 ### Detalle de llamadas

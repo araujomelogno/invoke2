@@ -26,3 +26,16 @@ export function sinMarcas(texto) {
   return marcar(texto).replace(/<br>/g, '\n').replace(/<\/?[biu]>/g, '')
     .replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/&#39;/g, "'").replace(/&amp;/g, '&');
 }
+
+const SEPARADORES = /[\s\x1c-\x1f\x85\ufeff]+/u;
+
+/**
+ * C83, R83.2: las palabras de un texto, para la duración estimada. Gemela de contar_palabras en
+ * invoke/dominio/formato.py: lo que queda entre espacios (NBSP, saltos, U+0085 y el BOM U+FEFF incluidos) con
+ * al menos una letra o un dígito. Los separadores son los mismos que _SEPARADORES en Python: \s de JS no incluye
+ * U+001C a U+001F ni U+0085, que str.split() sí, y por eso se suman a mano. Se usa sobre sinMarcas().
+ * @param {string|null|undefined} texto
+ */
+export function contarPalabras(texto) {
+  return String(texto ?? '').split(SEPARADORES).filter((w) => /[\p{L}\p{N}]/u.test(w)).length;
+}

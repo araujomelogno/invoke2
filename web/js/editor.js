@@ -19,16 +19,16 @@ import { Motor } from './motor.js';
 import { marcar } from './formato.js';
 import { buscarPropiedades, buscarVariables, insertar, refGuia, refVariable, variablesDelCuestionario } from './referencias.js';
 import { montarArmador } from './armador.js';
-import { aArbol, desdeArbol, leer, operandos } from './condiciones.js';
+import { aArbol, desdeArbol, lectorCondiciones, operandos } from './condiciones.js';
 import { opcionesEstaticas, preguntasEnOrden } from './estructura.js';
 import {
   CON_FILAS, CON_OPCIONES, Historial, TIPOS_COLUMNA, aplicarCampos, camposDe, condicionAplicada, crudosDe, duplicar, idNuevo, idsUsados,
   importarOpciones, mover, moverEn, origenes, quienCita, referenciasAdelante, renombrar, ubicarPantalla, ubicarPregunta,
-  anuncioInsertarOpciones, claveBorradorLocal, etiquetaEstudio, insertarOpciones, recuperacionLocal, textoPresencia,
+  anuncioInsertarOpciones, claveBorradorLocal, etiquetaEstudio, insertarOpciones, recuperacionLocal, textoPresencia, actualDe, cabeceraComentario,
 } from './editor_modelo.js';
-import { htmlPregunta, htmlResultados, leerPregunta, limpiarCascadas, paraGuardar, precargar, rico, rotuloVuelta, totalSuma } from './preguntas.js';
+import { htmlPregunta, htmlResultados, leerPregunta, limpiarCascadas, paraGuardar, precargar, rico, rotuloVuelta, conTotales, pintarTotales } from './preguntas.js';
 import * as H from './editor_herramientas.js';
-import { clavesGuia, guiaElegida, htmlSelectorGuia } from './guia-simulada.js';
+import { clavesGuia, guiaElegida, htmlSelectorGuia, mismoCuadro } from './guia-simulada.js';
 import { finPrecargado, fueraDeLista, leerFin, opcionesFin, textoFin } from './disposiciones-fin.js';
 
 /** @typedef {import('./editor_modelo.js').Campo} Campo */
@@ -47,6 +47,8 @@ const S = {
   /** C79: desde cuándo hay cambios sin guardar en el servidor */ sucioDesde: null,
   /** C79: el cambio del formulario que espera su turno (se escribe con una pausa) @type {(() => void)|null} */ pendiente: null,
   /** C72 */ relojPresencia: 0,
+  /** C88 (R88.1): el último cuadro de la guía simulada, que se guarda con el borrador @type {import('./guia-simulada.js').CuadroGuardado|null} */ cuadroGuia: null,
+  /** C88: el cuadro que tiene el servidor, para saber si el de pantalla ya está guardado */ cuadroGuardado: null,
 };
 
 /**
@@ -184,7 +186,7 @@ function pintarMarco() {
         <span class="ed-sep"></span>${b('traer', 'Traer de otro estudio', 'C41: copiar bloques, pantallas o preguntas de una versión publicada')}
         ${b('libreria', 'Librería', 'C41: insertar piezas guardadas')}${b('word', 'Armar desde Word', 'C47: un borrador nuevo a partir de un .docx')}
         <span class="ed-sep"></span>${b('comparar', 'Comparar con…', 'C45: qué cambió entre dos versiones')}${b('comentarios', 'Comentarios', 'C45: observaciones de revisión')}
-        ${b('simular', 'Simular', 'C40: entrevistas al azar antes de publicar')}${b('links', 'Links de prueba', 'C59: compartir el borrador para que lo recorran sin usuario')}${b('docx', 'Documento Word', 'C39')}${b('pdf', 'Descargar PDF', 'C39: se abre para imprimir')}
+        ${b('simular', 'Simular', 'C40: entrevistas al azar antes de publicar')}${b('links', 'Links de prueba', 'C59: compartir el borrador para que lo recorran sin usuario')}${b('docx', 'Documento Word', 'C39')}${b('pdf', 'Descargar PDF', 'C39: se abre para imprimir')}${b('anexo', 'Con cambios…', 'C82: el documento con un anexo de lo que cambió desde otra versión')}
       </div></div></div>
     <div id="presencia"></div><div id="errores"></div><div class="editor" id="editor"></div>`;
   montarBuscador();
@@ -211,6 +213,7 @@ function pintarMarco() {
   $('#links').onclick = () => H.linksPrueba(ctx);
   $('#docx').onclick = () => H.documento(ctx, 'docx');
   $('#pdf').onclick = () => H.documento(ctx, 'html');
+  $('#anexo').onclick = () => H.documentoConCambios(ctx);
 }
 
 /** Lo que las herramientas necesitan del editor. @returns {H.Ctx} */
@@ -220,12 +223,26 @@ function contexto() {
     recargar: async () => { await cargar(S.estudio); }, guardar: () => guardar(),
     pintar: () => pintarEditor(),
     elemento: () => elementoSel(),
+    cuadroUsado,
   };
+}
+
+/**
+ * C88, R88.2: el cuadro con que se simuló reemplaza al anterior, o null lo borra. Entra al borrador como
+ * cualquier cambio («Cambios sin guardar», la copia del navegador) y viaja con el próximo Guardar (R88.3),
+ * sin pasar por deshacer. Si lo abierto es una versión publicada sin cambios, no hay borrador al que
+ * sumarlo: queda en memoria y va con el primer guardado, que abre la versión nueva.
+ * @param {import('./guia-simulada.js').CuadroGuardado|null} c
+ */
+function cuadroUsado(c) {
+  if (mismoCuadro(c, S.cuadroGuia)) return;
+  S.cuadroGuia = c;
+  if (S.cuestionarioId || S.sucio) marcarSucio();
 }
 
 function botones() {
   const hay = !!S.def;
-  for (const id of ['guardar', 'publicar', 'importar', 'exportar', 'json', 'traer', 'libreria', 'word', 'comparar', 'comentarios', 'simular', 'links', 'docx', 'pdf']) $(`#${id}`).disabled = !hay;
+  for (const id of ['guardar', 'publicar', 'importar', 'exportar', 'json', 'traer', 'libreria', 'word', 'comparar', 'comentarios', 'simular', 'links', 'docx', 'pdf', 'anexo']) $(`#${id}`).disabled = !hay;
   $('#deshacer').disabled = !S.hist.puedeDeshacer;
   $('#rehacer').disabled = !S.hist.puedeRehacer;
   const n = S.comentarios.filter((/** @type {any} */ c) => !c.resuelto).length;
@@ -260,10 +277,12 @@ async function cargar(estudioId, info) {
   S.hist = new Historial();
   S.sucio = false;
   S.sucioDesde = null;
+  // C88 (R88.1): el cuadro viene con el borrador (o el congelado de la publicada, que la versión nueva hereda).
+  // Antes de recuperar la copia del navegador, que puede traer uno sin guardar.
+  S.cuadroGuia = S.cuadroGuardado = c?.cuadro_guia ?? null;
   await recuperarLocal();
   S.sel = { tipo: 'cuestionario' };
   S.previa = { r: {}, pantalla: null, pila: [], fin: null, semilla: 1, avisos: new Set(), guia: {} };
-  S.cuadroGuia = null;
   pintarVersion();
   pintarEstudioElegido();
   pintarSinGuardar();
@@ -364,7 +383,7 @@ const claveLocal = () => claveBorradorLocal(S.yo.uid, S.estudio);
 function guardarLocal() {
   if (!S.estudio || !S.def) return;
   try {
-    localStorage.setItem(claveLocal(), JSON.stringify({ def: S.def, cuestionarioId: S.cuestionarioId, revision: S.revision,
+    localStorage.setItem(claveLocal(), JSON.stringify({ def: S.def, cuadro: S.cuadroGuia, cuestionarioId: S.cuestionarioId, revision: S.revision,
       version: S.versionVista?.version ?? null, desde: S.sucioDesde, escrito: new Date().toISOString() }));
   } catch { /* sin lugar o sin almacenamiento: queda en memoria, como antes */ }
 }
@@ -375,10 +394,11 @@ function borrarLocal() { try { if (S.estudio) localStorage.removeItem(claveLocal
 async function recuperarLocal() {
   /** @type {any} */ let local = null;
   try { local = JSON.parse(localStorage.getItem(claveLocal()) ?? 'null'); } catch { local = null; }
-  const que = recuperacionLocal(local, { def: S.def, cuestionarioId: S.cuestionarioId, revision: S.revision });
+  const que = recuperacionLocal(local, { def: S.def, cuadro: S.cuadroGuia, cuestionarioId: S.cuestionarioId, revision: S.revision });
   if (que === 'descartar') borrarLocal();
   if (que === 'restaurar') {
     S.def = local.def; S.sucio = true; S.sucioDesde = local.desde;
+    if ('cuadro' in local) S.cuadroGuia = local.cuadro ?? null;
     toast(`Se recuperaron tus cambios sin guardar de este navegador (desde ${fechaHora(local.desde)}).`, 'ok');
   }
   if (que !== 'preguntar') return;
@@ -396,6 +416,7 @@ async function recuperarLocal() {
   (caja, cerrar) => { $$('[data-x]', caja).forEach((b) => { b.onclick = () => cerrar(b.dataset.x); }); });
   if (que2 === 'mio') {
     S.def = local.def; S.sucio = true; S.sucioDesde = local.desde;
+    if ('cuadro' in local) S.cuadroGuia = local.cuadro ?? null;
     // R79.6: se guarda contra la revisión sobre la que se trabajó (0 si se partió de una publicada):
     // si otro guardó el borrador en el medio, el 409 de C46 lo frena y ofrece ver la diferencia.
     S.revision = local.revision ?? 0;
@@ -489,11 +510,13 @@ function pintarArbol() {
     const texto = activo && !fuera && q.texto ? `<span class="preg-texto">${marca(q.texto)}</span>` : '';
     return `<button class="item preg ${s?.tipo === 'pregunta' && s.pregunta === q.id ? 'activo' : ''} ${fuera ? 'fuera' : ''}" data-pregunta="${esc(q.id)}">${fuera ? esc(q.id) : marca(q.id)} · ${esc(q.tipo)}${q.mostrar_si ? ' ⓘ' : ''}${marcaComentario(q.id)}${texto}</button>`;
   };
-  const marcasBloque = (/** @type {any} */ b) => [b.aleatorizar ? '🔀' : '', b.repetir ? '🔁' : '', b.mostrar_al_azar ? `🎲${b.mostrar_al_azar}` : '', b.mostrar_si ? 'ⓘ' : ''].filter(Boolean).join(' ');
+  // C84: 🔀 aleatoriza, 🔄 rota.
+  const marcaOrden = (/** @type {unknown} */ v) => (v === 'rotar' ? '🔄' : v ? '🔀' : '');
+  const marcasBloque = (/** @type {any} */ b) => [marcaOrden(b.aleatorizar), b.repetir ? '🔁' : '', b.mostrar_al_azar ? `🎲${b.mostrar_al_azar}` : '', b.mostrar_si ? 'ⓘ' : ''].filter(Boolean).join(' ');
   $('#arbol').innerHTML = `<button class="item ${s?.tipo === 'cuestionario' ? 'activo' : ''}" data-sel="cuestionario">📄 ${esc(d.nombre)}</button>` +
     (activo && !bloques.length ? f.vacio() : bloques.map(({ b, ps }) => `<div class="bloque">
       <button class="item b-item ${s?.tipo === 'bloque' && s.bloque === b.id ? 'activo' : ''}" data-bloque="${esc(b.id)}">Bloque ${esc(b.id)} ${marcasBloque(b)}${marcaComentario(b.id)}</button>
-      ${ps.map((/** @type {any} */ p) => `<button class="item ${s?.tipo === 'pantalla' && s.pantalla === p.id ? 'activo' : ''}" data-pantalla="${esc(p.id)}">▸ ${esc(p.id)}${p.mostrar_si ? ' ⓘ' : ''}${p.aleatorizar ? ' 🔀' : ''}${marcaComentario(p.id)}</button>
+      ${ps.map((/** @type {any} */ p) => `<button class="item ${s?.tipo === 'pantalla' && s.pantalla === p.id ? 'activo' : ''}" data-pantalla="${esc(p.id)}">▸ ${esc(p.id)}${p.mostrar_si ? ' ⓘ' : ''}${p.aleatorizar ? ` ${marcaOrden(p.aleatorizar)}` : ''}${marcaComentario(p.id)}</button>
         ${p.preguntas.map(pregunta).join('')}`).join('')}</div>`).join(''));
   const arbol = $('#arbol');
   $('[data-sel=cuestionario]', arbol).onclick = () => seleccionar({ tipo: 'cuestionario' });
@@ -621,7 +644,7 @@ function htmlCampo(x) {
   const d = `data-k="${esc(x.k)}"`;
   if (x.tipo === 'check') return `<label class="check-inline mb"><input type="checkbox" ${d} /> ${esc(x.etiqueta)}</label> `;
   let control;
-  if (x.tipo === 'select' || x.tipo === 'tri') control = `<select class="fselect" ${d}>${(x.opciones ?? []).map(([v, t]) => `<option value="${esc(v)}">${esc(t)}</option>`).join('')}</select>`;
+  if (x.tipo === 'select' || x.tipo === 'tri' || x.tipo === 'orden') control = `<select class="fselect" ${d}>${(x.opciones ?? []).map(([v, t]) => `<option value="${esc(v)}">${esc(t)}</option>`).join('')}</select>`;
   else if (x.tipo === 'area' || x.tipo === 'json') control = `<textarea class="finput${x.tipo === 'json' ? ' json-area' : ''}" ${d}></textarea>`;
   else if (x.tipo === 'numero') control = `<input type="number" step="any" ${d} />`;
   else control = `<input type="text" ${d} />`;
@@ -629,7 +652,7 @@ function htmlCampo(x) {
     return `<div class="form-group"><div class="row between"><label>${esc(x.etiqueta)}</label>${barraTexto(`[data-k="${x.k}"]`)}</div>${control}
       <div class="vista-fmt" data-vista="${esc(x.k)}"></div></div>`;
   }
-  return `<div class="form-group"><label>${esc(x.etiqueta)}</label>${control}</div>`;
+  return `<div class="form-group"><label>${esc(x.etiqueta)}</label>${control}${x.ayuda ? `<div class="field-hint">${esc(x.ayuda)}</div>` : ''}</div>`;
 }
 
 /** Los campos en una grilla de a dos los cortos y de a uno los largos. @param {Campo[]} campos */
@@ -738,9 +761,7 @@ const operandosEditor = (bloque) => operandos(S.def, S.catalogo, bloque ? { bloq
 const normalizar = (e) => { const t = desdeArbol(e); return t ? aArbol(t) : e; };
 /** La lectura en castellano (R39.2) de una condición. @param {unknown} e */
 function leerCond(e) {
-  if (e === undefined || e === null) return 'siempre';
-  const t = desdeArbol(e);
-  return t ? leer(t, operandosEditor()) : JSON.stringify(e);
+  return lectorCondiciones(operandosEditor())(e);
 }
 
 /** Lugar para un armador. @param {string} k @param {string} etq */
@@ -916,7 +937,7 @@ function montarColumnas(caja, cols, bloque) {
   let items = structuredClone(cols ?? []);
   const pintar = () => {
     caja.innerHTML = `<table class="tabla-ed"><thead><tr><th>Id</th><th>Encabezado</th><th>Tipo</th><th></th></tr></thead><tbody>${items.map((x, i) => `<tr data-i="${i}">
-        <td class="mono">${esc(x.id)}</td><td>${esc(x.texto ?? '')}</td><td>${esc(x.tipo)}${x.opciones ? ` · ${x.opciones.length} opciones` : ''}${x.mostrar_si ? ' ⓘ' : ''}</td>
+        <td class="mono">${esc(x.id)}</td><td>${esc(x.texto ?? '')}</td><td>${esc(x.tipo)}${x.opciones ? ` · ${x.opciones.length} opciones` : ''}${x.total !== undefined ? ` · suman ${esc(x.total)}` : ''}${x.mostrar_si ? ' ⓘ' : ''}</td>
         <td class="nowrap"><button type="button" class="btn btn-ghost btn-sm" data-edita="${i}">Editar…</button><button type="button" class="btn btn-ghost btn-sm" data-sube="${i}">↑</button><button
           type="button" class="btn btn-ghost btn-sm" data-baja="${i}">↓</button><button type="button" class="btn btn-ghost btn-sm btn-del" data-quita="${i}">×</button></td></tr>`).join('')}</tbody></table>
       <button type="button" class="btn btn-outline btn-sm mt" data-mas>+ Columna</button>`;
@@ -953,7 +974,7 @@ function editarColumna(col, otros, bloque) {
       cargarCampos(caja, campos, actual);
       lista = ['simple', 'multiple'].includes(actual.tipo) ? montarLista($('#col-ops', caja), { items: actual.opciones ?? [], nombre: 'opción', exclusiva: actual.tipo === 'multiple', bloque }) : null;
       S.arm['col-mostrar'] = montarArmador($('[data-armador="col-mostrar"]', caja), { expr: actual.mostrar_si, operandos: operandosEditor(bloque), vacio: 'Sin condición: se muestra siempre.' });
-      $('[data-k="tipo"]', caja).onchange = () => { try { actual = leerColumna(); if (['simple', 'multiple'].includes(actual.tipo) && !actual.opciones) actual.opciones = [{ codigo: '1', texto: 'Opción 1' }]; pintar(); } catch (e) { toast(/** @type {any} */ (e).message, 'err'); } };
+      $('[data-k="tipo"]', caja).onchange = () => { try { actual = leerColumna(); if (['simple', 'multiple'].includes(actual.tipo) && !actual.opciones) actual.opciones = [{ codigo: '1', texto: 'Opción 1' }]; if (actual.tipo !== 'numero') delete actual.total; pintar(); } catch (e) { toast(/** @type {any} */ (e).message, 'err'); } };
     };
     const leerColumna = () => {
       const campos = camposDe('columna', actual);
@@ -1062,9 +1083,12 @@ function pintarPropiedades() {
 function htmlComentarios(id) {
   const cs = S.comentarios.filter((/** @type {any} */ k) => k.elemento === id);
   if (!cs.length) return '';
-  return `<div class="coment-lista mt"><div class="small muted">Comentarios</div>${cs.map((/** @type {any} */ k) => `<div class="coment ${k.resuelto ? 'resuelto' : ''}">
-    <div class="small"><b>${esc(k.autor)}</b> · ${esc(fechaHora(k.creado_en))}${k.version ? ` · v${k.version}` : ''}${k.resuelto ? ` · resuelto por ${esc(k.resuelto_por)}` : ''}</div>
-    <div>${esc(k.texto)}</div></div>`).join('')}</div>`;
+  // C89 (R89.4): los de otra revisión u otra versión se distinguen de los de la que se mira.
+  const actual = actualDe(S);
+  return `<div class="coment-lista mt"><div class="small muted">Comentarios</div>${cs.map((/** @type {any} */ k) => {
+    const c = cabeceraComentario(k, actual, esc, fechaHora);
+    return `<div class="coment ${c.clase}"><div class="small">${c.cabecera}</div><div>${esc(k.texto)}</div></div>`;
+  }).join('')}</div>`;
 }
 
 /** @param {HTMLElement} c */
@@ -1076,21 +1100,25 @@ function panelCuestionario(c) {
       La rama se usa en «Mostrar solo si» y se exporta como <span class="mono">_RAMA</span>.</div></div>
     <div class="form-group"><label>Aleatorizar bloques entre sí (C42)</label><textarea class="finput" id="aleatorizar-bloques" placeholder="B2, B3&#10;B5, B6, B7"></textarea>
       <div class="field-hint">Un grupo por línea; el orden de los bloques de un grupo se aleatoriza entre las posiciones que ocupan. Los que no están en ningún grupo quedan en su lugar.</div></div>
+    <div class="form-group"><label>Rotar bloques entre sí (C84)</label><textarea class="finput" id="rotar-bloques" placeholder="B2, B3, B4"></textarea>
+      <div class="field-hint">Un grupo por línea; los bloques de un grupo se corren un lugar de un caso al siguiente, así cada uno sale primero en uno de cada n casos. Un bloque va en un solo grupo, de Aleatorizar o de Rotar.</div></div>
     ${AYUDA_REF}<div class="row"><button class="btn btn-outline btn-sm" id="mas-bloque2">+ Bloque</button></div>`;
   cargarCampos(c, campos, d);
   enlazarTexto(c);
   const ramas = montarRamas($('#ramas', c), d.ramas);
   const textoGrupos = (/** @type {any} */ g) => (g ?? []).map((/** @type {string[]} */ x) => x.join(', ')).join('\n');
   /** @type {HTMLTextAreaElement} */ ($('#aleatorizar-bloques', c)).value = textoGrupos(d.aleatorizar_bloques);
+  /** @type {HTMLTextAreaElement} */ ($('#rotar-bloques', c)).value = textoGrupos(d.rotar_bloques);
   $('#mas-bloque2', c).onclick = () => $('#mas-bloque').click();
   enVivo(c, () => {
     let nuevo = aplicarFormulario(c, campos, d);
     fijar(nuevo, 'ramas', ramas.valor());
-    const t = /** @type {HTMLTextAreaElement} */ ($('#aleatorizar-bloques', c)).value;
-    if (t !== textoGrupos(d.aleatorizar_bloques)) {
+    for (const [sel, clave, nombre] of [['#aleatorizar-bloques', 'aleatorizar_bloques', 'Aleatorizar bloques'], ['#rotar-bloques', 'rotar_bloques', 'Rotar bloques']]) {
+      const t = /** @type {HTMLTextAreaElement} */ ($(sel, c)).value;
+      if (t === textoGrupos(d[clave])) continue;
       const grupos = t.split('\n').map((l) => l.split(/[,;\s]+/).map((x) => x.trim()).filter(Boolean)).filter((g) => g.length);
-      for (const g of grupos) for (const b of g) if (!d.bloques.some((/** @type {any} */ x) => x.id === b)) throw new Error(`aleatorizar bloques: no existe el bloque ${b}`);
-      fijar(nuevo, 'aleatorizar_bloques', grupos.length ? grupos : undefined);
+      for (const g of grupos) for (const b of g) if (!d.bloques.some((/** @type {any} */ x) => x.id === b)) throw new Error(`${nombre}: no existe el bloque ${b}`);
+      fijar(nuevo, clave, grupos.length ? grupos : undefined);
     }
     const id = idNuevoDe(c);
     if (!id) throw new Error('Identificador: no puede quedar vacío');
@@ -1745,11 +1773,10 @@ function enlazarPrevia(caja, m) {
   };
   zona.oninput = (e) => {
     const t = /** @type {HTMLInputElement} */ (e.target);
-    const q = m.preguntas(pr.pantalla, pr.r).find((/** @type {any} */ x) => x.tipo === 'suma' && t.name?.startsWith(x.id + '.'));
+    const q = m.preguntas(pr.pantalla, pr.r).find((/** @type {any} */ x) => conTotales(x) && t.name?.startsWith(x.id + '.'));
     if (!q) return;
     leerTodo();
-    const total = $(`[data-total="${CSS.escape(q.id)}"]`, zona);
-    if (total) total.textContent = String(totalSuma(m, q, pr.r));
+    pintarTotales(zona, m, q, pr.r);
   };
   zona.onchange = (e) => {
     const t = /** @type {HTMLInputElement} */ (e.target);
@@ -1794,7 +1821,9 @@ async function guardar() {
   volcar();
   try {
     // R79.2: un solo guardado manda todo lo que se cambió. R79.6: con la revisión de C46.
-    const r = await api('PUT', `/api/estudios/${S.estudio}/cuestionario?revision=${S.revision}`, S.def);
+    // C88 (R88.3): el cuadro de la simulación va en el mismo guardado; si el 409 frena el documento, lo frena a él también.
+    const r = await api('PUT', `/api/estudios/${S.estudio}/cuestionario?revision=${S.revision}`, { definicion: S.def, cuadro_guia: S.cuadroGuia });
+    S.cuadroGuardado = r.cuadro_guia ?? null;
     S.cuestionarioId = r.id;
     S.revision = r.revision;
     S.versionVista = r;

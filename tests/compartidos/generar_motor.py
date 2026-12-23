@@ -11,7 +11,7 @@ import sys
 
 RAIZ = pathlib.Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(RAIZ))
-from invoke.dominio.cuestionario import Motor, barajar  # noqa: E402
+from invoke.dominio.cuestionario import Motor, barajar, rotar  # noqa: E402
 
 DEF = json.loads((RAIZ / "schemas/ejemplos/satisfaccion_clientes.json").read_text())
 # La guía del caso en sus dos formas (C13): valores para las expresiones (la clave de la
@@ -107,12 +107,38 @@ ENTRADAS2 = [
      "respuestas": {"F": "1", "OC1": "x", "OC2": 3}},
     {"nombre": "C75: la que salta, vista", "def": "vacias", "semilla": 1,
      "respuestas": {"F": "2", "G": "1", "UNA": "a", "OC4": "d"}},
+    # C86 (R49.6): una columna numérica con total 100 se valida como la suma de R43.3 y solo sobre
+    # las filas visibles; «Auto» se ve solo con AUTO = 1.
+    {"nombre": "C86: la columna suma 90 y no avanza", "def": "total_columna", "semilla": 1,
+     "respuestas": {"AUTO": "2", "GASTO.a.pct": "50", "GASTO.b.pct": "40"}},
+    {"nombre": "C86: la columna suma 100 y avanza", "def": "total_columna", "semilla": 1,
+     "respuestas": {"AUTO": "2", "GASTO.a.pct": "60", "GASTO.b.pct": "40", "GASTO.a.veces": "7", "GASTO.b.veces": "9"}},
+    {"nombre": "C86: la fila oculta no cuenta", "def": "total_columna", "semilla": 1,
+     "respuestas": {"AUTO": "2", "GASTO.a.pct": "60", "GASTO.b.pct": "40", "GASTO.c.pct": "30"}},
+    {"nombre": "C86: la fila visible sí cuenta", "def": "total_columna", "semilla": 1,
+     "respuestas": {"AUTO": "1", "GASTO.a.pct": "60", "GASTO.b.pct": "40", "GASTO.c.pct": "30"}},
+    {"nombre": "C86: con la fila visible da 100", "def": "total_columna", "semilla": 1,
+     "respuestas": {"AUTO": "1", "GASTO.a.pct": "50", "GASTO.b.pct": "30", "GASTO.c.pct": "20"}},
+    {"nombre": "C86: negativo en una columna con total", "def": "total_columna", "semilla": 1,
+     "respuestas": {"AUTO": "2", "GASTO.a.pct": "-10", "GASTO.b.pct": "110"}},
+    {"nombre": "C86: una celda fuera de rango va antes que el total", "def": "total_columna", "semilla": 1,
+     "respuestas": {"AUTO": "2", "GASTO.a.pct": "50", "GASTO.b.pct": "40", "GASTO.a.veces": "99"}},
+]
+
+# C84 (R84.1, R84.2 y R84.5): bloques, pantallas, vueltas, preguntas, opciones y filas que rotan, al lado
+# de opciones al azar. `rotacion` es el ordinal del caso en su estudio; sin él, el motor usa la semilla.
+_ROTAR = {"N": 2, "P1": "1", "P2": "1", "G.a": "1", "G.b": "2", "G.c": "1", "G.z": "2", "V[1]": 1, "V[2]": 2}
+ENTRADAS2 += [
+    {"nombre": f"C84: rotación {k}", "def": "rotar", "semilla": 31, "rotacion": k, "respuestas": _ROTAR}
+    for k in (0, 1, 2, 7)
+] + [
+    {"nombre": "C84: sin rotación, la semilla hace de índice", "def": "rotar", "semilla": 31, "respuestas": _ROTAR},
 ]
 
 
 def _caso2(e):
     d = DEFS[e["def"]]
-    m = Motor(d, GUIA2, e["semilla"], {"ciudad": "Montevideo"})
+    m = Motor(d, GUIA2, e["semilla"], {"ciudad": "Montevideo"}, rotacion=e.get("rotacion"))
     res = m.recorrer(e["respuestas"])
     r = res.get("respuestas", e["respuestas"])
     pantallas = [m.describir_pantalla(pid, r) for pid in res["visitadas"]]
@@ -150,8 +176,11 @@ def main():
         }})
     barajados = [{"semilla": s, "clave": k, "orden": barajar(list(range(10)), s, k)}
                  for s in (0, 1, 42, 2**31 + 5) for k in ("B1", "P1:opciones", "ñandú")]
+    # C84: el corrimiento cíclico, con dos fijos que no se mueven y con índices grandes o negativos.
+    rotados = [{"indice": i, "orden": rotar(list(range(10)), i, lambda x: x in (0, 9))}
+               for i in (0, 1, 3, 7, 8, 9, -1, 2**31 + 5)]
     salida = {"guia": GUIA, "guia_textos": GUIA_TEXTOS, "texto": TEXTO, "texto_raro": TEXTO_RARO, "definicion": "schemas/ejemplos/satisfaccion_clientes.json",
-              "casos": casos, "barajar": barajados}
+              "casos": casos, "barajar": barajados, "rotar": rotados}
     ramas = [Motor(DEFS["avanzado"], {}, s).rama for s in range(60)]
     salida2 = {"definiciones": "tests/compartidos/definiciones_c34_c53.json", "guia": GUIA2, "guia_textos": {"ciudad": "Montevideo"},
                "casos": [_caso2(e) for e in ENTRADAS2], "ramas": ramas}

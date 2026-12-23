@@ -164,6 +164,7 @@ secuencia invoke_app USAGE invoke.libreria_elemento_id_seq
 secuencia invoke_app USAGE invoke.link_prueba_id_seq
 secuencia invoke_app USAGE invoke.motivo_lista_negra_id_seq
 secuencia invoke_app USAGE invoke.participante_id_seq
+secuencia invoke_app USAGE invoke.plantilla_documento_id_seq
 secuencia invoke_app USAGE invoke.propiedad_categoria_id_seq
 secuencia invoke_app USAGE invoke.propiedad_guia_id_seq
 secuencia invoke_app USAGE invoke.respuesta_id_seq
@@ -206,6 +207,7 @@ tabla invoke_app INSERT invoke.link_prueba
 tabla invoke_app INSERT invoke.motivo_lista_negra
 tabla invoke_app INSERT invoke.numero_prohibido
 tabla invoke_app INSERT invoke.participante
+tabla invoke_app INSERT invoke.plantilla_documento
 tabla invoke_app INSERT invoke.presencia_editor
 tabla invoke_app INSERT invoke.propiedad_categoria
 tabla invoke_app INSERT invoke.propiedad_guia
@@ -263,6 +265,8 @@ tabla invoke_app SELECT invoke.motivo_lista_negra
 tabla invoke_app SELECT invoke.numero_prohibido
 tabla invoke_app SELECT invoke.participante
 tabla invoke_app SELECT invoke.participante_estado
+tabla invoke_app SELECT invoke.plantilla_documento
+tabla invoke_app SELECT invoke.plantilla_documento_vigente
 tabla invoke_app SELECT invoke.presencia_editor
 tabla invoke_app SELECT invoke.propiedad_categoria
 tabla invoke_app SELECT invoke.propiedad_guia

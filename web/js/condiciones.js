@@ -414,6 +414,20 @@ export function leer(raiz, ops, o = {}) {
   return nodo(raiz, false);
 }
 
+/**
+ * La lectura de una condición tal como la muestra «Comparar con…» (C45) y el anexo del documento (C82):
+ * sin condición, «siempre»; lo que el armador no representa, su JSON. El gemelo es `lector` de
+ * invoke/dominio/comparar.py, atado por tests/compartidos/comparar.json.
+ * @param {Operando[]} ops @returns {(e: unknown) => string}
+ */
+export function lectorCondiciones(ops) {
+  return (e) => {
+    if (e === undefined || e === null) return 'siempre';
+    const t = desdeArbol(e);
+    return t ? leer(t, ops) : JSON.stringify(e);
+  };
+}
+
 /** @param {string} s */
 function escapar(s) {
   return String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c] ?? c);

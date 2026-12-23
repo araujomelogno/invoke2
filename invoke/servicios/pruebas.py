@@ -25,6 +25,7 @@ from . import cuestionarios, exportacion
 DIAS, MAX_DIAS = 14, 90
 TOPE, MAX_TOPE = 200, 1000
 MAX_TEXTO_GUIA = 200
+MAX_COMENTARIO = 2000
 
 MOTIVOS = {
     "invalido": "El link no es válido.",
@@ -240,7 +241,7 @@ def tabla(link: dict, filas_e: list[dict]) -> tuple[list[str], list[dict], dict]
         fila.update({"caso_id": e["id"], "identificador": f"PRUEBA-{e['id']}", "origen": "prueba",
                      "grupo_calculo": "C" if e["fin"] == COMPLETA else None, "disposicion_encuesta": e["fin"],
                      "version_cuestionario": link["version"], "ponderable": 0})
-        fila.update(exportacion.valores(variables, meta, e["respuestas"], definicion, e["semilla"]))
+        fila.update(exportacion.valores(variables, meta, e["respuestas"], definicion, e["semilla"], guia=e["guia"]))
         fila.update({"link": link["nombre"], "estado": e["estado"]})
         fila.update({f"guia.{k}": (e["guia"] or {}).get(k) for k in claves})
         filas.append(fila)
@@ -410,3 +411,49 @@ def atras(cur, datos: dict) -> dict:
     e = db.uno(cur, """UPDATE invoke.entrevista_prueba SET recorrido = %s, pantalla = %s, actividad_en = now()
                        WHERE id = %s RETURNING *""", (db.Jsonb(resto), anterior, e["id"]))
     return _estado(l, e)
+
+
+# ─────────────────────────── C89: comentar desde el link ───────────────────────────
+
+def _preguntas_de_pantalla(definicion: dict, pid: str) -> set[str]:
+    """Los ids de las preguntas de una pantalla de la foto («S5[3]» es la vuelta 3 de S5)."""
+    base = str(pid).split("[", 1)[0]
+    for b in definicion.get("bloques", []):
+        for p in b.get("pantallas", []):
+            if p.get("id") == base:
+                return {q["id"] for q in p.get("preguntas", []) if q.get("tipo") != "formula"}
+    return set()
+
+
+def comentar(cur, datos: dict) -> dict:
+    """R89.1 a R89.5: quien prueba comenta una pregunta de la pantalla en la que está.
+
+    El token se valida primero, con el mismo rechazo que las otras rutas del link. Solo se escribe una fila
+    en invoke.comentario_cuestionario: ni la entrevista, ni su actividad, ni el link (una entrevista sin
+    actividad por 24 horas se trata como terminada sin pasarla a abandonada). El autor, la revisión, el
+    estudio y el tope de comentarios (20 por entrevista que el link permite) los pone la base (0040).
+    """
+    l = _link(cur, datos.get("token"))
+    e = _entrevista(cur, l, datos.get("entrevista"))
+    vieja = db.uno(cur, "SELECT %s::timestamptz < clock_timestamp() - interval '24 hours' AS v", (e["actividad_en"],))["v"]
+    if e["estado"] != "en_curso" or vieja:
+        raise ErrorHttp(409, "la entrevista ya terminó: empezá otra")
+    texto = str(datos.get("texto") or "").strip()
+    if not texto:
+        raise ErrorHttp(400, "el comentario está vacío")
+    if len(texto) > MAX_COMENTARIO:
+        raise ErrorHttp(400, f"el comentario pasa de {MAX_COMENTARIO} caracteres")
+    elemento = str(datos.get("elemento") or "").split("[", 1)[0].strip()
+    if elemento not in _preguntas_de_pantalla(l["definicion"], e["pantalla"] or ""):
+        raise ErrorHttp(400, "esa pregunta no está en la pantalla")
+    try:
+        k = db.uno(cur, """INSERT INTO invoke.comentario_cuestionario (estudio_id, cuestionario_id, elemento, autor, texto, link_prueba_id)
+                           VALUES (%s, %s, %s, %s, %s, %s) RETURNING elemento, creado_en""",
+                   (l["estudio_id"], l["cuestionario_id"], elemento, l["nombre"], texto, l["id"]))
+    except psycopg.errors.RaiseException as ex:
+        msg = str(ex.diag.message_primary or "")
+        if "tope de comentarios" in msg:
+            raise ErrorHttp(409, "El link ya llegó a su tope de comentarios.") from ex
+        motivo = msg.removeprefix("link de prueba ").strip()
+        raise _no_sirve(motivo if motivo in MOTIVOS else "invalido") from ex
+    return {"elemento": k["elemento"], "creado_en": k["creado_en"]}

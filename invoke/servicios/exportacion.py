@@ -7,11 +7,14 @@ import io
 import os
 import re
 import tempfile
+from functools import cached_property
 from typing import Any
 
 from .. import db
 from ..dominio import cuestionario as cq
+from ..dominio import expresiones as ex
 from ..enrutador import ErrorHttp
+from . import muestra
 
 COLUMNAS_FIJAS = ["caso_id", "identificador", "origen", "caso_origen", "estrato", "area", "guia",
                   "grupo_calculo", "disposicion_encuesta", "disposicion_telefono", "intentos",
@@ -69,7 +72,17 @@ def _columnas_pregunta(definicion: dict, q: dict, filas_vistas: dict[str, list[s
         out.append((qid, {"texto": rotulo, "etiquetas": etiquetas}))
     if tipo != "tabla" and any(o.get("otro") for o in opciones):
         out.append((f"{qid}.otro", {"texto": f"{rotulo} — otro (especificar)", "etiquetas": {}}))
+    if q.get("precargar") and tipo in PRECARGABLES:
+        # C85, R85.1: al lado de la pregunta, si la respuesta final difiere de la precarga. En el .sav el
+        # «no se vio» es valor perdido declarado: la media de la columna es la tasa de corrección.
+        out.append((f"{qid}.corregida", {"texto": f"{rotulo} — ¿se corrigió la precarga? (C85)",
+                                         "etiquetas": dict(cq.ETIQUETAS_CORREGIDA), "precarga_de": qid,
+                                         "faltantes": [cq.NO_VISTA]}))
     return out
+
+
+# Los tipos que se pueden precargar (C44): una tabla, suma, grilla, ranking o fórmula no se precarga.
+PRECARGABLES = tuple(cq.PRECARGA_GUIA)
 
 
 def _codigos_vistos(respuestas: list[dict[str, Any]]) -> tuple[dict[str, list[str]], dict[str, list[str]]]:
@@ -87,6 +100,100 @@ def _codigos_vistos(respuestas: list[dict[str, Any]]) -> tuple[dict[str, list[st
                 filas.setdefault(base.split(".")[0], set()).add(partes[1])
     orden = lambda xs: sorted(xs, key=lambda c: (0, int(c), "") if c.lstrip("-").isdigit() else (1, 0, c))  # noqa: E731
     return {k: orden(v) for k, v in vueltas.items()}, {k: orden(v) for k, v in filas.items()}
+
+
+def _lista_vueltas(definicion: dict, b: dict, vueltas_vistas: dict[str, list[str]]) -> list[dict]:
+    """Las vueltas de un bloque que se repite que tienen columna: las de la definición o, si `veces` es una
+    expresión, las que aparecen en los datos."""
+    vueltas = cq.vueltas_estaticas(definicion, b)
+    if vueltas is not None:
+        return vueltas
+    vistas = sorted({c for p2 in b["pantallas"] for q2 in p2["preguntas"] for c in vueltas_vistas.get(q2["id"], [])},
+                    key=lambda c: (0, int(c), "") if c.isdigit() else (1, 0, c))
+    return [{"codigo": c, "texto": c} for c in vistas]
+
+
+def _modo(valor: Any) -> str:
+    return "rotar" if valor == cq.ROTAR else "aleatorizar"
+
+
+def _variables_de_orden(definicion: dict, vueltas_vistas: dict[str, list[str]]) -> list[tuple[str, dict]]:
+    """C84, R84.4: una variable por elemento aleatorizado, cualquiera sea el modo, con el orden en que se
+    mostró. El prefijo dice qué se ordena (los espacios de ids de bloques, pantallas y preguntas no chocan);
+    dentro de un bloque que se repite, una columna por vuelta, como las preguntas (C38)."""
+    out: list[tuple[str, dict]] = []
+
+    def agregar(tipo: str, x: str, texto: str, b: dict | None = None, **od: Any) -> None:
+        vueltas = _lista_vueltas(definicion, b, vueltas_vistas) if b is not None and b.get("repetir") else None
+        for v in (vueltas if vueltas is not None else [None]):
+            cod = v["codigo"] if v else None
+            nombre = f"_ORDEN_{tipo.upper()}_{x}" + (f"[{cod}]" if v else "")
+            out.append((nombre, {"texto": texto + (f" — {v['texto']}" if v else ""), "etiquetas": {},
+                                 "orden_de": {"tipo": tipo, "id": x, "vuelta": cod, **od}}))
+
+    for clave in ("aleatorizar_bloques", "rotar_bloques"):
+        for grupo in definicion.get(clave, []):
+            modo = "rotar" if clave == "rotar_bloques" else "aleatorizar"
+            agregar("bloques", grupo[0], f"Orden en que se mostraron los bloques {', '.join(grupo)} (C84, {modo})",
+                    grupo=list(grupo))
+    for b in definicion["bloques"]:
+        if b.get("aleatorizar") or b.get("mostrar_al_azar"):
+            modo = _modo(b.get("aleatorizar")) if b.get("aleatorizar") else f"{b['mostrar_al_azar']} al azar"
+            agregar("pantallas", b["id"], f"Orden en que se mostraron las pantallas del bloque {b['id']} (C84, {modo})")
+        if b.get("repetir") and b.get("aleatorizar"):
+            agregar("vueltas", b["id"], f"Orden de las vueltas del bloque {b['id']} (C84, {_modo(b['aleatorizar'])})")
+        for p in b["pantallas"]:
+            if p.get("aleatorizar"):
+                agregar("preguntas", p["id"], f"Orden en que se mostraron las preguntas de {p['id']} (C84, {_modo(p['aleatorizar'])})",
+                        b, pantalla=p["id"])
+            for q in p["preguntas"]:
+                if q.get("aleatorizar_opciones") or q.get("opciones_al_azar"):
+                    modo = _modo(q.get("aleatorizar_opciones")) if q.get("aleatorizar_opciones") else f"{q['opciones_al_azar']} al azar"
+                    agregar("opciones", q["id"], f"Orden en que se mostraron las opciones de {q['id']} (C84, {modo})",
+                            b, pantalla=p["id"])
+                if q.get("aleatorizar_filas"):
+                    agregar("filas", q["id"], f"Orden en que se mostraron las filas de {q['id']} (C84, {_modo(q['aleatorizar_filas'])})",
+                            b, pantalla=p["id"])
+    return out
+
+
+def _orden_mostrado(m: cq.Motor, recorrido: dict[str, Any], r: dict[str, Any], od: dict) -> str | None:
+    """C84: el orden que vio el caso, códigos o ids separados por coma (como una múltiple en el CSV). Vacío
+    si el elemento no se mostró: la pantalla no se visitó o la pregunta no estaba visible."""
+    visitadas = recorrido["visitadas"]
+    r = recorrido.get("respuestas", r)
+    tipo, x, cod = od["tipo"], od["id"], od.get("vuelta")
+    bloques = {b["id"]: b for b in m.definicion["bloques"]}
+    bases = {cq.partir(pid)[0]: pid for pid in visitadas}
+    if tipo == "bloques":
+        de_grupo = {p["id"] for b in od["grupo"] if b in bloques for p in bloques[b]["pantallas"]}
+        if not de_grupo & set(bases):
+            return None
+        ids = [b for b in m.orden_bloques if b in set(od["grupo"])]
+    elif tipo == "pantallas":
+        if not {p["id"] for p in bloques[x]["pantallas"]} & set(bases):
+            return None
+        ids = m.pantallas_de(x)
+    elif tipo == "vueltas":
+        if not any(cq.partir(pid)[1] is not None and cq.partir(pid)[0] in {p["id"] for p in bloques[x]["pantallas"]}
+                   for pid in visitadas):
+            return None
+        ids = [v["codigo"] for v in m.vueltas(bloques[x], r)]
+    else:
+        pid = od["pantalla"] + (f"[{cod}]" if cod is not None else "")
+        if pid not in visitadas:
+            return None
+        qs = m.preguntas(pid, r)
+        if tipo == "preguntas":
+            # El puesto no muestra una fórmula (htmlPregunta devuelve ''): no ocupa lugar en el orden que vio el
+            # encuestador, igual que en el simulador.
+            ids = [cq.partir(q["id"])[0] for q in qs if q["tipo"] != "formula"]
+        else:
+            qi = next((q for q in qs if cq.partir(q["id"])[0] == x), None)
+            if qi is None:
+                return None
+            ids = [o["codigo"] for o in (m.opciones(qi, r) if tipo == "opciones" else m.filas(qi, r))]
+    return ",".join(ids)
 
 
 def _variables(definicion: dict, respuestas: list[dict[str, Any]] | None = None) -> tuple[list[str], dict[str, dict]]:
@@ -107,17 +214,11 @@ def _variables(definicion: dict, respuestas: list[dict[str, Any]] | None = None)
                         orden.append(v)
                         meta[v] = m
                     continue
-                if vueltas is None:                 # `veces` es una expresión: las vueltas que aparecen en los datos
-                    vistas = sorted({c for p2 in b["pantallas"] for q2 in p2["preguntas"] for c in vueltas_vistas.get(q2["id"], [])},
-                                    key=lambda c: (0, int(c), "") if c.isdigit() else (1, 0, c))
-                    lista = [{"codigo": c, "texto": c} for c in vistas]
-                else:
-                    lista = vueltas
-                for x in lista:
+                for x in (vueltas if vueltas is not None else _lista_vueltas(definicion, b, vueltas_vistas)):
                     for v, m in cols:
                         vv = f"{q['id']}[{x['codigo']}]{v[len(q['id']):]}"
                         m2 = {**m, "texto": f"{m['texto']} — {x['texto']}"}
-                        for k in ("multiple_de", "posicion_de"):
+                        for k in ("multiple_de", "posicion_de", "precarga_de"):
                             if k in m2:
                                 m2[k] = f"{q['id']}[{x['codigo']}]{m[k][len(q['id']):]}"
                         orden.append(vv)
@@ -125,16 +226,67 @@ def _variables(definicion: dict, respuestas: list[dict[str, Any]] | None = None)
     if definicion.get("ramas"):
         orden.append("_RAMA")
         meta["_RAMA"] = {"texto": "Rama del cuestionario (C42)", "etiquetas": {}}
+    for v, m in _variables_de_orden(definicion, vueltas_vistas):
+        orden.append(v)
+        meta[v] = m
     return orden, meta
 
 
-def valores(variables: list[str], meta: dict[str, dict], r: dict[str, Any], definicion: dict, caso_id: int) -> dict[str, Any]:
-    """Las columnas del cuestionario de un caso, con sus respuestas vigentes `r`."""
+class _Caso:
+    """Lo que el motor dice de un caso para su fila: un solo Motor (con la guía del caso y el caso como
+    semilla) y un solo recorrido, que se calculan la primera vez que una columna los pide."""
+
+    def __init__(self, definicion: dict, r: dict[str, Any], caso_id: int, guia: dict | None,
+                 rotacion: int | None = None) -> None:
+        self.definicion, self.r, self.caso_id, self.guia = definicion, r, caso_id, guia or {}
+        self.rotacion = rotacion
+
+    @cached_property
+    def motor(self) -> cq.Motor:
+        # C84: con el ordinal de rotación del caso (el de su encuesta_iniciada), el mismo orden que vio.
+        return cq.Motor(self.definicion, self.guia, self.caso_id, rotacion=self.rotacion)
+
+    @cached_property
+    def recorrido(self) -> dict[str, Any]:
+        return self.motor.recorrer(self.r)
+
+    @cached_property
+    def precargas(self) -> dict[str, int | None] | None:
+        """C85: la marca de cada precarga vista; None si una expresión del cuestionario no se puede evaluar
+        con este caso (la columna queda vacía en vez de tirar abajo toda la exportación)."""
+        try:
+            return self.motor.precargas_vistas(self.r, self.recorrido)
+        except ex.ErrorExpresion:
+            return None
+
+    def orden(self, od: dict) -> str | None:
+        """C84: el orden mostrado de un elemento; vacío si una expresión no se puede evaluar con este caso."""
+        try:
+            return _orden_mostrado(self.motor, self.recorrido, self.r, od)
+        except ex.ErrorExpresion:
+            return None
+
+
+def valores(variables: list[str], meta: dict[str, dict], r: dict[str, Any], definicion: dict, caso_id: int, *,
+            guia: dict | None = None, rotacion: int | None = None) -> dict[str, Any]:
+    """Las columnas del cuestionario de un caso, con sus respuestas vigentes `r`, los valores de su guía
+    (los de muestra.guia_del_caso; hacen falta para la marca de precarga de C85 y para el orden de las
+    opciones con condición de guía) y su ordinal de rotación (C84; None usa el caso como índice)."""
+    return _valores(variables, meta, _Caso(definicion, r, caso_id, guia, rotacion))
+
+
+def _valores(variables: list[str], meta: dict[str, dict], caso: _Caso) -> dict[str, Any]:
+    r = caso.r
     fila: dict[str, Any] = {}
     for v in variables:
         m = meta[v]
         if v == "_RAMA":
-            fila[v] = cq.Motor(definicion, {}, caso_id).rama
+            fila[v] = caso.motor.rama
+        elif "orden_de" in m:                       # C84, R84.4
+            fila[v] = caso.orden(m["orden_de"])
+        elif "precarga_de" in m:                    # C85: 1 corregida, 0 no, 2 no se vio, vacío sin dato
+            marcas = caso.precargas
+            fila[v] = None if marcas is None else marcas.get(m["precarga_de"], cq.NO_VISTA)
         elif "multiple_de" in m:
             elegidas = r.get(m["multiple_de"]) or []
             fila[v] = 1 if m["codigo"] in [str(x) for x in (elegidas if isinstance(elegidas, list) else [elegidas])] else 0
@@ -191,21 +343,34 @@ def datos(cur, estudio_id: int, solo_completas: bool = True, con_avisos: bool = 
     if conservar:                                    # C52, R52.3
         extra.append("fuera_de_recorrido")
         meta["fuera_de_recorrido"] = {"texto": "Variables respondidas que quedaron fuera del recorrido (C52)", "etiquetas": {}}
+    # La guía de cada caso, en una sola consulta, solo si el motor la va a leer: para la marca de precarga
+    # (C85) y para el recorrido de `conservar`, que así sigue las mismas condiciones de guía que el puesto.
+    con_guia = conservar or any("precarga_de" in meta[v] or "orden_de" in meta[v] for v in variables)
+    props = muestra.propiedades_de_casos(cur, ids) if con_guia else {}
+    # C84: el ordinal de rotación de cada caso, el de su primer encuesta_iniciada (lo fija la 0041).
+    rotaciones: dict[int, int] = {}
+    if ids:
+        for f in db.todos(cur, """SELECT DISTINCT ON (caso_id) caso_id, (datos ->> 'rotacion')::int AS rotacion
+                                  FROM invoke.evento
+                                  WHERE tipo = 'encuesta_iniciada' AND caso_id = ANY(%s) AND datos ? 'rotacion'
+                                  ORDER BY caso_id, id""", (ids,)):
+            rotaciones[f["caso_id"]] = f["rotacion"]
     filas = []
     for c in casos:
         r = respuestas.get(c["caso_id"], {})
+        guia = muestra.guia_del_caso(props.get(c["caso_id"], []), c)[0] if con_guia else None
+        caso = _Caso(definicion, r, c["caso_id"], guia, rotaciones.get(c["caso_id"]))
         fila = dict(c)
         fila["notas"] = "\n".join(notas.get(c["caso_id"], [])) or None
         fila["version_cuestionario"] = cq_["version"]
         # Política: un caso fuera de marco no tiene peso de diseño y queda fuera del análisis ponderado.
         fila["ponderable"] = 1 if c["origen"] == "marco" else 0
-        fila.update(valores(variables, meta, r, definicion, c["caso_id"]))
+        fila.update(_valores(variables, meta, caso))
         if con_avisos:
             fila["avisos_confirmados"] = len(avisos.get(c["caso_id"], []))
             fila["_avisos"] = avisos.get(c["caso_id"], [])
         if conservar:
-            m = cq.Motor(definicion, {}, c["caso_id"])
-            fila["fuera_de_recorrido"] = " ".join(m.fuera_de_recorrido(r, m.recorrer(r)["visitadas"])) or None
+            fila["fuera_de_recorrido"] = " ".join(caso.motor.fuera_de_recorrido(r, caso.recorrido["visitadas"])) or None
         filas.append(fila)
     return COLUMNAS_FIJAS + variables + extra, filas, meta
 
@@ -280,15 +445,19 @@ def a_sav(columnas: list[str], filas: list[dict], meta: dict) -> bytes:
     df = pd.DataFrame([{nombres[c]: f.get(c) for c in columnas} for f in filas], columns=list(nombres.values()))
     etiquetas_var = {nombres[c]: (meta.get(c, {}).get("texto") or c)[:255] for c in columnas}
     etiquetas_val = {}
+    faltantes = {}
     for c in columnas:
         m = meta.get(c)
         if m and m["etiquetas"] and all(str(k).lstrip("-").isdigit() for k in m["etiquetas"]):
             col = nombres[c]
             df[col] = pd.to_numeric(df[col], errors="coerce")
             etiquetas_val[col] = {int(k): v[:120] for k, v in m["etiquetas"].items()}
+            if m.get("faltantes"):                    # C85: el «no se vio» es perdido declarado por el usuario
+                faltantes[col] = list(m["faltantes"])
     with tempfile.TemporaryDirectory() as d:
         ruta = os.path.join(d, "datos.sav")
-        pyreadstat.write_sav(df, ruta, column_labels=etiquetas_var, variable_value_labels=etiquetas_val)
+        pyreadstat.write_sav(df, ruta, column_labels=etiquetas_var, variable_value_labels=etiquetas_val,
+                             missing_ranges=faltantes or None)
         with open(ruta, "rb") as fh:
             return fh.read()
 

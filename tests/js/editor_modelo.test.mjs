@@ -13,7 +13,7 @@ const DEFS = leerJson('definiciones_c34_c53.json');
 /** Todos los cuestionarios de tests/compartidos/ (R34.5). */
 const ejemplo = leerJson('cuestionario.json').definicion;
 const TODOS = { cuestionario: typeof ejemplo === 'string' ? JSON.parse(readFileSync(new URL(`../../${ejemplo}`, import.meta.url), 'utf8')) : ejemplo,
-  avanzado: DEFS.avanzado, azar: DEFS.azar };
+  avanzado: DEFS.avanzado, azar: DEFS.azar, total_columna: DEFS.total_columna };
 
 /** Lo que el armador haría con una condición sin tocarla. @param {unknown} e */
 const normalizar = (e) => { const m = desdeArbol(e); return m ? aArbol(m) : e; };

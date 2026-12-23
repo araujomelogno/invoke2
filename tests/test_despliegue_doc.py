@@ -28,7 +28,8 @@ GUIAS = [DOCS / "despliegue.md", DOCS / "aplicar-correcciones-primer-despliegue.
          DOCS / "DESPLIEGUE - C60 a C62 reclasificar, duplicados y el atajo de la sala.md",
          DOCS / "DESPLIEGUE - C63 orden de códecs alaw.md",
          DOCS / "DESPLIEGUE - C64 a C69 discado por estudio, franjas por día y vocabulario del editor.md",
-         DOCS / "DESPLIEGUE - C70 a C80 editor de cuestionarios, lista negra y diccionario.md"]
+         DOCS / "DESPLIEGUE - C70 a C80 editor de cuestionarios, lista negra y diccionario.md",
+         DOCS / "DESPLIEGUE - C81 a C89 lo que quedó pendiente del editor y el simulador.md"]
 
 # Un marcador <algo>: `<` pegado a una letra y cerrado en la misma línea. No toca
 # los heredocs (<<EOF), las redirecciones (< archivo, </dev/null) ni <(…).
@@ -48,7 +49,7 @@ def bloques(guia: pathlib.Path) -> list[tuple[str, str]]:
 BLOQUES = [b for guia in GUIAS for b in bloques(guia)]
 
 
-@pytest.mark.parametrize("guia,minimo", [(GUIAS[0], 30), (GUIAS[1], 15), (GUIAS[2], 15), (GUIAS[3], 6), (GUIAS[4], 8), (GUIAS[5], 9), (GUIAS[6], 20), (GUIAS[7], 10), (GUIAS[8], 14), (GUIAS[9], 6), (GUIAS[10], 18), (GUIAS[11], 30), (GUIAS[12], 12), (GUIAS[13], 14), (GUIAS[14], 12), (GUIAS[15], 14)], ids=lambda g: getattr(g, "name", g))
+@pytest.mark.parametrize("guia,minimo", [(GUIAS[0], 30), (GUIAS[1], 15), (GUIAS[2], 15), (GUIAS[3], 6), (GUIAS[4], 8), (GUIAS[5], 9), (GUIAS[6], 20), (GUIAS[7], 10), (GUIAS[8], 14), (GUIAS[9], 6), (GUIAS[10], 18), (GUIAS[11], 30), (GUIAS[12], 12), (GUIAS[13], 14), (GUIAS[14], 12), (GUIAS[15], 14), (GUIAS[16], 15)], ids=lambda g: getattr(g, "name", g))
 def test_hay_bloques(guia, minimo):
     assert len(bloques(guia)) >= minimo
 

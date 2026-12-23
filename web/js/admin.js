@@ -3,9 +3,10 @@
  * Administración: estudios (modo de discado y sus parámetros, reintentos,
  * franjas, fuera de marco), muestra (carga de guía con mapeo de columnas),
  * cuotas, encuestadores, reportes del piloto, exportación, usuarios, el
- * catálogo de propiedades de guía y la telefonía (tipos de número, C17).
+ * catálogo de propiedades de guía, la telefonía (tipos de número, C17) y la
+ * plantilla del documento del cuestionario (logo, tipografía y pie, C81).
  */
-import { $, $$, api, barraLateral, crearFiltro, descargar, encabezado, esc, exigir, fechaHora, modal, salir, toast } from './comun.js';
+import { $, $$, api, barraLateral, base64DeArchivo, crearFiltro, descargar, encabezado, esc, exigir, fechaHora, modal, salir, toast } from './comun.js';
 import { contador, cuentasMarcar, quitados, textoQuitar } from './asignacion.js';
 import { CLAVE_VALIDA, claveSugerida, destinoDe, hayProblemas, mapeoInicial, opcionDe, textoRepetidos, textoRevisionRepetidos, valoresPropuestos } from './guia-mapeo.js';
 import { montarArmador } from './armador.js';
@@ -17,6 +18,7 @@ import { textoMarca } from './reclasificar-reglas.js';
 import { coincideBusqueda, destinoPorTexto, htmlTiposEstudio, internacionalesNuevos, textoAvisoInternacional } from './tipos-estudio.js';
 import { filaFranja, franjasParaGuardar, htmlFranjas } from './franjas.js';
 import { montarDiccionario } from './diccionario.js';
+import { cuerpoPlantilla, htmlPlantilla, htmlVistaPrevia, problemaLogo, problemaPie } from './plantilla-documento.js';
 
 /** @type {any} */
 const S = { yo: null, vista: 'estudios', estudio: null };
@@ -36,6 +38,7 @@ function pintar() {
     ] : []),
     { id: 'propiedades', icono: '🏷️', texto: 'Propiedades de guía', seccion: 'Casa' },
     { id: 'disposiciones', icono: '🗂️', texto: 'Disposiciones' },
+    { id: 'plantillaDocumento', icono: '🖨️', texto: 'Plantilla del documento' },
     ...(ADMIN ? [{ id: 'usuarios', icono: '👥', texto: 'Usuarios' }, { id: 'telefonia', icono: '☎️', texto: 'Telefonía' },
       { id: 'motivosListaNegra', icono: '⛔', texto: 'Motivos de lista negra' },
       { id: 'observabilidad', icono: '🩺', texto: 'Observabilidad' }] : []),
@@ -44,7 +47,7 @@ function pintar() {
   $('#app').innerHTML = barraLateral(S.yo, items, S.vista) + '<main class="main" id="main"></main>';
   $$('[data-nav]').forEach((b) => { b.onclick = () => { S.vista = b.dataset.nav; pintar(); }; });
   $('#salir').onclick = salir;
-  const f = /** @type {Record<string, () => Promise<void>>} */ ({ estudios, parametros, muestra, cuotas, reportes, exportar, usuarios, propiedades, telefonia, observabilidad, motivosListaNegra, disposiciones })[S.vista];
+  const f = /** @type {Record<string, () => Promise<void>>} */ ({ estudios, parametros, muestra, cuotas, reportes, exportar, usuarios, propiedades, telefonia, observabilidad, motivosListaNegra, disposiciones, plantillaDocumento })[S.vista];
   f().catch((e) => { $('#main').innerHTML += `<div class="alert alert-error">${esc(e.message)}</div>`; });
 }
 
@@ -1228,6 +1231,53 @@ async function motivosListaNegra() {
       catch (e) { toast(/** @type {any} */ (e).message, 'err'); }
     };
   });
+}
+
+// ───────────────────────────── C81: plantilla del documento ─────────────────────────────
+
+/** R81.2: el logo, la tipografía, el color y el pie del documento del cuestionario, sin desplegar. */
+async function plantillaDocumento() {
+  const p = await api('GET', '/api/plantilla-documento');
+  $('#main').innerHTML = encabezado('Plantilla', 'del documento', 'El logo, la tipografía y el pie con que sale el documento Word o PDF de un cuestionario (Editor → Documento).') +
+    htmlPlantilla(p, ADMIN, fechaHora);
+  /** @type {{logo: string|null, nuevo: string|null}} logo: el data URI que se ve; nuevo: el base64 que se manda */
+  const L = { logo: p.logo, nuevo: null };
+  const form = () => ({ pie: $('#pl-pie').value, tipografia: $('#pl-tipografia').value, color: $('#pl-color').value });
+  const previa = () => {
+    const sinLogo = $('#pl-sin-logo')?.checked;
+    $('#pl-previa').innerHTML = htmlVistaPrevia({ ...form(), logo: sinLogo ? null : L.logo }, $('#pl-previa-borrador').checked);
+  };
+  ['#pl-pie', '#pl-tipografia', '#pl-color', '#pl-previa-borrador'].forEach((s) => { $(s).oninput = previa; $(s).onchange = previa; });
+  if (!ADMIN) return;
+  $('#pl-sin-logo').onchange = previa;
+  $('#pl-logo').onchange = async () => {
+    const f = /** @type {FileList} */ ($('#pl-logo').files)[0];
+    if (!f) return;
+    const problema = problemaLogo(f);
+    if (problema) { toast(problema, 'err'); $('#pl-logo').value = ''; return; }
+    L.nuevo = await base64DeArchivo(f);
+    L.logo = `data:${f.type};base64,${L.nuevo}`;
+    $('#pl-sin-logo').checked = false;
+    $('#pl-logo-actual').textContent = `${f.name} (nuevo, se guarda con Guardar)`;
+    previa();
+  };
+  $('#pl-guardar').onclick = async () => {
+    const problema = problemaPie(form().pie);
+    if (problema) { toast(problema, 'err'); return; }
+    try {
+      await api('PUT', '/api/plantilla-documento', cuerpoPlantilla(form(), L.nuevo, $('#pl-sin-logo').checked));
+      toast('Plantilla guardada: se aplica a la próxima exportación.', 'ok');
+      plantillaDocumento();
+    } catch (e) { toast(/** @type {any} */ (e).message, 'err'); }
+  };
+  const quitar = $('#pl-quitar');
+  if (quitar) quitar.onclick = async () => {
+    const ok = await modal({ titulo: 'Quitar la plantilla', cuerpo: '<p>Los documentos vuelven a salir con el formato de siempre, sin logo y sin este pie. El logo y el pie quedan guardados: con «Guardar» se vuelven a aplicar.</p>',
+      pie: '<button class="btn btn-orange" data-ok>Quitar la plantilla</button>' }, (k, cerrar) => { $('[data-ok]', k).onclick = () => cerrar(true); });
+    if (!ok) return;
+    try { await api('DELETE', '/api/plantilla-documento'); toast('Plantilla quitada.', 'ok'); plantillaDocumento(); }
+    catch (e) { toast(/** @type {any} */ (e).message, 'err'); }
+  };
 }
 
 async function observabilidad() {

@@ -18,12 +18,13 @@ import { variables as variablesExpr } from './expresiones.js';
 /**
  * @typedef {object} Campo
  * @property {string} k ruta en el objeto («presentacion.texto»)
- * @property {'texto'|'area'|'numero'|'check'|'select'|'tri'|'json'} tipo
+ * @property {'texto'|'area'|'numero'|'check'|'select'|'tri'|'json'|'orden'} tipo
  * @property {string} etiqueta
  * @property {[string, string][]} [opciones] para select: [valor, etiqueta]
  * @property {unknown} [porDefecto] lo que vale cuando no está (check y select): ese valor no se escribe
  * @property {boolean} [rico] admite referencias (C13) y formato (C51)
  * @property {boolean} [requerido]
+ * @property {string} [ayuda] una línea debajo del control
  */
 
 export const TIPOS_PREGUNTA = ['simple', 'multiple', 'ranking', 'grilla', 'suma', 'tabla', 'texto', 'numero', 'fecha', 'hora', 'codigo', 'formula'];
@@ -36,6 +37,15 @@ export const CON_FILAS = ['grilla', 'suma', 'tabla'];
 
 /** @param {string} k @param {string} etiqueta @param {Partial<Campo>} [x] @returns {Campo} */
 const c = (k, etiqueta, x = {}) => ({ k, etiqueta, tipo: 'texto', ...x });
+
+/**
+ * P-C84: los dos modos de orden. «Aleatorizar» es el de siempre (true en el JSON) y «Rotar» el nuevo
+ * ("rotar"): reparte los órdenes en forma cíclica entre los casos del estudio.
+ */
+export const MODOS_ORDEN = /** @type {[string, string][]} */ ([['', 'Como está escrito'], ['aleatorizar', 'Aleatorizar'], ['rotar', 'Rotar']]);
+export const AYUDA_ORDEN = 'Aleatorizar: cada caso ve un orden al azar. Rotar: los órdenes se reparten en forma cíclica entre los casos; con n elementos, cada uno sale primero en uno de cada n casos.';
+/** @param {string} k @param {string} etiqueta @returns {Campo} */
+const orden = (k, etiqueta) => c(k, etiqueta, { tipo: 'orden', opciones: MODOS_ORDEN, ayuda: AYUDA_ORDEN });
 
 /**
  * Los campos simples que muestra el formulario de cada elemento. Lo que tiene su propio editor
@@ -52,18 +62,20 @@ export function camposDe(tipo, obj) {
         opciones: [['descartar', 'Se descartan al completar'], ['conservar', 'Se conservan y se marcan en la exportación']] })];
   }
   if (tipo === 'bloque') {
-    return [c('id', 'Identificador', { requerido: true }), c('aleatorizar', 'Aleatorizar el orden de sus pantallas', { tipo: 'check', porDefecto: false }),
+    return [c('id', 'Identificador', { requerido: true }), orden('aleatorizar', 'Orden de sus pantallas'),
       c('mostrar_al_azar', 'Mostrar solo k de sus pantallas, al azar (C42)', { tipo: 'numero' })];
   }
   if (tipo === 'pantalla') {
     return [c('id', 'Identificador', { requerido: true }), c('texto', 'Speech', { tipo: 'area', rico: true }), c('ayuda', 'Ayuda', { tipo: 'area', rico: true }),
-      c('aleatorizar', 'Aleatorizar el orden de sus preguntas (C42)', { tipo: 'check', porDefecto: false })];
+      orden('aleatorizar', 'Orden de sus preguntas (C42)')];
   }
   if (tipo === 'columna') {
     const x = [c('id', 'Identificador', { requerido: true }), c('texto', 'Encabezado'),
       c('tipo', 'Tipo', { tipo: 'select', opciones: TIPOS_COLUMNA.map((t) => [t, t]) }),
       c('obligatoria', 'Obligatoria', { tipo: 'check', porDefecto: true })];
-    if (obj.tipo === 'numero') x.push(c('minimo', 'Mínimo', { tipo: 'numero' }), c('maximo', 'Máximo', { tipo: 'numero' }), c('decimales', 'Decimales', { tipo: 'numero' }));
+    // C86, R49.6: el total de la columna, con la misma etiqueta que la suma.
+    if (obj.tipo === 'numero') x.push(c('minimo', 'Mínimo', { tipo: 'numero' }), c('maximo', 'Máximo', { tipo: 'numero' }), c('decimales', 'Decimales', { tipo: 'numero' }),
+      c('total', 'Tienen que sumar', { tipo: 'numero' }));
     if (obj.tipo === 'texto') x.push(c('largo_maximo', 'Largo máximo', { tipo: 'numero' }), c('patron', 'Patrón (regex)'));
     return x;
   }
@@ -72,14 +84,14 @@ export function camposDe(tipo, obj) {
     c('texto', 'Texto', { tipo: 'area', rico: true }), c('ayuda', 'Ayuda', { tipo: 'area', rico: true }),
     c('obligatoria', 'Obligatoria', { tipo: 'check', porDefecto: true })];
   if (['simple', 'multiple', 'ranking'].includes(t)) {
-    x.push(c('aleatorizar_opciones', 'Aleatorizar opciones', { tipo: 'check', porDefecto: false }),
+    x.push(orden('aleatorizar_opciones', 'Orden de las opciones: Aleatorizar opciones o Rotar'),
       c('opciones_al_azar', 'Mostrar solo k opciones al azar, más las fijas (C42)', { tipo: 'numero' }));
   }
   if (t === 'simple') x.push(c('buscar', 'Buscador en el puesto (C48)', { tipo: 'tri', opciones: [['', 'Automático (más de 30 opciones)'], ['si', 'Siempre'], ['no', 'Nunca']] }));
   if (t === 'multiple') x.push(c('min_respuestas', 'Mínimo de respuestas', { tipo: 'numero' }), c('max_respuestas', 'Máximo de respuestas', { tipo: 'numero' }));
   if (t === 'ranking') x.push(c('posiciones', 'Posiciones a ordenar (k)', { tipo: 'numero' }));
   if (t === 'grilla') x.push(c('tipo_celda', 'Respuesta por fila', { tipo: 'select', porDefecto: 'simple', opciones: TIPOS_CELDA.map((y) => [y, y]) }));
-  if (CON_FILAS.includes(t)) x.push(c('aleatorizar_filas', 'Aleatorizar filas', { tipo: 'check', porDefecto: false }));
+  if (CON_FILAS.includes(t)) x.push(orden('aleatorizar_filas', 'Orden de las filas'));
   if (t === 'suma') x.push(c('total', 'Tienen que sumar', { tipo: 'numero' }), c('maximo', 'Máximo por ítem', { tipo: 'numero' }), c('decimales', 'Decimales', { tipo: 'numero' }));
   if (t === 'numero' || t === 'codigo') x.push(c('minimo', 'Mínimo', { tipo: 'numero' }), c('maximo', 'Máximo', { tipo: 'numero' }), c('decimales', 'Decimales', { tipo: 'numero' }));
   if (t === 'texto') x.push(c('largo_maximo', 'Largo máximo', { tipo: 'numero' }), c('patron', 'Patrón (regex)'));
@@ -123,6 +135,7 @@ export function mostrar(campo, obj) {
   const v = obtener(obj, campo.k);
   if (campo.tipo === 'check') return v === undefined ? !!campo.porDefecto : !!v;
   if (campo.tipo === 'tri') return v === true ? 'si' : v === false ? 'no' : '';
+  if (campo.tipo === 'orden') return v === 'rotar' ? 'rotar' : v ? 'aleatorizar' : '';
   if (campo.tipo === 'json') return v === undefined ? '' : JSON.stringify(v);
   if (campo.tipo === 'select') return v === undefined ? String(campo.porDefecto ?? '') : String(v);
   return v == null ? '' : String(v);
@@ -135,6 +148,7 @@ export function mostrar(campo, obj) {
 export function leerCampo(campo, crudo) {
   if (campo.tipo === 'check') return crudo === !!campo.porDefecto ? undefined : !!crudo;
   if (campo.tipo === 'tri') return crudo === 'si' ? true : crudo === 'no' ? false : undefined;
+  if (campo.tipo === 'orden') return crudo === 'rotar' ? 'rotar' : crudo === 'aleatorizar' ? true : undefined;
   const t = String(crudo);
   if (campo.tipo === 'select') return t === '' || t === String(campo.porDefecto ?? '') ? undefined : t;
   if (campo.tipo === 'json') {
@@ -196,7 +210,7 @@ const TEXTOS = ['texto', 'ayuda', 'error'];
 /** @type {Record<string, string>} */
 const NOMBRE_CAMPO = { mostrar_si: 'Mostrar solo si', expresion: 'Fórmula', texto: 'Texto', ayuda: 'Ayuda', error: 'Mensaje', ir_a: 'Saltar a',
   cascada_de: 'En cascada de', opciones_desde: 'Opciones de otra pregunta', filas_desde: 'Filas de otra pregunta', filas_veces: 'Cantidad de filas',
-  precargar: 'Precargar', repetir: 'Repetir', aleatorizar_bloques: 'Aleatorizar bloques' };
+  precargar: 'Precargar', repetir: 'Repetir', aleatorizar_bloques: 'Aleatorizar bloques', rotar_bloques: 'Rotar bloques' };
 
 /** La pregunta de una variable: «G.a» → G, «P6[3].otro» → P6. @param {string} v */
 export const baseDe = (v) => v.split(/[.[]/, 1)[0];
@@ -265,7 +279,7 @@ export function reescribir(nodo, m, lugar = 'Cuestionario', padre = '') {
       out[k] = { ...v };
       if ('por' in v) out[k].por = m.variable(v.por, lugar, campo);
       if ('veces' in v) out[k].veces = reescribirExpr(v.veces, fv);
-    } else if (k === 'aleatorizar_bloques' && Array.isArray(v)) out[k] = v.map((g) => g.map((/** @type {string} */ b) => m.bloque(b, lugar, campo)));
+    } else if ((k === 'aleatorizar_bloques' || k === 'rotar_bloques') && Array.isArray(v)) out[k] = v.map((g) => g.map((/** @type {string} */ b) => m.bloque(b, lugar, campo)));
     else out[k] = reescribir(v, m, lugar, k);
   }
   return out;
@@ -636,6 +650,38 @@ export function comparar(a, b, leerCond) {
   return r;
 }
 
+/** Cómo se nombra cada elemento en «Comparar con…» y en el anexo del documento (C82). */
+export const NOMBRE_ELEMENTO = { bloque: 'Bloque', pantalla: 'Pantalla', pregunta: 'Pregunta', cuestionario: 'Cuestionario' };
+
+/**
+ * Las palabras de un cambio: «Pregunta P3», «cambiado · en S2». Las usa la pantalla y, con su gemelo
+ * `encabezado` de invoke/dominio/comparar.py, el anexo del documento (R82.2).
+ * @param {Cambio} c @returns {{elemento: string, id: string, detalle: string}}
+ */
+export function encabezadoCambio(c) {
+  const elemento = /** @type {Record<string, string>} */ (NOMBRE_ELEMENTO)[c.elemento] ?? c.elemento;
+  return { elemento, id: String(c.id), detalle: `${c.tipo}${c.donde ? ` · ${c.tipo === 'movido' ? c.donde : `en ${c.donde}`}` : ''}` };
+}
+
+/** «1 diferencia», «3 diferencias». @param {number} n */
+export const textoDiferencias = (n) => `${n} diferencia${n > 1 ? 's' : ''}`;
+
+/**
+ * C82: las versiones con las que se puede pedir el anexo de cambios: todas las del estudio menos la que se exporta.
+ * @param {{id: number, version: number, publicado_en?: string|null}[]} versiones @param {number} actual el id de la versión exportada
+ */
+export const versionesParaAnexo = (versiones, actual) => versiones.filter((v) => v.id !== actual);
+
+/**
+ * C82: la ruta y el nombre del documento; con `desde`, el anexo de lo que cambió desde esa versión.
+ * @param {number} id @param {'docx'|'html'} formato @param {string} codigo @param {number|string} version @param {number} [desde]
+ */
+export function pedidoDocumento(id, formato, codigo, version, desde) {
+  const anexo = desde === undefined ? '' : `-cambios-desde-v${desde}`;
+  return { url: `/api/cuestionarios/${id}/documento?formato=${formato}${desde === undefined ? '' : `&desde=${desde}`}`,
+    nombre: `${codigo}-v${version}${anexo}.${formato}` };
+}
+
 /** Para C37 en el editor: los orígenes declarados, siempre como lista. */
 export { origenes };
 
@@ -775,13 +821,16 @@ export const claveBorradorLocal = (uid, estudio) => `invoke.editor.borrador.${ui
  * - «descartar»: no hay nada propio que recuperar (es igual a lo guardado).
  * - «restaurar»: se hizo sobre lo mismo que hay en el servidor: se recupera.
  * - «preguntar»: mientras tanto alguien guardó o publicó: se avisa y se deja elegir.
- * @param {{def: any, cuestionarioId: number|null, revision: number}|null} local
- * @param {{def: any, cuestionarioId: number|null, revision: number}} servidor
+ * C88 (R88.3): el cuadro de la simulación viaja en la misma copia. Una copia que solo cambió el cuadro
+ * también se recupera; una copia de antes de C88 (sin la clave `cuadro`) se compara solo por la definición.
+ * @param {{def: any, cuadro?: any, cuestionarioId: number|null, revision: number}|null} local
+ * @param {{def: any, cuadro?: any, cuestionarioId: number|null, revision: number}} servidor
  * @returns {'ninguna'|'descartar'|'restaurar'|'preguntar'}
  */
 export function recuperacionLocal(local, servidor) {
   if (!local || !local.def) return 'ninguna';
-  if (JSON.stringify(local.def) === JSON.stringify(servidor.def)) return 'descartar';
+  const cuadroIgual = !('cuadro' in local) || JSON.stringify(local.cuadro ?? null) === JSON.stringify(servidor.cuadro ?? null);
+  if (JSON.stringify(local.def) === JSON.stringify(servidor.def) && cuadroIgual) return 'descartar';
   if ((local.cuestionarioId ?? null) === (servidor.cuestionarioId ?? null) && (local.revision ?? 0) === (servidor.revision ?? 0)) return 'restaurar';
   return 'preguntar';
 }
@@ -797,4 +846,48 @@ export function textoPresencia(otros, hora) {
   const quienes = otros.map((o) => `${o.nombre || o.usuario_uid} (desde ${hora(o.desde)})`);
   const lista = quienes.length === 1 ? quienes[0] : `${quienes.slice(0, -1).join(', ')} y ${quienes[quienes.length - 1]}`;
   return `También ${otros.length === 1 ? 'lo tiene' : 'lo tienen'} abierto ${lista}.`;
+}
+
+// ───────────────────────────── C89: la revisión de cada comentario ─────────────────────────────
+
+/**
+ * Lo que se está mirando: el borrador abierto (con su revisión) o la versión publicada que se ve.
+ * @param {{cuestionarioId: number|null, revision: number, versionVista?: any}} S
+ * @returns {{id: number|null, revision: number|null}}
+ */
+export function actualDe(S) {
+  if (S.cuestionarioId) return { id: S.cuestionarioId, revision: S.revision };
+  return { id: S.versionVista?.id ?? null, revision: S.versionVista?.revision ?? null };
+}
+
+/**
+ * R89.4: un comentario es de una revisión anterior si se hizo sobre otra versión o sobre otra revisión del
+ * borrador que se mira. Uno sin revisión registrada (anterior a C89) sobre la misma versión no se marca:
+ * no hay cómo saberlo.
+ * @param {{cuestionario_id: number|null, revision?: number|null}} k @param {{id: number|null, revision: number|null}} actual
+ */
+export function comentarioAnterior(k, actual) {
+  if ((k.cuestionario_id ?? null) !== (actual.id ?? null)) return true;
+  return k.revision != null && actual.revision != null && k.revision !== actual.revision;
+}
+
+/** « · v3 rev. 5», o solo la versión si no hay revisión registrada. @param {{version?: number|null, revision?: number|null}} k */
+export function rotuloRevision(k) {
+  if (!k.version) return '';
+  return ` · v${k.version}${k.revision ? ` rev. ${k.revision}` : ''}`;
+}
+
+/**
+ * La cabecera de un comentario, igual en el panel del elemento y en el modal: autor (el nombre del link si
+ * vino del link de prueba, R89.3), fecha, versión y revisión, y si es de una revisión anterior.
+ * @param {any} k @param {{id: number|null, revision: number|null}} actual @param {(s: any) => string} esc
+ * @param {(iso: string) => string} fecha
+ * @returns {{clase: string, cabecera: string}}
+ */
+export function cabeceraComentario(k, actual, esc, fecha) {
+  const anterior = comentarioAnterior(k, actual);
+  return {
+    clase: `${k.resuelto ? 'resuelto' : ''}${anterior ? ' anterior' : ''}`.trim(),
+    cabecera: `<b>${esc(k.autor)}</b> · ${esc(fecha(k.creado_en))}${esc(rotuloRevision(k))}${anterior ? ' · <span class="rev-anterior">sobre una revisión anterior</span>' : ''}${k.resuelto ? ` · resuelto por ${esc(k.resuelto_por)}` : ''}`,
+  };
 }

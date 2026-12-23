@@ -2,10 +2,19 @@
 // librería (C41), armar desde Word (C47), comparar y comentar (C45), simular (C40) y el documento (C39).
 // Trabajan sobre el estado del editor a través de `Ctx`; todo cambio del documento pasa por
 // `ctx.cambiar`, así que queda en el historial y se deshace como cualquier otro.
-import { $, $$, ErrorApi, api, descargar, esc, fechaHora, modal, toast } from './comun.js';
-import { comparar, etiquetaEstudio, propiedadesUsadas, traer, ubicarPantalla, ubicarPregunta } from './editor_modelo.js';
+import { $, $$, ErrorApi, api, base64DeArchivo, descargar, esc, fechaHora, modal, toast } from './comun.js';
+import {
+  NOMBRE_ELEMENTO, comparar, encabezadoCambio, etiquetaEstudio, pedidoDocumento, propiedadesUsadas, textoDiferencias, traer, ubicarPantalla,
+  ubicarPregunta, versionesParaAnexo, actualDe, cabeceraComentario,
+} from './editor_modelo.js';
 import { MAX_ENTREVISTAS, MIN_ENTREVISTAS, simular as correrSimulacion } from './simulador.js';
-import { clavesGuia, cuadroInicial, desdeReal, htmlSelectorGuia, paraSimular, problemaPropiedad, reescalar } from './guia-simulada.js';
+import {
+  clavesGuia, cuadroDesdeGuardado, cuadroInicial, cuadroParaGuardar, desdeReal, htmlSelectorGuia, mismoCuadro, paraSimular, problemaCuadroGuardado,
+  problemaPropiedad, reescalar,
+} from './guia-simulada.js';
+import {
+  PALABRAS_POR_MINUTO, SEGUNDOS_POR_RESPUESTA, avisosFatiga, htmlAvisos, htmlDuracion, leerValores,
+} from './duracion-simulada.js';
 
 /**
  * @typedef {{
@@ -17,10 +26,9 @@ import { clavesGuia, cuadroInicial, desdeReal, htmlSelectorGuia, paraSimular, pr
  *   guardar: () => Promise<any>,
  *   pintar: () => void,
  *   elemento: () => ({tipo: 'bloque'|'pantalla'|'pregunta', id: string, definicion: any} | null),
+ *   cuadroUsado: (c: import('./guia-simulada.js').CuadroGuardado | null) => void,
  * }} Ctx
  */
-
-const NOMBRE_ELEMENTO = { bloque: 'Bloque', pantalla: 'Pantalla', pregunta: 'Pregunta', cuestionario: 'Cuestionario' };
 
 /** Baja el documento como JSON. @param {any} def @param {string} [sufijo] */
 export function bajarJson(def, sufijo = '') {
@@ -285,16 +293,6 @@ export async function elegirListaDeOpciones(actuales, insertarOpciones, anuncio)
 
 // ───────────────────────────── C47: armar desde un Word ─────────────────────────────
 
-/** @param {File} f @returns {Promise<string>} el contenido en base64, sin el prefijo data: */
-function base64De(f) {
-  return new Promise((ok, mal) => {
-    const r = new FileReader();
-    r.onload = () => ok(String(r.result).split(',', 2)[1] ?? '');
-    r.onerror = () => mal(r.error);
-    r.readAsDataURL(f);
-  });
-}
-
 /**
  * C47: dónde se pide el borrador. Hosting corta a los 60 segundos y la API de Claude tarda minutos, así
  * que en el despliegue se llama directo a la función armar_desde_word (functions/main.py, misma región),
@@ -317,7 +315,7 @@ export async function armarDesdeWord(ctx) {
   i.onchange = async () => {
     const f = /** @type {FileList} */ (i.files)[0];
     if (!f) return;
-    const cuerpo = { nombre: f.name, contenido: await base64De(f), reemplazar: false };
+    const cuerpo = { nombre: f.name, contenido: await base64DeArchivo(f), reemplazar: false };
     let r = null;
     const espera = esperando('Armando el borrador desde el Word', 'La API de Claude lee el documento y arma el cuestionario. Puede tardar un par de minutos; no cierres la pestaña.');
     try {
@@ -399,13 +397,13 @@ const ICONO = { agregado: '＋', quitado: '−', movido: '↕', cambiado: '✎' 
 export async function mostrarComparacion(ctx, a, b, tituloA, tituloB) {
   const cambios = comparar(a, b, ctx.leerCond);
   const cuerpo = !cambios.length ? '<div class="empty-state">No hay diferencias.</div>'
-    : `<p class="small muted">De <b>${esc(tituloA)}</b> a <b>${esc(tituloB)}</b>: ${cambios.length} diferencia${cambios.length > 1 ? 's' : ''}.</p>
-      <div class="comparacion">${cambios.map((c) => `<div class="cmp cmp-${c.tipo}">
-        <div><span class="cmp-icono">${ICONO[c.tipo]}</span><b>${NOMBRE_ELEMENTO[/** @type {keyof NOMBRE_ELEMENTO} */ (c.elemento)] ?? c.elemento} <span class="mono">${esc(c.id)}</span></b>
-          <span class="small muted">${esc(c.tipo)}${c.donde ? ` · ${c.tipo === 'movido' ? esc(c.donde) : `en ${esc(c.donde)}`}` : ''}</span></div>
+    : `<p class="small muted">De <b>${esc(tituloA)}</b> a <b>${esc(tituloB)}</b>: ${textoDiferencias(cambios.length)}.</p>
+      <div class="comparacion">${cambios.map((c) => { const e = encabezadoCambio(c); return `<div class="cmp cmp-${c.tipo}">
+        <div><span class="cmp-icono">${ICONO[c.tipo]}</span><b>${esc(e.elemento)} <span class="mono">${esc(e.id)}</span></b>
+          <span class="small muted">${esc(e.detalle)}</span></div>
         ${c.cambios?.length ? `<table class="tabla-cmp"><tr><th>Campo</th><th>Antes</th><th>Después</th></tr>${c.cambios.map((x) =>
           `<tr><td class="mono">${esc(x.campo)}</td><td class="cmp-antes">${esc(x.antes)}</td><td class="cmp-despues">${esc(x.despues)}</td></tr>`).join('')}</table>` : ''}
-      </div>`).join('')}</div>`;
+      </div>`; }).join('')}</div>`;
   await modal({ titulo: 'Comparación', ancho: 900, cuerpo });
 }
 
@@ -463,11 +461,15 @@ export async function verComentarios(ctx) {
   (caja, cerrar) => {
     const pintar = () => {
       const cs = S.comentarios;
-      $('#k-lista', caja).innerHTML = cs.length ? `<div class="coment-lista">${cs.map((/** @type {any} */ k) => `<div class="coment ${k.resuelto ? 'resuelto' : ''}">
-        <div class="row between"><div class="small"><button class="btn-link mono" data-ir="${esc(k.elemento)}">${esc(k.elemento)}</button> · <b>${esc(k.autor)}</b> · ${esc(fechaHora(k.creado_en))}
-          ${k.version ? ` · v${k.version}` : ''}${k.resuelto ? ` · resuelto por ${esc(k.resuelto_por)}` : ''}</div>
+      // C89 (R89.4): el mismo rótulo que en el panel del elemento, con los de una revisión anterior aparte.
+      const actual = actualDe(S);
+      $('#k-lista', caja).innerHTML = cs.length ? `<div class="coment-lista">${cs.map((/** @type {any} */ k) => {
+        const c = cabeceraComentario(k, actual, esc, fechaHora);
+        return `<div class="coment ${c.clase}">
+        <div class="row between"><div class="small"><button class="btn-link mono" data-ir="${esc(k.elemento)}">${esc(k.elemento)}</button> · ${c.cabecera}</div>
           ${soloLectura ? '' : `<button class="btn btn-outline btn-sm" data-k="${k.id}" data-r="${k.resuelto ? '0' : '1'}">${k.resuelto ? 'Reabrir' : 'Resolver'}</button>`}</div>
-        <div>${esc(k.texto)}</div></div>`).join('')}</div>` : '<div class="empty-state">Sin comentarios. Se comenta desde la barra de cada elemento.</div>';
+        <div>${esc(k.texto)}</div></div>`;
+      }).join('')}</div>` : '<div class="empty-state">Sin comentarios. Se comenta desde la barra de cada elemento.</div>';
       $$('[data-ir]', caja).forEach((x) => { x.onclick = () => { cerrar(true); irA(ctx, x.dataset.ir); }; });
       $$('[data-k]', caja).forEach((x) => {
         x.onclick = async () => {
@@ -503,8 +505,15 @@ export function leerFijadas(texto, def) {
   return r;
 }
 
-/** El informe de R40.2. @param {ReturnType<typeof correrSimulacion>} res */
-export function htmlInforme(res) {
+/**
+ * El informe de R40.2. C83: con la duración estimada (R83.1), los dos valores que se ajustan sin volver a
+ * simular (R83.3: #s-ppm y #s-spr; las cifras de #s-duracion y #s-fatiga se repintan, los campos no) y la
+ * real al lado, si se pasa (R83.5).
+ * @param {ReturnType<typeof correrSimulacion>} res
+ * @param {{ppm?: number, spr?: number, real?: import('./duracion-simulada.js').Real | null}} [o]
+ */
+export function htmlInforme(res, o = {}) {
+  const ppm = o.ppm ?? PALABRAS_POR_MINUTO, spr = o.spr ?? SEGUNDOS_POR_RESPUESTA;
   const pct = (/** @type {number} */ n) => `${(100 * n / res.n).toLocaleString('es-UY', { maximumFractionDigits: 1 })} %`;
   const fines = Object.entries(res.fines);
   const tabla = (/** @type {string[]} */ cab, /** @type {string[][]} */ filas) =>
@@ -516,6 +525,12 @@ export function htmlInforme(res) {
       <div class="stat ${res.errores.length ? 's-bad' : 's-ok'}"><div class="stat-num">${res.errores.length}</div><div class="stat-label">errores del motor</div></div>
       <div class="stat s-free"><div class="stat-num">${res.largo.media.toLocaleString('es-UY', { maximumFractionDigits: 1 })}</div>
         <div class="stat-label">preguntas por entrevista (mín. ${res.largo.minimo}, máx. ${res.largo.maximo})</div></div></div>
+    <h4>Duración estimada</h4>
+    <div class="form-row form-row-auto"><div class="form-group"><label for="s-ppm">Palabras por minuto</label><input type="number" id="s-ppm" min="1" max="400" step="1" style="width:8rem" value="${ppm}"></div>
+      <div class="form-group"><label for="s-spr">Segundos por respuesta</label><input type="number" id="s-spr" min="0" max="120" step="0.5" style="width:8rem" value="${spr}">
+        <div class="field-hint">Cambialos para ver cómo se mueve: no vuelve a simular.</div></div></div>
+    <div id="s-duracion">${htmlDuracion(res, o.real ?? null, ppm, spr)}</div>
+    <h4>Avisos de fatiga</h4><div id="s-fatiga">${htmlAvisos(avisosFatiga(res, ppm, spr))}</div>
     <h4>Pantallas nunca alcanzadas</h4>${res.nunca.length ? `<p>${res.nunca.map((p) => `<span class="mono">${esc(p)}</span>`).join(', ')}</p><p class="small muted">Saltos o filtros mal armados, o una rama que nadie toma.</p>` : '<p class="muted">Todas se alcanzaron al menos una vez.</p>'}
     <h4>Fin por disposición</h4>${tabla(['Disposición', 'Entrevistas', '%'], [...fines.map(([d, n]) => [esc(d === '3' ? '3 · completa' : d), String(n), pct(n)]),
       ...(res.sin_fin ? [['sin terminar (bloqueo o error)', String(res.sin_fin), pct(res.sin_fin)]] : [])])}
@@ -564,13 +579,16 @@ export async function simular(ctx) {
   const claves = clavesGuia(S.def);
   const idGuardado = S.cuestionarioId ?? S.versionVista?.id;
   await modal({ titulo: 'Simular entrevistas', ancho: 980,
-    cuerpo: `<div class="form-row form-row-auto"><div class="form-group"><label>Entrevistas</label><input type="number" id="s-n" min="${MIN_ENTREVISTAS}" max="${MAX_ENTREVISTAS}" value="${S.simulacionN ?? 500}"></div>
+    cuerpo: `<div class="form-row form-row-auto"><div class="form-group"><label>Entrevistas</label><input type="number" id="s-n" min="${MIN_ENTREVISTAS}" max="${MAX_ENTREVISTAS}" value="${S.cuadroGuia?.n ?? S.simulacionN ?? 500}"></div>
       <div class="form-group"><label>Semilla</label><input type="number" id="s-semilla" value="${1 + Math.floor(Math.random() * 9999)}"><div class="field-hint">La misma semilla repite la misma corrida.</div></div>
       <div class="form-group"><label>Respuestas fijadas</label><textarea class="finput" id="s-fijadas" placeholder="P1=1&#10;P4=1,3"></textarea>
         <div class="field-hint">Una por línea, para probar una rama. En una múltiple, los códigos separados por coma.</div></div></div>
       ${claves.length ? `<details open class="mb"><summary><b>Guía simulada</b> <span class="small muted">· ${claves.length} ${claves.length === 1 ? 'propiedad' : 'propiedades'} que el cuestionario usa</span></summary>
         <div class="field-hint">Cuántas entrevistas tienen cada valor; en cada propiedad tienen que sumar las entrevistas. Cada propiedad se sortea por separado.</div>
         <div class="row mb"><button class="btn btn-outline btn-sm" id="s-copiar" disabled>Copiar de la guía del estudio</button><span id="s-copiar-motivo" class="small muted"></span></div>
+        <div class="row mb small"><span id="s-cuadro-estado" class="muted"></span>
+          <button class="btn btn-ghost btn-sm" id="s-de-cero" title="Vuelve al cuadro inicial en pantalla; lo guardado no cambia hasta que simules">Empezar de cero</button>
+          <button class="btn btn-ghost btn-sm" id="s-borrar-cuadro" title="Saca el cuadro del borrador; se guarda con Guardar">Borrar el cuadro guardado</button></div>
         <div id="s-guia"></div></details>` : ''}
       <div class="row"><button class="btn btn-orange" id="s-correr">Simular</button><span id="s-estado" class="small muted"></span></div>
       <div id="s-informe" class="mt"></div>
@@ -579,12 +597,51 @@ export async function simular(ctx) {
       <div class="field-hint mt">No escribe nada en la base: corre en el navegador con el mismo motor que el puesto.</div>` },
   (caja) => {
     /** @type {{n: number, semilla: number, fijadas: Record<string, any>, guia?: Record<string, any>} | null} */ let ultima = null;
+    // C83: el último informe y la duración real se guardan acá para repintar la duración sin volver a simular (R83.3).
+    /** @type {any} */ let informe = null;
+    /** @type {import('./duracion-simulada.js').Real | null} */ let real = null;
+    const repintarDuracion = () => {
+      if (!informe) return;
+      const ppmEl = /** @type {HTMLInputElement|null} */ ($('#s-ppm', caja));
+      const sprEl = /** @type {HTMLInputElement|null} */ ($('#s-spr', caja));
+      if (!ppmEl || !sprEl) return;
+      const v = leerValores(ppmEl.value, sprEl.value);
+      // Un valor que no sirve queda marcado y las cifras siguen con los últimos que sirvieron.
+      ppmEl.classList.toggle('input-error', !leerValores(ppmEl.value, '0'));
+      sprEl.classList.toggle('input-error', !leerValores('1', sprEl.value));
+      if (!v) return;
+      S.simulacionPpm = v.ppm;
+      S.simulacionSpr = v.spr;
+      $('#s-duracion', caja).innerHTML = htmlDuracion(informe, real, v.ppm, v.spr);
+      $('#s-fatiga', caja).innerHTML = htmlAvisos(avisosFatiga(informe, v.ppm, v.spr));
+    };
+    $('#s-informe', caja).addEventListener('input', (ev) => {
+      const t = /** @type {HTMLElement} */ (ev.target);
+      if (t.id === 's-ppm' || t.id === 's-spr') repintarDuracion();
+    });
+    // R83.5: la duración real de la versión publicada del estudio. Si no se puede traer, el informe sale sin ella.
+    if (idGuardado) {
+      api('GET', `/api/cuestionarios/${idGuardado}/duracion-real`)
+        .then((/** @type {any} */ x) => { real = x; repintarDuracion(); })
+        .catch(() => { real = null; });
+    }
     const leerN = () => Number(/** @type {HTMLInputElement} */ ($('#s-n', caja)).value);
-    // R58.6 (en la sesión del editor): el último cuadro usado vuelve al abrir de nuevo, con las mismas claves.
-    const previo = S.cuadroGuia && claves.every((k) => k in S.cuadroGuia) ? S.cuadroGuia : null;
+    // R58.6 y R88.1: el último cuadro usado vuelve con el borrador, aunque sea otro día u otra computadora.
+    // Se reconcilia propiedad por propiedad con lo que el cuestionario usa y el catálogo; sin cuadro, el inicial.
     let n0 = leerN();
     /** @type {Record<string, import('./guia-simulada.js').Propiedad>} */
-    let cuadro = claves.length ? (previo ? reescalar(Object.fromEntries(claves.map((k) => [k, previo[k]])), n0) : cuadroInicial(claves, S.catalogo, n0)) : {};
+    let cuadro = claves.length ? cuadroDesdeGuardado(S.cuadroGuia, claves, S.catalogo, n0) : {};
+    // R88.2: dónde está el cuadro: guardado con el borrador, por guardar, o sin cuadro.
+    const pintarEstadoCuadro = () => {
+      const el = $('#s-cuadro-estado', caja);
+      if (!el) return;
+      const hay = !!S.cuadroGuia;
+      el.textContent = !hay && !S.cuadroGuardado ? 'Sin cuadro guardado: al simular, el cuadro queda con el borrador.'
+        : mismoCuadro(S.cuadroGuia, S.cuadroGuardado) ? 'Cuadro guardado con el borrador.'
+        : !S.cuestionarioId && !S.sucio ? 'Lo abierto es una versión publicada: el cuadro se guarda con el borrador que abras al guardar.'
+        : hay ? 'El cuadro cambió: se guarda con Guardar.' : 'Cuadro borrado: se saca del borrador con Guardar.';
+      /** @type {HTMLButtonElement} */ ($('#s-borrar-cuadro', caja)).disabled = !hay;
+    };
     const problemas = () => Object.values(cuadro).map((p) => problemaPropiedad(p, leerN())).filter(Boolean);
     const habilitar = () => {
       const b = /** @type {HTMLButtonElement} */ ($('#s-correr', caja));
@@ -610,6 +667,17 @@ export async function simular(ctx) {
     };
     if (claves.length) {
       pintarGuia();
+      pintarEstadoCuadro();
+      // R88.2: volver al cuadro inicial en pantalla; reemplaza al guardado recién al simular con él.
+      $('#s-de-cero', caja).onclick = () => { cuadro = cuadroInicial(claves, S.catalogo, leerN()); n0 = leerN(); pintarGuia(); };
+      // R88.2: sacarlo del borrador.
+      $('#s-borrar-cuadro', caja).onclick = () => {
+        ctx.cuadroUsado(null);
+        cuadro = cuadroInicial(claves, S.catalogo, leerN());
+        n0 = leerN();
+        pintarGuia();
+        pintarEstadoCuadro();
+      };
       const zona = /** @type {HTMLElement} */ ($('#s-guia', caja));
       zona.addEventListener('input', (ev) => {
         const t = /** @type {HTMLInputElement} */ (ev.target);
@@ -673,10 +741,20 @@ export async function simular(ctx) {
         const t0 = performance.now();
         try {
           const res = correrSimulacion(S.def, { n, semilla, fijadas, guia });
-          $('#s-informe', caja).innerHTML = htmlInforme(res);
+          $('#s-informe', caja).innerHTML = htmlInforme(res, { ppm: S.simulacionPpm, spr: S.simulacionSpr, real });
+          informe = res;
           $('#s-estado', caja).textContent = `${n} entrevistas en ${Math.round(performance.now() - t0)} ms.`;
           ultima = guia ? { n, semilla, fijadas, guia } : { n, semilla, fijadas };
-          if (claves.length) S.cuadroGuia = cuadro;
+          // R88.2: correr con otro cuadro reemplaza al guardado; viaja con el próximo Guardar (R88.3).
+          if (claves.length) {
+            // El cuadro viaja con el guardado del borrador: uno que el servidor rechazaría no se guarda, para no
+            // bloquear el Guardar del cuestionario. Queda el anterior.
+            const g = cuadroParaGuardar(cuadro, n);
+            const problema = problemaCuadroGuardado(g);
+            if (problema) toast(`La simulación corrió, pero este cuadro no se guarda con el borrador: ${problema}.`, 'err');
+            else ctx.cuadroUsado(g);
+            pintarEstadoCuadro();
+          }
           S.simulacionN = n;
           $('#s-exportar', caja).hidden = false;
         } catch (e) { $('#s-estado', caja).textContent = ''; toast(/** @type {Error} */ (e).message, 'err'); }
@@ -863,8 +941,12 @@ export async function linksPrueba(ctx) {
 
 // ───────────────────────────── C39: el documento ─────────────────────────────
 
-/** R39.1: el documento de la versión guardada, en Word o listo para imprimir como PDF. @param {Ctx} ctx @param {'docx'|'html'} formato */
-export async function documento(ctx, formato) {
+/**
+ * R39.1: el documento de la versión guardada, en Word o listo para imprimir como PDF. C82: con `desde`, lleva al
+ * final el anexo de lo que cambió desde esa versión (la misma comparación que «Comparar con…»).
+ * @param {Ctx} ctx @param {'docx'|'html'} formato @param {number} [desde] el número de versión
+ */
+export async function documento(ctx, formato, desde) {
   const { S } = ctx;
   if (S.sucio) {
     if (!confirm('El documento sale de la versión guardada. ¿Guardás el borrador ahora?')) return;
@@ -874,12 +956,43 @@ export async function documento(ctx, formato) {
   if (!id) { toast('Guardá el cuestionario primero.', 'err'); return; }
   const codigo = S.estudioInfo?.codigo ?? 'cuestionario';
   const v = S.versionVista?.version ?? '';
+  const docx = pedidoDocumento(id, 'docx', codigo, v, desde), html = pedidoDocumento(id, 'html', codigo, v, desde);
   try {
-    if (formato === 'docx') { await descargar(`/api/cuestionarios/${id}/documento?formato=docx`, `${codigo}-v${v}.docx`); return; }
+    if (formato === 'docx') { await descargar(docx.url, docx.nombre); return; }
     // El HTML se pide con la sesión y se abre aparte, con su botón para imprimir o guardar como PDF.
-    const blob = await api('GET', `/api/cuestionarios/${id}/documento?formato=html`);
+    const blob = await api('GET', html.url);
     const url = URL.createObjectURL(blob);
-    if (!window.open(url, '_blank')) bajar(blob, `${codigo}-v${v}.html`);
+    if (!window.open(url, '_blank')) bajar(blob, html.nombre);
     setTimeout(() => URL.revokeObjectURL(url), 60000);
   } catch (e) { toast(/** @type {Error} */ (e).message, 'err'); }
+}
+
+/**
+ * C82 (R82.1): el documento con un anexo al final de lo que cambió desde otra versión del estudio. Se elige la
+ * versión y el formato; si la versión no existe, el servidor lo rechaza y el mensaje sale en un aviso.
+ * Con cambios sin guardar se guarda antes de armar la lista: si lo abierto es una publicada vN, el guardado
+ * abre vN+1, que es la que se exporta, y vN tiene que poder elegirse como «desde».
+ * @param {Ctx} ctx
+ */
+export async function documentoConCambios(ctx) {
+  const { S } = ctx;
+  if (S.sucio) {
+    if (!confirm('El documento sale de la versión guardada. ¿Guardás el borrador ahora?')) return;
+    if (!(await ctx.guardar())) return;
+  }
+  const id = S.cuestionarioId ?? S.versionVista?.id;
+  const otras = versionesParaAnexo(S.versiones ?? [], id);
+  if (!otras.length) { toast('El estudio no tiene otra versión para comparar.'); return; }
+  const r = await modal({ titulo: 'Documento con cambios…', ancho: 520,
+    cuerpo: `<div class="form-group"><label>Cambios desde la versión</label><select class="fselect" id="dc-version">${otras.map((v) =>
+      `<option value="${v.version}">v${v.version} · ${v.publicado_en ? `publicada ${esc(fechaHora(v.publicado_en))}` : 'borrador'}</option>`).join('')}</select></div>
+      <div class="field-hint">El documento de la versión guardada lleva al final un anexo con lo mismo que muestra «Comparar con…» entre esa versión y esta.</div>`,
+    pie: '<button class="btn btn-ghost" id="dc-docx">Documento Word</button><button class="btn btn-orange" id="dc-pdf">Descargar PDF</button>' },
+  (caja, cerrar) => {
+    const version = () => Number(/** @type {HTMLSelectElement} */ ($('#dc-version', caja)).value);
+    $('#dc-docx', caja).onclick = () => cerrar({ formato: 'docx', desde: version() });
+    $('#dc-pdf', caja).onclick = () => cerrar({ formato: 'html', desde: version() });
+  });
+  if (!r) return;
+  await documento(ctx, r.formato, r.desde);
 }

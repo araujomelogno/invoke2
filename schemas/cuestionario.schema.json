@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://invoke2.equipos.com.uy/schemas/cuestionario.schema.json",
   "title": "Cuestionario INVOKE 2",
-  "description": "ADR-006: el cuestionario es un documento JSON validado contra este esquema; es a la vez fuente de verdad y formato de ejecución. Cubre el piso funcional del DTD legacy: opciones simples y múltiples, grillas, cajas de texto y código, fórmulas, validaciones por tipo, saltos condicionales, randomización de bloques, opciones y filas, y sustitución de texto desde la guía. C34 a C53: validación blanda, listas desde otra pregunta, bloques que se repiten, más aleatorización, ranking, suma, tabla, precarga y cascada.",
+  "description": "ADR-006: el cuestionario es un documento JSON validado contra este esquema; es a la vez fuente de verdad y formato de ejecución. Cubre el piso funcional del DTD legacy: opciones simples y múltiples, grillas, cajas de texto y código, fórmulas, validaciones por tipo, saltos condicionales, randomización de bloques, opciones y filas, y sustitución de texto desde la guía. C34 a C53: validación blanda, listas desde otra pregunta, bloques que se repiten, más aleatorización, ranking, suma, tabla, precarga y cascada. C86: total por columna en una tabla. C84: modo «rotar» (reparto cíclico entre los casos) en cada elemento que se ordena, y rotar_bloques.",
   "type": "object",
   "required": ["formato", "id", "nombre", "bloques"],
   "additionalProperties": false,
@@ -18,6 +18,11 @@
                                           "description": "C42, R42.1: grupos de ids de bloque que se barajan entre sí, con la semilla del caso. Un bloque que no está en ningún grupo queda en su lugar.",
                                           "items": {"type": "array", "minItems": 2, "items": {"$ref": "#/$defs/identificador"}}
                                         },
+                  "rotar_bloques": {
+                                    "type": "array",
+                                    "description": "C84, R84.1: grupos de ids de bloque que rotan entre sí en forma cíclica de un caso al siguiente, entre las posiciones que ocupan. Un bloque está a lo sumo en un grupo, de aleatorizar_bloques o de este.",
+                                    "items": {"type": "array", "minItems": 2, "items": {"$ref": "#/$defs/identificador"}}
+                                  },
                   "ramas": {
                             "type": "array",
                             "minItems": 2,
@@ -117,9 +122,8 @@
                         "properties": {
                                         "id": {"$ref": "#/$defs/identificador"},
                                         "aleatorizar": {
-                                                        "type": "boolean",
-                                                        "default": false,
-                                                        "description": "Baraja el orden de las pantallas del bloque (legacy <random>). En un bloque que se repite, baraja también las vueltas (C38)."
+                                                        "oneOf": [{"type": "boolean"}, {"const": "rotar"}], "default": false,
+                                                        "description": "Ordena las pantallas del bloque: true las baraja con la semilla del caso (legacy <random>, «Aleatorizar»); \"rotar\" las corre en forma cíclica entre los casos del estudio (C84, «Rotar»). En un bloque que se repite, ordena también las vueltas (C38)."
                                                       },
                                         "mostrar_si": {"$ref": "#/$defs/expresion"},
                                         "pantallas": {"type": "array", "minItems": 1, "items": {"$ref": "#/$defs/pantalla"}},
@@ -200,7 +204,7 @@
                                                                   "oneOf": [{"required": ["ir_a"]}, {"required": ["fin"]}]
                                                                 }
                                                       },
-                                          "aleatorizar": {"type": "boolean", "default": false, "description": "C42, R42.2: baraja el orden de sus preguntas."}
+                                          "aleatorizar": {"oneOf": [{"type": "boolean"}, {"const": "rotar"}], "default": false, "description": "C42, R42.2: ordena sus preguntas; true las baraja, \"rotar\" las corre en forma cíclica entre los casos (C84)."}
                                         }
                         },
             "opcion": {
@@ -250,11 +254,11 @@
                                                          "description": "C74: el simulador no la responde. Fuera de la simulación no hace nada."},
                                           "mostrar_si": {"$ref": "#/$defs/expresion"},
                                           "opciones": {"type": "array", "items": {"$ref": "#/$defs/opcion"}},
-                                          "aleatorizar_opciones": {"type": "boolean", "default": false},
+                                          "aleatorizar_opciones": {"oneOf": [{"type": "boolean"}, {"const": "rotar"}], "default": false, "description": "true baraja las opciones; \"rotar\" las corre en forma cíclica entre los casos (C84). Las fijas quedan en su lugar."},
                                           "min_respuestas": {"type": "integer", "minimum": 0},
                                           "max_respuestas": {"type": "integer", "minimum": 1},
                                           "filas": {"type": "array", "items": {"$ref": "#/$defs/opcion"}},
-                                          "aleatorizar_filas": {"type": "boolean", "default": false},
+                                          "aleatorizar_filas": {"oneOf": [{"type": "boolean"}, {"const": "rotar"}], "default": false, "description": "true baraja las filas; \"rotar\" las corre en forma cíclica entre los casos (C84). Las fijas quedan en su lugar."},
                                           "tipo_celda": {"enum": ["simple", "numero", "texto", "multiple"], "default": "simple"},
                                           "minimo": {"type": "number"},
                                           "maximo": {"type": "number"},
@@ -371,7 +375,8 @@
                                         "decimales": {"type": "integer", "minimum": 0},
                                         "largo_maximo": {"type": "integer", "minimum": 1},
                                         "patron": {"type": "string"},
-                                        "error": {"type": "string"}
+                                        "error": {"type": "string"},
+                                        "total": {"type": "number", "description": "C86, R49.6: en una columna numérica, lo que tienen que sumar sus filas visibles, con la validación de la suma constante (R43.3)."}
                                       }
                       }
           }

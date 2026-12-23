@@ -209,11 +209,15 @@ test('R68.5: se precarga la primera válida de la versión, no un 20 fijo', () =
 
 // ─────────────────────────── C69 ───────────────────────────
 
-test('R69: «aleatorizar» es el único término en el editor', () => {
+test('R69 y P-C84: «Aleatorizar» es el modo de siempre y «Rotar» solo el modo cíclico de C84', () => {
   for (const f of ['js/editor.js', 'js/editor_modelo.js', 'js/editor_herramientas.js', 'editor.html']) {
-    assert.doesNotMatch(fuente(f), /baraj|rotar|randomiz/i, f);
+    assert.doesNotMatch(fuente(f), /baraj|randomiz/i, f);
+    // P-C84: «rotar» vuelve solo como el modo nuevo: el valor 'rotar', el rótulo «Rotar» y rotar_bloques.
+    const sinElModo = fuente(f).replace(/'rotar'|"rotar"|\bRotar\b|rotar_bloques|rotar-bloques/g, '');
+    assert.doesNotMatch(sinElModo, /rotar/i, f);
   }
   assert.match(fuente('js/editor_modelo.js'), /Aleatorizar opciones/);
+  assert.match(fuente('js/editor_modelo.js'), /\['aleatorizar', 'Aleatorizar'\], \['rotar', 'Rotar'\]/);
   // P-C69a: la función interna del motor no cambia de nombre.
   assert.match(fuente('js/motor.js'), /export function barajar\(/);
 });
