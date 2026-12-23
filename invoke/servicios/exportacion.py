@@ -27,6 +27,8 @@ AVISO_NOTAS = ("La exportación incluye las notas del caso (columna «notas»): 
 
 
 def _columnas_pregunta(definicion: dict, q: dict, filas_vistas: dict[str, list[str]]) -> list[tuple[str, dict]]:
+    if q["tipo"] == cq.ENUNCIADO:
+        return []                                   # C91, R91.2: no ocupa variable, ni columna ni diccionario
     qid, rotulo = q["id"], q.get("texto") or q["id"]
     opciones = cq.opciones_estaticas(definicion, qid)
     etiquetas = {o["codigo"]: o["texto"] for o in opciones}
@@ -186,8 +188,9 @@ def _orden_mostrado(m: cq.Motor, recorrido: dict[str, Any], r: dict[str, Any], o
         qs = m.preguntas(pid, r)
         if tipo == "preguntas":
             # El puesto no muestra una fórmula (htmlPregunta devuelve ''): no ocupa lugar en el orden que vio el
-            # encuestador, igual que en el simulador.
-            ids = [cq.partir(q["id"])[0] for q in qs if q["tipo"] != "formula"]
+            # encuestador, igual que en el simulador. Un enunciado sí se ve, pero no es variable y queda fijo
+            # al aleatorizar (C91): tampoco se lista.
+            ids = [cq.partir(q["id"])[0] for q in qs if q["tipo"] not in ("formula", cq.ENUNCIADO)]
         else:
             qi = next((q for q in qs if cq.partir(q["id"])[0] == x), None)
             if qi is None:

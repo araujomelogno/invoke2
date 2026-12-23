@@ -26,7 +26,7 @@ import { montarArmador } from './armador.js';
 import { aArbol, desdeArbol, lectorCondiciones, operandos } from './condiciones.js';
 import { opcionesEstaticas, preguntasEnOrden } from './estructura.js';
 import {
-  CON_FILAS, CON_OPCIONES, Historial, TIPOS_COLUMNA, aplicarCampos, camposDe, condicionAplicada, crudosDe, duplicar, idNuevo, idsUsados,
+  CAMPOS_ENUNCIADO, CON_FILAS, CON_OPCIONES, Historial, TIPOS_COLUMNA, anterioresReferenciables, aplicarCampos, camposDe, condicionAplicada, crudosDe, duplicar, idNuevo, idsUsados,
   importarOpciones, mover, moverEn, origenes, quienCita, referenciasAdelante, renombrar, ubicarPantalla, ubicarPregunta,
   anuncioInsertarOpciones, claveBorradorLocal, etiquetaEstudio, insertarOpciones, recuperacionLocal, textoPresencia, actualDe, cabeceraComentario,
 } from './editor_modelo.js';
@@ -793,7 +793,7 @@ function enVivo(c, aplicar, o = {}) {
   c.addEventListener('click', (e) => {
     const b = /** @type {HTMLElement|null} */ (/** @type {HTMLElement} */ (e.target).closest('button'));
     if (!b) return;
-    if (b.dataset.acc || /^mas-(bloque|pantalla|preg)/.test(b.id)) { volcar(); return; }
+    if (b.dataset.acc || /^mas-(bloque|pantalla|preg|enunciado)/.test(b.id)) { volcar(); return; }
     esperar(0);
   }, true);
   const alCerrarDialogo = () => {
@@ -1287,7 +1287,8 @@ function panelPantalla(c, pid) {
       <div id="reglas"></div><button type="button" class="btn btn-outline btn-sm" id="mas-regla">+ Regla</button></div>
     <div class="form-group"><label>Validaciones de pantalla</label><div id="validaciones"></div>
       <button type="button" class="btn btn-outline btn-sm" id="mas-val">+ Validación</button></div>
-    <div class="row"><button class="btn btn-outline btn-sm" id="mas-preg">+ Pregunta</button></div>
+    <div class="row"><button class="btn btn-outline btn-sm" id="mas-preg">+ Pregunta</button>
+      <button class="btn btn-outline btn-sm" id="mas-enunciado" title="Un texto que se lee y no pregunta nada: no ocupa variable (C91)">+ Enunciado</button></div>
     ${htmlComentarios(p.id)}`;
   cargarCampos(c, campos, p);
   enlazarTexto(c);
@@ -1299,6 +1300,13 @@ function panelPantalla(c, pid) {
     const d = structuredClone(S.def);
     const id = idNuevo('P', idsUsados(d));
     ubicarPantalla(d, p.id)?.p.preguntas.push({ id, tipo: 'simple', texto: '', opciones: [{ codigo: '1', texto: 'Opción 1' }] });
+    cambiar(d, { tipo: 'pregunta', pregunta: id });
+  };
+  // C91: un enunciado comparte los identificadores con las preguntas (E1, E2…), aunque no sea variable.
+  $('#mas-enunciado', c).onclick = () => {
+    const d = structuredClone(S.def);
+    const id = idNuevo('E', idsUsados(d));
+    ubicarPantalla(d, p.id)?.p.preguntas.push({ id, tipo: 'enunciado', texto: '' });
     cambiar(d, { tipo: 'pregunta', pregunta: id });
   };
   enVivo(c, () => {
@@ -1453,12 +1461,14 @@ function panelPregunta(c, qid) {
   const t = q.tipo;
   const campos = camposDe('pregunta', q);
   const conOrigen = ['simple', 'multiple'].includes(t);
-  const anteriores = preguntasEnOrden(S.def).filter((x, i, todos) => i < todos.findIndex((y) => y.q.id === q.id));
+  // C91, R91.3: un enunciado no se ofrece para precargar (C98: una oculta tampoco).
+  const anteriores = anterioresReferenciables(S.def, q.id);
   const simplesAnteriores = anteriores.filter((x) => x.q.tipo === 'simple').map((x) => x.q);
   const posibles = (/** @type {string[]} */ tipos) => anteriores.filter((x) => tipos.includes(x.q.tipo) && !x.b.repetir && x.p !== loc.p).map((x) => x.q);
   const pre = q.precargar;
   const modoPre = !pre ? '' : 'guia' in pre ? 'guia' : 'pregunta';
-  c.innerHTML = `<div class="row between mb"><div class="card-header-title">Pregunta ${esc(q.id)}</div>${htmlAcciones('pregunta')}</div>${htmlCampos(campos)}${AYUDA_REF}
+  c.innerHTML = `<div class="row between mb"><div class="card-header-title">${t === 'enunciado' ? 'Enunciado' : 'Pregunta'} ${esc(q.id)}</div>${htmlAcciones('pregunta')}</div>${htmlCampos(campos)}${AYUDA_REF}
+    ${t === 'enunciado' ? '<div class="field-hint">Un enunciado se lee y no pregunta nada (C91): no ocupa variable, no sale en la exportación y nada lo puede nombrar. Sus palabras cuentan en la duración estimada.</div>' : ''}
     ${CON_OPCIONES.includes(t) ? `<div class="form-group"><label>${t === 'grilla' ? 'Opciones de cada fila' : 'Opciones'}</label>
       ${conOrigen ? '<div class="small muted">De otra pregunta (C37): las opciones salen de lo que se respondió en ella; las propias van al final.</div><div id="origen-op"></div>' : ''}
       ${t === 'simple' ? `<div class="row mt"><span class="small muted">En cascada de (C48)</span><select class="fselect" id="cascada" style="width:auto"><option value="">—</option>
@@ -1470,7 +1480,7 @@ function panelPregunta(c, qid) {
         ${t === 'tabla' ? '<option value="veces">son un número (C49)</option>' : ''}</select><input type="text" id="filas-veces" placeholder='3, o {"var": "P2"}' style="width:200px" /></div>
       <div id="origen-filas"></div><div id="filas" class="mt"></div></div>` : ''}
     ${t === 'tabla' ? '<div class="form-group"><label>Columnas (C49)</label><div id="columnas"></div></div>' : ''}
-    ${t !== 'formula' ? `<div class="form-group"><label>Precargar (C44)</label><div class="row"><select class="fselect" id="pre-modo" style="width:auto"><option value="">Sin precarga</option>
+    ${t !== 'formula' && t !== 'enunciado' ? `<div class="form-group"><label>Precargar (C44)</label><div class="row"><select class="fselect" id="pre-modo" style="width:auto"><option value="">Sin precarga</option>
         <option value="guia">Con una propiedad de la guía</option><option value="pregunta">Con la respuesta a otra pregunta</option></select>
       <select class="fselect" id="pre-guia" style="width:auto">${S.catalogo.map((/** @type {any} */ x) => `<option value="${esc(x.clave)}">${esc(x.etiqueta)} (${esc(x.clave)})</option>`).join('')}
         ${pre?.guia && !S.catalogo.some((/** @type {any} */ x) => x.clave === pre.guia) ? `<option value="${esc(pre.guia)}">${esc(pre.guia)} (inactiva)</option>` : ''}</select>
@@ -1564,11 +1574,24 @@ function panelPregunta(c, qid) {
     const nuevo = idNuevoDe(c);
     return { def: leerPregunta2(), sel: { tipo: 'pregunta', pregunta: nuevo }, despues: nuevo !== q.id ? () => { avisarRenombre(q.id, nuevo); } : undefined };
   });
+  // C91: una pregunta publicada que pasa a enunciado pierde su columna desde esta versión.
+  const selTipo = /** @type {HTMLSelectElement} */ ($('[data-k="tipo"]', c));
+  const alCambiarTipo = selTipo.onchange;
+  selTipo.onchange = (e) => {
+    if (selTipo.value === 'enunciado' && t !== 'enunciado') avisarEnunciado(q.id);
+    return alCambiarTipo?.call(selTipo, e);
+  };
 }
 
 /** Lo que un tipo necesita para que el motor lo acepte, al cambiar de tipo. @param {any} q @param {string} tipo */
 function completarTipo(q, tipo) {
   q.tipo = tipo;
+  // C91: un enunciado lleva solo texto, ayuda y condición; el resto lo rechazaría el servidor.
+  if (tipo === 'enunciado') {
+    for (const k of Object.keys(q)) if (!CAMPOS_ENUNCIADO.includes(k)) delete q[k];
+    if (q.texto === undefined) q.texto = '';
+    return;
+  }
   if (CON_OPCIONES.includes(tipo) && !q.opciones && !q.opciones_desde) q.opciones = [{ codigo: '1', texto: 'Opción 1' }];
   if (CON_FILAS.includes(tipo) && !q.filas && !q.filas_desde && q.filas_veces === undefined) q.filas = [{ codigo: 'a', texto: 'Fila a' }];
   if (tipo === 'tabla' && !q.columnas) q.columnas = [{ id: 'c1', texto: 'Columna 1', tipo: 'texto' }];
@@ -1591,6 +1614,23 @@ async function avisarRenombre(viejo, nuevo) {
     if (ubicarPregunta(S.publicadas.get(v.id), viejo)) con.push(v.version);
   }
   if (con.length) toast(`${viejo} existe en la versión publicada ${con.join(', ')}: en la exportación, la columna pasa a llamarse ${nuevo} desde esta versión.`, 'err');
+}
+
+/**
+ * C91: si la pregunta está en una versión publicada, al volverla enunciado su columna deja de salir en la
+ * exportación desde esta versión (lo ya respondido queda en la base). Las cuotas que la usen las avisa el
+ * servidor al guardar y la base no las deja activar.
+ * @param {string} qid
+ */
+async function avisarEnunciado(qid) {
+  const publicadas = S.versiones.filter((/** @type {any} */ v) => v.publicado_en);
+  const con = [];
+  for (const v of publicadas) {
+    if (!S.publicadas.has(v.id)) S.publicadas.set(v.id, (await api('GET', `/api/cuestionarios/${v.id}`)).definicion);
+    const l = ubicarPregunta(S.publicadas.get(v.id), qid);
+    if (l && l.q.tipo !== 'enunciado') con.push(v.version);
+  }
+  if (con.length) toast(`${qid} es una pregunta en la versión publicada ${con.join(', ')}: como enunciado no ocupa variable y su columna deja de salir en la exportación desde esta versión.`, 'err');
 }
 
 const AYUDA_REF = `<div class="field-hint">En los textos, {guia.clave} pone el dato de la guía (en una categórica, la etiqueta),

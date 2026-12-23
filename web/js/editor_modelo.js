@@ -10,7 +10,7 @@
  * mismo que mostraba al abrirse, el valor original queda como estaba (sin normalizar `""` a nada, ni
  * `true` a su valor por defecto). Así el ida y vuelta de R34.5 es idéntico por construcción.
  */
-import { origenes, preguntasEnOrden } from './estructura.js';
+import { origenes, preguntasEnOrden, referenciable } from './estructura.js';
 import { variables as variablesExpr } from './expresiones.js';
 import { normalizado } from './guardar.js';
 
@@ -28,7 +28,9 @@ import { normalizado } from './guardar.js';
  * @property {string} [ayuda] una línea debajo del control
  */
 
-export const TIPOS_PREGUNTA = ['simple', 'multiple', 'ranking', 'grilla', 'suma', 'tabla', 'texto', 'numero', 'fecha', 'hora', 'codigo', 'formula'];
+export const TIPOS_PREGUNTA = ['simple', 'multiple', 'ranking', 'grilla', 'suma', 'tabla', 'texto', 'numero', 'fecha', 'hora', 'codigo', 'formula', 'enunciado'];
+/** C91: lo único que lleva un enunciado (`oculta` es de C98). Gemelo de CAMPOS_ENUNCIADO de cuestionario.py. */
+export const CAMPOS_ENUNCIADO = ['id', 'tipo', 'texto', 'ayuda', 'mostrar_si', 'oculta'];
 export const TIPOS_CELDA = ['simple', 'multiple', 'numero', 'texto'];
 export const TIPOS_COLUMNA = ['simple', 'multiple', 'numero', 'texto', 'fecha'];
 /** Las que tienen opciones. */
@@ -81,6 +83,11 @@ export function camposDe(tipo, obj) {
     return x;
   }
   const t = obj.tipo;
+  // C91: un enunciado se lee y no pregunta nada: sin variable, obligatoria, error ni simulador.
+  if (t === 'enunciado') {
+    return [c('id', 'Identificador', { requerido: true }), c('tipo', 'Tipo', { tipo: 'select', opciones: TIPOS_PREGUNTA.map((y) => [y, y]) }),
+      c('texto', 'Texto que se lee', { tipo: 'area', rico: true }), c('ayuda', 'Ayuda', { tipo: 'area', rico: true })];
+  }
   const x = [c('id', 'Variable', { requerido: true }), c('tipo', 'Tipo', { tipo: 'select', opciones: TIPOS_PREGUNTA.map((y) => [y, y]) }),
     c('texto', 'Texto', { tipo: 'area', rico: true }), c('ayuda', 'Ayuda', { tipo: 'area', rico: true }),
     c('obligatoria', 'Obligatoria', { tipo: 'check', porDefecto: true })];
@@ -474,8 +481,19 @@ export function origenesPosibles(def, qid, o = {}) {
   const orden = preguntasEnOrden(def);
   const yo = orden.find((x) => x.q.id === qid);
   const tipos = o.tipos ?? ['simple', 'multiple'];
-  return orden.filter((x) => tipos.includes(x.q.tipo) && !x.b.repetir && x.q.id !== qid
+  return orden.filter((x) => tipos.includes(x.q.tipo) && referenciable(x.q) && !x.b.repetir && x.q.id !== qid
     && (!yo || x.i < yo.i) && (!yo || o.mismaPantalla || x.p !== yo.p)).map((x) => x.q);
+}
+
+/**
+ * C91, R91.3: las preguntas anteriores a `qid` que se pueden nombrar (el selector de «Precargar con la
+ * respuesta a otra pregunta»): sin enunciados ni ocultas. Si `qid` no está, ninguna.
+ * @param {any} def @param {string} qid @returns {{q: any, p: any, b: any, i: number}[]}
+ */
+export function anterioresReferenciables(def, qid) {
+  const orden = preguntasEnOrden(def);
+  const yo = orden.findIndex((x) => x.q.id === qid);
+  return orden.filter((x, i) => i < yo && referenciable(x.q));
 }
 
 // ───────────────────────────── deshacer (C35) ─────────────────────────────

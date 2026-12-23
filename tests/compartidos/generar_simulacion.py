@@ -46,6 +46,8 @@ CORRIDAS = [
     # C83: palabras y respuestas por entrevista y por pantalla; la grilla de 12 filas avisa y la de 10 no;
     # A1 a A4 (en dos pantallas, con una fórmula en el medio) avisan y tres abiertas más una numero no.
     {"nombre": "C83: duración y fatiga", "definicion": "duracion", "n": 12, "semilla": 6},
+    # C91: el enunciado no se genera, no suma al largo ni respuestas, sus palabras sí y no corta las abiertas.
+    {"nombre": "C91: enunciados", "definicion": "enunciados", "n": 8, "semilla": 2},
 ]
 
 

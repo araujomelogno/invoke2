@@ -489,8 +489,15 @@ def guardar_respuestas(cur, u: Usuario, caso_id: int, respuestas: dict[str, Any]
     ce = db.uno(cur, "SELECT asignado_a FROM invoke.caso_estado WHERE caso_id = %s", (caso_id,))
     if not ce or ce["asignado_a"] != pid:
         raise ErrorHttp(409, "ese caso no está asignado a vos")
-    cq = db.uno(cur, """SELECT q.id FROM invoke.cuestionario_vigente q JOIN invoke.caso c ON c.estudio_id = q.estudio_id
+    # C91: los enunciados de la versión vigente, calculados en la base (no viaja la definición entera).
+    cq = db.uno(cur, """SELECT q.id, ARRAY(SELECT x ->> 'id' FROM jsonb_path_query(q.definicion,
+                               'strict $.bloques[*].pantallas[*].preguntas[*] ? (@.tipo == "enunciado")') x) AS enunciados
+                        FROM invoke.cuestionario_vigente q JOIN invoke.caso c ON c.estudio_id = q.estudio_id
                         WHERE c.id = %s""", (caso_id,))
+    # Un enunciado no ocupa variable (R91.2): lo que diga ser suyo se descarta en silencio. Es la defensa contra
+    # un puesto que no recargó y lo lee como pregunta (mandaría E1: null); un 400 trabaría la pantalla entera.
+    enunciados = set(cq["enunciados"] or ()) if cq else set()
+    respuestas = {k: v for k, v in respuestas.items() if partir(k)[0].split(".", 1)[0] not in enunciados}
     actuales = respuestas_vigentes(cur, caso_id)
     nuevas = {k: v for k, v in respuestas.items() if actuales.get(k, "__ausente__") != v}
     for var, val in nuevas.items():

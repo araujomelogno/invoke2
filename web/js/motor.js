@@ -74,6 +74,12 @@ export function rotar(items, indice, fijo = () => false) {
 
 export const ROTAR = 'rotar';
 
+// C91: un enunciado es un texto que se lee y no pregunta nada. No ocupa variable, admite mostrar_si y no se
+// puede referenciar. Gemelo de ENUNCIADO / es_enunciado de cuestionario.py.
+export const ENUNCIADO = 'enunciado';
+/** @param {any} q @returns {boolean} */
+export const esEnunciado = (q) => q?.tipo === ENUNCIADO;
+
 /** @param {unknown} v */
 const vacio = (v) => v === null || v === undefined || v === '' || (Array.isArray(v) && v.length === 0);
 const NUMERICO = /^[+-]?(\d+\.?\d*|\.\d+)([eE][+-]?\d+)?$/;
@@ -376,10 +382,12 @@ export class Motor {
     if (it !== null && !it.n) return false;
     const p = this.pantallas[base];
     if (!(this.visible(this.bloqueDe[base], r, it) && this.visible(p, r, it))) return false;
-    if (p.preguntas.length && p.preguntas.some((/** @type {any} */ q) => DINAMICAS.some((k) => k in q))) return this.preguntas(pid, r).length > 0;
+    // C91: un enunciado vale como el texto de la pantalla: no sostiene una lista que quedó vacía.
+    if (p.preguntas.length && p.preguntas.some((/** @type {any} */ q) => DINAMICAS.some((k) => k in q))) return this.preguntas(pid, r).some((q) => q.tipo !== ENUNCIADO);
     // C75: una pantalla sin ninguna pregunta visible y sin texto no se muestra, y como no se visita,
     // tampoco corren sus reglas de flujo (R75.5). Una de solo texto sí (R75.2). Una fórmula cuenta
-    // como pregunta: si la pantalla se salteara, la fórmula no se calcularía.
+    // como pregunta: si la pantalla se salteara, la fórmula no se calcularía. Un enunciado visible
+    // también la muestra (C91): se lee.
     return this.preguntas(pid, r).length > 0 || conTextoPropio(p);
   }
 
@@ -388,7 +396,8 @@ export class Motor {
     const p = this.pantalla(pid);
     const it = this.iteracion(pid, r);
     let qs = p.preguntas.slice();
-    qs = this.ordenar(qs, p.aleatorizar, `${pid}:preguntas`);
+    // C91: al aleatorizar o rotar, un enunciado queda en su lugar (sin enunciados, el orden es el de siempre).
+    qs = this.ordenar(qs, p.aleatorizar, `${pid}:preguntas`, esEnunciado);
     /** @type {any[]} */ const out = [];
     for (const q of qs) {
       const qi = this.instancia(q, it);
@@ -513,7 +522,7 @@ export class Motor {
   validarPregunta(q, r) {
     const obligatoria = q.obligatoria ?? true;
     const msg = q.error;
-    if (q.tipo === 'formula') return null;
+    if (q.tipo === 'formula' || q.tipo === ENUNCIADO) return null;
     if (q.tipo === 'grilla') {
       const celdas = new Set(this.opciones(q, r).map((o) => o.codigo));
       const celda = q.tipo_celda ?? 'simple';

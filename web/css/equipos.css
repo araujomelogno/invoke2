@@ -338,6 +338,8 @@ tbody tr:hover td { background: #FAFAFA; }
 .pregunta { padding: 1.1rem 0; border-bottom: 1px solid var(--border); }
 .pregunta:last-child { border-bottom: none; }
 .pregunta .q-texto { font-size: 1rem; font-weight: 700; color: var(--dark); margin-bottom: 0.75rem; }
+/* C91: un enunciado se lee como texto, no como pregunta. */
+.pregunta.enunciado .q-texto { font-weight: 400; margin-bottom: 0; border-left: 3px solid var(--orange); padding-left: 0.8rem; }
 .pregunta .q-id { font-size: 0.62rem; font-weight: 800; letter-spacing: 0.1em; color: var(--orange); text-transform: uppercase; }
 .opciones { display: grid; gap: 0.45rem; }
 .opcion { display: flex; align-items: center; gap: 0.6rem; padding: 0.65rem 0.85rem; border: 1.5px solid var(--border); border-radius: 4px; cursor: pointer; font-size: 0.9rem; font-weight: 600; text-transform: none; letter-spacing: 0; color: var(--dark2); margin: 0; transition: all .12s; }

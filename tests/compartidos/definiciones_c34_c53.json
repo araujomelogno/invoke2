@@ -130,5 +130,27 @@
       "opciones": [{"codigo": "1", "texto": "Sí"}, {"codigo": "2", "texto": "No"}]}]}]},
    {"id": "R4", "repetir": {"veces": {"var": "N"}}, "aleatorizar": "rotar", "pantallas": [
     {"id": "T6", "texto": "Vuelta {iter.codigo}", "preguntas": [{"id": "V", "tipo": "numero", "texto": "Valor {iter.texto}", "obligatoria": false}]}]}]
+ },
+ "enunciados": {
+  "formato": 1, "id": "enunciados", "nombre": "C91: enunciados",
+  "bloques": [
+   {"id": "N1", "pantallas": [
+    {"id": "N_S1", "preguntas": [
+     {"id": "F", "tipo": "simple", "texto": "¿Usa el servicio?", "opciones": [{"codigo": "1", "texto": "Sí"}, {"codigo": "2", "texto": "No"}]},
+     {"id": "M", "tipo": "multiple", "texto": "¿Cuáles usa?", "obligatoria": false, "opciones": [{"codigo": "1", "texto": "Web"}, {"codigo": "2", "texto": "App"}]}]},
+    {"id": "N_S2", "aleatorizar": true, "preguntas": [
+     {"id": "E1", "tipo": "enunciado", "texto": "Ahora, {guia.nombre}, le leo unas preguntas.", "ayuda": "Leer despacio."},
+     {"id": "A", "tipo": "numero", "texto": "¿Cuántos años tiene?"},
+     {"id": "B", "tipo": "texto", "texto": "¿Por qué?", "obligatoria": false},
+     {"id": "C", "tipo": "simple", "texto": "¿Recomienda?", "opciones": [{"codigo": "1", "texto": "Sí"}, {"codigo": "2", "texto": "No"}]}]},
+    {"id": "N_S3", "preguntas": [
+     {"id": "E2", "tipo": "enunciado", "texto": "Aclaración para quien lo usa.", "mostrar_si": {"op": "==", "args": [{"var": "F"}, "1"]}}]},
+    {"id": "N_S4", "preguntas": [
+     {"id": "E3", "tipo": "enunciado", "texto": "Sobre lo que eligió:"},
+     {"id": "G", "tipo": "simple", "texto": "¿Cuál prefiere?", "opciones_desde": {"pregunta": "M"}}]},
+    {"id": "N_S5", "aleatorizar": "rotar", "preguntas": [
+     {"id": "H", "tipo": "texto", "texto": "¿Algo más?", "obligatoria": false},
+     {"id": "E4", "tipo": "enunciado", "texto": "Gracias por su tiempo."},
+     {"id": "I", "tipo": "texto", "texto": "¿Y otra cosa?", "obligatoria": false}]}]}]
  }
 }

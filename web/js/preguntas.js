@@ -153,6 +153,10 @@ function celda(c, name, r) {
 export function htmlPregunta(m, q, r) {
   if (q.tipo === 'formula') return '';
   const it = q.iteracion ?? null;
+  // C91: un enunciado se lee y no pregunta nada: sin identificador, sin controles y sin lugar para un error.
+  if (q.tipo === 'enunciado') {
+    return `<div class="pregunta enunciado" data-q="${esc(q.id)}"><div class="q-texto">${rico(m, q.texto, r, it)}</div>${q.ayuda ? `<div class="ayuda">${rico(m, q.ayuda, r, it)}</div>` : ''}</div>`;
+  }
   const cab = `<div class="q-id">${esc(q.id)}</div><div class="q-texto">${rico(m, q.texto, r, it)}</div>${q.ayuda ? `<div class="ayuda">${rico(m, q.ayuda, r, it)}</div>` : ''}`;
   const v = r[q.id];
   let cuerpo = '';
@@ -223,6 +227,7 @@ const limpio = (x) => (x == null || x.trim() === '' ? null : x.trim());
  */
 export function leerPregunta(m, q, r, dom) {
   /** @type {Record<string, any>} */ const out = {};
+  if (q.tipo === 'enunciado') return out; // C91: no ocupa variable, no se guarda nada
   if (q.tipo === 'simple') {
     out[q.id] = usaBuscador(q, m.opciones(q, r).length) ? limpio(dom.valor(q.id)) : dom.marcado(q.id);
   } else if (q.tipo === 'multiple') {

@@ -144,7 +144,7 @@ export function simular(definicion, o) {
         /** @type {Record<string, string>} */ let e = {};
         for (let intento = 0; intento < INTENTOS; intento++) {
           // C74: una pregunta marcada no se responde; si traba el flujo, queda trabado.
-          for (const q of m.preguntas(pid, r)) if (q.tipo !== 'formula' && !(q.id in fijadas) && !q.no_simular) generar(m, q, r, azar);
+          for (const q of m.preguntas(pid, r)) if (q.tipo !== 'formula' && q.tipo !== 'enunciado' && !(q.id in fijadas) && !q.no_simular) generar(m, q, r, azar);
           r = m.calcularFormulas(pid, r);
           e = m.validarPantalla(pid, r);
           if (!Object.keys(e).length) break;
@@ -164,8 +164,9 @@ export function simular(definicion, o) {
           x.veces++;
           avisos.set(clave, x);
         }
+        // C91: un enunciado se lee (está en qs, sus palabras cuentan) pero no es una pregunta del largo.
         const qs = m.preguntas(pid, r).filter((/** @type {any} */ q) => q.tipo !== 'formula');
-        largo += qs.length;
+        largo += qs.filter((/** @type {any} */ q) => q.tipo !== 'enunciado').length;
         // C83: lo que se lee y lo que se contesta en esta pantalla.
         const [w, nR] = lectura(m, pid, qs, r);
         palabras += w;
@@ -177,6 +178,7 @@ export function simular(definicion, o) {
         for (const q of qs) {
           const qbase = partir(q.id)[0];
           if (q.tipo === 'texto') { racha.push([base, qbase]); continue; }
+          if (q.tipo === 'enunciado') continue; // C91: como la fórmula, no corta la racha de abiertas
           cerrarRacha();
           const nf = q.tipo === 'grilla' ? m.filas(q, r).length : 0;
           if (nf > MAX_FILAS_GRILLA) {
@@ -259,6 +261,7 @@ function lectura(m, pid, qs, r) {
   for (const q of qs) {
     const t = q.tipo;
     palabras += w(q.texto);
+    if (t === 'enunciado') continue; // C91, R91.4: sus palabras sí, ninguna respuesta (ni su ayuda)
     if (t === 'simple' || t === 'multiple' || t === 'ranking') {
       const ops = m.opciones(q, r);
       if (!(t === 'simple' && (q.buscar === true || (q.buscar !== false && ops.length > LISTA_LARGA)))) palabras += ws(ops);

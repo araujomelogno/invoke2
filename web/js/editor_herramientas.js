@@ -500,6 +500,7 @@ export function leerFijadas(texto, def) {
     const [, v, valor] = m;
     const tipo = tipos.get(v.split(/[.[]/, 1)[0]);
     if (!tipo) throw new Error(`${v} no está en el cuestionario`);
+    if (tipo === 'enunciado') throw new Error(`${v} es un enunciado: no tiene respuesta para fijar`);
     r[v] = tipo === 'multiple' ? valor.split(',').map((x) => x.trim()).filter(Boolean) : tipo === 'numero' && valor.trim() !== '' && !Number.isNaN(Number(valor)) ? Number(valor) : valor.trim();
   }
   return r;

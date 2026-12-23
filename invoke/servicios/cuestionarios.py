@@ -5,7 +5,7 @@ import json
 import math
 
 from .. import db
-from ..dominio.cuestionario import _orden, avisos_definicion, describir, validar_definicion, validar_referencias
+from ..dominio.cuestionario import _orden, avisos_definicion, describir, es_enunciado, validar_definicion, validar_referencias
 from ..dominio.simulador import MAX_ENTREVISTAS, MIN_ENTREVISTAS
 from ..enrutador import ErrorHttp
 
@@ -54,11 +54,15 @@ def avisos(cur, estudio_id: int, definicion: dict) -> list[str]:
     """Lo que el guardado avisa sin rechazar: códigos con dos textos entre orígenes (R37.7) y cuotas que
     nombran una variable que el borrador ya no tiene, por ejemplo después de renombrarla (R35.4)."""
     out = avisos_definicion(definicion)
-    preguntas = set(_orden(definicion))
+    orden = _orden(definicion)
     for q in db.todos(cur, """SELECT nombre, v FROM invoke.cuota, unnest(invoke.condicion_variables(condicion)) v
                               WHERE estudio_id = %s ORDER BY nombre, v""", (estudio_id,)):
-        if db.uno(cur, "SELECT invoke.pregunta_de_variable(%s) AS p", (q["v"],))["p"] not in preguntas:
+        base = db.uno(cur, "SELECT invoke.pregunta_de_variable(%s) AS p", (q["v"],))["p"]
+        if base not in orden:
             out.append(f"la cuota «{q['nombre']}» usa {q['v']}, que el cuestionario ya no tiene: revisala antes de publicar")
+        elif es_enunciado(orden[base]["q"]):
+            # C91: si una pregunta pasó a enunciado, la cuota que la usaba no se llenaría nunca.
+            out.append(f"la cuota «{q['nombre']}» usa {q['v']}, que es un enunciado: no tiene valor y la cuota no se llenaría nunca")
     return out
 
 

@@ -27,7 +27,8 @@ from ..enrutador import ErrorHttp
 from . import plantilla_documento, propiedades
 
 TIPOS = {"simple": "una respuesta", "multiple": "varias respuestas", "ranking": "ranking", "grilla": "grilla", "suma": "suma constante",
-         "tabla": "tabla", "texto": "abierta", "numero": "número", "fecha": "fecha", "hora": "hora", "codigo": "código", "formula": "fórmula"}
+         "tabla": "tabla", "texto": "abierta", "numero": "número", "fecha": "fecha", "hora": "hora", "codigo": "código", "formula": "fórmula",
+         "enunciado": "enunciado"}
 TOMAR = {"elegidas": "las elegidas", "no_elegidas": "las no elegidas", "todas": "todas"}
 
 
@@ -139,6 +140,13 @@ def armar_definicion(d: dict, catalogo: list[dict]) -> _Doc:
 
 def _pregunta(doc: _Doc, d: dict, q: dict, leer) -> None:
     t = q["tipo"]
+    if t == "enunciado":
+        # C91, R91.5: sale sin número de pregunta, con el estilo del texto que se lee, para que se lea como lo que es.
+        doc.texto(q.get("texto"), "speech enunciado")
+        doc.texto(q.get("ayuda"), "ayuda")
+        if q.get("mostrar_si") is not None:
+            doc.logica(f"Mostrar solo si {leer(q['mostrar_si'])}.")
+        return
     detalles = [TIPOS.get(t, t)]
     if q.get("obligatoria") is False:
         detalles.append("no obligatoria")
