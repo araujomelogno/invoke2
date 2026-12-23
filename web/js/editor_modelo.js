@@ -13,6 +13,7 @@
 import { origenes, preguntasEnOrden, referenciable } from './estructura.js';
 import { variables as variablesExpr } from './expresiones.js';
 import { normalizado } from './guardar.js';
+import { AYUDA_AVANCE, MOTIVOS, motivoSinAvance } from './avance.js';
 
 // ───────────────────────────── formularios (C34) ─────────────────────────────
 
@@ -26,6 +27,7 @@ import { normalizado } from './guardar.js';
  * @property {boolean} [rico] admite referencias (C13) y formato (C51)
  * @property {boolean} [requerido]
  * @property {string} [ayuda] una línea debajo del control
+ * @property {string} [deshabilitado] el control se pinta apagado y esto dice por qué (C95, R95.4)
  */
 
 export const TIPOS_PREGUNTA = ['simple', 'multiple', 'ranking', 'grilla', 'suma', 'tabla', 'texto', 'numero', 'fecha', 'hora', 'codigo', 'formula', 'enunciado'];
@@ -55,6 +57,17 @@ export const AYUDA_OCULTA = 'No se le muestra al encuestador y no corre su lógi
 const campoOculta = () => c('oculta', 'Oculta: no se le muestra al encuestador (C98)', { tipo: 'check', porDefecto: false, ayuda: AYUDA_OCULTA });
 
 /**
+ * C95: la casilla del avance automático. Si la pantalla no califica (R95.2, R95.4), se pinta apagada y dice
+ * por qué: el editor no la ofrece.
+ * @param {any} p la pantalla
+ */
+export function campoAvance(p) {
+  const m = motivoSinAvance(p);
+  return c('avance_automatico', 'Avance automático: responder pasa a la siguiente (C95)', { tipo: 'check', porDefecto: false, ayuda: AYUDA_AVANCE,
+    ...(m ? { deshabilitado: `No se puede: ${MOTIVOS[m]}.` } : {}) });
+}
+
+/**
  * Los campos simples que muestra el formulario de cada elemento. Lo que tiene su propio editor
  * (opciones, filas, columnas, condiciones, flujo, validaciones, origen, repetir, precargar) no está acá.
  * @param {'cuestionario'|'bloque'|'pantalla'|'pregunta'|'columna'} tipo @param {any} obj
@@ -74,7 +87,7 @@ export function camposDe(tipo, obj) {
   }
   if (tipo === 'pantalla') {
     return [c('id', 'Identificador', { requerido: true }), c('texto', 'Speech', { tipo: 'area', rico: true }), c('ayuda', 'Ayuda', { tipo: 'area', rico: true }),
-      orden('aleatorizar', 'Orden de sus preguntas (C42)')];
+      orden('aleatorizar', 'Orden de sus preguntas (C42)'), campoAvance(obj)];
   }
   if (tipo === 'columna') {
     const x = [c('id', 'Identificador', { requerido: true }), c('texto', 'Encabezado'),

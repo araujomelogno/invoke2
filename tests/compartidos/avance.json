@@ -1,0 +1,460 @@
+{
+ "_comentario": "C95 (R95.2, R95.4): si una pantalla puede tener avance automático. La corren tests/test_compartidos.py (motivo_sin_avance de invoke/dominio/cuestionario.py) y tests/js/compartidos.test.mjs (motivoSinAvance de web/js/avance.js). Escrita a mano: el esperado es el del spec, no el de una implementación. Los textos de los motivos también tienen que coincidir.",
+ "motivos": {
+  "preguntas": "tiene que tener una sola pregunta (los enunciados no cuentan)",
+  "tipo": "la pregunta tiene que ser simple",
+  "fin": "una regla de flujo termina la entrevista y después del fin no hay Volver"
+ },
+ "casos": [
+  {
+   "nombre": "una simple",
+   "pantalla": {
+    "id": "S1",
+    "avance_automatico": true,
+    "preguntas": [
+     {
+      "id": "P1",
+      "tipo": "simple",
+      "texto": "¿?",
+      "opciones": [
+       {
+        "codigo": "1",
+        "texto": "Sí"
+       },
+       {
+        "codigo": "2",
+        "texto": "No"
+       }
+      ]
+     }
+    ]
+   },
+   "motivo": null
+  },
+  {
+   "nombre": "enunciado y simple",
+   "pantalla": {
+    "id": "S1",
+    "avance_automatico": true,
+    "preguntas": [
+     {
+      "id": "E1",
+      "tipo": "enunciado",
+      "texto": "Leer"
+     },
+     {
+      "id": "P1",
+      "tipo": "simple",
+      "texto": "¿?",
+      "opciones": [
+       {
+        "codigo": "1",
+        "texto": "Sí"
+       },
+       {
+        "codigo": "2",
+        "texto": "No"
+       }
+      ]
+     }
+    ]
+   },
+   "motivo": null
+  },
+  {
+   "nombre": "simple y fórmula",
+   "pantalla": {
+    "id": "S1",
+    "preguntas": [
+     {
+      "id": "P1",
+      "tipo": "simple",
+      "texto": "¿?",
+      "opciones": [
+       {
+        "codigo": "1",
+        "texto": "Sí"
+       },
+       {
+        "codigo": "2",
+        "texto": "No"
+       }
+      ]
+     },
+     {
+      "id": "F1",
+      "tipo": "formula",
+      "expresion": {
+       "var": "P1"
+      }
+     }
+    ]
+   },
+   "motivo": null
+  },
+  {
+   "nombre": "simple y oculta",
+   "pantalla": {
+    "id": "S1",
+    "preguntas": [
+     {
+      "id": "P1",
+      "tipo": "simple",
+      "texto": "¿?",
+      "opciones": [
+       {
+        "codigo": "1",
+        "texto": "Sí"
+       },
+       {
+        "codigo": "2",
+        "texto": "No"
+       }
+      ]
+     },
+     {
+      "id": "P2",
+      "tipo": "simple",
+      "texto": "¿?",
+      "opciones": [
+       {
+        "codigo": "1",
+        "texto": "Sí"
+       },
+       {
+        "codigo": "2",
+        "texto": "No"
+       }
+      ],
+      "oculta": true
+     }
+    ]
+   },
+   "motivo": null
+  },
+  {
+   "nombre": "simple condicional",
+   "pantalla": {
+    "id": "S1",
+    "preguntas": [
+     {
+      "id": "P1",
+      "tipo": "simple",
+      "texto": "¿?",
+      "opciones": [
+       {
+        "codigo": "1",
+        "texto": "Sí"
+       },
+       {
+        "codigo": "2",
+        "texto": "No"
+       }
+      ],
+      "mostrar_si": {
+       "==": [
+        {
+         "guia": "zona"
+        },
+        "1"
+       ]
+      }
+     }
+    ]
+   },
+   "motivo": null
+  },
+  {
+   "nombre": "simple con opción que salta",
+   "pantalla": {
+    "id": "S1",
+    "preguntas": [
+     {
+      "id": "P1",
+      "tipo": "simple",
+      "opciones": [
+       {
+        "codigo": "1",
+        "texto": "Sí",
+        "ir_a": "S3"
+       },
+       {
+        "codigo": "2",
+        "texto": "No"
+       }
+      ]
+     }
+    ]
+   },
+   "motivo": null
+  },
+  {
+   "nombre": "simple con regla ir_a",
+   "pantalla": {
+    "id": "S1",
+    "preguntas": [
+     {
+      "id": "P1",
+      "tipo": "simple",
+      "texto": "¿?",
+      "opciones": [
+       {
+        "codigo": "1",
+        "texto": "Sí"
+       },
+       {
+        "codigo": "2",
+        "texto": "No"
+       }
+      ]
+     }
+    ],
+    "siguiente": [
+     {
+      "si": {
+       "==": [
+        {
+         "var": "P1"
+        },
+        "2"
+       ]
+      },
+      "ir_a": "S3"
+     }
+    ]
+   },
+   "motivo": null
+  },
+  {
+   "nombre": "dos simples",
+   "pantalla": {
+    "id": "S1",
+    "preguntas": [
+     {
+      "id": "P1",
+      "tipo": "simple",
+      "texto": "¿?",
+      "opciones": [
+       {
+        "codigo": "1",
+        "texto": "Sí"
+       },
+       {
+        "codigo": "2",
+        "texto": "No"
+       }
+      ]
+     },
+     {
+      "id": "P2",
+      "tipo": "simple",
+      "texto": "¿?",
+      "opciones": [
+       {
+        "codigo": "1",
+        "texto": "Sí"
+       },
+       {
+        "codigo": "2",
+        "texto": "No"
+       }
+      ]
+     }
+    ]
+   },
+   "motivo": "preguntas"
+  },
+  {
+   "nombre": "dos simples, una condicional",
+   "pantalla": {
+    "id": "S1",
+    "preguntas": [
+     {
+      "id": "P1",
+      "tipo": "simple",
+      "texto": "¿?",
+      "opciones": [
+       {
+        "codigo": "1",
+        "texto": "Sí"
+       },
+       {
+        "codigo": "2",
+        "texto": "No"
+       }
+      ]
+     },
+     {
+      "id": "P2",
+      "tipo": "simple",
+      "texto": "¿?",
+      "opciones": [
+       {
+        "codigo": "1",
+        "texto": "Sí"
+       },
+       {
+        "codigo": "2",
+        "texto": "No"
+       }
+      ],
+      "mostrar_si": {
+       "==": [
+        {
+         "var": "P1"
+        },
+        "1"
+       ]
+      }
+     }
+    ]
+   },
+   "motivo": "preguntas"
+  },
+  {
+   "nombre": "solo un enunciado",
+   "pantalla": {
+    "id": "S1",
+    "preguntas": [
+     {
+      "id": "E1",
+      "tipo": "enunciado",
+      "texto": "Leer"
+     }
+    ]
+   },
+   "motivo": "preguntas"
+  },
+  {
+   "nombre": "sin preguntas",
+   "pantalla": {
+    "id": "S1",
+    "texto": "Gracias",
+    "preguntas": []
+   },
+   "motivo": "preguntas"
+  },
+  {
+   "nombre": "una múltiple",
+   "pantalla": {
+    "id": "S1",
+    "preguntas": [
+     {
+      "id": "P1",
+      "tipo": "multiple",
+      "opciones": [
+       {
+        "codigo": "1",
+        "texto": "A"
+       }
+      ]
+     }
+    ]
+   },
+   "motivo": "tipo"
+  },
+  {
+   "nombre": "una numérica",
+   "pantalla": {
+    "id": "S1",
+    "preguntas": [
+     {
+      "id": "P1",
+      "tipo": "numero"
+     }
+    ]
+   },
+   "motivo": "tipo"
+  },
+  {
+   "nombre": "enunciado y múltiple",
+   "pantalla": {
+    "id": "S1",
+    "preguntas": [
+     {
+      "id": "E1",
+      "tipo": "enunciado",
+      "texto": "Leer"
+     },
+     {
+      "id": "P1",
+      "tipo": "multiple",
+      "opciones": [
+       {
+        "codigo": "1",
+        "texto": "A"
+       }
+      ]
+     }
+    ]
+   },
+   "motivo": "tipo"
+  },
+  {
+   "nombre": "simple con regla que termina",
+   "pantalla": {
+    "id": "S1",
+    "preguntas": [
+     {
+      "id": "P1",
+      "tipo": "simple",
+      "texto": "¿?",
+      "opciones": [
+       {
+        "codigo": "1",
+        "texto": "Sí"
+       },
+       {
+        "codigo": "2",
+        "texto": "No"
+       }
+      ]
+     }
+    ],
+    "siguiente": [
+     {
+      "si": {
+       "==": [
+        {
+         "var": "P1"
+        },
+        "2"
+       ]
+      },
+      "fin": 7
+     }
+    ]
+   },
+   "motivo": "fin"
+  },
+  {
+   "nombre": "simple con regla que termina sin condición",
+   "pantalla": {
+    "id": "S1",
+    "preguntas": [
+     {
+      "id": "P1",
+      "tipo": "simple",
+      "texto": "¿?",
+      "opciones": [
+       {
+        "codigo": "1",
+        "texto": "Sí"
+       },
+       {
+        "codigo": "2",
+        "texto": "No"
+       }
+      ]
+     }
+    ],
+    "siguiente": [
+     {
+      "fin": 3
+     }
+    ]
+   },
+   "motivo": "fin"
+  }
+ ]
+}

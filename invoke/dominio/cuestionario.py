@@ -188,6 +188,8 @@ def validar_definicion(definicion: Mapping[str, Any]) -> list[str]:
             if p["id"] in ids_pantalla:
                 errores.append(f"pantalla duplicada: {p['id']}")
             ids_pantalla.add(p["id"])
+            if p.get("avance_automatico") and (motivo := motivo_sin_avance(p)):
+                errores.append(f"{p['id']}: avance automático: {MOTIVOS_SIN_AVANCE[motivo]} (R95.2, R95.4)")
             for q in p["preguntas"]:
                 if q["id"] in ids_variable:
                     errores.append(f"pregunta duplicada: {q['id']}")
@@ -836,6 +838,36 @@ def pantallas_que_pueden_quedar_vacias(definicion: Mapping[str, Any]) -> list[di
                 continue
             out.append({"bloque": b["id"], "pantalla": p["id"], "con_reglas": bool(p.get("siguiente"))})
     return out
+
+
+# C95: por qué una pantalla no puede tener avance automático. Gemelo de MOTIVOS en web/js/avance.js (los
+# mismos códigos y los mismos textos; la batería tests/compartidos/avance.json corre contra los dos).
+MOTIVOS_SIN_AVANCE = {
+    "preguntas": "tiene que tener una sola pregunta (los enunciados no cuentan)",
+    "tipo": "la pregunta tiene que ser simple",
+    "fin": "una regla de flujo termina la entrevista y después del fin no hay Volver",
+}
+
+
+def cuenta_para_avance(q: Mapping[str, Any]) -> bool:
+    """C95, R95.2: si la pregunta cuenta para «una sola pregunta». No cuentan el enunciado (C91), la fórmula
+    (no se muestra ni se contesta) ni la oculta (C98)."""
+    return q.get("tipo") not in (ENUNCIADO, "formula") and not q.get("oculta")
+
+
+def motivo_sin_avance(p: Mapping[str, Any]) -> str | None:
+    """C95: None si la pantalla puede tener avance automático; si no, el código del motivo
+    ('preguntas', 'tipo' o 'fin', claves de MOTIVOS_SIN_AVANCE). Es estático: `mostrar_si` no se mira.
+    'fin' es R95.4 en INVOKE 2: la única transición sin Volver que la definición puede prever es una regla
+    de flujo que termina la entrevista (en el link de prueba el fin cierra la entrevista en el acto)."""
+    cuentan = [q for q in p.get("preguntas", []) if cuenta_para_avance(q)]
+    if len(cuentan) != 1:
+        return "preguntas"
+    if cuentan[0].get("tipo") != "simple":
+        return "tipo"
+    if any("fin" in r for r in p.get("siguiente", [])):
+        return "fin"
+    return None
 
 
 def partir(pid: str) -> tuple[str, str | None]:

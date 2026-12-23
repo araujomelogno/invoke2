@@ -326,3 +326,22 @@ def test_oculta_cuotas():
 
 def test_oculta_definicion_valida():
     assert validar_definicion(OCULTA["definicion"]) == []
+
+
+# ───────────────────────── C95: avance automático (criterios 30 y 31) ─────────────────────────
+
+AVANCE = json.loads((RAIZ / "tests/compartidos/avance.json").read_text())
+
+
+@pytest.mark.parametrize("caso", AVANCE["casos"], ids=lambda c: c["nombre"])
+def test_avance(caso):
+    """La misma batería corre en tests/js/compartidos.test.mjs contra motivoSinAvance (web/js/avance.js)."""
+    from invoke.dominio.cuestionario import motivo_sin_avance
+
+    assert motivo_sin_avance(caso["pantalla"]) == caso["motivo"]
+
+
+def test_avance_motivos():
+    from invoke.dominio.cuestionario import MOTIVOS_SIN_AVANCE
+
+    assert MOTIVOS_SIN_AVANCE == AVANCE["motivos"]

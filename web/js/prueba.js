@@ -7,6 +7,7 @@ import { escapar as esc } from './formato.js';
 import { htmlPregunta, htmlResultados, leerPregunta, limpiarCascadas, precargar, rico, rotuloVuelta, conTotales, pintarTotales } from './preguntas.js';
 import { htmlSelectorGuia } from './guia-simulada.js';
 import { MAX_COMENTARIO, MOTIVOS, cabecera, llaveEntrevista, motivoDe, preguntasComentables, tokenDeHash } from './prueba-reglas.js';
+import { debeAvanzar, vigilarFlechas } from './avance.js';
 
 /** @param {string} sel @param {ParentNode} [raiz] */
 const $ = (sel, raiz = document) => /** @type {HTMLElement} */ (raiz.querySelector(sel));
@@ -210,8 +211,13 @@ function enlazar() {
     if (!b) return;
     const oculto = /** @type {HTMLInputElement} */ (zona.querySelector(`input[type=hidden][name="${CSS.escape(b.dataset.elegir ?? '')}"]`));
     oculto.value = b.dataset.codigo ?? '';
-    leerTodo(); repintar();
+    leerTodo();
+    // C95: con avance automático, elegir pasa al instante (sig.click(): mismo camino que Siguiente, y con
+    // el botón deshabilitado mientras viaja la pantalla no hay doble avance).
+    if (debeAvanzar(m, pid, S.r, b.dataset.elegir ?? '')) { sig.click(); return; }
+    repintar();
   };
+  const porFlecha = vigilarFlechas(zona);
   zona.oninput = (ev) => {
     const t = /** @type {HTMLInputElement} */ (ev.target);
     const q = m.preguntas(pid, S.r).find((/** @type {any} */ x) => conTotales(x) && t.name?.startsWith(x.id + '.'));
@@ -225,6 +231,7 @@ function enlazar() {
     const firma = () => m.preguntas(pid, S.r).map((/** @type {any} */ q) => `${q.id}:${m.opciones(q, S.r).length}`).join();
     const antes = firma();
     leerTodo();
+    if (!porFlecha() && debeAvanzar(m, pid, S.r, t.name)) { sig.click(); return; }
     const it = m.iteracion(pid, S.r);
     const cascadas = m.pantalla(pid).preguntas.filter((/** @type {any} */ q) => q.cascada_de).map((/** @type {any} */ q) => m.instancia(q, it));
     if (antes !== firma() || limpiarCascadas(m, cascadas, S.r).length) repintar();

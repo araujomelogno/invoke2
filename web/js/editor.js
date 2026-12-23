@@ -20,13 +20,14 @@
 import { $, $$, api, barraLateral, crearFiltro, encabezado, esc, exigir, fechaHora, hora, modal as modalBase, salir, toast } from './comun.js';
 import { resaltar } from './filtro.js';
 import { Motor } from './motor.js';
+import { apagarAvances, debeAvanzar, vigilarFlechas } from './avance.js';
 import { marcar } from './formato.js';
 import { buscarPropiedades, buscarVariables, insertar, refGuia, refVariable, variablesDelCuestionario } from './referencias.js';
 import { montarArmador } from './armador.js';
 import { aArbol, desdeArbol, lectorCondiciones, operandos } from './condiciones.js';
 import { opcionesEstaticas, preguntasEnOrden } from './estructura.js';
 import {
-  CAMPOS_ENUNCIADO, CON_FILAS, CON_OPCIONES, Historial, TIPOS_COLUMNA, anterioresReferenciables, aplicarCampos, camposDe, condicionAplicada, crudosDe, duplicar, idNuevo, idsUsados,
+  CAMPOS_ENUNCIADO, CON_FILAS, CON_OPCIONES, Historial, TIPOS_COLUMNA, anterioresReferenciables, aplicarCampos, campoAvance, camposDe, condicionAplicada, crudosDe, duplicar, idNuevo, idsUsados,
   importarOpciones, mover, moverEn, origenes, quienCita, referenciasAdelante, renombrar, ubicarPantalla, ubicarPregunta,
   ocultasNuevas, ocultasReferenciadas, textoOcultas, anuncioInsertarOpciones, claveBorradorLocal, etiquetaEstudio, insertarOpciones, recuperacionLocal, textoPresencia, actualDe, cabeceraComentario,
 } from './editor_modelo.js';
@@ -92,6 +93,7 @@ function nuevoCuestionario() {
  * @param {any} def @param {Seleccion|null} [sel]
  */
 function cambiar(def, sel) {
+  def = sinAvancesInvalidos(def);
   if (normalizado(def) === normalizado(S.def)) { if (sel !== undefined) S.sel = sel; pintarEditor(); return; }
   S.hist.registrar(S.def);
   S.def = def;
@@ -109,6 +111,8 @@ function cambiar(def, sel) {
  * @param {any} def
  */
 function cambiarEnVivo(def) {
+  def = sinAvancesInvalidos(def);
+  sincronizarAvance(def);
   if (normalizado(def) === normalizado(S.def)) return;
   S.hist.registrar(S.def);
   S.def = def;
@@ -117,6 +121,34 @@ function cambiarEnVivo(def) {
   pintarPrevia();
   botones();
   validarLocal();
+}
+
+/**
+ * C95 (R95.2, párrafo 2): una pantalla que dejó de calificar (otra pregunta, otro tipo, una regla que
+ * termina) pierde el avance automático en el mismo cambio, con un aviso. Deshacer vuelve al estado anterior.
+ * @param {any} def
+ */
+function sinAvancesInvalidos(def) {
+  const r = apagarAvances(def);
+  for (const a of r.avisos) toast(a, 'err');
+  return r.def;
+}
+
+/**
+ * C95: el formulario de la pantalla no se repinta en vivo (C79): si lo que se editó cambió si califica (una
+ * regla que termina, por ejemplo), la casilla se pone al día acá, apagada y con el motivo.
+ * @param {any} def
+ */
+function sincronizarAvance(def) {
+  if (S.sel?.tipo !== 'pantalla') return;
+  const e = /** @type {HTMLInputElement|null} */ (document.querySelector('#props [data-k="avance_automatico"]'));
+  const p = ubicarPantalla(def, S.sel.pantalla ?? '')?.p;
+  if (!e || !p) return;
+  const campo = campoAvance(p);
+  e.disabled = !!campo.deshabilitado;
+  if (campo.deshabilitado) e.checked = false;
+  const pista = document.querySelector('#props [data-pista="avance_automatico"]');
+  if (pista) pista.textContent = campo.deshabilitado ?? campo.ayuda ?? '';
 }
 
 /** @type {{def: any, cuadro: any, base: string, conBorrador: boolean, cuadroBase: any, valor: boolean}|null} */
@@ -699,7 +731,12 @@ const barraTexto = (destino) => `<span class="fmt"><button type="button" class="
 /** @param {Campo} x */
 function htmlCampo(x) {
   const d = `data-k="${esc(x.k)}"`;
-  if (x.tipo === 'check') return `<label class="check-inline mb"><input type="checkbox" ${d} /> ${esc(x.etiqueta)}</label> `;
+  // C95 (R95.4): una casilla que no se puede prender se pinta apagada y dice por qué.
+  if (x.tipo === 'check') {
+    const pista = x.deshabilitado ?? x.ayuda;
+    return `<label class="check-inline mb"${x.ayuda ? ` title="${esc(x.ayuda)}"` : ''}><input type="checkbox" ${d}${x.deshabilitado ? ' disabled' : ''} /> ${esc(x.etiqueta)}</label>${
+      x.k === 'avance_automatico' ? `<div class="field-hint" data-pista="${esc(x.k)}">${esc(pista ?? '')}</div>` : ''} `;
+  }
   let control;
   if (x.tipo === 'select' || x.tipo === 'tri' || x.tipo === 'orden') control = `<select class="fselect" ${d}>${(x.opciones ?? []).map(([v, t]) => `<option value="${esc(v)}">${esc(t)}</option>`).join('')}</select>`;
   else if (x.tipo === 'area' || x.tipo === 'json') control = `<textarea class="finput${x.tipo === 'json' ? ' json-area' : ''}" ${d}></textarea>`;
@@ -1884,8 +1921,12 @@ function enlazarPrevia(caja, m) {
     if (!b) return;
     const oculto = /** @type {HTMLInputElement} */ ($(`input[type=hidden][name="${CSS.escape(b.dataset.elegir ?? '')}"]`, zona));
     oculto.value = b.dataset.codigo ?? '';
-    leerTodo(); repintar();
+    leerTodo();
+    // C95: la vista previa avanza igual que el puesto (mismo camino que Siguiente).
+    if (debeAvanzar(m, pr.pantalla, pr.r, b.dataset.elegir ?? '')) { sig.click(); return; }
+    repintar();
   };
+  const porFlecha = vigilarFlechas(zona);
   zona.oninput = (e) => {
     const t = /** @type {HTMLInputElement} */ (e.target);
     const q = m.preguntas(pr.pantalla, pr.r).find((/** @type {any} */ x) => conTotales(x) && t.name?.startsWith(x.id + '.'));
@@ -1899,6 +1940,7 @@ function enlazarPrevia(caja, m) {
     const firma = () => m.preguntas(pr.pantalla, pr.r).map((/** @type {any} */ q) => `${q.id}:${m.opciones(q, pr.r).length}`).join();
     const antes = firma();
     leerTodo();
+    if (!porFlecha() && debeAvanzar(m, pr.pantalla, pr.r, t.name)) { sig.click(); return; }
     const it = m.iteracion(pr.pantalla, pr.r);
     const cascadas = m.pantalla(pr.pantalla).preguntas.filter((/** @type {any} */ q) => q.cascada_de).map((/** @type {any} */ q) => m.instancia(q, it));
     if (antes !== firma() || limpiarCascadas(m, cascadas, pr.r).length) repintar();

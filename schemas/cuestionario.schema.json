@@ -204,7 +204,8 @@
                                                                   "oneOf": [{"required": ["ir_a"]}, {"required": ["fin"]}]
                                                                 }
                                                       },
-                                          "aleatorizar": {"oneOf": [{"type": "boolean"}, {"const": "rotar"}], "default": false, "description": "C42, R42.2: ordena sus preguntas; true las baraja, \"rotar\" las corre en forma cíclica entre los casos (C84)."}
+                                          "aleatorizar": {"oneOf": [{"type": "boolean"}, {"const": "rotar"}], "default": false, "description": "C42, R42.2: ordena sus preguntas; true las baraja, \"rotar\" las corre en forma cíclica entre los casos (C84)."},
+                                          "avance_automatico": {"type": "boolean", "default": false, "description": "C95: al responder la única pregunta simple de la pantalla se pasa a la siguiente sin tocar Siguiente. Solo con una pregunta simple (los enunciados, las fórmulas y las ocultas no cuentan) y sin reglas de flujo que terminen la entrevista (R95.2, R95.4). Es presentación: el motor no cambia (R95.5)."}
                                         }
                         },
             "opcion": {

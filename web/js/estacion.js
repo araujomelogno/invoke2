@@ -23,6 +23,7 @@ import { AVISO_DISPARO, CALIFICAR_LLAMADA, CASO_CERRADO, ERROR_INESPERADO, MOMEN
 import { textoAgendasHoy } from './agendas-reglas.js';
 import { AVISO_REPORTE, reportable } from './lista-negra-reglas.js';
 import { abrirMisNumeros, porQueApagado } from './mis-numeros.js';
+import { debeAvanzar, vigilarFlechas } from './avance.js';
 
 /** @type {any} */
 const S = {
@@ -38,6 +39,8 @@ const S = {
   cambiandoDe: null,
   // El canal de la pata de audio vigente: un «audio_desconectado» de la pata anterior no la apaga.
   canalAudio: null,
+  // C95: una pantalla se manda una vez. Con el avance automático, un segundo clic durante el POST saltearía una.
+  avanzando: false,
 };
 
 const main = () => $('#main');
@@ -1290,6 +1293,7 @@ function enlazarPreguntas() {
     leerPantalla();
     pintarTotales($('#preguntas'), m, q, S.respuestas);
   };
+  const porFlecha = vigilarFlechas($('#preguntas'));
   $('#preguntas').onchange = (/** @type {Event} */ e) => {
     const t = /** @type {HTMLInputElement} */ (e.target);
     if (t.dataset?.buscar) return;
@@ -1302,6 +1306,9 @@ function enlazarPreguntas() {
     const it = m.iteracion(S.pantalla, S.respuestas);
     const cascadas = m.pantalla(S.pantalla).preguntas.filter((/** @type {any} */ q) => q.cascada_de).map((/** @type {any} */ q) => m.instancia(q, it));
     const limpias = limpiarCascadas(m, cascadas, S.respuestas);
+    // C95 (R95.3): con avance automático, elegir la respuesta pasa al instante, por el mismo camino que
+    // Siguiente. Una flecha del teclado no avanza (solo mueve la elección); lo precargado tampoco (no hay change).
+    if (!porFlecha() && debeAvanzar(m, S.pantalla, S.respuestas, nombre)) { avanzar().catch(alFallar); return; }
     const elegida = t.type === 'hidden';
     if (antes === firma() && !limpias.length && !elegida) return;
     repintarPreguntas(nombre);
@@ -1321,6 +1328,13 @@ function leerPantalla() {
 }
 
 async function avanzar() {
+  // C95: una sola a la vez (el avance automático y Siguiente pueden llegar juntos).
+  if (sinCaso() || S.avanzando) return;
+  S.avanzando = true;
+  try { await avanzarUnaVez(); } finally { S.avanzando = false; }
+}
+
+async function avanzarUnaVez() {
   if (sinCaso()) return;
   leerPantalla();
   const errores = S.motor.validarPantalla(S.pantalla, S.respuestas);

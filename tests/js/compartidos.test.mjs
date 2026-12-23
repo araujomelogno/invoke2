@@ -175,3 +175,11 @@ test('oculta (referencias): las cuotas activas', () => {
   const c = oculta.cuotas;
   assert.deepEqual(normalizarUsos(ocultasReferenciadas(c.definicion, c.cuotas)), c.esperado);
 });
+
+// C95 (criterios 30 y 31): si una pantalla puede tener avance automático; lo mismo que motivo_sin_avance.
+import { MOTIVOS as MOTIVOS_AVANCE, motivoSinAvance } from '../../web/js/avance.js';
+const avance = leer('tests/compartidos/avance.json');
+for (const c of avance.casos) {
+  test(`avance: ${c.nombre}`, () => { assert.equal(motivoSinAvance(c.pantalla), c.motivo); });
+}
+test('avance: los textos de los motivos son los de Python', () => { assert.deepEqual({ ...MOTIVOS_AVANCE }, avance.motivos); });

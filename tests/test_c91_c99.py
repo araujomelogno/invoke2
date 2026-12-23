@@ -521,6 +521,142 @@ def test_c91_la_bateria_suma_sin_cambiar_lo_anterior():
 
 # ─────────────────────────── C95 avance automático ───────────────────────────
 
+# Una pantalla que califica (R95.2): S1 con una simple y la casilla prendida, y una S2 después para que Atrás exista.
+def _def_avance(*preguntas, siguiente=None):
+    s1 = {"id": "S1", "avance_automatico": True, "preguntas": list(preguntas) or [_simple("P1")]}
+    if siguiente is not None:
+        s1["siguiente"] = siguiente
+    return {"formato": 1, "id": "c95", "nombre": "C95", "bloques": [{"id": "B1", "pantallas": [
+        s1, {"id": "S2", "preguntas": [{"id": "P9", "tipo": "numero", "texto": "Edad"}]}]}]}
+
+
+def _simple(qid, **x):
+    return {"id": qid, "tipo": "simple", "texto": "¿?", "opciones": [{"codigo": "1", "texto": "Sí"}, {"codigo": "2", "texto": "No"}], **x}
+
+
+def _node_avance(js, entrada):
+    """Corre `js` (que lee `x` y escribe con `salir`) con node sobre los módulos de web/js."""
+    import json
+    import shutil
+    import subprocess
+
+    if not shutil.which("node"):
+        pytest.skip("sin node")
+    web = (RAIZ / "web" / "js").as_uri()
+    prog = (f"import {{ apagarAvances, motivoSinAvance }} from '{web}/avance.js';"
+            f"import {{ camposDe }} from '{web}/editor_modelo.js';"
+            "const salir = (v) => process.stdout.write(JSON.stringify(v));"
+            "let s = ''; process.stdin.on('data', (d) => { s += d; }); process.stdin.on('end', () => { const x = JSON.parse(s);"
+            f"{js} }});")
+    out = subprocess.run(["node", "--input-type=module", "-e", prog], input=json.dumps(entrada).encode(),
+                         capture_output=True, check=True)
+    return json.loads(out.stdout)
+
+
+def test_c95_se_apaga_sola():
+    """Criterio 29 (R95.2, párrafo 2): agregar una segunda pregunta apaga la casilla y avisa. Lo mismo al cambiar la
+    simple por una múltiple y al agregar una regla que termina. El editor lo hace en `cambiar` y `cambiarEnVivo`
+    (web/js/editor.js) con `apagarAvances`; el servidor rechaza lo que no se normalizó."""
+    from invoke.dominio.cuestionario import validar_definicion
+
+    base = _def_avance()
+    assert validar_definicion(base) == []
+    dos = copy.deepcopy(base)
+    dos["bloques"][0]["pantallas"][0]["preguntas"].append(_simple("P2"))
+    multiple = copy.deepcopy(base)
+    multiple["bloques"][0]["pantallas"][0]["preguntas"][0]["tipo"] = "multiple"
+    movida = copy.deepcopy(base)  # mover una pregunta de S2 a S1
+    movida["bloques"][0]["pantallas"][0]["preguntas"].append(movida["bloques"][0]["pantallas"][1]["preguntas"].pop())
+    r = _node_avance("salir(x.map((d) => apagarAvances(d)));", [base, dos, multiple, movida])
+    assert r[0]["avisos"] == [] and r[0]["def"] == base
+    for (nombre, d), res in zip((("dos", dos), ("multiple", multiple), ("movida", movida)), r[1:]):
+        assert "avance_automatico" not in res["def"]["bloques"][0]["pantallas"][0], nombre
+        assert len(res["avisos"]) == 1 and res["avisos"][0].startswith("Pantalla S1: se apagó el avance automático"), (nombre, res)
+        # Lo demás queda igual.
+        sin = copy.deepcopy(d)
+        del sin["bloques"][0]["pantallas"][0]["avance_automatico"]
+        assert res["def"] == sin, nombre
+        assert validar_definicion(res["def"]) == [], nombre
+    assert "una sola pregunta" in r[1]["avisos"][0] and "simple" in r[2]["avisos"][0]
+    # Sin normalizar, el servidor no la acepta (guardar, publicar, el link de prueba y desde Word validan así).
+    assert validar_definicion(dos) == ["S1: avance automático: tiene que tener una sola pregunta (los enunciados no cuentan) (R95.2, R95.4)"]
+    assert validar_definicion(multiple) == ["S1: avance automático: la pregunta tiene que ser simple (R95.2, R95.4)"]
+
+
+def test_c95_el_enunciado_no_cuenta():
+    """Criterio 30 (R95.2): un enunciado y una simple sí califican; dos simples con un enunciado, no. Tampoco cuentan
+    una fórmula ni una oculta (C98). Python y JS dicen lo mismo (y la batería tests/compartidos/avance.json)."""
+    from invoke.dominio.cuestionario import motivo_sin_avance, validar_definicion
+
+    enunciado = {"id": "E1", "tipo": "enunciado", "texto": "Le voy a leer una lista."}
+    con = _def_avance(enunciado, _simple("P1"))
+    assert validar_definicion(con) == []
+    formula = _def_avance(_simple("P1"), {"id": "F1", "tipo": "formula", "expresion": {"var": "P1"}})
+    oculta = _def_avance(_simple("P1"), _simple("P2", oculta=True))
+    assert validar_definicion(formula) == [] and validar_definicion(oculta) == []
+    dos = _def_avance(enunciado, _simple("P1"), _simple("P2"))
+    assert [e for e in validar_definicion(dos) if "avance" in e] == [
+        "S1: avance automático: tiene que tener una sola pregunta (los enunciados no cuentan) (R95.2, R95.4)"]
+    solo = _def_avance(enunciado)
+    assert motivo_sin_avance(solo["bloques"][0]["pantallas"][0]) == "preguntas"
+    pantallas = [d["bloques"][0]["pantallas"][0] for d in (con, formula, oculta, dos, solo)]
+    assert _node_avance("salir(x.map(motivoSinAvance));", pantallas) == [None, None, None, "preguntas", "preguntas"]
+    assert [motivo_sin_avance(p) for p in pantallas] == [None, None, None, "preguntas", "preguntas"]
+
+
+def test_c95_exige_volver():
+    """Criterio 31 (R95.4): después del fin no hay Volver (el link de prueba cierra la entrevista en el acto). Una
+    pantalla con una regla de flujo que termina no ofrece la casilla: el editor la pinta apagada con el motivo, la
+    apaga sola si se agrega la regla, y el servidor la rechaza. En ejecución, `debeAvanzar` no avanza si lo que
+    sigue es el fin (tests/js/avance.test.mjs)."""
+    from invoke.dominio.cuestionario import validar_definicion
+
+    regla = [{"si": {"op": "==", "args": [{"var": "P1"}, "2"]}, "fin": 7}]
+    d = _def_avance(siguiente=regla)
+    assert validar_definicion(d) == [
+        "S1: avance automático: una regla de flujo termina la entrevista y después del fin no hay Volver (R95.2, R95.4)"]
+    # Un salto (ir_a) sí tiene Volver.
+    assert validar_definicion(_def_avance(siguiente=[{"si": {"op": "==", "args": [{"var": "P1"}, "2"]}, "ir_a": "S2"}])) == []
+    p = d["bloques"][0]["pantallas"][0]
+    sin = {k: v for k, v in p.items() if k != "siguiente"}
+    campos = _node_avance("salir(x.map((p) => camposDe('pantalla', p).find((c) => c.k === 'avance_automatico')));", [p, sin])
+    assert campos[0]["tipo"] == "check" and "después del fin no hay Volver" in campos[0]["deshabilitado"]
+    assert "deshabilitado" not in campos[1] and campos[1]["porDefecto"] is False
+    r = _node_avance("salir(apagarAvances(x));", d)
+    assert "avance_automatico" not in r["def"]["bloques"][0]["pantallas"][0]
+    assert r["avisos"] == ["Pantalla S1: se apagó el avance automático: una regla de flujo termina la entrevista y "
+                           "después del fin no hay Volver."]
+
+
+def test_c95_el_servidor_acepta_el_campo():
+    """R95.5: el campo es del esquema (booleano, por omisión apagado) y el motor no cambia: el recorrido es el mismo
+    con la casilla o sin ella."""
+    from invoke.dominio.cuestionario import Motor, validar_definicion
+
+    assert validar_definicion(CUESTIONARIO_MINIMO) == []
+    apagada = copy.deepcopy(CUESTIONARIO_MINIMO)
+    for p in apagada["bloques"][0]["pantallas"]:
+        p["avance_automatico"] = False
+    assert validar_definicion(apagada) == []
+    mal = _def_avance()
+    mal["bloques"][0]["pantallas"][0]["avance_automatico"] = "si"
+    assert any("avance_automatico" in e or "'si' is not of type 'boolean'" in e for e in validar_definicion(mal))
+    con = _def_avance()
+    sin = copy.deepcopy(con)
+    del sin["bloques"][0]["pantallas"][0]["avance_automatico"]
+    r = {"P1": "1", "P9": 30}
+    assert Motor(con, {}, 1).recorrer(r) == Motor(sin, {}, 1).recorrer(r)
+
+
+@pytest.mark.usefixtures("dsn_base")
+def test_c95_la_api_rechaza_una_pantalla_que_no_califica(conn, esc, inv):
+    """El 422 de guardar: el mismo camino que publicar y el link de prueba (validar_definicion)."""
+    e = esc.estudio()
+    assert _pedir(inv, "PUT", f"/api/estudios/{e['id']}/cuestionario", _def_avance())[0] == 200
+    st, err = _pedir(inv, "PUT", f"/api/estudios/{e['id']}/cuestionario", _def_avance(_simple("P1"), _simple("P2")))
+    assert st == 422 and "S1: avance automático: tiene que tener una sola pregunta" in err["error"], err
+
+
 
 # ─────────────────────────── C96 intervenciones ───────────────────────────
 
