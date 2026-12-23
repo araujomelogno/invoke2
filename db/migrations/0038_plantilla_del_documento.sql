@@ -13,6 +13,9 @@
 --     coincide con el tipo declarado (PNG o JPEG); no confía en Python (regla 3).
 --   * La tipografía es una de las que el sistema ya usa y el color es #RRGGBB: los dos terminan dentro
 --     del CSS del documento, así que la base no acepta otra cosa.
+--   * El pie va en una sola línea y sin caracteres de control (U+0001 a U+001F, U+007F a U+009F, U+FFFE y
+--     U+FFFF): termina en el XML del Word, que no los admite, y un pie así haría fallar la exportación
+--     .docx de todos los cuestionarios.
 --   * «Plantilla» a secas ya es la del discado (invoke.plantilla_valida, tipo_numero.plantilla): por eso
 --     esta se llama plantilla_documento.
 
@@ -26,7 +29,8 @@ CREATE TABLE invoke.plantilla_documento (
   tipografia     text        NOT NULL DEFAULT 'Montserrat' CHECK (tipografia IN ('Montserrat', 'Arial')),
   color          text        NOT NULL DEFAULT '#E96436' CHECK (color ~ '^#[0-9A-Fa-f]{6}$'),
   pie            text        NOT NULL DEFAULT 'Equipos Consultores'
-                             CHECK (length(btrim(pie)) BETWEEN 1 AND 200 AND pie !~ '[\r\n]'),
+                             CHECK (length(btrim(pie)) BETWEEN 1 AND 200
+                                    AND pie !~ '[\x01-\x1f\x7f-\x9f\ufffe\uffff]'),
   creado_por     text        NOT NULL,
   creado_en      timestamptz NOT NULL DEFAULT now(),
   CONSTRAINT plantilla_documento_logo_completo

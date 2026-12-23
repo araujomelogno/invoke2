@@ -185,7 +185,9 @@ def _orden_mostrado(m: cq.Motor, recorrido: dict[str, Any], r: dict[str, Any], o
             return None
         qs = m.preguntas(pid, r)
         if tipo == "preguntas":
-            ids = [cq.partir(q["id"])[0] for q in qs]
+            # El puesto no muestra una fórmula (htmlPregunta devuelve ''): no ocupa lugar en el orden que vio el
+            # encuestador, igual que en el simulador.
+            ids = [cq.partir(q["id"])[0] for q in qs if q["tipo"] != "formula"]
         else:
             qi = next((q for q in qs if cq.partir(q["id"])[0] == x), None)
             if qi is None:

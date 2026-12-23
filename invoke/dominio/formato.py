@@ -16,6 +16,10 @@ _NEGRITA = re.compile(r"\*\*(?!\s)(.+?)(?<!\s)\*\*")
 _SUBRAYADO = re.compile(r"__(?!\s)(.+?)(?<!\s)__")
 _CURSIVA = re.compile(r"\*(?!\s)(.+?)(?<!\s)\*")
 _ETIQUETA = re.compile(r"(<b>|</b>|<i>|</i>|<u>|</u>|<br>)")
+# C83: los separadores de palabras, iguales en los dos gemelos. str.split() de Python corta también en U+001C a
+# U+001F y U+0085, que el \s de JS no incluye, y no corta en U+FEFF (el BOM que se pega desde Word), que \s de JS
+# sí incluye: se usa la unión explícita en los dos lados.
+_SEPARADORES = re.compile(r"[\s\x1c-\x1f\x85\ufeff]+")
 
 
 def escapar(texto: object) -> str:
@@ -38,9 +42,10 @@ def sin_marcas(texto: str | None) -> str:
 
 def contar_palabras(texto: str | None) -> int:
     """C83, R83.2: las palabras de un texto, para la duración estimada. Una palabra es lo que queda entre
-    espacios (incluido el NBSP y el salto de línea) con al menos una letra o un dígito: «—» o «¿?» sueltos
-    no cuentan. Se usa sobre sin_marcas(), así los asteriscos de formato no suman. Gemela de contarPalabras."""
-    return sum(1 for w in (texto or "").split() if any(c.isalnum() for c in w))
+    espacios (incluido el NBSP, el salto de línea, U+0085 y el BOM U+FEFF) con al menos una letra o un dígito:
+    «—» o «¿?» sueltos no cuentan. Se usa sobre sin_marcas(), así los asteriscos de formato no suman. Gemela de
+    contarPalabras: los separadores son _SEPARADORES, el mismo conjunto que usa ella."""
+    return sum(1 for w in _SEPARADORES.split(texto or "") if any(c.isalnum() for c in w))
 
 
 def desescapar(h: str) -> str:

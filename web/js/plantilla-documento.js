@@ -40,6 +40,8 @@ export function problemaPie(pie) {
   if (!t) return 'El pie no puede quedar vacío.';
   if (t.length > 200) return 'El pie tiene más de 200 caracteres.';
   if (/[\r\n]/.test(t)) return 'El pie va en una sola línea.';
+  // Los mismos que rechaza el CHECK de 0038: el Word no admite caracteres de control.
+  if (/[\u0001-\u001f\u007f-\u009f\ufffe\uffff]/.test(t)) return 'El pie no puede tener caracteres de control.';
   return null;
 }
 

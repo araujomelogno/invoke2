@@ -8,9 +8,9 @@ que un cambio del pie o del logo se ve en la próxima exportación sin desplegar
 Sin plantilla (la tabla vacía, o la última fila con activa = false) el documento sale con el formato de C39
 (R81.3). «Plantilla» a secas es la del discado (telefonia.py): esta es la del documento.
 
-Las invariantes (tipos y tamaño del logo, firma del archivo, tipografía, color, pie de una línea) las
-comprueba la base; acá solo se lee la imagen para saber su tamaño en píxeles y se traducen los rechazos de
-la base a un 400 legible.
+Las invariantes (tipos y tamaño del logo, firma del archivo, tipografía, color, pie de una línea y sin
+caracteres de control) las comprueba la base; acá solo se lee la imagen para saber su tamaño en píxeles y se
+traducen los rechazos de la base a un 400 legible.
 """
 from __future__ import annotations
 
@@ -32,7 +32,7 @@ TIPOS_LOGO = ("image/png", "image/jpeg")
 
 # Los CHECK de 0038, por nombre, en castellano.
 _RECHAZOS = {
-    "plantilla_documento_pie_check": "el pie tiene que tener entre 1 y 200 caracteres, en una sola línea",
+    "plantilla_documento_pie_check": "el pie tiene que tener entre 1 y 200 caracteres, en una sola línea y sin caracteres de control",
     "plantilla_documento_tipografia_check": f"la tipografía tiene que ser una de {', '.join(TIPOGRAFIAS)}",
     "plantilla_documento_color_check": "el color tiene que ser #RRGGBB",
     "plantilla_documento_logo_check": "el logo pesa más de 1 MB",

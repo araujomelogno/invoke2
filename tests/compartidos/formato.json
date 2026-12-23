@@ -1,5 +1,5 @@
 {
- "nota": "C51: generado con invoke/dominio/formato.py; tests/js/compartidos.test.mjs exige lo mismo de web/js/formato.js; C83: «palabras» es contar_palabras(sin_marcas(texto)) y contarPalabras(sinMarcas(texto))",
+ "nota": "C51: generado con invoke/dominio/formato.py; tests/js/compartidos.test.mjs exige lo mismo de web/js/formato.js; C83: «palabras» es contar_palabras(sin_marcas(texto)) y contarPalabras(sinMarcas(texto)); los casos con U+0085, U+FEFF y U+001C a U+001F fijan el mismo conjunto de separadores en los dos",
  "casos": [
   {
    "texto": "Texto **en negrita** y *cursiva* y __subrayado__",
@@ -113,6 +113,30 @@
    "texto": "**Hola**, {guia.nombre}. ¿Cómo está?",
    "html": "<b>Hola</b>, {guia.nombre}. ¿Cómo está?",
    "plano": "Hola, {guia.nombre}. ¿Cómo está?",
+   "palabras": 4
+  },
+  {
+   "texto": "hola\u0085mundo",
+   "html": "hola\u0085mundo",
+   "plano": "hola\u0085mundo",
+   "palabras": 2
+  },
+  {
+   "texto": "hola\ufeffmundo",
+   "html": "hola\ufeffmundo",
+   "plano": "hola\ufeffmundo",
+   "palabras": 2
+  },
+  {
+   "texto": "a\u001cb\u001dc\u001ed\u001fe",
+   "html": "a\u001cb\u001dc\u001ed\u001fe",
+   "plano": "a\u001cb\u001dc\u001ed\u001fe",
+   "palabras": 5
+  },
+  {
+   "texto": "\ufeff**Pregunta** copiada\u00a0de Word\u0085…",
+   "html": "\ufeff<b>Pregunta</b> copiada\u00a0de Word\u0085…",
+   "plano": "\ufeffPregunta copiada\u00a0de Word\u0085…",
    "palabras": 4
   }
  ]

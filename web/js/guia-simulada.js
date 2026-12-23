@@ -192,15 +192,51 @@ export function paraSimular(cuadro) {
  */
 
 /**
- * R88.1: el cuadro con que se corrió, listo para guardar. A diferencia de `paraSimular`, conserva las
- * filas en cero (en una categórica tienen que seguir apareciendo); los avisos de C13 no se guardan
- * porque salen del catálogo cada vez.
+ * Los topes con que el servidor acepta un cuadro (`_problema_cuadro` en invoke/servicios/cuestionarios.py;
+ * tests/test_c81_c89.py comprueba que son los mismos). El cuadro viaja en el mismo guardado que la
+ * definición (R88.3): uno que el servidor rechaza no deja guardar el borrador.
+ */
+export const MAX_PROPIEDADES_CUADRO = 200;
+export const MAX_FILAS_CUADRO = 500;
+export const MAX_BYTES_CUADRO = 200 * 1024;
+
+/**
+ * El JSON como lo escribe json.dumps de Python con sus separadores de siempre («, » y «: »): es lo que el
+ * servidor mide contra MAX_BYTES_CUADRO. @param {any} x @returns {string}
+ */
+function jsonComoPython(x) {
+  if (Array.isArray(x)) return `[${x.map(jsonComoPython).join(', ')}]`;
+  if (x && typeof x === 'object') return `{${Object.entries(x).map(([k, v]) => `${JSON.stringify(k)}: ${jsonComoPython(v)}`).join(', ')}}`;
+  return JSON.stringify(x);
+}
+
+/**
+ * Por qué el servidor no aceptaría este cuadro guardado, o '' si lo acepta. Solo los topes: la forma la
+ * arma cuadroParaGuardar. @param {CuadroGuardado} g
+ */
+export function problemaCuadroGuardado(g) {
+  const props = Object.entries(g.propiedades);
+  if (props.length > MAX_PROPIEDADES_CUADRO) return `usa más de ${MAX_PROPIEDADES_CUADRO} propiedades de guía`;
+  for (const [k, p] of props) {
+    if (p.filas.length > MAX_FILAS_CUADRO) return `«${k}» tiene más de ${MAX_FILAS_CUADRO} filas con cantidades`;
+  }
+  if (new TextEncoder().encode(jsonComoPython(g)).length > MAX_BYTES_CUADRO) return `pesa más de ${MAX_BYTES_CUADRO / 1024} KB`;
+  return '';
+}
+
+/**
+ * R88.1: el cuadro con que se corrió, listo para guardar. En una categórica solo van las categorías con
+ * cantidad y «sin valor»: las que están en cero las vuelve a poner cuadroDesdeGuardado desde el catálogo,
+ * y guardarlas haría que una propiedad con 500 categorías o más diera un cuadro que el servidor rechaza.
+ * Las filas de una numérica o de un texto se escribieron a mano y van todas. Los avisos de C13 no se
+ * guardan porque salen del catálogo cada vez.
  * @param {Record<string, Propiedad>} cuadro @param {number} n @returns {CuadroGuardado}
  */
 export function cuadroParaGuardar(cuadro, n) {
   /** @type {CuadroGuardado['propiedades']} */ const propiedades = {};
   for (const [k, p] of Object.entries(cuadro)) {
-    propiedades[k] = { tipo: p.tipo, filas: p.filas.map((f) => {
+    const filas = p.tipo === 'categorica' ? p.filas.filter((f) => f.sin_valor || (Math.trunc(Number(f.n)) || 0) > 0) : p.filas;
+    propiedades[k] = { tipo: p.tipo, filas: filas.map((f) => {
       const x = /** @type {Fila} */ ({ n: Math.trunc(Number(f.n)) || 0 });
       if (f.sin_valor) x.sin_valor = true;
       else if (p.tipo === 'numerica') { x.desde = Number(f.desde); x.hasta = Number(f.hasta); }

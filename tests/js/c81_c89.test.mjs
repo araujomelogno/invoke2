@@ -38,6 +38,11 @@ test('C81 R81.2: problemaPie pide una línea de 1 a 200 caracteres', () => {
   assert.match(String(problemaPie('   ')), /vacío/);
   assert.match(String(problemaPie('x'.repeat(201))), /200/);
   assert.match(String(problemaPie('a\nb')), /una sola línea/);
+  // Los mismos que rechaza 0038: el Word no admite caracteres de control.
+  for (const c of ['\u000c', '\u0001', '\t', '\u001f', '\u007f', '\u0085', '\uffff']) {
+    assert.match(String(problemaPie(`Equipos${c}Consultores`)), /caracteres de control/, JSON.stringify(c));
+  }
+  assert.equal(problemaPie('Equipos Consultores · Montevideo\u00a0— Año'), null);
 });
 
 test('C81 R81.2: cuerpoPlantilla no manda el logo si no cambió', () => {
@@ -168,6 +173,12 @@ test('C82 R82.1: el editor tiene «Con cambios…» junto al Word y el PDF, y se
   assert.match(fn, /versionesParaAnexo\(/);
   assert.match(fn, /El estudio no tiene otra versión para comparar\./);
   assert.match(fn, /await documento\(ctx, r\.formato, r\.desde\)/);
+  // Con cambios sin guardar, primero se guarda y después se arma la lista: si lo abierto es una publicada vN,
+  // el guardado abre vN+1 y vN tiene que quedar en la lista (antes quedaba afuera, o no había con qué comparar).
+  const guardar = fn.search(/if \(S\.sucio\) \{\s*if \(!confirm\([^)]*\)\) return;\s*if \(!\(await ctx\.guardar\(\)\)\) return;\s*\}/);
+  assert.ok(guardar >= 0, 'documentoConCambios guarda si hay cambios sin guardar');
+  assert.ok(guardar < fn.indexOf('const id = S.cuestionarioId ?? S.versionVista?.id;'), 'guarda antes de calcular la versión abierta');
+  assert.ok(guardar < fn.indexOf('versionesParaAnexo('), 'guarda antes de armar la lista');
 });
 
 // ─────────────── C86: total por columna en una tabla (R49.6 → R86.1 a R86.4) ───────────────
@@ -490,7 +501,9 @@ test('C83 R83.5: sin completas no hay columna real y no falla', () => {
 
 // ─────────────── C88: guardar el cuadro de la simulación (R58.6 → R88.1 a R88.3) ───────────────
 import {
-  cuadroDesdeGuardado, cuadroInicial as cuadroInicialC88, cuadroParaGuardar, mismoCuadro, paraSimular as paraSimularC88, problemaPropiedad as problemaC88,
+  MAX_BYTES_CUADRO as MAX_BYTES_CUADRO_C88, MAX_FILAS_CUADRO as MAX_FILAS_CUADRO_C88,
+  cuadroDesdeGuardado, cuadroInicial as cuadroInicialC88, cuadroParaGuardar, mismoCuadro, paraSimular as paraSimularC88, problemaCuadroGuardado,
+  problemaPropiedad as problemaC88,
 } from '../../web/js/guia-simulada.js';
 import { recuperacionLocal as recuperacionC88 } from '../../web/js/editor_modelo.js';
 
@@ -518,16 +531,61 @@ test('C88 R88.1 (criterio 1): el cuadro guardado vuelve tal cual, con su N', () 
   assert.deepEqual(paraSimularC88(vuelto), paraSimularC88(cuadroC88()), 'el simulador recibe lo mismo que en la sesión en que se cargó');
 });
 
-test('C88 R88.2: lo que se guarda conserva las filas en cero y no lleva avisos', () => {
+test('C88 R88.2: lo que se guarda no lleva las categorías en cero (vuelven del catálogo) ni avisos', () => {
   const c = cuadroC88();
   c.zona.filas[1].n = 0; c.zona.filas[2].n = 80;
   c.zona.aviso = 'la propiedad de guía «zona» está desactivada';
   const g = cuadroParaGuardar(c, 200);
-  assert.deepEqual(g.propiedades.zona, { tipo: 'categorica', filas: [{ valor: 'mvd', texto: 'Montevideo', n: 120 }, { valor: 'int', texto: 'Interior', n: 0 }, { sin_valor: true, n: 80 }] });
+  assert.deepEqual(g.propiedades.zona, { tipo: 'categorica', filas: [{ valor: 'mvd', texto: 'Montevideo', n: 120 }, { sin_valor: true, n: 80 }] });
   assert.ok(!('aviso' in g.propiedades.zona));
+  // La categoría en cero vuelve al abrir, en su lugar y con 0.
+  assert.deepEqual(cuadroDesdeGuardado(JSON.parse(JSON.stringify(g)), ['zona'], CAT_C88, 200).zona.filas,
+    [{ valor: 'mvd', texto: 'Montevideo', n: 120 }, { valor: 'int', texto: 'Interior', n: 0 }, { sin_valor: true, n: 80 }]);
+  // «Sin valor» va aunque esté en cero, y las filas de una numérica o de un texto, también.
+  const z = cuadroC88(); z.edad.filas[1].n = 0; z.edad.filas[2].n = 100;
+  assert.deepEqual(cuadroParaGuardar(z, 200).propiedades.zona.filas.at(-1), { sin_valor: true, n: 0 });
+  assert.deepEqual(cuadroParaGuardar(z, 200).propiedades.edad.filas[1], { desde: 41, hasta: 90, n: 0 });
   // Lo que viene del formulario como texto se guarda como número.
   c.edad.filas[0] = { desde: /** @type {any} */ ('18'), hasta: /** @type {any} */ ('40'), n: /** @type {any} */ ('100') };
   assert.deepEqual(cuadroParaGuardar(c, 200).propiedades.edad.filas[0], { desde: 18, hasta: 40, n: 100 });
+});
+
+test('C88: con 600 categorías el editor no arma un cuadro que el servidor rechace', () => {
+  const cats = Array.from({ length: 600 }, (_, i) => ({ clave: `l${i}`, etiqueta: `Localidad ${i}` }));
+  const cat = [{ clave: 'localidad', etiqueta: 'Localidad', tipo: 'categorica', categorias: cats }];
+  const c = cuadroInicialC88(['localidad'], cat, 500);
+  assert.equal(c.localidad.filas.length, 601);
+  // Lo de siempre: unas pocas localidades con cantidad y el resto en cero. Se guardan solo esas.
+  c.localidad.filas[0].n = 300; c.localidad.filas[599].n = 150; c.localidad.filas[600].n = 50;
+  const g = cuadroParaGuardar(c, 500);
+  assert.equal(g.propiedades.localidad.filas.length, 3);
+  assert.ok(g.propiedades.localidad.filas.length <= MAX_FILAS_CUADRO_C88);
+  assert.equal(problemaCuadroGuardado(g), '');
+  const vuelto = cuadroDesdeGuardado(JSON.parse(JSON.stringify(g)), ['localidad'], cat, 500);
+  assert.equal(vuelto.localidad.filas.length, 601, 'al abrir vuelven las 600 categorías');
+  assert.deepEqual([vuelto.localidad.filas[0].n, vuelto.localidad.filas[1].n, vuelto.localidad.filas[599].n, vuelto.localidad.filas[600].n], [300, 0, 150, 50]);
+  assert.equal(problemaC88(vuelto.localidad, 500), '');
+  // Las 600 con cantidad: el cuadro pasa el tope del servidor, se dice por qué y el editor no lo guarda.
+  const todas = cuadroInicialC88(['localidad'], cat, 600);
+  todas.localidad.filas.forEach((f) => { f.n = f.sin_valor ? 0 : 1; });
+  const grande = cuadroParaGuardar(todas, 600);
+  assert.equal(grande.propiedades.localidad.filas.length, 601);
+  assert.match(problemaCuadroGuardado(grande), /«localidad» tiene más de 500 filas/);
+  // Muchas propiedades, o etiquetas muy largas: también se avisa.
+  const muchas = { n: 10, propiedades: Object.fromEntries(Array.from({ length: 201 }, (_, i) => [`p${i}`, { tipo: /** @type {'texto'} */ ('texto'), filas: [{ sin_valor: true, n: 10 }] }])) };
+  assert.match(problemaCuadroGuardado(muchas), /más de 200 propiedades/);
+  const largas = { n: 400, propiedades: { x: { tipo: /** @type {'categorica'} */ ('categorica'), filas: Array.from({ length: 400 }, (_, i) => ({ valor: `v${i}`, texto: 'é'.repeat(300), n: 1 })) } } };
+  assert.match(problemaCuadroGuardado(largas), /pesa más de 200 KB/);
+  // El tamaño se mide como json.dumps de Python, con «, » y «: »: 204.800 bytes justos pasan, uno más no.
+  const justo = (/** @type {number} */ largo) => ({ n: 10, propiedades: { x: { tipo: /** @type {'texto'} */ ('texto'), filas: [{ valor: 'a'.repeat(largo), n: 10 }] } } });
+  const base = '{"n": 10, "propiedades": {"x": {"tipo": "texto", "filas": [{"valor": "", "n": 10}]}}}'.length;
+  assert.equal(problemaCuadroGuardado(justo(MAX_BYTES_CUADRO_C88 - base)), '');
+  assert.match(problemaCuadroGuardado(justo(MAX_BYTES_CUADRO_C88 - base + 1)), /200 KB/);
+});
+
+test('C88: el editor no guarda con el borrador un cuadro que el servidor rechazaría, y avisa', () => {
+  const h = readFileSync(new URL('../../web/js/editor_herramientas.js', import.meta.url), 'utf8');
+  assert.match(h, /const g = cuadroParaGuardar\(cuadro, n\);\s*const problema = problemaCuadroGuardado\(g\);\s*if \(problema\) toast\([^\n]*no se guarda con el borrador[^\n]*'err'\);\s*else ctx\.cuadroUsado\(g\);/);
 });
 
 test('C88 R88.2 (criterio 2): otro cuadro reemplaza al anterior; mismoCuadro no mira el orden de las claves', () => {
@@ -595,7 +653,7 @@ test('C88 R88.3: el editor manda el cuadro en el mismo guardado y en la copia de
   assert.equal(cargar.match(/S\.cuadroGuia =/g)?.length, 1);
   const h = readFileSync(new URL('../../web/js/editor_herramientas.js', import.meta.url), 'utf8');
   assert.match(h, /cuadroDesdeGuardado\(S\.cuadroGuia, claves, S\.catalogo, n0\)/);
-  assert.match(h, /ctx\.cuadroUsado\(cuadroParaGuardar\(cuadro, n\)\)/, 'correr con otro cuadro lo reemplaza');
+  assert.match(h, /const g = cuadroParaGuardar\(cuadro, n\);[\s\S]{0,200}ctx\.cuadroUsado\(g\)/, 'correr con otro cuadro lo reemplaza');
   assert.match(h, /ctx\.cuadroUsado\(null\)/, 'borrarlo');
   assert.match(h, /Borrar el cuadro guardado/);
   assert.match(h, /Empezar de cero/);

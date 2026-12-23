@@ -9,7 +9,8 @@ import {
 } from './editor_modelo.js';
 import { MAX_ENTREVISTAS, MIN_ENTREVISTAS, simular as correrSimulacion } from './simulador.js';
 import {
-  clavesGuia, cuadroDesdeGuardado, cuadroInicial, cuadroParaGuardar, desdeReal, htmlSelectorGuia, mismoCuadro, paraSimular, problemaPropiedad, reescalar,
+  clavesGuia, cuadroDesdeGuardado, cuadroInicial, cuadroParaGuardar, desdeReal, htmlSelectorGuia, mismoCuadro, paraSimular, problemaCuadroGuardado,
+  problemaPropiedad, reescalar,
 } from './guia-simulada.js';
 import {
   PALABRAS_POR_MINUTO, SEGUNDOS_POR_RESPUESTA, avisosFatiga, htmlAvisos, htmlDuracion, leerValores,
@@ -745,7 +746,15 @@ export async function simular(ctx) {
           $('#s-estado', caja).textContent = `${n} entrevistas en ${Math.round(performance.now() - t0)} ms.`;
           ultima = guia ? { n, semilla, fijadas, guia } : { n, semilla, fijadas };
           // R88.2: correr con otro cuadro reemplaza al guardado; viaja con el próximo Guardar (R88.3).
-          if (claves.length) { ctx.cuadroUsado(cuadroParaGuardar(cuadro, n)); pintarEstadoCuadro(); }
+          if (claves.length) {
+            // El cuadro viaja con el guardado del borrador: uno que el servidor rechazaría no se guarda, para no
+            // bloquear el Guardar del cuestionario. Queda el anterior.
+            const g = cuadroParaGuardar(cuadro, n);
+            const problema = problemaCuadroGuardado(g);
+            if (problema) toast(`La simulación corrió, pero este cuadro no se guarda con el borrador: ${problema}.`, 'err');
+            else ctx.cuadroUsado(g);
+            pintarEstadoCuadro();
+          }
           S.simulacionN = n;
           $('#s-exportar', caja).hidden = false;
         } catch (e) { $('#s-estado', caja).textContent = ''; toast(/** @type {Error} */ (e).message, 'err'); }
@@ -961,10 +970,16 @@ export async function documento(ctx, formato, desde) {
 /**
  * C82 (R82.1): el documento con un anexo al final de lo que cambió desde otra versión del estudio. Se elige la
  * versión y el formato; si la versión no existe, el servidor lo rechaza y el mensaje sale en un aviso.
+ * Con cambios sin guardar se guarda antes de armar la lista: si lo abierto es una publicada vN, el guardado
+ * abre vN+1, que es la que se exporta, y vN tiene que poder elegirse como «desde».
  * @param {Ctx} ctx
  */
 export async function documentoConCambios(ctx) {
   const { S } = ctx;
+  if (S.sucio) {
+    if (!confirm('El documento sale de la versión guardada. ¿Guardás el borrador ahora?')) return;
+    if (!(await ctx.guardar())) return;
+  }
   const id = S.cuestionarioId ?? S.versionVista?.id;
   const otras = versionesParaAnexo(S.versiones ?? [], id);
   if (!otras.length) { toast('El estudio no tiene otra versión para comparar.'); return; }

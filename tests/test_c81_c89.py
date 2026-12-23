@@ -300,6 +300,32 @@ def test_r81_2_solo_administracion_edita_la_plantilla(conn, esc, monkeypatch):
     assert st == 200 and r["activa"] is False and r["logo"]          # el logo queda guardado para volver a aplicarlo
 
 
+def test_r81_2_un_pie_con_caracteres_de_control_se_rechaza_y_el_docx_sigue_saliendo(conn, esc, monkeypatch):
+    """El pie termina en el XML del Word, que no admite caracteres de control: si la base lo aceptara, ningún
+    .docx de ningún cuestionario saldría (500) hasta que alguien cambiara el pie. Se rechaza con un 400 y la
+    plantilla vigente sigue siendo la anterior, con la que el .docx sale."""
+    from invoke.servicios import documento, plantilla_documento
+
+    monkeypatch.setenv("INVOKE_AUTH_DEV", "1")
+    adm, publicada, _ = _cuestionarios(esc)
+    st, _r = _pedir("PUT", "/api/plantilla-documento", adm.uid, {"logo": _b64(LOGO), "pie": "Equipos Consultores"})
+    assert st == 200
+    for pie in ("Equipos\u000cConsultores", "Equipos\u0001Consultores", "Equipos\tConsultores", "Equipos\u0085Consultores",
+                "Equipos\x1fConsultores", "Equipos\uffffConsultores"):
+        st, r = _pedir("PUT", "/api/plantilla-documento", adm.uid, {"pie": pie})
+        assert st == 400 and "sin caracteres de control" in r["error"], repr(pie)
+    with conn.cursor() as cur:
+        assert plantilla_documento.vigente(cur)["pie"] == "Equipos Consultores"
+        w, _zipm = _docx(documento.documento(cur, publicada, "docx")[0])
+    assert _pies(w) == ["Equipos Consultores"] * len(w.sections)
+    # Los que sí sirven: tildes, eñes, el punto medio y el NBSP.
+    st, r = _pedir("PUT", "/api/plantilla-documento", adm.uid, {"pie": "Equipos Consultores · Montevideo\u00a0— Año"})
+    assert st == 200 and r["pie"] == "Equipos Consultores · Montevideo\u00a0— Año"
+    with conn.cursor() as cur:
+        w, _zipm = _docx(documento.documento(cur, publicada, "docx")[0])
+    assert _pies(w) == ["Equipos Consultores · Montevideo\u00a0— Año"] * len(w.sections)
+
+
 def test_r81_2_guardar_rechaza_lo_que_no_sirve_con_un_400_legible(cur, esc):
     from invoke.servicios import plantilla_documento
 
@@ -328,7 +354,8 @@ def test_r81_2_la_base_valida_la_plantilla(cur, esc):
                     list(fila.values()))
 
     insertar(logo=LOGO, logo_tipo="image/png", logo_ancho_px=450, logo_alto_px=149)
-    malos = [dict(pie=""), dict(pie="   "), dict(pie="a\nb"), dict(pie="a\rb"), dict(pie="x" * 201), dict(color="red"),
+    malos = [dict(pie=""), dict(pie="   "), dict(pie="a\nb"), dict(pie="a\rb"), dict(pie="a\x0cb"),
+             dict(pie="a\x7fb"), dict(pie="a\ufffeb"), dict(pie="x" * 201), dict(color="red"),
              dict(color="#E9643"), dict(tipografia="Arial; } body{display:none"), dict(tipografia="Comic Sans"),
              dict(logo=GIF_1X1, logo_tipo="image/png", logo_ancho_px=1, logo_alto_px=1),
              dict(logo=LOGO, logo_tipo="image/jpeg", logo_ancho_px=450, logo_alto_px=149),
@@ -1248,6 +1275,30 @@ def test_r84_4_una_columna_por_vuelta_y_vacia_si_no_se_mostro():
     assert (corta["_ORDEN_OPCIONES_P[1]"], corta["_ORDEN_OPCIONES_P[2]"]) == (None, None)
 
 
+def test_r84_4_el_orden_de_preguntas_no_cuenta_las_formulas():
+    """R84.4: la variable trae el orden que vio el encuestador. El puesto no muestra una fórmula, así que no
+    ocupa un lugar: con A, F (fórmula), B2 y C al azar, la posición de A es la de la pantalla sin F."""
+    from invoke.servicios import exportacion
+
+    d = {"formato": 1, "id": "c84f", "nombre": "C84", "bloques": [{"id": "B1", "pantallas": [
+        {"id": "S1", "aleatorizar": True, "preguntas": [
+            {"id": "A", "tipo": "texto", "texto": "A"},
+            {"id": "F", "tipo": "formula", "expresion": {"op": "+", "args": [1, 1]}},
+            {"id": "B2", "tipo": "texto", "texto": "B"},
+            {"id": "C", "tipo": "texto", "texto": "C"}]}]}]}
+    assert cq_c84.validar_definicion(d) == []
+    variables, meta = exportacion._variables(d)
+    assert "_ORDEN_PREGUNTAS_S1" in variables
+    r = {"A": "a", "B2": "b", "C": "c"}
+    vistos = set()
+    for semilla in range(1, 9):
+        orden = exportacion.valores(variables, meta, r, d, semilla)["_ORDEN_PREGUNTAS_S1"]
+        motor = [q["id"] for q in cq_c84.Motor(d, {}, semilla).preguntas("S1", r)]
+        assert orden == ",".join(x for x in motor if x != "F")
+        vistos.add(orden)
+    assert len(vistos) > 1
+
+
 def test_r84_4_sin_aleatorizados_no_hay_columnas_de_orden():
     from invoke.servicios import exportacion
 
@@ -1665,6 +1716,29 @@ def test_r88_un_cuadro_invalido_no_se_guarda(cur, esc, cuadro, motivo):
     assert x.value.estado == 422 and "cuadro de la guía simulada inválido" in x.value.mensaje and motivo in x.value.mensaje
     ahora = cuestionarios.obtener(cur, b["id"])
     assert ahora["revision"] == b["revision"] and ahora["cuadro_guia"] == _cuadro_c88() and ahora["definicion"]["nombre"] == "Mínimo"
+
+
+def test_r88_el_editor_usa_los_mismos_topes_que_el_servidor():
+    """El editor no guarda con el borrador un cuadro que el servidor rechazaría (bloquearía el Guardar del
+    cuestionario, R88.3): sus topes en web/js/guia-simulada.js son los de _problema_cuadro, y mide el tamaño
+    como json.dumps (tests/js/c81_c89.test.mjs prueba el borde en 204.800 bytes; acá, que es el mismo)."""
+    from invoke.servicios import cuestionarios
+
+    js = (RAIZ / "web/js/guia-simulada.js").read_text()
+    topes = dict(re.findall(r"^export const (MAX_\w+_CUADRO) = ([^;]+);$", js, re.M))
+    assert {k: eval(v, {}) for k, v in topes.items()} == {  # noqa: S307 — literales del propio repo
+        "MAX_PROPIEDADES_CUADRO": cuestionarios.MAX_PROPIEDADES_CUADRO, "MAX_FILAS_CUADRO": cuestionarios.MAX_FILAS_CUADRO,
+        "MAX_BYTES_CUADRO": cuestionarios.MAX_BYTES_CUADRO}
+
+    def justo(largo):
+        return {"n": 10, "propiedades": {"x": {"tipo": "texto", "filas": [{"valor": "a" * largo, "n": 10}]}}}
+
+    base = len('{"n": 10, "propiedades": {"x": {"tipo": "texto", "filas": [{"valor": "", "n": 10}]}}}')
+    assert cuestionarios._problema_cuadro(justo(cuestionarios.MAX_BYTES_CUADRO - base)) is None
+    assert "KB" in cuestionarios._problema_cuadro(justo(cuestionarios.MAX_BYTES_CUADRO - base + 1))
+    # 600 categorías guardadas, como las guardaba el editor antes (todas, también en cero): el servidor las rechaza.
+    filas = [{"valor": f"l{i}", "texto": f"Localidad {i}", "n": 0} for i in range(600)] + [{"sin_valor": True, "n": 500}]
+    assert "hasta 500" in cuestionarios._problema_cuadro({"n": 500, "propiedades": {"localidad": {"tipo": "categorica", "filas": filas}}})
 
 
 def test_r88_la_base_solo_acepta_un_objeto_acotado(cur, esc):
