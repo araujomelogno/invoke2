@@ -108,8 +108,12 @@ def comentarios(cur, cuestionario_id: int) -> list[dict]:
     c = db.uno(cur, "SELECT estudio_id FROM invoke.cuestionario WHERE id = %s", (cuestionario_id,))
     if not c:
         raise ErrorHttp(404, "cuestionario inexistente")
-    return db.todos(cur, """SELECT k.id, k.cuestionario_id, q.version, k.elemento, k.texto, k.creado_en, k.resuelto, k.resuelto_en,
-                                   coalesce(a.nombre, k.autor) AS autor, coalesce(r.nombre, k.resuelto_por) AS resuelto_por
+    # C89: un comentario del link trae su nombre como autor (R89.3), sin cruzarlo con los usuarios, y
+    # cada comentario trae la revisión del borrador sobre la que se hizo (R89.4).
+    return db.todos(cur, """SELECT k.id, k.cuestionario_id, q.version, k.revision, k.link_prueba_id, k.elemento, k.texto, k.creado_en,
+                                   k.resuelto, k.resuelto_en,
+                                   CASE WHEN k.link_prueba_id IS NOT NULL THEN k.autor ELSE coalesce(a.nombre, k.autor) END AS autor,
+                                   coalesce(r.nombre, k.resuelto_por) AS resuelto_por
                             FROM invoke.comentario_cuestionario k
                             LEFT JOIN invoke.cuestionario q ON q.id = k.cuestionario_id
                             LEFT JOIN invoke.usuario a ON a.uid = k.autor

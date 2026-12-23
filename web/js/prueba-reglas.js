@@ -40,3 +40,29 @@ export function motivoDe(e) {
   const m = e?.detalle?.motivo;
   return typeof m === 'string' && m in MOTIVOS ? m : null;
 }
+
+// ─────────────── C89: comentar desde el link (R89.1) ───────────────
+
+/** El largo máximo de un comentario (el mismo tope que la base y el servidor). */
+export const MAX_COMENTARIO = 2000;
+
+/** El id de la pregunta sin la vuelta: «P5[3]» → «P5», como la lee el editor. @param {string} id */
+export const preguntaBase = (id) => String(id).split('[')[0];
+
+/**
+ * Las preguntas de la pantalla que se pueden comentar, una vez cada una y sin las fórmulas (no se ven).
+ * El texto va plano y corto, para el desplegable: sin las referencias {…} ni el formato.
+ * @param {any[]} preguntas las instancias que muestra la pantalla (Motor.preguntas)
+ * @returns {{id: string, texto: string}[]}
+ */
+export function preguntasComentables(preguntas) {
+  /** @type {Map<string, string>} */ const vistas = new Map();
+  for (const q of preguntas ?? []) {
+    if (!q || q.tipo === 'formula') continue;
+    const id = preguntaBase(q.id);
+    if (vistas.has(id)) continue;
+    const plano = String(q.texto ?? '').replace(/\{[^}]*\}/g, '…').replace(/[*_#>`]/g, '').replace(/\s+/g, ' ').trim();
+    vistas.set(id, plano.length > 60 ? `${plano.slice(0, 59)}…` : plano);
+  }
+  return [...vistas].map(([id, texto]) => ({ id, texto }));
+}

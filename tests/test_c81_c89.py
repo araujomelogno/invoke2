@@ -1693,3 +1693,212 @@ def test_r88_desde_word_no_borra_el_cuadro():
     """armar desde Word guarda sin cuadro (SIN_CAMBIO): no lo pisa."""
     fuente = (RAIZ / "invoke/servicios/desde_word.py").read_text()
     assert "cuestionarios.guardar(cur, estudio_id, r[\"definicion\"], autor)" in fuente
+
+
+# ─────────────── C89: comentar desde el link de prueba (R59.8 → R89.1 a R89.5) ───────────────
+# Dos columnas en invoke.comentario_cuestionario (0040): el link de origen y la revisión. La base pone
+# los límites en un disparador: link vigente, pregunta del link, autor y revisión de la foto, y el tope
+# de 20 comentarios por entrevista que el link permite. Lo que se ve en el editor y en la página del
+# link está en tests/js/c81_c89.test.mjs.
+
+from tests.test_c54_c59 import _crear_link, _estudio_prueba, _publico  # noqa: E402
+
+
+def _link_en_curso(cur, esc, monkeypatch, **datos):
+    """Un link del borrador de _estudio_prueba y una entrevista empezada (en P1, la pregunta EDAD)."""
+    monkeypatch.setenv("INVOKE_AUTH_DEV", "1")
+    u, e, b, z, ed = _estudio_prueba(cur, esc)
+    r = _crear_link(u, b["id"], **datos)
+    estado, s = _publico("/api/prueba/empezar", {"token": r["token"], "guia": {}})
+    assert estado == 200 and s["pantalla"] == "P1", s
+    return u, e, b, r, s
+
+
+def _comentar(r, s, elemento="EDAD", texto="No se entiende si es edad cumplida"):
+    return _publico("/api/prueba/comentar", {"token": r["token"], "entrevista": s["entrevista"], "elemento": elemento, "texto": texto})
+
+
+def _del_link(cur, link_id):
+    return db.todos(cur, "SELECT * FROM invoke.comentario_cuestionario WHERE link_prueba_id = %s ORDER BY id", (link_id,))
+
+
+def test_r89_1_y_r89_2_comentar_desde_el_link_aparece_en_el_editor(cur, esc, monkeypatch):
+    u, e, b, r, s = _link_en_curso(cur, esc, monkeypatch)
+    estado, k = _comentar(r, s)
+    assert estado == 200 and set(k) == {"elemento", "creado_en"}, "la respuesta no trae nada que no sea del comentario"
+    assert k["elemento"] == "EDAD"
+    # Criterio 1: aparece en los comentarios del borrador, sobre esa pregunta, donde se leen los de C45.
+    estado, cs = _pedir("GET", f"/api/cuestionarios/{b['id']}/comentarios", u.uid)
+    assert estado == 200
+    assert [(c["elemento"], c["texto"], c["resuelto"]) for c in cs] == [("EDAD", "No se entiende si es edad cumplida", False)]
+    # Y se resuelve como cualquier otro.
+    estado, x = _pedir("POST", f"/api/comentarios/{cs[0]['id']}/resolver", u.uid, {"resuelto": True})
+    assert estado == 200 and x["resuelto"]
+
+
+def test_r89_3_el_autor_es_el_nombre_del_link(cur, esc, monkeypatch):
+    u, e, b, r, s = _link_en_curso(cur, esc, monkeypatch)
+    assert _comentar(r, s)[0] == 200
+    cs = _pedir("GET", f"/api/cuestionarios/{b['id']}/comentarios", u.uid)[1]
+    # Criterio 2: el autor dice el nombre del link (sin marca aparte, P-C89).
+    assert cs[0]["autor"] == "Cliente: revisión 1" and cs[0]["link_prueba_id"] == r["link"]["id"]
+    # Un nombre de link igual al uid de un usuario no se cruza con ese usuario.
+    cur.execute("UPDATE invoke.link_prueba SET nombre = %s WHERE id = %s", (u.uid, r["link"]["id"]))
+    assert _comentar(r, s, texto="otro")[0] == 200
+    cs = _pedir("GET", f"/api/cuestionarios/{b['id']}/comentarios", u.uid)[1]
+    assert sorted(c["autor"] for c in cs) == sorted(["Cliente: revisión 1", u.uid])
+    # Lo que mande la aplicación no cuenta: el disparador pone autor, revisión, estudio y cuestionario del link.
+    otro = esc.estudio()
+    k = db.uno(cur, """INSERT INTO invoke.comentario_cuestionario (estudio_id, cuestionario_id, elemento, autor, texto, link_prueba_id,
+                                                                  revision, resuelto)
+                       VALUES (%s, NULL, 'EDAD', 'Ana Falsa', 'x', %s, 999, true) RETURNING *""", (otro["id"], r["link"]["id"]))
+    assert (k["autor"], k["revision"], k["estudio_id"], k["cuestionario_id"], k["resuelto"]) == (u.uid, b["revision"], e["id"], b["id"], False)
+
+
+def test_r89_4_un_comentario_de_una_revision_anterior_se_distingue(cur, esc, monkeypatch):
+    from invoke.servicios import cuestionarios, libreria
+    u, e, b, r, s = _link_en_curso(cur, esc, monkeypatch)
+    rev = b["revision"]
+    assert _comentar(r, s)[0] == 200
+    # Se guarda el borrador: pasa a la revisión siguiente; el comentario conserva la suya.
+    b2 = cuestionarios.guardar(cur, e["id"], {**b["definicion"], "nombre": "Otra"}, u.uid)
+    assert b2["id"] == b["id"] and b2["revision"] == rev + 1
+    interno = libreria.comentar(cur, b["id"], {"elemento": "BARRIO", "texto": "revisar"}, u.uid)
+    assert interno["revision"] == rev + 1, "un comentario interno también queda con su revisión"
+    cs = {c["elemento"]: c for c in libreria.comentarios(cur, b["id"])}
+    # Criterio 3 (la parte del servidor): cada comentario trae su revisión, y la del link es la anterior.
+    assert (cs["EDAD"]["revision"], cs["EDAD"]["cuestionario_id"]) == (rev, b["id"])
+    assert (cs["BARRIO"]["revision"], cs["BARRIO"]["cuestionario_id"]) == (rev + 1, b["id"])
+    # Se publica y se abre un borrador nuevo: los comentarios del link siguen en el borrador, con su versión.
+    cuestionarios.publicar(cur, b["id"])
+    b3 = cuestionarios.guardar(cur, e["id"], b2["definicion"], u.uid)
+    assert b3["id"] != b["id"]
+    cs3 = {c["elemento"]: c for c in libreria.comentarios(cur, b3["id"])}
+    assert cs3["EDAD"]["version"] == b["version"] and cs3["EDAD"]["revision"] == rev
+    # Y un link sigue aceptando comentarios después de publicar: van a la versión de su foto.
+    assert _comentar(r, s, texto="después de publicar")[0] == 200
+    assert [k["cuestionario_id"] for k in _del_link(cur, r["link"]["id"])] == [b["id"], b["id"]]
+
+
+@pytest.mark.parametrize("caso", ["invalido", "vencido", "revocado"])
+def test_r89_5_token_invalido_vencido_o_revocado_mismo_mensaje(cur, esc, monkeypatch, caso):
+    u, e, b, r, s = _link_en_curso(cur, esc, monkeypatch)
+    token = r["token"]
+    if caso == "invalido":
+        token = "x" * 43
+    elif caso == "vencido":
+        cur.execute("UPDATE invoke.link_prueba SET creado_en = now() - interval '20 days', vence_en = now() - interval '1 day' WHERE id = %s",
+                    (r["link"]["id"],))
+    else:
+        assert _pedir("POST", f"/api/links-prueba/{r['link']['id']}/revocar", u.uid)[0] == 200
+    cuerpo = {"token": token, "entrevista": s["entrevista"]}
+    comentar = _publico("/api/prueba/comentar", {**cuerpo, "elemento": "EDAD", "texto": "hola"})
+    # Criterio 4: el mismo estado y el mismo cuerpo que las otras rutas del link.
+    assert comentar == _publico("/api/prueba/retomar", cuerpo)
+    assert comentar[0] == (404 if caso == "invalido" else 410) and comentar[1]["detalle"]["motivo"] == caso
+    assert _del_link(cur, r["link"]["id"]) == []
+    # Sin token, o con uno que no es texto, tampoco.
+    assert _publico("/api/prueba/comentar", {"entrevista": s["entrevista"], "elemento": "EDAD", "texto": "hola"})[1]["detalle"]["motivo"] == "invalido"
+    # La base lo hace cumplir aunque la aplicación inserte sin pasar por la ruta.
+    if caso != "invalido":
+        import psycopg
+        cur.execute("SAVEPOINT c89")
+        with pytest.raises(psycopg.errors.RaiseException, match=caso):
+            cur.execute("""INSERT INTO invoke.comentario_cuestionario (estudio_id, elemento, autor, texto, link_prueba_id)
+                           VALUES (%s, 'EDAD', 'x', 'y', %s)""", (e["id"], r["link"]["id"]))
+        cur.execute("ROLLBACK TO SAVEPOINT c89")
+
+
+def test_r89_5_comentar_no_toca_nada_fuera_de_la_tabla(cur, esc, monkeypatch):
+    u, e, b, r, s = _link_en_curso(cur, esc, monkeypatch)
+
+    def foto():
+        return (db.todos(cur, "SELECT * FROM invoke.entrevista_prueba WHERE link_id = %s ORDER BY id", (r["link"]["id"],)),
+                db.uno(cur, "SELECT * FROM invoke.link_prueba WHERE id = %s", (r["link"]["id"],)),
+                db.uno(cur, "SELECT * FROM invoke.cuestionario WHERE id = %s", (b["id"],)),
+                db.uno(cur, "SELECT count(*) AS n FROM invoke.evento WHERE estudio_id = %s", (e["id"],))["n"],
+                db.uno(cur, "SELECT count(*) AS n FROM invoke.respuesta r JOIN invoke.caso c ON c.id = r.caso_id WHERE c.estudio_id = %s",
+                       (e["id"],))["n"])
+    antes = foto()
+    for i in range(3):
+        assert _comentar(r, s, texto=f"comentario {i}")[0] == 200
+    assert foto() == antes
+    assert len(_del_link(cur, r["link"]["id"])) == 3
+    # Una entrevista sin actividad por más de 24 horas ya terminó: se rechaza y no se la pasa a abandonada.
+    cur.execute("UPDATE invoke.entrevista_prueba SET actividad_en = now() - interval '25 hours' WHERE clave = %s", (s["entrevista"],))
+    antes = foto()
+    estado, err = _comentar(r, s)
+    assert estado == 409 and "terminó" in err["error"]
+    assert foto() == antes and antes[0][0]["estado"] == "en_curso"
+
+
+def test_r89_5_tope_de_comentarios_ligado_al_tope_del_link(cur, esc, monkeypatch):
+    u, e, b, r, s = _link_en_curso(cur, esc, monkeypatch, tope=1)
+    for i in range(20):
+        assert _comentar(r, s, texto=f"c{i}")[0] == 200, i
+    estado, err = _comentar(r, s, texto="uno más")
+    assert estado == 409 and err["error"] == "El link ya llegó a su tope de comentarios."
+    assert "detalle" not in err or not (err.get("detalle") or {}).get("motivo"), "la página no se borra: el link sigue abriendo"
+    assert len(_del_link(cur, r["link"]["id"])) == 20
+    # Como invoke_app, un INSERT directo tampoco pasa: lo frena la base.
+    import psycopg
+    assert db.uno(cur, "SELECT current_user AS u")["u"] == "invoke_app"
+    cur.execute("SAVEPOINT c89")
+    with pytest.raises(psycopg.errors.RaiseException, match="tope de comentarios"):
+        cur.execute("""INSERT INTO invoke.comentario_cuestionario (estudio_id, elemento, autor, texto, link_prueba_id)
+                       VALUES (%s, 'EDAD', 'x', 'y', %s)""", (e["id"], r["link"]["id"]))
+    cur.execute("ROLLBACK TO SAVEPOINT c89")
+
+
+def test_r89_5_solo_preguntas_de_la_pantalla_y_de_la_entrevista_del_link(cur, esc, monkeypatch):
+    u, e, b, r, s = _link_en_curso(cur, esc, monkeypatch)
+    assert _comentar(r, s, elemento="CIUDAD")[0] == 400, "otra pantalla"
+    assert _comentar(r, s, elemento="NO_EXISTE")[0] == 400
+    assert _comentar(r, s, texto="   ")[0] == 400
+    assert _comentar(r, s, texto="x" * 2001)[0] == 400
+    assert _comentar(r, s, texto="x" * 2000)[0] == 200
+    assert _comentar(r, s, elemento="EDAD[2]")[1]["elemento"] == "EDAD", "la vuelta se saca: el editor ubica la pregunta"
+    # Una entrevista de otro link, o una clave que no es de ninguna.
+    r2 = _crear_link(u, b["id"])
+    s2 = _publico("/api/prueba/empezar", {"token": r2["token"], "guia": {}})[1]
+    assert _publico("/api/prueba/comentar", {"token": r["token"], "entrevista": s2["entrevista"], "elemento": "EDAD", "texto": "x"})[0] == 404
+    assert _publico("/api/prueba/comentar", {"token": r["token"], "entrevista": "nada", "elemento": "EDAD", "texto": "x"})[0] == 404
+    # Una entrevista completa ya no comenta.
+    s3 = _publico("/api/prueba/pantalla", {"token": r["token"], "entrevista": s["entrevista"], "pantalla": "P1", "respuestas": {"EDAD": 40}})[1]
+    s3 = _publico("/api/prueba/pantalla", {"token": r["token"], "entrevista": s["entrevista"], "pantalla": s3["pantalla"],
+                                           "respuestas": {"BARRIO": "1"} if s3["pantalla"] == "P2" else {"CIUDAD": "1"}})[1]
+    assert s3["estado"] == "completa"
+    assert _comentar(r, s)[0] == 409
+    # La base tampoco acepta una pregunta que no es del cuestionario del link, ni un texto de más de 2000.
+    import psycopg
+    for elemento, texto, error in (("OTRA", "x", psycopg.errors.RaiseException), ("EDAD", "x" * 2001, psycopg.errors.CheckViolation)):
+        cur.execute("SAVEPOINT c89")
+        with pytest.raises(error):
+            cur.execute("""INSERT INTO invoke.comentario_cuestionario (estudio_id, elemento, autor, texto, link_prueba_id)
+                           VALUES (%s, %s, 'x', %s, %s)""", (e["id"], elemento, texto, r2["link"]["id"]))
+        cur.execute("ROLLBACK TO SAVEPOINT c89")
+
+
+def test_r89_4_un_comentario_no_se_edita_solo_se_resuelve(cur, esc, monkeypatch):
+    from invoke.servicios import libreria
+    u, e, b, r, s = _link_en_curso(cur, esc, monkeypatch)
+    assert _comentar(r, s)[0] == 200
+    k = _del_link(cur, r["link"]["id"])[0]
+    import psycopg
+    for cambio in ("texto = 'otro'", "revision = revision + 1", "autor = 'Ana'", "link_prueba_id = NULL"):
+        cur.execute("SAVEPOINT c89")
+        with pytest.raises(psycopg.errors.RaiseException, match="no se edita"):
+            cur.execute(f"UPDATE invoke.comentario_cuestionario SET {cambio} WHERE id = %s", (k["id"],))
+        cur.execute("ROLLBACK TO SAVEPOINT c89")
+    assert libreria.resolver(cur, k["id"], u.uid)["resuelto"]
+    assert not libreria.resolver(cur, k["id"], u.uid, False)["resuelto"]
+
+
+def test_r89_la_pagina_del_link_y_el_editor_usan_la_ruta_y_el_rotulo():
+    prueba = (RAIZ / "web/js/prueba.js").read_text(encoding="utf-8")
+    assert "pedir('comentar', { entrevista: S.e.entrevista" in prueba
+    assert "preguntasComentables(S.m.preguntas(S.e.pantalla, S.r))" in prueba
+    for f in ("web/js/editor.js", "web/js/editor_herramientas.js"):
+        assert "cabeceraComentario(k, actual, esc, fechaHora)" in (RAIZ / f).read_text(encoding="utf-8"), f
+    sql = (RAIZ / "db/migrations/0040_comentar_desde_el_link.sql").read_text(encoding="utf-8")
+    assert "GRANT" not in sql.upper().replace("SIN GRANT", ""), "sin privilegios nuevos"

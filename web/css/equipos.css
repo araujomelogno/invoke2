@@ -669,3 +669,9 @@ input.input-error { border-color: var(--red); outline-color: var(--red); }
 /* C60: las correcciones de un intento, debajo del intento (ficha del caso en la consola). */
 .hist .correcciones { margin: 0.3rem 0 0 0.8rem; padding: 0; }
 .hist .correcciones li { border-bottom: 0; padding: 0.15rem 0; }
+/* C89: comentar desde el link de prueba; en el editor, los de una revisión anterior se ven aparte */
+.pr-comentar { border-top: 1px solid var(--gray-xlight, #eee); padding-top: 0.75rem; }
+.pr-comentar summary { cursor: pointer; font-size: 0.85rem; font-weight: 600; color: var(--gray); }
+.pr-comentar[open] summary { margin-bottom: 0.5rem; }
+.coment.anterior { border-left-style: dashed; opacity: 0.8; }
+.coment .rev-anterior { font-style: italic; }

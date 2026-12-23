@@ -514,6 +514,13 @@ def prueba_atras(p):
         return pruebas.atras(cur, p.json())
 
 
+# C89 (R89.1, R89.5): comentar una pregunta desde el link. Pública como las demás: el token va en el cuerpo.
+@app.ruta("POST", "/api/prueba/comentar", publica=True)
+def prueba_comentar(p):
+    with db.transaccion() as cur:
+        return pruebas.comentar(cur, p.json())
+
+
 # C41: la librería; insertar es copiar, lo hace el editor.
 @app.ruta("GET", "/api/libreria", *INVEST)
 def libreria_listar(p):

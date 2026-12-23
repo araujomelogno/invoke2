@@ -269,6 +269,7 @@ GUIAS: tuple[Guia, ...] = (
         Ruta("/api/cuestionarios/1/duracion-real"),
         Web("duracion-simulada.js", "PALABRAS_POR_MINUTO"),
         Web("guia-simulada.js", "cuadroDesdeGuardado"),
+        Web("prueba-reglas.js", "preguntasComentables"),
     )),
 )
 

@@ -24,7 +24,7 @@ import { opcionesEstaticas, preguntasEnOrden } from './estructura.js';
 import {
   CON_FILAS, CON_OPCIONES, Historial, TIPOS_COLUMNA, aplicarCampos, camposDe, condicionAplicada, crudosDe, duplicar, idNuevo, idsUsados,
   importarOpciones, mover, moverEn, origenes, quienCita, referenciasAdelante, renombrar, ubicarPantalla, ubicarPregunta,
-  anuncioInsertarOpciones, claveBorradorLocal, etiquetaEstudio, insertarOpciones, recuperacionLocal, textoPresencia,
+  anuncioInsertarOpciones, claveBorradorLocal, etiquetaEstudio, insertarOpciones, recuperacionLocal, textoPresencia, actualDe, cabeceraComentario,
 } from './editor_modelo.js';
 import { htmlPregunta, htmlResultados, leerPregunta, limpiarCascadas, paraGuardar, precargar, rico, rotuloVuelta, conTotales, pintarTotales } from './preguntas.js';
 import * as H from './editor_herramientas.js';
@@ -1083,9 +1083,12 @@ function pintarPropiedades() {
 function htmlComentarios(id) {
   const cs = S.comentarios.filter((/** @type {any} */ k) => k.elemento === id);
   if (!cs.length) return '';
-  return `<div class="coment-lista mt"><div class="small muted">Comentarios</div>${cs.map((/** @type {any} */ k) => `<div class="coment ${k.resuelto ? 'resuelto' : ''}">
-    <div class="small"><b>${esc(k.autor)}</b> · ${esc(fechaHora(k.creado_en))}${k.version ? ` · v${k.version}` : ''}${k.resuelto ? ` · resuelto por ${esc(k.resuelto_por)}` : ''}</div>
-    <div>${esc(k.texto)}</div></div>`).join('')}</div>`;
+  // C89 (R89.4): los de otra revisión u otra versión se distinguen de los de la que se mira.
+  const actual = actualDe(S);
+  return `<div class="coment-lista mt"><div class="small muted">Comentarios</div>${cs.map((/** @type {any} */ k) => {
+    const c = cabeceraComentario(k, actual, esc, fechaHora);
+    return `<div class="coment ${c.clase}"><div class="small">${c.cabecera}</div><div>${esc(k.texto)}</div></div>`;
+  }).join('')}</div>`;
 }
 
 /** @param {HTMLElement} c */

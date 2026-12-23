@@ -6,7 +6,7 @@ import { Motor } from './motor.js';
 import { escapar as esc } from './formato.js';
 import { htmlPregunta, htmlResultados, leerPregunta, limpiarCascadas, precargar, rico, rotuloVuelta, conTotales, pintarTotales } from './preguntas.js';
 import { htmlSelectorGuia } from './guia-simulada.js';
-import { MOTIVOS, cabecera, llaveEntrevista, motivoDe, tokenDeHash } from './prueba-reglas.js';
+import { MAX_COMENTARIO, MOTIVOS, cabecera, llaveEntrevista, motivoDe, preguntasComentables, tokenDeHash } from './prueba-reglas.js';
 
 /** @param {string} sel @param {ParentNode} [raiz] */
 const $ = (sel, raiz = document) => /** @type {HTMLElement} */ (raiz.querySelector(sel));
@@ -114,8 +114,61 @@ function mostrar(e) {
     ${p.texto ? `<div class="speech">${rico(m, p.texto, S.r, it)}</div>` : ''}${p.ayuda ? `<div class="ayuda">${rico(m, p.ayuda, S.r, it)}</div>` : ''}
     <div id="pr-preguntas">${m.preguntas(pid, S.r).map((/** @type {any} */ q) => htmlPregunta(m, q, S.r)).join('')}</div>
     <div id="pr-err"></div><div class="row between mt"><button class="btn btn-outline btn-sm" id="pr-atras" ${e.recorrido?.length ? '' : 'disabled'}>Atrás</button>
-    <button class="btn btn-orange" id="pr-sig">Siguiente</button></div>`);
+    <button class="btn btn-orange" id="pr-sig">Siguiente</button></div>
+    ${htmlComentar(p.preguntas.some((/** @type {any} */ q) => q.tipo !== 'formula'))}`);
   enlazar();
+  enlazarComentario();
+}
+
+// C89 (R89.1): un comentario sobre una pregunta de esta pantalla. Va fuera de #pr-preguntas, que se
+// repinta mientras se responde, y la lista se rearma con lo que la pantalla muestra en cada momento
+// (una pregunta que aparece al responder otra también se comenta). Lo leen en el editor, con el
+// nombre del link como autor (R89.3).
+/** @param {boolean} hay si la pantalla tiene alguna pregunta que se ve */
+function htmlComentar(hay) {
+  if (!hay) return '';
+  return `<details class="pr-comentar mt"><summary></summary>
+    <div class="form-group" id="pr-com-elegir"><label class="small" for="pr-com-q">Pregunta</label><select class="finput" id="pr-com-q"></select></div>
+    <div class="form-group"><textarea class="finput" id="pr-com-texto" rows="3" maxlength="${MAX_COMENTARIO}"
+      placeholder="Qué viste: un texto confuso, una opción que falta, un salto raro…"></textarea></div>
+    <div class="row between"><div id="pr-com-msg" class="small"></div><button class="btn btn-outline btn-sm" id="pr-com-enviar">Enviar comentario</button></div>
+  </details>`;
+}
+
+/** Las preguntas que hoy muestra la pantalla, en el desplegable; si hay una sola, no se elige. */
+function refrescarComentables() {
+  const sel = /** @type {HTMLSelectElement|null} */ (document.getElementById('pr-com-q'));
+  if (!sel || !S.m || !S.e?.pantalla) return;
+  const qs = preguntasComentables(S.m.preguntas(S.e.pantalla, S.r));
+  const antes = sel.value;
+  sel.innerHTML = qs.map((q) => `<option value="${esc(q.id)}">${esc(q.id)}${q.texto ? ` · ${esc(q.texto)}` : ''}</option>`).join('');
+  if (qs.some((q) => q.id === antes)) sel.value = antes;
+  $('#pr-com-elegir').hidden = qs.length < 2;
+  $('.pr-comentar summary').textContent = qs.length === 1 ? `Comentar la pregunta ${qs[0].id}` : 'Comentar una pregunta';
+}
+
+function enlazarComentario() {
+  const b = /** @type {HTMLButtonElement|null} */ (document.getElementById('pr-com-enviar'));
+  if (!b) return;
+  refrescarComentables();
+  /** @type {HTMLDetailsElement} */ ($('.pr-comentar')).ontoggle = refrescarComentables;
+  const caja = /** @type {HTMLTextAreaElement} */ ($('#pr-com-texto'));
+  const msg = $('#pr-com-msg');
+  b.onclick = async () => {
+    const texto = caja.value.trim();
+    const elemento = /** @type {HTMLSelectElement} */ ($('#pr-com-q')).value;
+    if (!elemento) { msg.textContent = 'Esta pantalla no muestra ninguna pregunta ahora.'; return; }
+    if (!texto) { msg.textContent = 'Escribí el comentario.'; return; }
+    b.disabled = true;
+    try {
+      await pedir('comentar', { entrevista: S.e.entrevista, elemento, texto });
+      caja.value = '';
+      msg.textContent = 'Comentario enviado: lo ven en el editor.';
+    } catch (x) {
+      if (motivoDe(x)) { fallo(x); return; }
+      msg.textContent = /** @type {Error} */ (x).message;
+    } finally { b.disabled = false; }
+  };
 }
 
 function final() {
@@ -150,7 +203,7 @@ function enlazar() {
       b.oninput = () => { $(`[data-resultados="${CSS.escape(qid)}"]`, zona).innerHTML = htmlResultados(m.opciones(q, S.r), /** @type {HTMLInputElement} */ (b).value, qid); };
     });
   };
-  const repintar = () => { zona.innerHTML = m.preguntas(pid, S.r).map((/** @type {any} */ q) => htmlPregunta(m, q, S.r)).join(''); enlazarBuscadores(); };
+  const repintar = () => { zona.innerHTML = m.preguntas(pid, S.r).map((/** @type {any} */ q) => htmlPregunta(m, q, S.r)).join(''); enlazarBuscadores(); refrescarComentables(); };
   enlazarBuscadores();
   zona.onclick = (ev) => {
     const b = /** @type {HTMLElement|null} */ (/** @type {HTMLElement} */ (ev.target).closest('[data-elegir]'));

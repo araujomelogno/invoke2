@@ -600,3 +600,82 @@ test('C88 R88.3: el editor manda el cuadro en el mismo guardado y en la copia de
   assert.match(h, /Borrar el cuadro guardado/);
   assert.match(h, /Empezar de cero/);
 });
+
+// ─────────────── C89: comentar desde el link de prueba (R59.8 → R89.1 a R89.5) ───────────────
+// El servidor y la base están en tests/test_c81_c89.py; acá, qué se ofrece comentar en la página del link y
+// cómo se lee en el editor el comentario de una revisión anterior (criterio 3).
+import { MAX_COMENTARIO, preguntaBase, preguntasComentables } from '../../web/js/prueba-reglas.js';
+import { actualDe, cabeceraComentario, comentarioAnterior, rotuloRevision } from '../../web/js/editor_modelo.js';
+
+const escC89 = (/** @type {any} */ s) => String(s).replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
+
+test('C89 R89.1: preguntaBase saca la vuelta para que el editor ubique la pregunta', () => {
+  assert.equal(preguntaBase('P5[3]'), 'P5');
+  assert.equal(preguntaBase('EDAD'), 'EDAD');
+  assert.equal(MAX_COMENTARIO, 2000);
+});
+
+test('C89 R89.1: preguntasComentables deduplica las vueltas, saca las fórmulas y deja el texto plano y corto', () => {
+  const qs = preguntasComentables([
+    { id: 'P5[1]', tipo: 'simple', texto: 'Hola **{guia.nombre}**, ¿cómo está?' },
+    { id: 'P5[2]', tipo: 'simple', texto: 'otra vuelta' },
+    { id: 'F1', tipo: 'formula', texto: '' },
+    { id: 'P6', tipo: 'texto', texto: 'x'.repeat(80) },
+  ]);
+  assert.deepEqual(qs.map((q) => q.id), ['P5', 'P6']);
+  assert.equal(qs[0].texto, 'Hola …, ¿cómo está?');
+  assert.equal(qs[1].texto.length, 60);
+  assert.ok(qs[1].texto.endsWith('…'));
+  assert.deepEqual(preguntasComentables([]), []);
+});
+
+test('C89 R89.4: comentarioAnterior marca otra revisión u otra versión, y no marca uno sin revisión de la misma', () => {
+  const actual = { id: 10, revision: 4 };
+  assert.equal(comentarioAnterior({ cuestionario_id: 10, revision: 4 }, actual), false);
+  assert.equal(comentarioAnterior({ cuestionario_id: 10, revision: 3 }, actual), true, 'el borrador se guardó después');
+  assert.equal(comentarioAnterior({ cuestionario_id: 9, revision: 4 }, actual), true, 'otra versión');
+  assert.equal(comentarioAnterior({ cuestionario_id: null, revision: null }, actual), true);
+  assert.equal(comentarioAnterior({ cuestionario_id: 10, revision: null }, actual), false, 'de antes de C89: no se sabe');
+});
+
+test('C89 R89.4: actualDe es el borrador abierto, o la versión publicada que se mira', () => {
+  assert.deepEqual(actualDe({ cuestionarioId: 10, revision: 4, versionVista: { id: 10, revision: 4 } }), { id: 10, revision: 4 });
+  assert.deepEqual(actualDe({ cuestionarioId: null, revision: 0, versionVista: { id: 7, revision: 12 } }), { id: 7, revision: 12 });
+  assert.deepEqual(actualDe({ cuestionarioId: null, revision: 0 }), { id: null, revision: null });
+});
+
+test('C89 R89.3 y R89.4 (criterios 2 y 3): la cabecera dice el nombre del link y distingue la revisión anterior', () => {
+  const k = { autor: 'Cliente: revisión 1', creado_en: '2026-12-23T10:00:00Z', version: 2, revision: 3, cuestionario_id: 10,
+    resuelto: false, link_prueba_id: 5 };
+  const vieja = cabeceraComentario(k, { id: 10, revision: 4 }, escC89, () => '23/12 10:00');
+  assert.equal(vieja.clase, 'anterior');
+  assert.match(vieja.cabecera, /<b>Cliente: revisión 1<\/b>/);
+  assert.match(vieja.cabecera, / · v2 rev\. 3/);
+  assert.match(vieja.cabecera, /sobre una revisión anterior/);
+  const actual = cabeceraComentario(k, { id: 10, revision: 3 }, escC89, () => '');
+  assert.equal(actual.clase, '');
+  assert.doesNotMatch(actual.cabecera, /anterior/);
+  assert.doesNotMatch(actual.cabecera, /link/i, 'sin marca aparte (P-C89)');
+  assert.equal(cabeceraComentario({ ...k, resuelto: true, resuelto_por: 'Ana' }, { id: 10, revision: 3 }, escC89, () => '').clase, 'resuelto');
+  assert.match(cabeceraComentario({ ...k, autor: '<i>x</i>' }, { id: 10, revision: 3 }, escC89, () => '').cabecera, /&#60;i&#62;/, 'el autor se escapa');
+});
+
+test('C89: rotuloRevision da la versión y la revisión, o solo la versión', () => {
+  assert.equal(rotuloRevision({ version: 3, revision: 5 }), ' · v3 rev. 5');
+  assert.equal(rotuloRevision({ version: 3, revision: null }), ' · v3');
+  assert.equal(rotuloRevision({ version: null, revision: 2 }), '');
+});
+
+test('C89 R89.1: la página del link ofrece comentar fuera de la zona que se repinta, y el editor usa la misma cabecera', () => {
+  const p = readFileSync(new URL('../../web/js/prueba.js', import.meta.url), 'utf8');
+  assert.match(p, /<div id="pr-preguntas">[^]*<\/div>[^]*\$\{htmlComentar\(/);
+  assert.match(p, /const qs = preguntasComentables\(S\.m\.preguntas\(S\.e\.pantalla, S\.r\)\)/);
+  assert.match(p, /enlazarBuscadores\(\); refrescarComentables\(\); \};/, 'la lista se rearma cuando la pantalla se repinta');
+  assert.match(p, /pedir\('comentar', \{ entrevista: S\.e\.entrevista, elemento, texto \}\)/);
+  assert.match(p, /maxlength="\$\{MAX_COMENTARIO\}"/);
+  for (const f of ['editor.js', 'editor_herramientas.js']) {
+    const s = readFileSync(new URL(`../../web/js/${f}`, import.meta.url), 'utf8');
+    assert.match(s, /cabeceraComentario\(k, actual, esc, fechaHora\)/, f);
+    assert.match(s, /const actual = actualDe\(S\)/, f);
+  }
+});

@@ -5,7 +5,7 @@
 import { $, $$, ErrorApi, api, base64DeArchivo, descargar, esc, fechaHora, modal, toast } from './comun.js';
 import {
   NOMBRE_ELEMENTO, comparar, encabezadoCambio, etiquetaEstudio, pedidoDocumento, propiedadesUsadas, textoDiferencias, traer, ubicarPantalla,
-  ubicarPregunta, versionesParaAnexo,
+  ubicarPregunta, versionesParaAnexo, actualDe, cabeceraComentario,
 } from './editor_modelo.js';
 import { MAX_ENTREVISTAS, MIN_ENTREVISTAS, simular as correrSimulacion } from './simulador.js';
 import {
@@ -460,11 +460,15 @@ export async function verComentarios(ctx) {
   (caja, cerrar) => {
     const pintar = () => {
       const cs = S.comentarios;
-      $('#k-lista', caja).innerHTML = cs.length ? `<div class="coment-lista">${cs.map((/** @type {any} */ k) => `<div class="coment ${k.resuelto ? 'resuelto' : ''}">
-        <div class="row between"><div class="small"><button class="btn-link mono" data-ir="${esc(k.elemento)}">${esc(k.elemento)}</button> · <b>${esc(k.autor)}</b> · ${esc(fechaHora(k.creado_en))}
-          ${k.version ? ` · v${k.version}` : ''}${k.resuelto ? ` · resuelto por ${esc(k.resuelto_por)}` : ''}</div>
+      // C89 (R89.4): el mismo rótulo que en el panel del elemento, con los de una revisión anterior aparte.
+      const actual = actualDe(S);
+      $('#k-lista', caja).innerHTML = cs.length ? `<div class="coment-lista">${cs.map((/** @type {any} */ k) => {
+        const c = cabeceraComentario(k, actual, esc, fechaHora);
+        return `<div class="coment ${c.clase}">
+        <div class="row between"><div class="small"><button class="btn-link mono" data-ir="${esc(k.elemento)}">${esc(k.elemento)}</button> · ${c.cabecera}</div>
           ${soloLectura ? '' : `<button class="btn btn-outline btn-sm" data-k="${k.id}" data-r="${k.resuelto ? '0' : '1'}">${k.resuelto ? 'Reabrir' : 'Resolver'}</button>`}</div>
-        <div>${esc(k.texto)}</div></div>`).join('')}</div>` : '<div class="empty-state">Sin comentarios. Se comenta desde la barra de cada elemento.</div>';
+        <div>${esc(k.texto)}</div></div>`;
+      }).join('')}</div>` : '<div class="empty-state">Sin comentarios. Se comenta desde la barra de cada elemento.</div>';
       $$('[data-ir]', caja).forEach((x) => { x.onclick = () => { cerrar(true); irA(ctx, x.dataset.ir); }; });
       $$('[data-k]', caja).forEach((x) => {
         x.onclick = async () => {

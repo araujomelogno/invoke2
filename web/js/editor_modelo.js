@@ -847,3 +847,47 @@ export function textoPresencia(otros, hora) {
   const lista = quienes.length === 1 ? quienes[0] : `${quienes.slice(0, -1).join(', ')} y ${quienes[quienes.length - 1]}`;
   return `También ${otros.length === 1 ? 'lo tiene' : 'lo tienen'} abierto ${lista}.`;
 }
+
+// ───────────────────────────── C89: la revisión de cada comentario ─────────────────────────────
+
+/**
+ * Lo que se está mirando: el borrador abierto (con su revisión) o la versión publicada que se ve.
+ * @param {{cuestionarioId: number|null, revision: number, versionVista?: any}} S
+ * @returns {{id: number|null, revision: number|null}}
+ */
+export function actualDe(S) {
+  if (S.cuestionarioId) return { id: S.cuestionarioId, revision: S.revision };
+  return { id: S.versionVista?.id ?? null, revision: S.versionVista?.revision ?? null };
+}
+
+/**
+ * R89.4: un comentario es de una revisión anterior si se hizo sobre otra versión o sobre otra revisión del
+ * borrador que se mira. Uno sin revisión registrada (anterior a C89) sobre la misma versión no se marca:
+ * no hay cómo saberlo.
+ * @param {{cuestionario_id: number|null, revision?: number|null}} k @param {{id: number|null, revision: number|null}} actual
+ */
+export function comentarioAnterior(k, actual) {
+  if ((k.cuestionario_id ?? null) !== (actual.id ?? null)) return true;
+  return k.revision != null && actual.revision != null && k.revision !== actual.revision;
+}
+
+/** « · v3 rev. 5», o solo la versión si no hay revisión registrada. @param {{version?: number|null, revision?: number|null}} k */
+export function rotuloRevision(k) {
+  if (!k.version) return '';
+  return ` · v${k.version}${k.revision ? ` rev. ${k.revision}` : ''}`;
+}
+
+/**
+ * La cabecera de un comentario, igual en el panel del elemento y en el modal: autor (el nombre del link si
+ * vino del link de prueba, R89.3), fecha, versión y revisión, y si es de una revisión anterior.
+ * @param {any} k @param {{id: number|null, revision: number|null}} actual @param {(s: any) => string} esc
+ * @param {(iso: string) => string} fecha
+ * @returns {{clase: string, cabecera: string}}
+ */
+export function cabeceraComentario(k, actual, esc, fecha) {
+  const anterior = comentarioAnterior(k, actual);
+  return {
+    clase: `${k.resuelto ? 'resuelto' : ''}${anterior ? ' anterior' : ''}`.trim(),
+    cabecera: `<b>${esc(k.autor)}</b> · ${esc(fecha(k.creado_en))}${esc(rotuloRevision(k))}${anterior ? ' · <span class="rev-anterior">sobre una revisión anterior</span>' : ''}${k.resuelto ? ` · resuelto por ${esc(k.resuelto_por)}` : ''}`,
+  };
+}
