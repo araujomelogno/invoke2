@@ -7,8 +7,11 @@
 --
 -- * El conteo (R90.4, R90.9) es el de «invoke.llamada WHERE finalizada_en IS NULL», leído de
 --   invoke.evento: la vista corre ocho LATERAL por fila y no se le puede poner índice (es una vista). Lo
---   cubren los índices que ya existen (evento_tipo_idx y evento_llamada_idx), así que no hay índice
---   nuevo. Ignora las llamadas originadas antes del umbral de huérfanas (120 min, configurable).
+--   cubren los índices que ya existen (evento_tipo_idx sobre tipo + ocurrido_en, evento_llamada_idx), así
+--   que no hay índice nuevo. Ignora las llamadas originadas antes del umbral de huérfanas (120 min,
+--   configurable). La cota se calcula antes de la consulta, en una variable: clock_timestamp() es VOLATILE
+--   y Postgres no usa una expresión volátil como condición de índice (con la cota adentro del WHERE recorría
+--   toda la historia de llamadas, con el candado global tomado).
 -- * El rechazo es SQLSTATE 53400 (configuration_limit_exceeded): quien lo atrapa distingue el tope de
 --   cualquier otra regla del disparador. No es un hecho del caso (R90.6): no escribe evento. Para
 --   contarlo (R90.8, R90.11) quien lo atrapa deja una fila en invoke.rechazo_por_tope, una medición
@@ -98,13 +101,18 @@ END $$;
 -- Lo mismo que «invoke.llamada WHERE finalizada_en IS NULL», sin filtrar por estudio, leído de evento y
 -- con la válvula de huérfanas. Es el número que corta y el que muestra Observabilidad.
 -- VOLATILE a propósito: dentro del disparador, después del candado, tiene que ver lo que el otro ya confirmó.
-CREATE FUNCTION invoke.llamadas_en_curso() RETURNS integer LANGUAGE sql VOLATILE AS $$
-  SELECT count(*)::int FROM invoke.evento o
-  WHERE o.tipo = 'llamada_originada'
-    AND o.ocurrido_en > clock_timestamp() - make_interval(mins => invoke.valor_parametro('umbral_huerfanas_min'))
-    AND NOT EXISTS (SELECT 1 FROM invoke.evento f
-                    WHERE f.llamada_id = o.llamada_id AND f.tipo = 'llamada_finalizada')
-$$;
+-- La cota va en una variable (plpgsql): así es un parámetro de la consulta y queda en el Index Cond de
+-- evento_tipo_idx junto con el tipo; las finalizadas se buscan por evento_llamada_idx. El costo depende de
+-- las llamadas de las últimas dos horas, no de la historia.
+CREATE FUNCTION invoke.llamadas_en_curso() RETURNS integer LANGUAGE plpgsql VOLATILE AS $$
+DECLARE
+  v_desde timestamptz := clock_timestamp() - make_interval(mins => invoke.valor_parametro('umbral_huerfanas_min'));
+BEGIN
+  RETURN (SELECT count(*)::int FROM invoke.evento o
+          WHERE o.tipo = 'llamada_originada' AND o.ocurrido_en > v_desde
+            AND NOT EXISTS (SELECT 1 FROM invoke.evento f
+                            WHERE f.llamada_id = o.llamada_id AND f.tipo = 'llamada_finalizada'));
+END $$;
 
 -- ─────────────────────────── los rechazos (R90.6, R90.8, R90.11) ───────────────────────────
 
@@ -132,22 +140,28 @@ $$;
 
 -- R90.8, R90.10, R90.11: lo que muestra Observabilidad. Huérfanas: sin terminar, originadas antes del
 -- umbral y dentro de las 24 h anteriores (limpiar las viejas es otro pedido; así no barre la historia).
+-- Las cotas, como en llamadas_en_curso, en variables: con clock_timestamp() adentro del WHERE no hay Index Cond.
 CREATE FUNCTION invoke.uso_del_tronco(OUT en_curso integer, OUT tope integer, OUT umbral_min integer,
                                       OUT huerfanas integer, OUT rechazos_pacer integer, OUT rechazos_manual integer)
-LANGUAGE sql VOLATILE AS $$
-  SELECT invoke.llamadas_en_curso(), invoke.valor_parametro('max_llamadas_simultaneas'), u.m,
-    (SELECT count(*)::int FROM invoke.evento o
-     WHERE o.tipo = 'llamada_originada'
-       AND o.ocurrido_en <= clock_timestamp() - make_interval(mins => u.m)
-       AND o.ocurrido_en > clock_timestamp() - make_interval(mins => u.m) - interval '24 hours'
-       AND NOT EXISTS (SELECT 1 FROM invoke.evento f
-                       WHERE f.llamada_id = o.llamada_id AND f.tipo = 'llamada_finalizada')),
-    (SELECT count(*)::int FROM invoke.rechazo_por_tope
-     WHERE origen = 'pacer' AND en > clock_timestamp() - interval '1 hour'),
-    (SELECT count(*)::int FROM invoke.rechazo_por_tope
-     WHERE origen = 'manual' AND en > clock_timestamp() - interval '1 hour')
-  FROM (SELECT invoke.valor_parametro('umbral_huerfanas_min') AS m) u
-$$;
+LANGUAGE plpgsql VOLATILE AS $$
+DECLARE
+  v_ahora timestamptz := clock_timestamp();
+  v_hasta timestamptz;
+BEGIN
+  umbral_min := invoke.valor_parametro('umbral_huerfanas_min');
+  v_hasta := v_ahora - make_interval(mins => umbral_min);
+  en_curso := invoke.llamadas_en_curso();
+  tope := invoke.valor_parametro('max_llamadas_simultaneas');
+  huerfanas := (SELECT count(*)::int FROM invoke.evento o
+                WHERE o.tipo = 'llamada_originada'
+                  AND o.ocurrido_en <= v_hasta AND o.ocurrido_en > v_hasta - interval '24 hours'
+                  AND NOT EXISTS (SELECT 1 FROM invoke.evento f
+                                  WHERE f.llamada_id = o.llamada_id AND f.tipo = 'llamada_finalizada'));
+  rechazos_pacer := (SELECT count(*)::int FROM invoke.rechazo_por_tope
+                     WHERE origen = 'pacer' AND en > v_ahora - interval '1 hour');
+  rechazos_manual := (SELECT count(*)::int FROM invoke.rechazo_por_tope
+                      WHERE origen = 'manual' AND en > v_ahora - interval '1 hour');
+END $$;
 
 -- ─────────────────────────── el disparador (R90.3) ───────────────────────────
 

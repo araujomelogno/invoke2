@@ -128,14 +128,114 @@ def test_base_validar_el_check_no_encuentra_nada_viejo(cur):
     assert _tipos_del_check(cur)[1] is False
 
 
+def _sentencias(ruta):
+    """Las sentencias de una migración, con el bloque DO de los candados como una sola."""
+    sql = re.sub(r"--[^\n]*", "", ruta.read_text())
+    bloques = re.findall(r"DO \$\$.*?\$\$", sql, flags=re.S)
+    sql = re.sub(r"DO \$\$.*?\$\$", "DO_CANDADOS", sql, flags=re.S)
+    return [x.strip() for x in sql.split(";") if x.strip()], bloques
+
+
 def test_base_la_migracion_no_espera_el_lock_y_el_check_va_al_final():
-    sentencias = [s.strip() for s in re.sub(r"--[^\n]*", "", MIGRACION_0043.read_text()).split(";") if s.strip()]
+    sentencias, bloques = _sentencias(MIGRACION_0043)
     assert sentencias[0] == "SET LOCAL lock_timeout = '5s'"
+    # Los candados, antes que cualquier otra cosa y evento primero (DI-211): el orden de la sala.
+    assert sentencias[1] == "DO_CANDADOS" and len(bloques) == 1
+    locks = re.findall(r"LOCK TABLE ([^;]*?) IN ([A-Z ]+?) MODE( NOWAIT)?;", bloques[0])
+    assert locks[0] == ("invoke.evento", "ACCESS EXCLUSIVE", "")
+    assert all(nowait for _, _, nowait in locks[1:]), "solo evento espera: el resto con NOWAIT"
+    assert "EXCEPTION WHEN lock_not_available" in bloques[0]
     assert sentencias[-2] == "ALTER TABLE invoke.evento DROP CONSTRAINT evento_tipo_check"
     assert sentencias[-1].startswith("ALTER TABLE invoke.evento ADD CONSTRAINT evento_tipo_check")
     assert sentencias[-1].endswith("NOT VALID")
-    assert sum("invoke.evento" in s for s in sentencias) == 2, "la única que toca invoke.evento es el CHECK"
+    assert sum("invoke.evento" in x for x in sentencias) == 2, "la única que toca invoke.evento es el CHECK"
     assert not re.search(r"\bVALIDATE\b|\bGRANT\b", "\n".join(sentencias))
+
+
+def test_base_las_migraciones_no_le_abortan_una_escritura_a_la_sala():
+    """0043 y 0044 con la sala escribiendo: una escritura que espera detrás de la migración entra cuando
+    la migración termina (o la migración falla por lock_timeout y se vuelve a correr), nunca la aborta el
+    detector de deadlocks. El escenario de la revisión: otra transacción tiene una tabla que la migración
+    necesita (participante_estado para la 0043, estudio para la 0044), la migración queda esperándola y, un
+    momento antes de que se suelte, la sala inserta un evento de un caso. Con los candados en el orden de
+    antes, la sala esperaba la tabla que la migración ya tenía y la migración pedía evento al final: deadlock,
+    y la víctima era la sala."""
+    import os
+    import threading
+    import time
+    import uuid
+
+    from migrar import migraciones
+
+    from tests.conftest import Escenario
+
+    admin = os.environ.get("INVOKE_TEST_DSN")
+    if not admin:
+        pytest.skip("INVOKE_TEST_DSN no definido")
+    nombre = f"invoke_c9x_lock_{uuid.uuid4().hex[:8]}"
+    with psycopg.connect(admin, autocommit=True) as c:
+        c.execute(f'CREATE DATABASE "{nombre}"')
+    dsn = admin.rsplit("/", 1)[0] + "/" + nombre
+    try:
+        todas = migraciones()
+        with psycopg.connect(dsn, autocommit=True) as c:
+            for r in todas:
+                if r.name[:4] < "0043":
+                    c.execute(r.read_text(encoding="utf-8"))
+        from psycopg.rows import dict_row
+        with psycopg.connect(dsn, row_factory=dict_row) as c:
+            with c.cursor() as cur:
+                esc = Escenario(cur)
+                e, u = esc.estudio(), esc.usuario()
+                caso = esc.caso(e)
+                db.evento(cur, "sesion_iniciada", estudio_id=e["id"], participante_id=u.participante_id,
+                          datos={"sesion_id": str(uuid.uuid4())})
+            c.commit()
+
+        def una(prefijo, otra):
+            sql = next(r for r in todas if r.name.startswith(prefijo)).read_text(encoding="utf-8")
+            res = {}
+
+            def migrar():
+                try:
+                    with psycopg.connect(dsn, autocommit=True) as c:
+                        c.execute(sql)
+                    res["migracion"] = "ok"
+                except psycopg.errors.LockNotAvailable:
+                    res["migracion"] = "lock_timeout"
+
+            def sala():
+                try:
+                    with psycopg.connect(dsn) as c:
+                        c.execute("INSERT INTO invoke.evento (tipo, caso_id, estudio_id, autor, datos) "
+                                  "VALUES ('caso_nota', %s, %s, 'sup', '{\"texto\": \"x\"}')", (caso["id"], e["id"]))
+                    res["sala"] = "ok"
+                except psycopg.Error as ex:
+                    res["sala"] = f"{type(ex).__name__}: {ex}"
+
+            with psycopg.connect(dsn) as bloqueo:
+                bloqueo.execute(otra)
+                hilos = [threading.Thread(target=migrar)]
+                hilos[0].start()
+                time.sleep(1.0)                       # la migración ya espera la tabla de «otra»
+                hilos.append(threading.Thread(target=sala))
+                hilos[1].start()
+                time.sleep(0.3)                       # la sala ya espera detrás de la migración
+                bloqueo.commit()
+                for h in hilos:
+                    h.join(30)
+            assert res.get("sala") == "ok", (prefijo, res)
+            if res.get("migracion") == "lock_timeout":
+                with psycopg.connect(dsn, autocommit=True) as c:
+                    c.execute(sql)
+            else:
+                assert res.get("migracion") == "ok", (prefijo, res)
+
+        una("0043", f"UPDATE invoke.participante_estado SET desde = desde WHERE participante_id = {u.participante_id}")
+        una("0044", f"UPDATE invoke.estudio SET nombre = nombre WHERE id = {e['id']}")
+    finally:
+        with psycopg.connect(admin, autocommit=True) as c:
+            c.execute(f'DROP DATABASE IF EXISTS "{nombre}" WITH (FORCE)')
 
 
 @pytest.mark.usefixtures("dsn_base")
@@ -994,7 +1094,7 @@ def test_c92_la_exportacion_del_estudio(cur, esc, monkeypatch):
 
 # ─────────────────────────── C93 suplentes ───────────────────────────
 
-# Lo que ya estaba (0003/0004) es el modo uno a uno; la 0044 lo lleva a estudio + ranura, agrega la guía de
+# Lo que ya estaba (0003/0004) es el modo uno a uno; la 0044 empareja la reserva por estudio + ranura, agrega la guía de
 # suplentes, los modos por cuota y libre, la anulación por estudio y el hecho suplente_activado.
 
 def _guia_suplentes(cur, e, nombre="reserva", semilla=11):
@@ -1092,12 +1192,15 @@ def test_c93_valida_el_titular(cur, esc):
     esc.caso(e, identificador="T1")
     esc.caso(e, sustituto="R9", grupo_sustituto=1)          # un titular de antes, con su ranura
     csv_ = ("telefono,sustituto,grupo_sustituto\n"
-            "099000101,T1,1\n099000102,NOEXISTE,1\n099000103,,\n099000104,R9,2\n")
+            "099000101,T1,1\n099000102,NOEXISTE,1\n099000103,,\n099000104,R9,2\n099000106,R9,1\n")
     r = muestra.cargar_guia(cur, e["id"], "reserva", csv_, adm.uid, de_suplentes=True)
     assert r["casos"] == 2
     motivos = {x["linea"]: x["motivo"] for x in r["rechazadas"]}
+    # La 6: el titular R9 tiene orden 1 y elegir_suplente solo toma un orden mayor: no entraría nunca.
     assert motivos == {3: "la ranura «NOEXISTE» no corresponde a ningún titular del estudio",
-                       4: "un suplente uno a uno necesita la ranura del titular (sustituto) y su orden (grupo_sustituto)"}
+                       4: "un suplente uno a uno necesita la ranura del titular (sustituto) y su orden (grupo_sustituto)",
+                       6: "el orden 1 no sirve en la ranura «R9»: tiene que ser mayor que 1, el del titular o del último "
+                          "suplente que entró; si no, no entraría nunca"}
     g = db.uno(cur, "SELECT de_suplentes FROM invoke.guia WHERE id = %s", (r["guia_id"],))
     assert g["de_suplentes"] is True
     cargada = db.uno(cur, "SELECT datos FROM invoke.evento WHERE estudio_id = %s AND tipo = 'muestra_cargada'", (e["id"],))
@@ -1367,6 +1470,148 @@ def test_c93_sin_suplentes(cur, esc):
     assert guias[g]["sin_usar"] == 1 and guias[e["guia_id"]]["sin_usar"] is None
     assert s1 and s2
     assert tablero.muestra(cur, esc.estudio()["id"])["suplentes"] is None
+
+
+@pytest.mark.usefixtures("dsn_base")
+def test_c93_ranuras_repetidas_entre_guias(cur, esc):
+    """Un estudio de antes con dos guías titulares que numeran sus ranuras cada una (A y B, las dos con la
+    ranura 5 y su cadena): cuando cae el titular de B entra el suplente de B, no el de A (que tiene id menor),
+    y cargar la guía B no le desactiva a A el suplente que ya había entrado antes de la 0044 (sin hecho).
+    Entre guías titulares la clave sigue siendo guía + ranura; estudio + ranura es para la reserva (R93.4)."""
+    e = esc.estudio(sustitutos_habilitados=True)
+    a = esc.usuario()
+    esc.sesion(a, e)
+    gb = db.uno(cur, "INSERT INTO invoke.guia (estudio_id, nombre, semilla) VALUES (%s, 'B', 5) RETURNING id",
+                (e["id"],))["id"]
+    ta = esc.caso(e, sustituto="5", grupo_sustituto=1)
+    sa = esc.caso(e, sustituto="5", grupo_sustituto=2)
+    # sA entró por un relevo de antes de la 0044: la proyección, sin hecho.
+    cur.execute("RESET ROLE")
+    cur.execute("UPDATE invoke.caso_estado SET activo = true WHERE caso_id = %s", (sa["id"],))
+    cur.execute("SET ROLE invoke_app")
+    tb = esc.caso(e, guia_id=gb, sustituto="5", grupo_sustituto=1)
+    sb = esc.caso(e, guia_id=gb, sustituto="5", grupo_sustituto=2)
+    assert _activo(esc, ta) and _activo(esc, sa), "cargar B no toca la cadena de A"
+    assert _activo(esc, tb) and not _activo(esc, sb)
+    _apartar(cur, ta)
+    _apartar(cur, sa)
+    _cae(cur, esc, a, tb)
+    [h] = _hechos(cur, e)
+    assert (h["caso_id"], h["datos"]["entrante"]) == (tb["id"], sb["id"])
+    assert _activo(esc, sb)
+    # Una reserva que nombra la ranura 5 no sabe a qué guía va: se rechaza en la carga.
+    from invoke.servicios import muestra
+
+    adm = esc.usuario("Adm", roles=("administrador",))
+    r = muestra.cargar_guia(cur, e["id"], "reserva", "telefono,sustituto,grupo_sustituto\n099000301,5,3\n",
+                            adm.uid, de_suplentes=True)
+    assert r["casos"] == 0
+    assert r["rechazadas"][0]["motivo"] == "la ranura «5» está en 2 guías titulares del estudio: no se sabe a qué titular reemplaza"
+
+
+@pytest.mark.usefixtures("dsn_base")
+def test_c93_la_carga_rechaza_al_suplente_que_no_entraria(cur, esc):
+    """R93.6 («si no, queda un suplente que no va a entrar nunca y nadie se entera»): además de la ranura
+    que no existe, la carga rechaza el suplente cuyo titular ya cerró sin nadie de su cadena en campo (no
+    hubo pedido: todavía no había reserva) y el que repite el orden de otro de la cadena."""
+    from invoke.servicios import muestra, tablero
+
+    adm = esc.usuario("Adm", roles=("administrador",))
+    e = esc.estudio(sustitutos_habilitados=True)
+    a = esc.usuario()
+    esc.sesion(a, e)
+    t1 = esc.caso(e, identificador="T1")
+    _apartar(cur, esc.caso(e, identificador="T2"))
+    _cae(cur, esc, a, t1)              # cae sin reserva cargada: no hay ranura que lo nombre, no hay pedido
+    assert _hechos(cur, e) == []
+    r = muestra.cargar_guia(cur, e["id"], "reserva",
+                            "telefono,sustituto,grupo_sustituto\n099000401,T1,1\n099000402,T2,1\n099000403,T2,1\n",
+                            adm.uid, de_suplentes=True)
+    assert r["casos"] == 1
+    motivos = {x["linea"]: x["motivo"] for x in r["rechazadas"]}
+    assert motivos == {
+        2: "el titular de la ranura «T1» ya cerró y no queda nadie de su cadena en campo: el suplente no entraría nunca",
+        4: "la ranura «T2» ya tiene un caso con orden 1: con el mismo orden, el segundo no entraría nunca"}
+    sup = tablero.muestra(cur, e["id"])["suplentes"]
+    assert (sup["pedidos"], sup["reserva"], sup["reserva_sin_usar"]) == (0, 1, 1)
+
+
+def test_c93_dos_caidas_y_la_primera_se_deshace(dsn_base):
+    """Dos titulares caen a la vez y hay un solo suplente. La primera caída lo toma y se deshace (corte de
+    conexión, un error después): la segunda tiene que esperarla y llevárselo, no escribir un «no cubierto»
+    (un hecho inmutable) mientras el suplente sigue en la reserva. Con commit de la primera, la segunda no
+    lo vuelve a tomar: queda (T1, s) y (T2, sin cubrir)."""
+    import threading
+
+    from psycopg.rows import dict_row
+
+    from invoke.servicios import estacion
+    from tests.conftest import Escenario
+
+    def nueva():
+        c = psycopg.connect(dsn_base, row_factory=dict_row)
+        c.execute("SET ROLE invoke_app")
+        return c
+
+    for fin in ("rollback", "commit"):
+        c0 = nueva()
+        cur0 = c0.cursor()
+        db.usar_conexion(c0)
+        try:
+            esc = Escenario(cur0)
+            e = esc.estudio(sustitutos_habilitados=True, modo_suplentes="libre")
+            a1, a2 = esc.usuario(), esc.usuario()
+            esc.sesion(a1, e)
+            esc.sesion(a2, e)
+            t1, t2 = esc.caso(e), esc.caso(e)
+            s = esc.caso(e, guia_id=_guia_suplentes(cur0, e))
+            llamadas = {}
+            for u in (a1, a2):
+                x = estacion.siguiente_caso(cur0, u)
+                tel = db.uno(cur0, "SELECT id FROM invoke.telefono WHERE caso_id = %s", (x["id"],))["id"]
+                r = estacion.llamar(cur0, u, {"caso_id": x["id"], "telefono_id": tel})
+                db.evento(cur0, "llamada_conectada", caso_id=x["id"], llamada_id=r["llamada_id"], participante_id=u.participante_id)
+                db.evento(cur0, "llamada_finalizada", caso_id=x["id"], llamada_id=r["llamada_id"],
+                          participante_id=u.participante_id, datos={"causa": 16})
+                llamadas[u.uid] = (x["id"], r["llamada_id"])
+            c0.commit()
+        finally:
+            db.usar_conexion(None)
+
+        def caer(conn, u):
+            caso_id, llamada_id = llamadas[u.uid]
+            estacion.finalizar(conn.cursor(), u, {"caso_id": caso_id, "llamada_id": llamada_id,
+                                                  "disposicion_telefono": 4, "disposicion_encuesta": 4})
+
+        ca, cb = nueva(), nueva()
+        caer(ca, a1)                                 # la primera tomó al suplente y no confirmó
+        error = []
+
+        def segunda():
+            try:
+                caer(cb, a2)
+                cb.commit()
+            except Exception as ex:                  # noqa: BLE001 - el test lo muestra abajo
+                error.append(ex)
+
+        h = threading.Thread(target=segunda)
+        h.start()
+        h.join(1.5)
+        assert h.is_alive(), "la segunda caída espera a la primera en lugar de saltear al suplente"
+        ca.rollback() if fin == "rollback" else ca.commit()
+        h.join(30)
+        assert not error, error
+        hechos = [(x["caso_id"], x["datos"]["entrante"]) for x in db.todos(cur0, """
+            SELECT * FROM invoke.evento WHERE estudio_id = %s AND tipo = 'suplente_activado' ORDER BY id""", (e["id"],))]
+        caido1, caido2 = llamadas[a1.uid][0], llamadas[a2.uid][0]
+        if fin == "rollback":
+            assert hechos == [(caido2, s["id"])]
+        else:
+            assert hechos == [(caido1, s["id"]), (caido2, None)]
+        assert db.uno(cur0, "SELECT activo FROM invoke.caso_estado WHERE caso_id = %s", (s["id"],))["activo"] is True
+        assert {t1["id"], t2["id"]} == {caido1, caido2}
+        for c in (ca, cb, c0):
+            c.close()
 
 
 # ─────────────────────────── C94 duración neta ───────────────────────────
@@ -2276,8 +2521,9 @@ def test_c99_solo_la_automatica_se_deshace(cur, esc):
 
 @pytest.mark.usefixtures("dsn_base")
 def test_c99_la_pausa_se_deshace_aunque_el_tramo_lo_cierre_otro(cur, esc):
-    """Si el tramo lo cierra otra cosa antes que la interacción (el caso se suelta, entra una llamada), la pausa
-    automática igual se deshace: si no, quedaría en pausa sin saberlo (R99.6). Sin el caso vuelve a «disponible»."""
+    """Si el tramo lo cierra una acción del propio encuestador antes que el latido con la interacción (Devolver,
+    Llamar), la pausa automática igual se deshace: si no, quedaría en pausa sin saberlo (R99.6). Sin el caso vuelve
+    a «disponible». Un evento ajeno no la deshace: test_c99_un_evento_ajeno_no_saca_de_la_pausa."""
     import uuid
 
     from invoke.servicios import sesiones
@@ -2298,6 +2544,134 @@ def test_c99_la_pausa_se_deshace_aunque_el_tramo_lo_cierre_otro(cur, esc):
     assert sesiones.latir(cur, b.participante_id, 0) is None
     assert [x["datos"].get("motivo") for x in db.todos(cur, """SELECT datos FROM invoke.evento WHERE participante_id = %s
             AND tipo = 'estado_participante' ORDER BY id""", (b.participante_id,))][-2:] == ["inactividad", "fin_inactividad"]
+
+
+@pytest.mark.usefixtures("dsn_base")
+def test_c99_un_evento_ajeno_no_saca_de_la_pausa(cur, esc):
+    """R99.6 («la primera interacción») y R99.4: un supervisor que cierra o suelta el caso de un encuestador
+    ausente cierra el tramo, pero no lo saca de la pausa automática ni corre el cierre de C16; lo saca su
+    primera interacción, que el latido ve aunque el tramo ya esté cerrado."""
+    from invoke.servicios import sesiones, supervision
+
+    sup = esc.usuario("Sup", roles=("supervisor",))
+    e, a, caso = _con_caso(cur, esc, caso_hace=1500, interaccion_hace=1000)
+    assert sesiones.latir(cur, a.participante_id, 1000) == "inactividad_iniciada"
+    supervision.aplicar_estado_extendido(cur, sup, caso["id"], 18, "duplicado")      # reabrir, del supervisor
+    assert _inactividad(cur, a)[-1]["tipo"] == "inactividad_terminada"
+    assert esc.estado(a)["estado"] == "pausa" and _ultimo_estado(cur, a)["datos"]["motivo"] == "inactividad"
+    # C16 sigue contando desde la última interacción (hace 1000 s), no desde el evento del supervisor: con un
+    # umbral de 900 s ya vence.
+    _latido_en(cur, a, visto_hace=5, interaccion_hace=1000)
+    vencidas = db.todos(cur, """SELECT * FROM invoke.sesiones_vencidas(interval '90 seconds', interval '900 seconds')
+                                WHERE participante_id = %s""", (a.participante_id,))
+    assert [v["motivo"] for v in vencidas] == ["inactividad"]
+    # Lo mismo con un caso_liberado del supervisor.
+    e2, b, caso2 = _con_caso(cur, esc, caso_hace=900, interaccion_hace=600)
+    sesiones.latir(cur, b.participante_id, 600)
+    _ev(cur, "caso_liberado", caso2, b, None, autor=sup.uid, datos={"motivo": "supervisor"})
+    assert esc.estado(b)["estado"] == "pausa" and esc.estado(b)["inactivo_desde"] is None
+    # Su primera interacción lo saca: sin el caso, a «disponible».
+    assert sesiones.latir(cur, b.participante_id, 0) is None
+    assert esc.estado(b)["estado"] == "disponible"
+    assert _ultimo_estado(cur, b)["datos"] == {"estado": "disponible", "motivo": "fin_inactividad"}
+
+
+@pytest.mark.usefixtures("dsn_base")
+def test_c99_la_pausa_de_otra_sesion_no_se_deshace(cur, esc):
+    """R99.6 deshace solo la pausa automática. Si la sesión terminó con la automática puesta (cierre propio con
+    el caso en llamada) y abre otra, esa arranca en la pausa de sesion_iniciada, que no es automática: la primera
+    interacción no lo pasa a «disponible» sin que lo pida."""
+    import uuid
+
+    from invoke.servicios import sesiones
+
+    e = esc.estudio(tolerancia_inactividad_min=5, modo_discado="predictivo")
+    a = esc.usuario()
+    caso = esc.caso(e)
+    ahora = _ahora(cur)
+    _en_sesion(cur, e, a, _t(ahora, -1500))
+    ll = str(uuid.uuid4())
+    tc = _t(ahora, -1200)
+    _ev(cur, "llamada_originada", caso, None, tc, llamada_id=ll,
+        datos={"numero": caso["numero"], "modo": "predictivo", "tipo": "encuesta"})
+    _ev(cur, "llamada_conectada", caso, a, tc, llamada_id=ll)
+    _ev(cur, "llamada_finalizada", caso, a, _t(tc, 60), llamada_id=ll, datos={"causa": 16})
+    _latido_en(cur, a, visto_hace=0, interaccion_hace=1100)
+    assert sesiones.latir(cur, a.participante_id, 1100) == "inactividad_iniciada"
+    sesiones.cerrar(cur, a.participante_id, "nueva_sesion")      # el caso, en llamada, sigue siendo suyo
+    db.evento(cur, "sesion_iniciada", estudio_id=e["id"], participante_id=a.participante_id,
+              datos={"sesion_id": str(uuid.uuid4())})
+    assert esc.estado(a)["estado"] == "pausa"
+    _latido_en(cur, a, visto_hace=0, interaccion_hace=60)
+    sesiones.latir(cur, a.participante_id, 0)
+    assert esc.estado(a)["estado"] == "pausa"
+    assert _ultimo_estado(cur, a)["datos"]["motivo"] == "inactividad", "no escribió ninguna vuelta"
+
+
+@pytest.mark.usefixtures("dsn_base")
+def test_c99_en_la_pausa_no_atendio_la_llamada_no_es_inactividad(cur, esc):
+    """Criterio 3: en llamada no hay inactividad. Power: la llamada entregada no se atendió y el pacer lo pausó
+    (no_atendio, C16) a los 15 s, pero la llamada siguió 300 s; su fin no mueve pe.desde (la pausa no cambia de
+    estado). El tramo empieza al terminar la llamada, no en la pausa."""
+    import uuid
+
+    from invoke.servicios import sesiones
+
+    e = esc.estudio(tolerancia_inactividad_min=5, modo_discado="power")
+    a = esc.usuario()
+    caso = esc.caso(e)
+    ahora = _ahora(cur)
+    _en_sesion(cur, e, a, _t(ahora, -1200))
+    ll = str(uuid.uuid4())
+    tc = _t(ahora, -700)
+    _ev(cur, "llamada_originada", caso, None, tc, llamada_id=ll, datos={"numero": caso["numero"], "modo": "power", "tipo": "encuesta"})
+    _ev(cur, "llamada_conectada", caso, a, tc, llamada_id=ll)
+    db.evento(cur, "estado_participante", estudio_id=e["id"], participante_id=a.participante_id, autor="pacer",
+              ocurrido_en=_t(tc, 15), datos={"estado": "pausa", "motivo": "no_atendio"})
+    tf = _t(ahora, -400)
+    _ev(cur, "llamada_finalizada", caso, a, tf, llamada_id=ll, datos={"causa": 16})
+    _latido_en(cur, a, visto_hace=0, interaccion_hace=1100)
+    assert sesiones.latir(cur, a.participante_id, 1100) == "inactividad_iniciada"
+    assert _inactividad(cur, a)[0]["ocurrido_en"] == tf
+    r = _reloj(cur, e)[(caso["id"], a.participante_id)]
+    assert r["neta_s"] >= 300 and r["asignado_s"] == r["neta_s"] + r["inactivo_s"]
+
+
+@pytest.mark.usefixtures("dsn_base")
+def test_c99_el_tramo_que_cierra_un_evento_termina_en_el_evento(cur, esc):
+    """Con el puesto vivo (último latido hace 25 s), el tramo que cierra un evento termina a la hora del evento:
+    la hora del último latido es solo para el puesto que dejó de latir (criterio 8)."""
+    from invoke.servicios import sesiones
+
+    e, a, caso = _con_caso(cur, esc, caso_hace=900, interaccion_hace=600)
+    sesiones.latir(cur, a.participante_id, 600)
+    _latido_en(cur, a, visto_hace=25, interaccion_hace=600)
+    _ev(cur, "caso_liberado", caso, a, None, datos={"motivo": "salteo"})
+    ini, ter = _inactividad(cur, a)
+    lib = db.uno(cur, "SELECT ocurrido_en FROM invoke.evento WHERE caso_id = %s AND tipo = 'caso_liberado'", (caso["id"],))
+    assert ter["ocurrido_en"] == lib["ocurrido_en"]
+    r = _reloj(cur, e)[(caso["id"], a.participante_id)]
+    assert r["inactivo_s"] == round((lib["ocurrido_en"] - ini["ocurrido_en"]).total_seconds())
+
+
+@pytest.mark.usefixtures("dsn_base")
+def test_c94_el_reloj_no_cuenta_el_futuro(cur, esc):
+    """R94.6 y R99.9: un período que termina en el futuro (el «hoy» del tablero va hasta las 00:00 de mañana) no
+    infla lo abierto: el caso tomado hace 600 s cuenta 600 s, no hasta medianoche, en el reloj y en el tablero."""
+    import datetime as dt
+
+    from invoke.servicios import tablero
+
+    e = esc.estudio(zona_horaria="America/Montevideo")
+    a = esc.usuario()
+    caso = esc.caso(e)
+    ahora = _ahora(cur)
+    _en_sesion(cur, e, a, _t(ahora, -900))
+    _ev(cur, "caso_asignado", caso, a, _t(ahora, -600))
+    futuro = db.todos(cur, "SELECT * FROM invoke.reloj_caso(%s, '-infinity', %s)", (e["id"], ahora + dt.timedelta(hours=6)))
+    assert [(f["asignado_s"], f["neta_s"]) for f in futuro] == [(600, 600)]
+    sala = tablero.sala(cur, e["id"])
+    assert sala["duracion_neta"] == {"casos": 1, "media_s": 600}
 
 
 @pytest.mark.usefixtures("dsn_base")

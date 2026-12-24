@@ -173,9 +173,10 @@ CREATE TRIGGER evento_validar_inactividad BEFORE INSERT ON invoke.evento
 
 -- R99.6: la primera interacción saca de la pausa automática y devuelve al estado que tenía. Solo la
 -- automática: el último estado_participante del participante tiene que ser esa pausa (motivo
--- «inactividad») y el puesto tiene que seguir en pausa. Una pausa que pidió él, o la de «no_atendio», no se
--- toca. Si el caso ya no está (se soltó mientras tanto), vuelve a «disponible»: dejarlo en pausa sin que lo
--- sepa es lo que R99.6 quiere evitar. Devuelve el estado al que volvió, o NULL.
+-- «inactividad»), escrita en la sesión actual, y el puesto tiene que seguir en pausa. Una pausa que pidió
+-- él, la de «no_atendio» o la de una sesión nueva no se tocan. Si el caso ya no está (se soltó mientras
+-- tanto), vuelve a «disponible»: dejarlo en pausa sin que lo sepa es lo que R99.6 quiere evitar. Devuelve
+-- el estado al que volvió, o NULL.
 CREATE FUNCTION invoke._deshacer_pausa_automatica(p_participante bigint, p_en timestamptz) RETURNS text
 LANGUAGE plpgsql AS $$
 DECLARE
@@ -190,6 +191,12 @@ BEGIN
   SELECT * INTO ult FROM invoke.evento
    WHERE participante_id = p_participante AND tipo = 'estado_participante' ORDER BY id DESC LIMIT 1;
   IF ult.datos ->> 'motivo' IS DISTINCT FROM 'inactividad' THEN
+    RETURN NULL;
+  END IF;
+  -- Solo la de esta sesión: la pausa con que arranca una sesión nueva (sesion_iniciada) no es automática,
+  -- aunque la anterior haya terminado en la automática.
+  IF EXISTS (SELECT 1 FROM invoke.evento s WHERE s.participante_id = p_participante
+               AND s.tipo = 'sesion_iniciada' AND s.id > ult.id) THEN
     RETURN NULL;
   END IF;
   v_vuelta := COALESCE(ult.datos ->> 'estado_previo', 'disponible');
@@ -214,8 +221,9 @@ ALTER FUNCTION invoke._deshacer_pausa_automatica(bigint, timestamptz) SECURITY D
 --     actividad quedó más atrás que la tolerancia del estudio, inactividad_iniciada fechada en esa
 --     actividad (la tolerancia decide cuándo se avisa, no desde cuándo se cuenta) y la pausa automática con
 --     motivo «inactividad» y el estado al que se vuelve (R99.3, R99.4). El caso no se toca (R99.5).
--- La actividad es GREATEST(última interacción, último cambio de estado del puesto), como en el cierre de
--- C16 (DI-71): el tramo no empieza antes de que el caso fuera suyo o de que terminara la llamada.
+-- La actividad es GREATEST(última interacción, último cambio de estado del puesto, fin de su última llamada),
+-- como en el cierre de C16 (DI-71): el tramo no empieza antes de que el caso fuera suyo o de que terminara la
+-- llamada (en llamada no hay inactividad, criterio 3).
 -- «Interacción nueva» pide 5 s más que la anterior: el navegador manda segundos redondeados y la sala resta
 -- de su propio reloj, así que un puesto quieto corre la última interacción unos milisegundos por latido.
 -- Candados en el orden de la API: caso_estado → participante_estado → latido (al final, como el
@@ -255,7 +263,12 @@ BEGIN
           AND EXISTS (SELECT 1 FROM invoke.caso_estado ce WHERE ce.caso_id = pe.caso_id AND ce.asignado_a = p_participante) THEN
       SELECT tolerancia_inactividad_min INTO v_tol FROM invoke.estudio
        WHERE id = (SELECT estudio_id FROM invoke.caso WHERE id = pe.caso_id);
-      v_inicio := GREATEST(v_int, pe.desde);
+      -- Ni antes del fin de su última llamada: en la pausa «no_atendio» del pacer (C16) la llamada sigue y
+      -- su llamada_finalizada no mueve pe.desde (la pausa no cambia de estado).
+      v_inicio := GREATEST(v_int, pe.desde,
+                           (SELECT f.ocurrido_en FROM invoke.evento f
+                            WHERE f.participante_id = p_participante AND f.tipo = 'llamada_finalizada'
+                            ORDER BY f.ocurrido_en DESC LIMIT 1));
       IF v_inicio < v_ahora - make_interval(mins => v_tol) THEN
         INSERT INTO invoke.evento (tipo, caso_id, participante_id, autor, ocurrido_en, datos)
         VALUES ('inactividad_iniciada', pe.caso_id, p_participante, 'sistema', v_inicio,
@@ -291,9 +304,16 @@ ALTER FUNCTION invoke.registrar_latido(bigint, double precision) SECURITY DEFINE
 
 -- Después de evento_aplicar (los AFTER van por nombre): la proyección ya está al día. Si el participante ya no
 -- tiene el caso del tramo (se soltó, se cerró, se lo llevó otro), si entró una llamada o si terminó la sesión,
--- el tramo se cierra con la hora del evento, salvo que el último latido sea anterior: el puesto que se fue
--- dejó de estar inactivo cuando dejó de latir (criterio 8, la sesión vencida). Si el puesto sigue en sesión,
--- la pausa automática se deshace como con una interacción (la vuelta no espera al próximo latido).
+-- el tramo se cierra a la hora del evento. Si el puesto dejó de latir (el último latido tiene más de un minuto,
+-- dos latidos perdidos), a la del último latido: el puesto que se fue dejó de estar inactivo cuando dejó de
+-- latir (criterio 8). Un puesto vivo late cada 30 s; usar su último latido le restaría hasta 30 s de
+-- inactividad real a cada tramo. El cierre por vencimiento ya fecha sus eventos en la hora del cierre
+-- (sesiones.cerrar con ocurrido_en).
+-- La pausa automática se deshace acá solo si el evento lo escribió el propio encuestador (Llamar, Devolver,
+-- Clasificar: su participante y sin autor): su acción le ganó al latido y no tiene que quedar en pausa. Un
+-- evento ajeno (el supervisor, el sistema, el pacer) cierra el tramo pero no lo saca de la pausa: lo saca su
+-- primera interacción (R99.6), que el latido detecta aunque el tramo ya esté cerrado. Si no, un puesto quieto
+-- pasaría a «disponible» para el pacer y correría el cierre de C16.
 CREATE FUNCTION invoke.tg_evento_inactividad_cierre() RETURNS trigger LANGUAGE plpgsql AS $$
 DECLARE
   pe     invoke.participante_estado;
@@ -307,12 +327,14 @@ BEGIN
        OR pe.llamada_id IS NOT NULL OR pe.estado = 'en_llamada'
        OR NOT EXISTS (SELECT 1 FROM invoke.caso_estado ce WHERE ce.caso_id = pe.inactivo_caso
                         AND ce.asignado_a = pe.participante_id) THEN
-      SELECT GREATEST(pe.inactivo_desde, LEAST(NEW.ocurrido_en, COALESCE(l.visto_en, NEW.ocurrido_en))) INTO v_fin
+      SELECT GREATEST(pe.inactivo_desde,
+                      CASE WHEN l.visto_en < NEW.ocurrido_en - interval '60 seconds' THEN l.visto_en
+                           ELSE NEW.ocurrido_en END) INTO v_fin
       FROM (SELECT 1) x LEFT JOIN invoke.latido l ON l.participante_id = pe.participante_id;
       INSERT INTO invoke.evento (tipo, caso_id, participante_id, autor, ocurrido_en, datos)
       VALUES ('inactividad_terminada', pe.inactivo_caso, pe.participante_id, 'sistema', v_fin,
               jsonb_build_object('motivo', NEW.tipo, 'evento_id', NEW.id));
-      IF pe.estado <> 'desconectado' THEN
+      IF pe.estado <> 'desconectado' AND NEW.participante_id = pe.participante_id AND NEW.autor IS NULL THEN
         PERFORM invoke._deshacer_pausa_automatica(pe.participante_id, v_fin);
       END IF;
     END IF;
@@ -370,12 +392,16 @@ $$;
 -- tramo_id: el id de la sesion_iniciada, del primer evento de la toma o de la inactividad_iniciada; un tramo
 -- partido (por la sesión, por el período o por la medianoche de un informe) se cuenta una vez con él.
 -- abierto: el tramo no tiene evento de cierre antes de p_hasta.
+-- p_hasta no pasa de ahora (lim): lo abierto corre hasta ahora aunque el período termine en el futuro (el
+-- tablero de «hoy» pide hasta las 00:00 de mañana), si no un caso tomado contaría como trabajado hasta el
+-- fin del período.
 CREATE FUNCTION invoke.reloj_tramos(p_estudios bigint[], p_desde timestamptz, p_hasta timestamptz,
                                     p_participante bigint DEFAULT NULL)
 RETURNS TABLE (clase text, tramo_id bigint, estudio_id bigint, caso_id bigint, participante_id bigint,
                desde timestamptz, hasta timestamptz, abierto boolean)
 LANGUAGE sql STABLE AS $$
-  WITH m AS (             -- toma (dueño = participante) o suelta (dueño NULL), por caso
+  WITH lim AS (SELECT LEAST(p_hasta, clock_timestamp()) AS h),
+  m AS (             -- toma (dueño = participante) o suelta (dueño NULL), por caso
     SELECT e.id, e.caso_id, e.estudio_id, e.ocurrido_en,
            CASE WHEN e.tipo IN ('caso_asignado', 'llamada_conectada') THEN e.participante_id END AS dueno
     FROM invoke.evento e
@@ -384,14 +410,14 @@ LANGUAGE sql STABLE AS $$
          AND dt.version_diccionario = est.version_diccionario AND dt.codigo = (e.datos ->> 'codigo')::smallint
     LEFT JOIN invoke.disposicion_encuesta de ON e.tipo = 'disposicion_encuesta'
          AND de.version_diccionario = est.version_diccionario AND de.codigo = (e.datos ->> 'codigo')::smallint
-    WHERE e.caso_id IS NOT NULL AND e.ocurrido_en < p_hasta
+    WHERE e.caso_id IS NOT NULL AND e.ocurrido_en < (SELECT h FROM lim)
       AND (p_estudios IS NULL OR e.estudio_id = ANY (p_estudios))
       -- Con un participante, solo los casos que tomó alguna vez (evento_participante_idx); de esos hacen falta
       -- todos los eventos, porque el tramo termina también cuando lo toma otro.
       AND (p_participante IS NULL OR e.caso_id IN (
             SELECT x.caso_id FROM invoke.evento x
             WHERE x.participante_id = p_participante AND x.caso_id IS NOT NULL
-              AND x.tipo IN ('caso_asignado', 'llamada_conectada') AND x.ocurrido_en < p_hasta))
+              AND x.tipo IN ('caso_asignado', 'llamada_conectada') AND x.ocurrido_en < (SELECT h FROM lim)))
       AND ((e.tipo IN ('caso_asignado', 'llamada_conectada') AND e.participante_id IS NOT NULL)
         OR e.tipo IN ('caso_liberado', 'caso_cerrado', 'llamada_descartada')
         OR (e.tipo = 'disposicion_telefono' AND dt.estado IS DISTINCT FROM 'habilita_encuesta')
@@ -419,24 +445,26 @@ LANGUAGE sql STABLE AS $$
     LEFT JOIN LATERAL (SELECT n.ocurrido_en FROM invoke.evento n
                        WHERE n.participante_id = s.participante_id AND n.tipo = 'sesion_iniciada' AND n.id > s.id
                        ORDER BY n.id LIMIT 1) n ON true
-    WHERE s.tipo = 'sesion_iniciada' AND s.participante_id IS NOT NULL AND s.ocurrido_en < p_hasta
+    WHERE s.tipo = 'sesion_iniciada' AND s.participante_id IS NOT NULL AND s.ocurrido_en < (SELECT h FROM lim)
       AND (p_estudios IS NULL OR s.estudio_id = ANY (p_estudios))
       AND (p_participante IS NULL OR s.participante_id = p_participante)
       AND NOT COALESCE((s.datos ->> 'escucha')::boolean, false)
   ), asig AS (            -- tramo ∩ sesión ∩ período
     SELECT t.primero AS tramo_id, t.estudio_id, t.caso_id, t.dueno AS participante_id,
            GREATEST(t.desde, s.inicio, p_desde) AS desde,
-           LEAST(COALESCE(t.fin, p_hasta), COALESCE(s.fin, p_hasta), p_hasta) AS hasta,
-           (t.fin IS NULL OR t.fin >= p_hasta) AS abierto
+           LEAST(COALESCE(t.fin, (SELECT h FROM lim)), COALESCE(s.fin, (SELECT h FROM lim)),
+                 (SELECT h FROM lim)) AS hasta,
+           (t.fin IS NULL OR t.fin >= (SELECT h FROM lim)) AS abierto
     FROM tramos t
     JOIN ses s ON s.participante_id = t.dueno AND s.estudio_id = t.estudio_id
     WHERE t.dueno IS NOT NULL
-      AND GREATEST(t.desde, s.inicio, p_desde) <= LEAST(COALESCE(t.fin, p_hasta), COALESCE(s.fin, p_hasta), p_hasta)
+      AND GREATEST(t.desde, s.inicio, p_desde)
+          <= LEAST(COALESCE(t.fin, (SELECT h FROM lim)), COALESCE(s.fin, (SELECT h FROM lim)), (SELECT h FROM lim))
   ), ina_ev AS (
     SELECT e.id, e.tipo, e.caso_id, e.participante_id, e.ocurrido_en,
            lag(e.tipo) OVER (PARTITION BY e.participante_id ORDER BY e.id) AS previo
     FROM invoke.evento e
-    WHERE e.tipo IN ('inactividad_iniciada', 'inactividad_terminada') AND e.ocurrido_en < p_hasta
+    WHERE e.tipo IN ('inactividad_iniciada', 'inactividad_terminada') AND e.ocurrido_en < (SELECT h FROM lim)
       AND (p_estudios IS NULL OR e.estudio_id = ANY (p_estudios))
       AND (p_participante IS NULL OR e.participante_id = p_participante)
   ), ina AS (             -- [última interacción, vuelta): entera
@@ -448,18 +476,20 @@ LANGUAGE sql STABLE AS $$
     WHERE a.tipo = 'inactividad_iniciada' AND a.previo IS DISTINCT FROM 'inactividad_iniciada'
   )
   SELECT 'sesion', s.id, s.estudio_id, NULL::bigint, s.participante_id,
-         GREATEST(s.inicio, p_desde), LEAST(COALESCE(s.fin, p_hasta), p_hasta), (s.fin IS NULL OR s.fin >= p_hasta)
+         GREATEST(s.inicio, p_desde), LEAST(COALESCE(s.fin, (SELECT h FROM lim)), (SELECT h FROM lim)),
+         (s.fin IS NULL OR s.fin >= (SELECT h FROM lim))
   FROM ses s
-  WHERE GREATEST(s.inicio, p_desde) <= LEAST(COALESCE(s.fin, p_hasta), p_hasta)
+  WHERE GREATEST(s.inicio, p_desde) <= LEAST(COALESCE(s.fin, (SELECT h FROM lim)), (SELECT h FROM lim))
   UNION ALL
   SELECT 'asignado', a.tramo_id, a.estudio_id, a.caso_id, a.participante_id, a.desde, a.hasta, a.abierto
   FROM asig a
   UNION ALL
   SELECT 'inactivo', n.id, a.estudio_id, a.caso_id, a.participante_id,
-         GREATEST(a.desde, n.desde), LEAST(a.hasta, COALESCE(n.fin, p_hasta)), (n.fin IS NULL OR n.fin >= p_hasta)
+         GREATEST(a.desde, n.desde), LEAST(a.hasta, COALESCE(n.fin, (SELECT h FROM lim))),
+         (n.fin IS NULL OR n.fin >= (SELECT h FROM lim))
   FROM asig a
   JOIN ina n ON n.participante_id = a.participante_id AND n.caso_id = a.caso_id
-  WHERE GREATEST(a.desde, n.desde) < LEAST(a.hasta, COALESCE(n.fin, p_hasta))
+  WHERE GREATEST(a.desde, n.desde) < LEAST(a.hasta, COALESCE(n.fin, (SELECT h FROM lim)))
 $$;
 
 -- Por caso y encuestador: asignado = neta + inactivo, en segundos enteros y por construcción (se redondean

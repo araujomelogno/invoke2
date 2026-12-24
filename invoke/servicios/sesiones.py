@@ -54,8 +54,10 @@ def cerrar(cur, participante_id: int, motivo: str, *, autor: str | None = None,
     datos: dict = {"sesion_id": str(pe["sesion_id"]) if pe.get("sesion_id") else None, "motivo": motivo}
     for caso in db.todos(cur, "SELECT caso_id, estado FROM invoke.caso_estado WHERE asignado_a = %s", (participante_id,)):
         if caso["estado"] == "asignado" or ajeno:
+            # Con la hora del cierre, como la sesion_finalizada: el vencimiento cierra en el último latido, y
+            # con él el tramo inactivo que el caso liberado termina (C99, criterio 8).
             db.evento(cur, "caso_liberado", caso_id=caso["caso_id"], participante_id=participante_id, autor=autor,
-                      datos={"motivo": AJENOS.get(motivo, motivo)})
+                      datos={"motivo": AJENOS.get(motivo, motivo)}, ocurrido_en=ocurrido_en)
             datos["caso_devuelto"] = caso["caso_id"]
             if caso["estado"] == "en_llamada" and not pe.get("llamada_id"):
                 datos["intento_sin_clasificar"] = True

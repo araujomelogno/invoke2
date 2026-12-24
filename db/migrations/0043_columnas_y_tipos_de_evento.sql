@@ -7,14 +7,43 @@
 -- * Todas las columnas nuevas están acá para que el «cached plan must not change result type» de los
 --   `SELECT *` preparados sobre invoke.estudio y invoke.participante_estado (pacer, sala, Functions) pase
 --   una sola vez: la guía reinicia lo que corresponde después de esta migración.
--- * `lock_timeout` de 5 s: el `ALTER TABLE` de invoke.evento pide un lock exclusivo. Si la sala está
---   escribiendo y no lo consigue en 5 s, la migración falla entera (se vuelve a correr) en lugar de dejar
---   la sala esperando detrás de la cola del lock.
--- * El CHECK de invoke.evento va al final y `NOT VALID` (sección «El CHECK de invoke.evento es el riesgo
---   del despliegue»): no recorre la tabla y ya rechaza de acá en adelante los tipos que no están. El
---   `VALIDATE CONSTRAINT` es un paso aparte de la guía, fuera de horario, y no bloquea las escrituras.
+-- * Los candados se toman todos al principio, empezando por invoke.evento, y la migración nunca espera un
+--   candado teniendo otro. Una escritura de la sala toma evento con el INSERT y recién después lee caso y
+--   estudio (tg_evento_validar) y escribe participante_estado; una transacción de la sala también puede
+--   leer estudio o caso antes de insertar un evento. Si la migración esperara estudio teniendo evento (o al
+--   revés, que era el orden de antes: el CHECK de evento al final), el ciclo con esa escritura lo cortaría
+--   el detector de deadlocks, y la que aborta es la que completó el ciclo: la escritura de la sala. Por eso
+--   el bloque de abajo espera evento sin tener nada y pide el resto con NOWAIT; si alguno está tomado,
+--   suelta evento (el bloque con EXCEPTION es una subtransacción: al deshacerse libera sus candados), deja
+--   pasar a la sala 50 ms y vuelve a probar.
+-- * Cinco segundos en total para conseguirlos: si no, la migración falla entera con lock_not_available y
+--   se vuelve a correr, en lugar de dejar la sala esperando detrás de la cola del lock. Mientras espera
+--   evento (como mucho esos 5 s), y una vez que lo tiene hasta el commit (milisegundos: las columnas nuevas
+--   tienen DEFAULT constante y no reescriben tablas), las escrituras y lecturas de evento esperan.
 
 SET LOCAL lock_timeout = '5s';
+DO $$
+DECLARE
+  v_limite timestamptz := clock_timestamp() + interval '5 seconds';
+BEGIN
+  LOOP
+    BEGIN
+      PERFORM set_config('lock_timeout',
+        GREATEST(1, ceil(EXTRACT(epoch FROM v_limite - clock_timestamp()) * 1000))::bigint || 'ms', true);
+      LOCK TABLE invoke.evento IN ACCESS EXCLUSIVE MODE;
+      LOCK TABLE invoke.caso IN SHARE ROW EXCLUSIVE MODE NOWAIT;
+      LOCK TABLE invoke.estudio, invoke.guia, invoke.cuota, invoke.participante_estado IN ACCESS EXCLUSIVE MODE NOWAIT;
+      EXIT;
+    EXCEPTION WHEN lock_not_available THEN
+      IF clock_timestamp() >= v_limite THEN
+        RAISE EXCEPTION 'la migración no consiguió sus candados en 5 s: la sala los tiene tomados; se vuelve a correr'
+          USING ERRCODE = 'lock_not_available';
+      END IF;
+      PERFORM pg_sleep(0.05);
+    END;
+  END LOOP;
+  PERFORM set_config('lock_timeout', '5s', true);
+END $$;
 
 -- ─────────────────────────── C93: el modo de suplentes y la guía de suplentes ───────────────────────────
 

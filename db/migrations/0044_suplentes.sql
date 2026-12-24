@@ -3,14 +3,17 @@
 -- Lo que ya estaba (0003/0004) sigue siendo el modo uno a uno: una ranura (`sustituto`) con su cadena
 -- ordenada (`grupo_sustituto`). Lo que cambia y lo que se agrega:
 --
--- * El emparejamiento pasa de guía + ranura a estudio + ranura (R93.4): `tg_caso_nace`, el índice
---   `caso_sustituto_idx` y el relevo. La ranura del titular es `COALESCE(sustituto, identificador)`: la
---   guía de suplentes trae en `sustituto` el identificador del titular (R93.5); los titulares de antes,
---   que tienen su ranura en `sustituto`, se emparejan como siempre.
+-- * El emparejamiento con la reserva es por estudio + ranura (R93.4): `elegir_suplente` y el índice
+--   `caso_ranura_idx`. La ranura del titular es `COALESCE(sustituto, identificador)`: la guía de suplentes
+--   trae en `sustituto` el identificador del titular (R93.5). Entre casos de guías titulares sigue siendo
+--   guía + ranura, como antes de la 0044 (`tg_caso_nace`, la cadena de la misma guía): R93.4 da por hecho
+--   que «comparten estudio» alcanza, pero un estudio de antes con varias guías titulares numera las
+--   ranuras en cada guía, y por estudio entraría el suplente de otra guía. Así lo de antes sigue igual
+--   (criterio 16) y la reserva, que es la única guía aparte que pide R93.4, empareja por estudio.
 -- * Un caso de una guía de suplentes (`guia.de_suplentes`, 0043) nace inactivo, en cualquier modo: es la
 --   reserva. Solo entra por un relevo.
--- * La carga valida al titular en uno a uno (R93.6): `caso_suplente_valido`. El motivo vuelve a la fila
---   rechazada por el except de muestra.cargar_guia.
+-- * La carga valida al titular en uno a uno (R93.6): `caso_suplente_valido`, que rechaza también al suplente
+--   que no podría entrar nunca. El motivo vuelve a la fila rechazada por el except de muestra.cargar_guia.
 -- * El relevo deja de ser una escritura de la proyección sin hecho (`activar_siguiente_sustituto`, que
 --   queda con cuerpo vacío para que las cuatro llamadas viejas de aplicar_evento_caso pasen solas) y pasa
 --   a ser un hecho, `suplente_activado` (R93.11), que escribe el disparador `evento_suplente` y proyecta
@@ -29,12 +32,41 @@
 -- * `clasificar_casos` no cambia (regla 12): la reserva sin usar se cuenta igual que hasta ahora en el marco;
 --   el tablero la muestra aparte.
 
+-- Los candados, como en la 0043: todos al principio, evento primero (SHARE ROW EXCLUSIVE, por los tres
+-- CREATE TRIGGER: frena las escrituras de la sala, no las lecturas), y nunca se espera uno teniendo otro;
+-- caso (los índices y su disparador), estudio (la FK de estudio_condicion_suplente y su disparador) y guia
+-- se piden con NOWAIT y, si alguno está tomado, se suelta todo y se vuelve a probar. Cinco segundos en
+-- total; si no, falla entera y se vuelve a correr. Una vez tomados, las escrituras de la sala esperan lo que
+-- tardan los dos índices nuevos de caso (parciales; medio segundo cada 500 mil casos, medido) más el resto,
+-- que es instantáneo. El índice viejo de guía + ranura se conserva (lo usan los titulares de antes, ver
+-- elegir_suplente) y no hay DROP INDEX: caso nunca queda en ACCESS EXCLUSIVE.
 SET LOCAL lock_timeout = '5s';
+DO $$
+DECLARE
+  v_limite timestamptz := clock_timestamp() + interval '5 seconds';
+BEGIN
+  LOOP
+    BEGIN
+      PERFORM set_config('lock_timeout',
+        GREATEST(1, ceil(EXTRACT(epoch FROM v_limite - clock_timestamp()) * 1000))::bigint || 'ms', true);
+      LOCK TABLE invoke.evento IN SHARE ROW EXCLUSIVE MODE;
+      LOCK TABLE invoke.caso, invoke.estudio, invoke.guia IN SHARE ROW EXCLUSIVE MODE NOWAIT;
+      EXIT;
+    EXCEPTION WHEN lock_not_available THEN
+      IF clock_timestamp() >= v_limite THEN
+        RAISE EXCEPTION 'la migración no consiguió sus candados en 5 s: la sala los tiene tomados; se vuelve a correr'
+          USING ERRCODE = 'lock_not_available';
+      END IF;
+      PERFORM pg_sleep(0.05);
+    END;
+  END LOOP;
+  PERFORM set_config('lock_timeout', '5s', true);
+END $$;
 
 -- ─────────────────────────── índices: estudio + ranura (R93.4) ───────────────────────────
 
-DROP INDEX invoke.caso_sustituto_idx;
-CREATE INDEX caso_sustituto_idx ON invoke.caso (estudio_id, sustituto, grupo_sustituto) WHERE sustituto IS NOT NULL;
+-- La ranura de una guía de suplentes se busca por estudio (caso_sustituto_idx, de 0003, sigue por guía).
+CREATE INDEX caso_ranura_idx ON invoke.caso (estudio_id, sustituto, grupo_sustituto) WHERE sustituto IS NOT NULL;
 -- Para validar la ranura en la carga y emparejar por el identificador del titular.
 CREATE INDEX caso_identificador_idx ON invoke.caso (estudio_id, identificador) WHERE identificador IS NOT NULL;
 
@@ -86,9 +118,11 @@ CREATE TRIGGER condicion_suplente_valida BEFORE INSERT OR UPDATE ON invoke.estud
 
 -- ─────────────────────────── el nacimiento ───────────────────────────
 
--- La reserva nace inactiva. Un titular con ranura, como antes, pero por estudio y entre las guías
--- titulares: activo solo el grupo menor de su ranura. Al llegar un grupo menor se desactivan los mayores
--- sin intentos, salvo el que ya entró por un relevo (que es un hecho y no se deshace).
+-- La reserva nace inactiva. Un titular con ranura, como antes de la 0044, dentro de su guía: activo solo el
+-- grupo menor de su ranura en la guía; al llegar un grupo menor se desactivan los mayores sin intentos,
+-- salvo el que ya entró por un relevo (que es un hecho y no se deshace). Por guía y no por estudio: un
+-- estudio de antes con varias guías titulares numera las ranuras en cada guía (1..N, cada una con su
+-- cadena), y por estudio una guía nueva le desactivaría a otra un suplente que ya había entrado.
 CREATE OR REPLACE FUNCTION invoke.tg_caso_nace() RETURNS trigger LANGUAGE plpgsql AS $$
 DECLARE
   v_activo boolean := true;
@@ -97,13 +131,13 @@ BEGIN
     v_activo := false;
   ELSIF NEW.sustituto IS NOT NULL THEN
     v_activo := NOT EXISTS (
-      SELECT 1 FROM invoke.caso c JOIN invoke.guia g ON g.id = c.guia_id AND NOT g.de_suplentes
-      WHERE c.estudio_id = NEW.estudio_id AND c.sustituto = NEW.sustituto
+      SELECT 1 FROM invoke.caso c
+      WHERE c.guia_id = NEW.guia_id AND c.sustituto = NEW.sustituto
         AND c.grupo_sustituto < NEW.grupo_sustituto AND c.id <> NEW.id);
     IF v_activo THEN
       UPDATE invoke.caso_estado ce SET activo = false
-      FROM invoke.caso c JOIN invoke.guia g ON g.id = c.guia_id AND NOT g.de_suplentes
-      WHERE ce.caso_id = c.id AND c.estudio_id = NEW.estudio_id AND c.sustituto = NEW.sustituto
+      FROM invoke.caso c
+      WHERE ce.caso_id = c.id AND c.guia_id = NEW.guia_id AND c.sustituto = NEW.sustituto
         AND c.grupo_sustituto > NEW.grupo_sustituto AND ce.intentos = 0
         AND NOT EXISTS (SELECT 1 FROM invoke.evento x
                         WHERE x.estudio_id = NEW.estudio_id AND x.tipo = 'suplente_activado'
@@ -116,13 +150,24 @@ BEGIN
 END $$;
 ALTER FUNCTION invoke.tg_caso_nace() SECURITY DEFINER SET search_path = invoke, pg_temp;
 
--- R93.6: en uno a uno, cada suplente trae la ranura de un titular que existe. Un titular es un caso de
--- una guía titular del mismo estudio con esa ranura (`sustituto`), o con ese identificador si no tiene
--- ranura propia. El identificador no es único: si apunta a más de un titular, tampoco sirve.
+-- R93.6: en uno a uno, cada suplente de la reserva trae la ranura de un titular que existe, y la carga
+-- rechaza, con el motivo, el que no podría entrar nunca. Un titular es un caso de una guía titular del
+-- mismo estudio con esa ranura (`sustituto`), o con ese identificador si no tiene ranura propia. La
+-- cadena de la ranura son sus titulares y los suplentes de la reserva que ya la nombran. Se rechaza:
+--   * la ranura de ningún titular, o de más de uno por identificador, o de titulares de más de una guía
+--     (un estudio de antes que numera las ranuras por guía): no se sabe a quién reemplaza;
+--   * un orden que no supera al de los que ya están en campo o cerrados en la cadena (elegir_suplente
+--     solo toma un orden mayor que el del caído), o que repite el de otro de la cadena (el segundo con
+--     ese orden no entraría nunca);
+--   * una cadena sin nadie en campo: el titular ya cerró (sin pedir reemplazo, porque todavía no había
+--     reserva, o con su relevo ya resuelto) y no queda ninguno activo que pueda caerse.
 CREATE FUNCTION invoke.tg_caso_suplente_valido() RETURNS trigger LANGUAGE plpgsql AS $$
 DECLARE
   v_ranura integer;
+  v_guias  integer;
   v_ident  integer;
+  v_pasado integer;
+  v_vivos  integer;
 BEGIN
   IF NOT (SELECT de_suplentes FROM invoke.guia WHERE id = NEW.guia_id)
      OR (SELECT modo_suplentes FROM invoke.estudio WHERE id = NEW.estudio_id) <> 'uno_a_uno' THEN
@@ -132,7 +177,8 @@ BEGIN
     RAISE EXCEPTION 'un suplente uno a uno necesita la ranura del titular (sustituto) y su orden (grupo_sustituto)'
       USING ERRCODE = 'check_violation';
   END IF;
-  SELECT count(*) INTO v_ranura FROM invoke.caso c JOIN invoke.guia g ON g.id = c.guia_id AND NOT g.de_suplentes
+  SELECT count(*), count(DISTINCT c.guia_id) INTO v_ranura, v_guias
+  FROM invoke.caso c JOIN invoke.guia g ON g.id = c.guia_id AND NOT g.de_suplentes
   WHERE c.estudio_id = NEW.estudio_id AND c.sustituto = NEW.sustituto;
   SELECT count(*) INTO v_ident FROM invoke.caso c JOIN invoke.guia g ON g.id = c.guia_id AND NOT g.de_suplentes
   WHERE c.estudio_id = NEW.estudio_id AND c.identificador = NEW.sustituto AND c.sustituto IS NULL;
@@ -143,6 +189,34 @@ BEGIN
   IF v_ident > 1 OR (v_ident > 0 AND v_ranura > 0) THEN
     RAISE EXCEPTION 'la ranura «%» corresponde a % titulares del estudio: el identificador tiene que ser único',
       NEW.sustituto, v_ident + LEAST(v_ranura, 1) USING ERRCODE = 'check_violation';
+  END IF;
+  IF v_guias > 1 THEN
+    RAISE EXCEPTION 'la ranura «%» está en % guías titulares del estudio: no se sabe a qué titular reemplaza',
+      NEW.sustituto, v_guias USING ERRCODE = 'check_violation';
+  END IF;
+  -- La cadena: los titulares de la ranura y la reserva que ya la nombra.
+  WITH cadena AS (
+    SELECT c.grupo_sustituto AS grupo, ce.activo, ce.estado
+    FROM invoke.caso c JOIN invoke.guia g ON g.id = c.guia_id JOIN invoke.caso_estado ce ON ce.caso_id = c.id
+    WHERE c.estudio_id = NEW.estudio_id
+      AND (c.sustituto = NEW.sustituto OR (c.identificador = NEW.sustituto AND c.sustituto IS NULL AND NOT g.de_suplentes))
+  )
+  SELECT max(grupo) FILTER (WHERE activo OR estado = 'cerrado'),
+         count(*) FILTER (WHERE activo AND estado <> 'cerrado')
+  INTO v_pasado, v_vivos FROM cadena;
+  IF NEW.grupo_sustituto <= v_pasado THEN
+    RAISE EXCEPTION 'el orden % no sirve en la ranura «%»: tiene que ser mayor que %, el del titular o del último suplente que entró; si no, no entraría nunca',
+      NEW.grupo_sustituto, NEW.sustituto, v_pasado USING ERRCODE = 'check_violation';
+  END IF;
+  IF EXISTS (SELECT 1 FROM invoke.caso c
+             WHERE c.estudio_id = NEW.estudio_id AND c.sustituto = NEW.sustituto
+               AND c.grupo_sustituto = NEW.grupo_sustituto) THEN
+    RAISE EXCEPTION 'la ranura «%» ya tiene un caso con orden %: con el mismo orden, el segundo no entraría nunca',
+      NEW.sustituto, NEW.grupo_sustituto USING ERRCODE = 'check_violation';
+  END IF;
+  IF v_vivos = 0 THEN
+    RAISE EXCEPTION 'el titular de la ranura «%» ya cerró y no queda nadie de su cadena en campo: el suplente no entraría nunca',
+      NEW.sustituto USING ERRCODE = 'check_violation';
   END IF;
   RETURN NEW;
 END $$;
@@ -192,10 +266,17 @@ BEGIN
   RETURN;
 END $$;
 
--- Quién entra cuando cae `p_caido`, según el modo del estudio. Los candidatos se toman con FOR UPDATE
--- SKIP LOCKED: dos caídas simultáneas no eligen el mismo suplente.
+-- Quién entra cuando cae `p_caido`, según el modo del estudio. Los candidatos se toman con FOR UPDATE: dos
+-- caídas simultáneas no eligen el mismo suplente. Sin SKIP LOCKED: la segunda espera a la primera; si la
+-- primera confirma, la recomprobación (READ COMMITTED) descarta al que ya quedó activo y sigue con el
+-- próximo, y si se deshace lo toma. Con SKIP LOCKED la segunda escribía un «no cubierto» (un hecho, para
+-- siempre) aunque la primera se deshiciera. No arma ciclos: el caído ya está tomado (evento_validar) y la
+-- reserva solo la toman los relevos, siempre después de su caído.
 --   uno a uno  la ranura del caído (su `sustituto` o, si no tiene, su identificador), el grupo siguiente
---              al suyo que no esté activo ni cerrado (R93.5). Es el mecanismo de siempre, por estudio.
+--              al suyo que no esté activo ni cerrado (R93.5): de la reserva del estudio (estudio + ranura,
+--              R93.4) o, como antes de la 0044, de la misma guía (la cadena de un titular con ranura propia).
+--              Entre guías titulares no se empareja: un estudio de antes con varias guías numera las
+--              ranuras en cada una (test_c93_ranuras_repetidas_entre_guias).
 --   libre      un caso sin usar de una guía de suplentes activa, por orden_aleatorio (R93.9).
 --   cuota      lo mismo, pero el primero que cae en las mismas celdas que el caído en todas las cuotas
 --              activas que se resuelven con la guía (momento 'pool': área y propiedades, R93.7 y R93.8).
@@ -213,12 +294,13 @@ BEGIN
   IF modo = 'uno_a_uno' THEN
     ranura := COALESCE(c.sustituto, c.identificador);
     SELECT s.id INTO entrante
-    FROM invoke.caso s JOIN invoke.caso_estado se ON se.caso_id = s.id
+    FROM invoke.caso s JOIN invoke.guia g ON g.id = s.guia_id JOIN invoke.caso_estado se ON se.caso_id = s.id
     WHERE s.estudio_id = c.estudio_id AND s.sustituto = ranura
+      AND (g.de_suplentes OR (c.sustituto IS NOT NULL AND s.guia_id = c.guia_id))
       AND s.grupo_sustituto > COALESCE(c.grupo_sustituto, -2147483648) AND s.id <> c.id
       AND NOT se.activo AND se.estado <> 'cerrado'
     ORDER BY s.grupo_sustituto, s.id
-    LIMIT 1 FOR UPDATE OF se SKIP LOCKED;
+    LIMIT 1 FOR UPDATE OF se;
     RETURN NEXT;
     RETURN;
   END IF;
@@ -237,7 +319,7 @@ BEGIN
       SELECT array_agg(invoke.caso_cumple(q.condicion, s.id) ORDER BY q.id)
       FROM invoke.cuota q WHERE q.estudio_id = c.estudio_id AND q.activa AND q.momento = 'pool'))
   ORDER BY s.orden_aleatorio, s.id
-  LIMIT 1 FOR UPDATE OF se SKIP LOCKED;
+  LIMIT 1 FOR UPDATE OF se;
   RETURN NEXT;
 END $$;
 
@@ -267,11 +349,13 @@ BEGIN
     RETURN NULL;   -- un caso reabierto que vuelve a caer no pide otro reemplazo
   END IF;
   SELECT * INTO c FROM invoke.caso WHERE id = NEW.caso_id;
-  -- En uno a uno, un caso sin ranura propia y que ninguna ranura nombra no tiene suplente previsto: no
-  -- es un pedido (los estudios de antes no llenan el registro de reemplazos sin cubrir).
+  -- En uno a uno, un caso sin ranura propia y que ninguna ranura de la reserva nombra no tiene suplente
+  -- previsto: no es un pedido (los estudios de antes no llenan el registro de reemplazos sin cubrir). Si la
+  -- reserva llega después de que cayó, la carga la rechaza (tg_caso_suplente_valido).
   IF est.modo_suplentes = 'uno_a_uno' AND c.sustituto IS NULL
      AND (c.identificador IS NULL OR NOT EXISTS (
-           SELECT 1 FROM invoke.caso s WHERE s.estudio_id = c.estudio_id AND s.sustituto = c.identificador)) THEN
+           SELECT 1 FROM invoke.caso s JOIN invoke.guia g ON g.id = s.guia_id AND g.de_suplentes
+           WHERE s.estudio_id = c.estudio_id AND s.sustituto = c.identificador)) THEN
     RETURN NULL;
   END IF;
   SELECT * INTO el FROM invoke.elegir_suplente(NEW.caso_id);

@@ -9,6 +9,7 @@ Los tests corren en una base compartida por la sesión: el tope se fija relativo
 (`_base`), así el conteo global no depende de lo que hayan dejado otros.
 """
 import json
+import re
 import uuid
 
 import psycopg
@@ -476,3 +477,40 @@ def test_r90_11_los_rechazos_se_separan_por_origen(cur, esc, auth_dev):
     cur.execute("SET ROLE invoke_app")
     despues = observabilidad.estado(cur)["telefonia"]["rechazos_hora"]
     assert despues == {"pacer": antes["pacer"] + 1, "manual": antes["manual"] + 1}
+
+
+def _planes_anidados(cur, sql):
+    """Los planes de las consultas que corre `sql` adentro de funciones (auto_explain, en NOTICE)."""
+    avisos = []
+    conn = cur.connection
+    conn.add_notice_handler(lambda d: avisos.append(d.message_primary or ""))
+    cur.execute("RESET ROLE")
+    try:
+        cur.execute("LOAD 'auto_explain'")
+    except psycopg.Error:
+        pytest.skip("auto_explain no está instalado en este Postgres")
+    for k, v in (("auto_explain.log_min_duration", "0"), ("auto_explain.log_nested_statements", "on"),
+                 ("auto_explain.log_level", "notice"), ("auto_explain.log_format", "json"),
+                 ("enable_seqscan", "off")):
+        cur.execute("SELECT set_config(%s, %s, true)", (k, v))
+    cur.execute("SET ROLE invoke_app")
+    cur.execute(sql)
+    cur.fetchall()
+    cur.execute("RESET ROLE")
+    cur.execute("SELECT set_config('auto_explain.log_min_duration', '-1', true)")
+    cur.execute("SET ROLE invoke_app")
+    return [a for a in avisos if "evento_tipo_idx" in a]
+
+
+def test_r90_4_el_conteo_usa_el_indice_por_fecha(cur, esc):
+    """R90.4 (Costo: «una consulta de conteo por originación sobre un índice»): la cota de tiempo tiene que
+    estar en el Index Cond de evento_tipo_idx, no en un Filter. Con clock_timestamp() adentro del WHERE la
+    cota es volátil, el índice se usa solo por tipo y cada originación recorre la historia entera con el
+    candado global tomado (DI-210)."""
+    _abiertas(cur, esc, esc.estudio(modo_discado="power"), 1)
+    for sql in ("SELECT invoke.llamadas_en_curso()", "SELECT * FROM invoke.uso_del_tronco()"):
+        planes = _planes_anidados(cur, sql)
+        assert planes, sql
+        for p in planes:
+            conds = [c for c in re.findall(r'"Index Cond": "([^"]*)"', p) if "llamada_originada" in c]
+            assert conds and all("ocurrido_en" in c for c in conds), (sql, p)
