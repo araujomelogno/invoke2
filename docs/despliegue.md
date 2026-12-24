@@ -967,7 +967,7 @@ Qué mira, por cada guía:
 | Hosting | Un archivo de `web/js` publicado tiene una marca de esa versión |
 | Una sola vez | El bucket, el trabajo, el secreto o la variable de `functions/.env.$PROYECTO` que la guía crea |
 
-Las guías que cambian sobre todo la VM del PBX (`aplicar-correcciones-*`) dicen «a mano» y a qué **Comprobá** ir.
+Las guías que cambian sobre todo la VM del PBX (`aplicar-correcciones-*`) y la del tronco de Antel dicen «a mano» y a qué **Comprobá** ir.
 
 **Comprobá:** termina con «Todas las guías que se pueden comprobar desde acá están aplicadas» y sale con 0. Cada guía tiene una línea:
 
@@ -1063,6 +1063,12 @@ El paso desde un entorno ya desplegado está en `docs/DESPLIEGUE - C70 a C80 edi
 El Word y el PDF del cuestionario salen con la plantilla de Equipos (logo, tipografía, color y pie «Equipos Consultores»), que se cambia en **Administración → Plantilla del documento** sin desplegar (C81), y **Con cambios…** les suma un anexo con lo que cambió desde otra versión (C82). **Simular** estima la duración (mediana y percentil 90, con la real al lado) y avisa de la fatiga (C83), y su cuadro de la guía se guarda con el borrador (C88). El orden de bloques, pantallas, opciones y filas se puede **Aleatorizar** o **Rotar**, y la exportación trae el orden mostrado (C84) y si se corrigió cada precarga (C85). Una columna numérica de una tabla puede tener un total (C86). Quien prueba por el link comenta una pregunta y el comentario llega al editor (C89). El ZIP de grabaciones se prueba contra un emulador de Cloud Storage (C87, solo la batería) y el puesto deja de aceptar `transferir`. Trae las migraciones `0038` a `0041`, Functions y Hosting, en ese orden. **Ninguna imagen de Cloud Run cambia** y no corta llamadas: el índice de la `0041` hace esperar los eventos unos 0,2 s por millón mientras se arma.
 
 El paso desde un entorno ya desplegado está en `docs/DESPLIEGUE - C81 a C89 lo que quedó pendiente del editor y el simulador.md`. Incluye cuándo armar el índice según el tamaño de `invoke.evento`, la comparación de conteos, cuestionarios y comentarios antes y después de migrar, la carga del logo de Equipos (`infra/plantilla/logo-equipos.png`) una sola vez y por qué no se publica un cuestionario con **Rotar** hasta que la sala recargó el puesto. En un despliegue de cero, esa carga del logo es lo único que hay que hacer aparte.
+
+### Una sola vez: pasar el tronco de Twilio al de Antel
+
+La salida telefónica pasa del tronco de Twilio al de Antel, sobre el SBC de Isbel. No trae migraciones, imágenes ni cambios en `pjsip.conf`: cambian los valores del tronco en la VM `pbx`, el identificador de llamante de `ari`, las plantillas de discado y el firewall. **Corta llamadas**: reinicia el PBX y `ari`.
+
+El corte, con las pruebas previas al lado del tronco de Twilio, qué mirar el primer día y cómo volver atrás, está en `docs/DESPLIEGUE - pasar el tronco de Twilio al de Antel.md`. Hasta que se haga, lo que esta guía dice del tronco (0.3, pasos 2, 7.1 y 8) vale para Twilio.
 
 ## Operar
 
