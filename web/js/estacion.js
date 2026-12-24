@@ -16,7 +16,7 @@ import { htmlPregunta, htmlResultados, leerPregunta, limpiarCascadas, paraGuarda
 import { vigilar } from './calidad.js';
 import { DESACTIVADO, ESPERA_AUTO_MS, NO_ATENDIO, NO_DISCABLE, avisoCierre, cuerpoSalteo, esAuto, puedeLlamar,
   textoCierre, tipoDeCierre, CLASES_AGENDA, agendaCompleta, hastaSugerido, textoNoSeDisca, cambioDeEstudio, estudiosParaCambiar,
-  CAMBIO_SIN_PRUEBA, esSinCanales } from './estacion-reglas.js';
+  CAMBIO_SIN_PRUEBA, esSinCanales, efectoInactividad, textoInactividad } from './estacion-reglas.js';
 import { AVISO_DISPARO, CALIFICAR_LLAMADA, CASO_CERRADO, ERROR_INESPERADO, MOMENTOS, NOTA_MAX, NOTAS_AYUDA, SALIDAS_ENCUESTA, TIPO_NOTA,
   atajo, contadorNota, cuerpoInterrupcion, despuesDeCerrar, fila, momento, pideMotivo, textoDisparo, textoLiberados,
   tituloNotas, rotacionNueva } from './acciones.js';
@@ -41,6 +41,9 @@ const S = {
   canalAudio: null,
   // C95: una pantalla se manda una vez. Con el avance automático, un segundo clic durante el POST saltearía una.
   avanzando: false,
+  // C99: el puesto está en la pausa automática por inactividad (la decide la base, con el latido). No cambia
+  // S.estado: el caso sigue en pantalla y la primera interacción lo devuelve al estado que tenía.
+  inactivo: false,
 };
 
 const main = () => $('#main');
@@ -250,7 +253,8 @@ function pintarAudio(ok) {
 function pintarEstado() {
   const textos = /** @type {Record<string,string>} */ ({ desconectado: 'Sin turno', pausa: 'En pausa', disponible: 'Disponible',
     preview: 'Con caso', en_llamada: 'En llamada', clasificando: 'Clasificando' });
-  $('#tb-estado').innerHTML = `<span class="est est-${S.estado}">${textos[S.estado] || S.estado}</span>`;
+  $('#tb-estado').innerHTML = S.inactivo && S.sesion ? '<span class="est est-pausa">En pausa por inactividad</span>'
+    : `<span class="est est-${S.estado}">${textos[S.estado] || S.estado}</span>`;
   // C54, R54.1: con una llamada o un caso abierto, el acceso a «Mis números» se apaga y dice por qué.
   const no = porQueApagado(S);
   const b = $('#tb-numeros');
@@ -288,6 +292,7 @@ async function soltarPuesto() {
   await tel?.desconectar().catch(() => { /* ya colgada */ });
   limpiarCaso();
   S.estado = 'desconectado';
+  avisoInactividad(null);
   $('#tb-estudio').textContent = '';
   pintarAudio(false);
   pintarEstado();
@@ -424,6 +429,13 @@ async function alMensajeSala(m) {
       if (S.sesion && m.datos?.sesion_id === S.sesion.sesion_id) await sesionCerrada(m.datos);
       break;
     case 'estado_participante':
+      // C99, R99.3: la pausa automática avisa sin tapar el caso; cualquier otro cambio de estado (la vuelta con la
+      // primera interacción, o una pausa que pidió él) saca el aviso.
+      if (efectoInactividad(m.datos) === 'pausa_automatica') {
+        avisoInactividad(m.datos);
+        // La primera interacción se informa en el momento: es la que lo saca de la pausa (R99.6).
+        S.sala?.urgente();
+      } else if (S.inactivo) avisoInactividad(null);
       if (m.datos?.motivo === 'no_atendio') {
         S.estado = 'pausa';
         pintarEstado();
@@ -433,6 +445,21 @@ async function alMensajeSala(m) {
     default:
       break;
   }
+}
+
+/**
+ * C99, R99.3: la advertencia de inactividad, arriba del puesto y en el flujo de la página: no es un modal ni tapa la
+ * ficha ni el cuestionario. `null` la saca.
+ * @param {any} datos los del estado_participante de la pausa automática
+ */
+function avisoInactividad(datos) {
+  S.inactivo = !!datos;
+  const caja = $('#aviso-inactividad');
+  if (caja) {
+    caja.textContent = datos ? textoInactividad(datos) : '';
+    caja.classList.toggle('hidden', !datos);
+  }
+  pintarEstado();
 }
 
 /** Una llamada que no conectó la clasifica el sistema (no contesta, ocupado...). @param {string} llamada */

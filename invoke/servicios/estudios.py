@@ -20,6 +20,9 @@ EDITABLES = {
     "version_diccionario", "version_formulas",
     "impedir_telefonos_repetidos",
     "modo_suplentes",
+    # C99, R99.1: minutos sin interacción, con un caso y sin llamada, antes del aviso y la pausa. Se cambia en
+    # caliente; R99.2: rige para los tramos que empiezan después (cada tramo guarda la suya).
+    "tolerancia_inactividad_min",
 }
 MODOS_SUPLENTES = ("uno_a_uno", "cuota", "libre")
 ESTADOS = {"borrador", "activo", "pausado", "cerrado"}
@@ -145,6 +148,12 @@ def actualizar(cur, estudio_id: int, datos: dict[str, Any], autor: str) -> dict:
                                 FROM invoke.estudio WHERE id = %s""", (estudio_id,))["t"]
         if primera is not None:
             raise ErrorHttp(409, texto_modo_suplentes_fijo(primera))
+    # C99, R99.1: la base lo rechaza con un CHECK (1 a 60); acá se dice con palabras.
+    if "tolerancia_inactividad_min" in cambios:
+        t = cambios["tolerancia_inactividad_min"]
+        if isinstance(t, bool) or not isinstance(t, (int, float)) or t != int(t) or not 1 <= t <= 60:
+            raise ErrorHttp(400, "la tolerancia de inactividad son minutos enteros, de 1 a 60")
+        cambios["tolerancia_inactividad_min"] = int(t)
     # C25, R25.1: el disparo automático es solo de preview. La base lo rechaza con un CHECK; acá se
     # dice con palabras. Pasar a otro modo sin tocar el disparo lo apaga solo (tg_estudio_disparo).
     modo = datos.get("modo_discado", actual["modo_discado"])

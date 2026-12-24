@@ -158,19 +158,30 @@ def operativo(d: dict, ahora: dt.datetime) -> tuple[bytes, str]:
     return libro.bytes(), _nombre(est, "operativo", d["periodo"])
 
 
+def _nota_neta(n: dict | None) -> str:
+    """C94, R94.6: la duración neta media por caso del estudio, en la ficha del libro de la sala (segundos, como el hueco)."""
+    if not n or n.get("media_s") is None:
+        return "Duración neta media por caso del estudio: sin casos trabajados en el período."
+    return (f"Duración neta media por caso del estudio: {n['media_s']} s, sobre {n['casos']} casos trabajados "
+            "(tiempo asignado menos inactividad; la escucha del supervisor no suma).")
+
+
 def sala(d: dict, ahora: dt.datetime) -> tuple[bytes, str]:
     est, q = d["estudio"], d["calidad"]
     libro = _Libro(est["zona_horaria"])
     libro.ficha("Sala", est, _periodo(d["periodo"]), ahora,
                 [NOTA_GENERAL, "Cooperación y completas por hora se leen juntas: una sola empuja a la sala en la dirección equivocada.",
-                 f"Red degradada: pérdida mayor a {q['umbral_perdida_pct']} % o jitter mayor a {q['umbral_jitter_ms']} ms."])
+                 f"Red degradada: pérdida mayor a {q['umbral_perdida_pct']} % o jitter mayor a {q['umbral_jitter_ms']} ms.",
+                 _nota_neta(d.get("duracion_neta"))])
     libro.hoja("Productividad",
                ["Encuestador", "Horas de sesión", "Horas en llamada", "Ocupación", "Intentos", "Contactos", "Completas",
-                "Interrumpidas", "Rechazos", "Agendadas", "Cooperación", "Completas por hora", "Casos fuera de marco creados"],
+                "Interrumpidas", "Rechazos", "Agendadas", "Cooperación", "Completas por hora", "Casos fuera de marco creados",
+                "Casos trabajados", "Duración neta media (s)"],
                [[f["nombre"], f["horas_sesion"], f["horas_en_llamada"],
                  None if f["ocupacion"] is None else {"valor": f["ocupacion"], "texto": "", "porcentaje": True},
                  f["intentos"], f["contactos"], f["completas"], f["interrumpidas"], f["rechazos"], f["agendadas"],
-                 f["cooperacion"], f["completas_por_hora"], f["fuera_marco_creados"]] for f in d["productividad"]])
+                 f["cooperacion"], f["completas_por_hora"], f["fuera_marco_creados"],
+                 f.get("casos_trabajados"), f.get("duracion_neta_media_s")] for f in d["productividad"]])
     filas_q = [[f["nombre"], f["muestras"], f["degradadas"], f["por_turn"], f["transcodifica"]] for f in q["por_encuestador"]]
     if filas_q:
         t = q["total"]

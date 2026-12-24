@@ -5,7 +5,7 @@
  * estética de Equipos (toast, modal, encabezados).
  */
 
-import { crearLatido, INTERVALO_MS as LATIDO_MS } from './latido.js';
+import { EVENTOS_INTERACCION, crearLatido, INTERVALO_MS as LATIDO_MS } from './latido.js';
 import { aplicarFiltro, filtroActivo, textoCuenta } from './filtro.js';
 
 const CFG = /** @type {any} */ (window).INVOKE_CONFIG || {};
@@ -218,7 +218,7 @@ export function conectarSala(hola, alMensaje, alEstado, opciones = {}) {
   const enviar = (/** @type {any} */ m) => ws?.readyState === 1 && ws.send(JSON.stringify(m));
   const latido = crearLatido({ enviar: (m) => { if (latiendo) enviar(m); } });
   const interaccion = () => latido.interaccion();
-  const eventos = ['pointerdown', 'pointermove', 'keydown', 'touchstart', 'wheel'];
+  const eventos = EVENTOS_INTERACCION;
   eventos.forEach((t) => document.addEventListener(t, interaccion, { passive: true, capture: true }));
   const abrir = async () => {
     ws = new WebSocket(url);

@@ -13,6 +13,7 @@ import { $, $$, api, barraLateral, crearFiltro, descargar, encabezado, ErrorApi,
 import { completasContraObjetivo, barrasTasa, escalonesN, grillaAbandono } from './graficos.js';
 import { PERIODOS, conFormato, consultaPeriodo, hoyEn, nombreExcel, vistasPara } from './tablero-vistas.js';
 import { MODOS_SUPLENTES, cuentasTablero } from './suplentes.js';
+import { minSeg } from './duracion-simulada.js';
 
 /** @type {any} */
 const S = { yo: null, vistas: [], vista: null, estudios: [], estudio: null, periodo: 'operativo', fechas: {}, datos: null, ruta: null, despues: null };
@@ -223,11 +224,15 @@ function vSala(d) {
   const num = (/** @type {any} */ v, n = 1) => (v == null ? '—' : esc(Number(v).toFixed(n).replace('.', ',')));
   let h = `<p class="small muted mb">Período ${periodoTexto(d.periodo)}</p>`;
   const fSala = crearFiltro({ id: 'tablero-sala', placeholder: 'Buscar encuestador', buscarEn: (f) => [f.nombre], alCambiar: () => fSala.alCambiarCuerpo() });
+  // C94, R94.6: la duración neta media por caso, del estudio y de cada encuestador, en minutos:segundos (como C83).
+  const neta = d.duracion_neta || {};
+  h += `<p class="small mb" id="duracion-neta-estudio">Duración neta media por caso del estudio: <b>${esc(minSeg(neta.media_s ?? null))}</b>${
+    neta.casos ? ` <span class="muted">(${esc(neta.casos)} casos trabajados; tiempo asignado menos inactividad, sin la escucha)</span>` : ' <span class="muted">(ningún caso trabajado en el período)</span>'}</p>`;
   h += tarjetaFiltrada('Productividad por encuestador', fSala, d.productividad,
-    ['Encuestador', 'Horas de sesión', 'Ocupación', 'Intentos', 'Contactos', 'Completas', 'Cooperación', 'Completas por hora'],
+    ['Encuestador', 'Horas de sesión', 'Ocupación', 'Intentos', 'Contactos', 'Completas', 'Cooperación', 'Completas por hora', 'Duración neta media'],
     (f) => [`<span class="td-strong">${esc(f.nombre)}</span>`, num(f.horas_sesion), f.ocupacion == null ? '—' : `${num(f.ocupacion * 100, 0)} %`,
-      f.intentos, f.contactos, f.completas, tasa(f.cooperacion), esc(f.completas_por_hora_texto)],
-    'cooperación y completas por hora van juntas: una sin la otra engaña');
+      f.intentos, f.contactos, f.completas, tasa(f.cooperacion), esc(f.completas_por_hora_texto), esc(minSeg(f.duracion_neta_media_s ?? null))],
+    'cooperación y completas por hora van juntas: una sin la otra engaña · duración neta: por caso trabajado, en minutos:segundos');
 
   const q = d.calidad;
   h += tarjeta('Calidad de audio', tabla(['Encuestador', 'Muestras', 'Red degradada', 'Por TURN', 'En Opus (transcodifica)'],

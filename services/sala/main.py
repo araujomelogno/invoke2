@@ -16,8 +16,10 @@ Protocolo: el cliente abre /sala y manda {"token": "<id token de Firebase>",
 
 C16: el puesto (y la consola con audio de escucha) manda cada 30 s
 {"tipo": "latido", "sin_interaccion_s": n}, que se guarda en invoke.latido. Con eso
-el pacer cierra las sesiones que se fueron. Un cierre o una pausa que el
-encuestador no pidió le llega con su motivo, para que la pantalla diga qué pasó.
+el pacer cierra las sesiones que se fueron, y la base detecta la inactividad de C99
+(invoke.registrar_latido): la pausa automática le llega al puesto como estado_participante.
+Un cierre o una pausa que el encuestador no pidió le llega con su motivo, para que la
+pantalla diga qué pasó.
 """
 from __future__ import annotations
 
@@ -91,9 +93,12 @@ class Sala:
             return sesiones.datos_evento(cur, evento_id)
 
     @staticmethod
-    def _latido(participante_id: int, sin_interaccion_s) -> None:
+    def _latido(participante_id: int, sin_interaccion_s) -> str | None:
         with db.transaccion() as cur:
-            sesiones.latir(cur, participante_id, sin_interaccion_s)
+            r = sesiones.latir(cur, participante_id, sin_interaccion_s)
+        if r:
+            log.info("participante %s: %s", participante_id, r)
+        return r
 
     @staticmethod
     def _foto(estudio_id: int | None) -> dict:

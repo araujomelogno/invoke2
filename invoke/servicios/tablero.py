@@ -4,8 +4,8 @@ Se mira en diferido, por operativo. Cuatro vistas:
 
   operativo  ¿el estudio rinde? completas contra objetivo, abandono, N vigente,
              descartadas, contactabilidad por franja, reparto de frescos (administrador)
-  sala       productividad por encuestador, calidad de audio, parciales y casos
-             fuera de marco (supervisor, administrador)
+  sala       productividad por encuestador (con la duración neta de C94), calidad de audio,
+             parciales y casos fuera de marco (supervisor, administrador)
   muestra    cuotas, disposiciones finales, tasas parciales, composición derivada
              y agotamiento del pool (investigador, administrador)
   resumen    una fila por operativo abierto, sin nombres de encuestadores (administrador)
@@ -214,6 +214,8 @@ def sala(cur, estudio_id: int, desde: str | None = None, hasta: str | None = Non
         "parciales": supervision.parciales(cur, estudio_id),
         "fuera_de_marco": fuera,
         "puesto": puesto(cur, estudio_id, p["t0"], p["t1"]),
+        # C94, R94.6: la duración neta media por caso del estudio; la de cada encuestador va en `productividad`.
+        "duracion_neta": reportes.duracion_neta_estudio(cur, estudio_id, p["t0"], p["t1"]),
         # C60, R60.8: las correcciones del período, por encuestador (el del intento corregido).
         "correcciones": db.todos(cur, "SELECT * FROM invoke.correcciones_resumen(%s, %s, %s)",
                                  (estudio_id, p["t0"], p["t1"])),

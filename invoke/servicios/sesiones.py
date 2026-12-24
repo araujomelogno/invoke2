@@ -2,7 +2,8 @@
 la pausa por una llamada entregada a nadie.
 
 El latido llega por el WebSocket de la sala (services/sala) y se guarda en invoke.latido, que no es
-un hecho. Quién se cierra y a qué hora lo decide la base (invoke.sesiones_vencidas); el único que lo
+un hecho; con él la base detecta también la inactividad de C99 (invoke.registrar_latido), que sí lo
+es. Quién se cierra y a qué hora lo decide la base (invoke.sesiones_vencidas); el único que lo
 pregunta es el bucle del pacer, que corre en una sola instancia. Un cierre es siempre la misma
 secuencia de hechos: el caso vuelve a la cola sin intento, se cuelga lo que haya que colgar y se
 registra sesion_finalizada con el motivo, el autor y la hora real.
@@ -28,17 +29,14 @@ AJENOS = {"supervisor": "cierre_supervisor", "sin_latido": "sin_latido", "inacti
 POR_ESTADO = {"pausado": "estudio_pausado", "cerrado": "estudio_cerrado"}
 
 
-def latir(cur, participante_id: int, sin_interaccion_s: float | None) -> None:
+def latir(cur, participante_id: int, sin_interaccion_s: float | None) -> str | None:
     """El latido del navegador: está vivo, y la última interacción fue hace tantos segundos.
-    La última interacción no retrocede: otra pestaña quieta no borra la actividad de esta."""
+    La última interacción no retrocede: otra pestaña quieta no borra la actividad de esta.
+
+    C99: la base detecta además el tramo inactivo (invoke.registrar_latido) y lo escribe como hecho, con
+    la pausa automática y su vuelta. Devuelve el evento de inactividad que escribió, o None."""
     s = max(0.0, min(float(sin_interaccion_s or 0), 86400.0))
-    cur.execute("""
-        INSERT INTO invoke.latido (participante_id, visto_en, interaccion_en)
-        VALUES (%s, clock_timestamp(), clock_timestamp() - make_interval(secs => %s))
-        ON CONFLICT (participante_id) DO UPDATE
-          SET visto_en = EXCLUDED.visto_en,
-              interaccion_en = GREATEST(invoke.latido.interaccion_en, EXCLUDED.interaccion_en)""",
-                (participante_id, s))
+    return db.uno(cur, "SELECT invoke.registrar_latido(%s, %s) AS r", (participante_id, s))["r"]
 
 
 def cerrar(cur, participante_id: int, motivo: str, *, autor: str | None = None,

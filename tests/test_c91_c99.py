@@ -190,6 +190,284 @@ def test_base_una_cuota_se_apaga_aunque_el_cuestionario_haya_cambiado(cur, esc):
 
 # ─────────────────────────── el reloj (C94 y C99) ───────────────────────────
 
+# Los tiempos se simulan fechando los eventos hacia atrás (`ocurrido_en`, que la base permite) y moviendo el latido,
+# que es una tabla operativa (como tests/test_c16.py). T0 es «hace dos horas» y cada evento va en T0 + segundos, en
+# orden cronológico.
+
+def _ahora(cur):
+    return db.uno(cur, "SELECT clock_timestamp() AS t")["t"]
+
+
+def _t(t0, s):
+    import datetime as dt
+
+    return t0 + dt.timedelta(seconds=s)
+
+
+def _en_sesion(cur, e, u, t, estado="disponible", escucha=False):
+    """Una sesión abierta en `t`, con audio, en `estado` desde entonces. La sesion_iniciada siembra el latido en `t`."""
+    import uuid
+
+    cur.execute("INSERT INTO invoke.estudio_usuario VALUES (%s, %s) ON CONFLICT DO NOTHING", (e["id"], u.uid))
+    db.evento(cur, "sesion_iniciada", estudio_id=e["id"], participante_id=u.participante_id, ocurrido_en=t,
+              datos={"sesion_id": str(uuid.uuid4()), **({"escucha": True} if escucha else {})})
+    db.evento(cur, "audio_conectado", participante_id=u.participante_id, ocurrido_en=t, datos={"canal": f"c-{u.participante_id}"})
+    if estado != "pausa":
+        db.evento(cur, "estado_participante", estudio_id=e["id"], participante_id=u.participante_id, ocurrido_en=t,
+                  datos={"estado": estado})
+
+
+def _ev(cur, tipo, caso, u, t, **kw):
+    return db.evento(cur, tipo, caso_id=caso["id"], participante_id=u.participante_id if u else None, ocurrido_en=t, **kw)
+
+
+def _latido_en(cur, u, *, visto_hace, interaccion_hace):
+    cur.execute("""UPDATE invoke.latido SET visto_en = clock_timestamp() - make_interval(secs => %s),
+                                            interaccion_en = clock_timestamp() - make_interval(secs => %s)
+                   WHERE participante_id = %s""", (visto_hace, interaccion_hace, u.participante_id))
+
+
+def _reloj(cur, e):
+    filas = db.todos(cur, "SELECT * FROM invoke.reloj_caso(%s) ORDER BY caso_id, participante_id", (e["id"],))
+    return {(f["caso_id"], f["participante_id"]): f for f in filas}
+
+
+def _inactividad(cur, u):
+    return db.todos(cur, """SELECT * FROM invoke.evento WHERE participante_id = %s
+                            AND tipo IN ('inactividad_iniciada', 'inactividad_terminada') ORDER BY id""", (u.participante_id,))
+
+
+def _ultimo_estado(cur, u):
+    return db.uno(cur, """SELECT * FROM invoke.evento WHERE participante_id = %s AND tipo = 'estado_participante'
+                          ORDER BY id DESC LIMIT 1""", (u.participante_id,))
+
+
+def _con_caso(cur, esc, *, tolerancia=5, caso_hace=900, interaccion_hace=600, modo="preview"):
+    """Un encuestador en sesión desde antes de todo, con un caso asignado hace `caso_hace` s y la última interacción
+    hace `interaccion_hace` s (el latido, visto ahora)."""
+    e = esc.estudio(tolerancia_inactividad_min=tolerancia, modo_discado=modo)
+    a = esc.usuario()
+    caso = esc.caso(e)
+    ahora = _ahora(cur)
+    _en_sesion(cur, e, a, _t(ahora, -max(caso_hace, interaccion_hace) - 300))
+    _ev(cur, "caso_asignado", caso, a, _t(ahora, -caso_hace))
+    _latido_en(cur, a, visto_hace=0, interaccion_hace=interaccion_hace)
+    return e, a, caso
+
+
+def _rechaza_evento(cur, texto, tipo, **kw):
+    with pytest.raises(psycopg.errors.RaiseException, match=texto):
+        with cur.connection.transaction():
+            db.evento(cur, tipo, **kw)
+
+
+@pytest.mark.usefixtures("dsn_base")
+def test_el_reloj_cierra(cur, esc):
+    """Criterio 1: tiempo asignado = duración neta + inactividad, para todo caso y todo encuestador. Los valores son
+    explícitos para que la igualdad no sea una tautología: dos encuestadores, dos casos, una vuelta al mismo caso,
+    un tramo inactivo cerrado por la interacción y otro cerrado al soltar el caso."""
+    e = esc.estudio()
+    a, b = esc.usuario(), esc.usuario()
+    c1, c2 = esc.caso(e), esc.caso(e)
+    t0 = _t(_ahora(cur), -7200)
+    _en_sesion(cur, e, a, t0)
+    _en_sesion(cur, e, b, t0)
+    _latido_en(cur, a, visto_hace=0, interaccion_hace=0)      # A sigue con la pestaña abierta
+    _ev(cur, "caso_asignado", c1, a, _t(t0, 0))
+    _ev(cur, "inactividad_iniciada", c1, a, _t(t0, 100))
+    _ev(cur, "inactividad_terminada", c1, a, _t(t0, 400))
+    _ev(cur, "inactividad_iniciada", c1, a, _t(t0, 500))
+    _ev(cur, "caso_liberado", c1, a, _t(t0, 600))               # el disparador cierra el tramo en 600
+    _ev(cur, "caso_asignado", c1, b, _t(t0, 700))
+    _ev(cur, "caso_liberado", c1, b, _t(t0, 1000))
+    _ev(cur, "caso_asignado", c2, a, _t(t0, 1100))
+    _ev(cur, "caso_liberado", c2, a, _t(t0, 1300))
+    _ev(cur, "caso_asignado", c1, a, _t(t0, 1400))              # vuelve al mismo caso: otro tramo
+    _ev(cur, "caso_liberado", c1, a, _t(t0, 1500))
+    ter = _inactividad(cur, a)[-1]
+    assert ter["tipo"] == "inactividad_terminada" and ter["ocurrido_en"] == _t(t0, 600)
+    assert ter["datos"]["motivo"] == "caso_liberado"
+    r = _reloj(cur, e)
+    for f in r.values():
+        assert f["asignado_s"] == f["neta_s"] + f["inactivo_s"]
+    vistos = {k: (f["tramos"], f["asignado_s"], f["inactivo_s"], f["neta_s"]) for k, f in r.items()}
+    assert vistos == {(c1["id"], a.participante_id): (2, 700, 400, 300),
+                      (c1["id"], b.participante_id): (1, 300, 0, 300),
+                      (c2["id"], a.participante_id): (1, 200, 0, 200)}
+    # Sumando por caso también cierra, y lo inactivo está contenido en lo asignado (neta ≥ 0).
+    tramos = db.todos(cur, "SELECT * FROM invoke.reloj_tramos(ARRAY[%s]::bigint[], '-infinity', clock_timestamp())", (e["id"],))
+    asig = [x for x in tramos if x["clase"] == "asignado"]
+    for x in tramos:
+        if x["clase"] == "inactivo":
+            assert any(y["caso_id"] == x["caso_id"] and y["participante_id"] == x["participante_id"]
+                       and y["desde"] <= x["desde"] and x["hasta"] <= y["hasta"] for y in asig)
+    # La sesión contiene a lo asignado (logueado ≥ asignado ≥ inactivo, por construcción).
+    ses = [x for x in tramos if x["clase"] == "sesion" and x["participante_id"] == a.participante_id]
+    assert len(ses) == 1 and ses[0]["abierto"] and ses[0]["desde"] == t0
+
+
+@pytest.mark.usefixtures("dsn_base")
+def test_la_inactividad_se_cuenta_entera(cur, esc):
+    """Criterio 2: con tolerancia de 3 minutos y una parada de 10, el tramo son 600 s, no 420: la tolerancia decide
+    cuándo se avisa, no desde cuándo se cuenta."""
+    from invoke.servicios import sesiones
+
+    e, a, caso = _con_caso(cur, esc, tolerancia=3, caso_hace=900, interaccion_hace=600)
+    assert sesiones.latir(cur, a.participante_id, 600) == "inactividad_iniciada"
+    assert sesiones.latir(cur, a.participante_id, 0) == "inactividad_terminada"
+    ini, ter = _inactividad(cur, a)
+    assert round((ter["ocurrido_en"] - ini["ocurrido_en"]).total_seconds()) == 600
+    assert ini["datos"]["tolerancia_min"] == 3
+    r = _reloj(cur, e)[(caso["id"], a.participante_id)]
+    assert r["inactivo_s"] == 600 and r["asignado_s"] == r["neta_s"] + 600
+
+
+@pytest.mark.usefixtures("dsn_base")
+def test_en_llamada_no_hay_inactividad(cur, esc):
+    """Criterio 3: quieto con una llamada activa no acumula inactividad, y la base rechaza el tramo."""
+    import uuid
+
+    from invoke.servicios import sesiones
+
+    e, a, caso = _con_caso(cur, esc, caso_hace=900, interaccion_hace=900)
+    ll = str(uuid.uuid4())
+    t = _t(_ahora(cur), -850)
+    _ev(cur, "llamada_originada", caso, a, t, llamada_id=ll, datos={"numero": caso["numero"], "modo": "preview", "tipo": "encuesta"})
+    _ev(cur, "llamada_conectada", caso, a, t, llamada_id=ll)
+    assert sesiones.latir(cur, a.participante_id, 900) is None
+    assert _inactividad(cur, a) == [] and esc.estado(a)["estado"] == "en_llamada"
+    _rechaza_evento(cur, "en llamada no hay inactividad", "inactividad_iniciada", caso_id=caso["id"],
+                    participante_id=a.participante_id, ocurrido_en=_t(_ahora(cur), -600))
+
+
+@pytest.mark.usefixtures("dsn_base")
+def test_sin_caso_no_hay_inactividad(cur, esc):
+    """Criterio 4: esperar a que el discador entregue no es estar inactivo. Ni el latido abre un tramo ni la base lo
+    acepta sin el caso del participante."""
+    from invoke.servicios import sesiones
+
+    e = esc.estudio(tolerancia_inactividad_min=1)
+    a, b = esc.usuario(), esc.usuario()
+    _en_sesion(cur, e, a, _t(_ahora(cur), -3600))
+    _latido_en(cur, a, visto_hace=0, interaccion_hace=3600)
+    assert sesiones.latir(cur, a.participante_id, 3600) is None
+    assert _inactividad(cur, a) == [] and esc.estado(a)["estado"] == "disponible"
+    otro = esc.caso(e)
+    _en_sesion(cur, e, b, _t(_ahora(cur), -3600))
+    _ev(cur, "caso_asignado", otro, b, _t(_ahora(cur), -3000))
+    _rechaza_evento(cur, "sin caso asignado no hay inactividad", "inactividad_iniciada", caso_id=otro["id"],
+                    participante_id=a.participante_id)
+    _rechaza_evento(cur, "requiere caso y participante", "inactividad_iniciada", estudio_id=e["id"],
+                    participante_id=a.participante_id)
+
+
+@pytest.mark.usefixtures("dsn_base")
+def test_tipear_cuenta_como_actividad(cur, esc):
+    """Criterio 5: ocho minutos tipeando una abierta sin cambiar de pantalla no disparan nada: cada latido informa
+    la interacción (keydown), aunque no haya ningún evento del caso. La prueba del lado del navegador (los eventos
+    que cuentan y el latido) está en tests/js/c90_c99.test.mjs."""
+    from invoke.servicios import sesiones
+
+    e, a, caso = _con_caso(cur, esc, tolerancia=5, caso_hace=480, interaccion_hace=480)
+    # Sin el tipeo, el mismo puesto se habría marcado (para que la prueba no pase por vacía).
+    with cur.connection.transaction(force_rollback=True):
+        assert sesiones.latir(cur, a.participante_id, 480) == "inactividad_iniciada"
+    for _ in range(16):                     # un latido cada 30 s durante 8 minutos, tipeando
+        assert sesiones.latir(cur, a.participante_id, 12) is None
+    assert _inactividad(cur, a) == [] and esc.estado(a)["estado"] == "preview"
+    assert _ultimo_estado(cur, a)["datos"].get("motivo") is None
+
+
+@pytest.mark.usefixtures("dsn_base")
+def test_dos_eventos_por_tramo(cur, esc):
+    """Criterio 6: un tramo, dos filas, por más latidos que lleguen; un segundo comienzo con el tramo abierto se
+    rechaza."""
+    from invoke.servicios import sesiones
+
+    e, a, caso = _con_caso(cur, esc, caso_hace=900, interaccion_hace=600)
+    assert [sesiones.latir(cur, a.participante_id, s) for s in (600, 630, 660, 690)] == ["inactividad_iniciada", None, None, None]
+    _rechaza_evento(cur, "ya tiene un tramo inactivo abierto", "inactividad_iniciada", caso_id=caso["id"],
+                    participante_id=a.participante_id)
+    assert sesiones.latir(cur, a.participante_id, 0) == "inactividad_terminada"
+    assert sesiones.latir(cur, a.participante_id, 0) is None
+    assert [x["tipo"] for x in _inactividad(cur, a)] == ["inactividad_iniciada", "inactividad_terminada"]
+    _rechaza_evento(cur, "sin un tramo abierto", "inactividad_terminada", caso_id=caso["id"], participante_id=a.participante_id)
+
+
+@pytest.mark.usefixtures("dsn_base")
+def test_el_tramo_arranca_en_la_interaccion(cur, esc):
+    """Criterio 7: `inactividad_iniciada` va en la última interacción que informó el latido, no en el latido que lo
+    detectó. Y si el caso llegó después de esa interacción, en la llegada del caso (DI-71): el tramo no empieza
+    antes de que el caso fuera suyo."""
+    from invoke.servicios import sesiones
+
+    e, a, caso = _con_caso(cur, esc, caso_hace=900, interaccion_hace=600)
+    antes = db.uno(cur, "SELECT interaccion_en FROM invoke.latido WHERE participante_id = %s", (a.participante_id,))["interaccion_en"]
+    sesiones.latir(cur, a.participante_id, 1000)        # otra pestaña más quieta no corre la interacción hacia atrás
+    ini = _inactividad(cur, a)[0]
+    assert ini["ocurrido_en"] == antes
+    assert ini["ocurrido_en"] < ini["registrado_en"] - __import__("datetime").timedelta(seconds=590)
+    e2, b, caso2 = _con_caso(cur, esc, caso_hace=700, interaccion_hace=1100)
+    sesiones.latir(cur, b.participante_id, 1100)
+    asignado = db.uno(cur, "SELECT ocurrido_en FROM invoke.evento WHERE caso_id = %s AND tipo = 'caso_asignado'", (caso2["id"],))
+    assert _inactividad(cur, b)[0]["ocurrido_en"] == asignado["ocurrido_en"]
+
+
+@pytest.mark.usefixtures("dsn_base")
+def test_la_sesion_vencida_cierra_el_tramo(cur, esc):
+    """Criterio 8: si la pestaña se cierra, nunca llega el latido que cerraría el tramo. El cierre por vencimiento lo
+    cierra con la hora del último latido. Y el cierre por inactividad de C16 con un tramo abierto también (decisión
+    del coordinador): la sesión termina en el último latido, no en la última interacción, para que el tramo largo
+    del que se fue con un caso quede en el informe."""
+    from invoke.servicios import sesiones
+
+    e, a, caso = _con_caso(cur, esc, caso_hace=900, interaccion_hace=600)
+    sesiones.latir(cur, a.participante_id, 600)
+    _latido_en(cur, a, visto_hace=120, interaccion_hace=600)
+    visto = db.uno(cur, "SELECT visto_en FROM invoke.latido WHERE participante_id = %s", (a.participante_id,))["visto_en"]
+    cerrados = sesiones.cerrar_vencidas(90, 1200)
+    # (filtrado: la base de la sesión de pruebas puede tener puestos de otras pruebas que también vencen)
+    assert [(c["participante_id"], c["motivo"]) for c in cerrados if c["participante_id"] == a.participante_id] == [
+        (a.participante_id, "sin_latido")]
+    ini, ter = _inactividad(cur, a)
+    assert ter["ocurrido_en"] == visto and ter["datos"]["motivo"] == "caso_liberado"
+    assert esc.estado(a)["inactivo_desde"] is None
+    r = _reloj(cur, e)[(caso["id"], a.participante_id)]
+    assert r["asignado_s"] == r["neta_s"] + r["inactivo_s"] and r["inactivo_s"] == round((visto - ini["ocurrido_en"]).total_seconds())
+
+    # El cierre de C16 a los 20 minutos sin actividad, con un tramo abierto: a la hora del último latido.
+    e2, b, caso2 = _con_caso(cur, esc, caso_hace=1500, interaccion_hace=1400)
+    sesiones.latir(cur, b.participante_id, 1400)
+    _latido_en(cur, b, visto_hace=20, interaccion_hace=1400)
+    visto = db.uno(cur, "SELECT visto_en FROM invoke.latido WHERE participante_id = %s", (b.participante_id,))["visto_en"]
+    cerrados = sesiones.cerrar_vencidas(90, 1200)
+    assert [(c["participante_id"], c["motivo"], c["cerrada_en"]) for c in cerrados if c["participante_id"] == b.participante_id] == [
+        (b.participante_id, "inactividad", visto)]
+    fin = db.uno(cur, "SELECT * FROM invoke.evento WHERE participante_id = %s AND tipo = 'sesion_finalizada'", (b.participante_id,))
+    assert fin["ocurrido_en"] == visto
+    assert _inactividad(cur, b)[-1]["ocurrido_en"] == visto
+    r = _reloj(cur, e2)[(caso2["id"], b.participante_id)]
+    assert r["inactivo_s"] >= 1370 and r["asignado_s"] == r["neta_s"] + r["inactivo_s"]
+    # Sin tramo abierto, C16 queda igual: se cierra en la última actividad.
+    e3 = esc.estudio()
+    c = esc.usuario()
+    _en_sesion(cur, e3, c, _t(_ahora(cur), -3000))
+    _latido_en(cur, c, visto_hace=10, interaccion_hace=1500)
+    inter = db.uno(cur, "SELECT interaccion_en FROM invoke.latido WHERE participante_id = %s", (c.participante_id,))["interaccion_en"]
+    cerrados = sesiones.cerrar_vencidas(90, 1200)
+    assert [(x["motivo"], x["cerrada_en"]) for x in cerrados if x["participante_id"] == c.participante_id] == [("inactividad", inter)]
+
+
+@pytest.mark.usefixtures("dsn_base")
+def test_el_reloj_lee_solo_eventos(cur):
+    """Regla 2: el reloj es una consulta sobre eventos; no lee ninguna proyección."""
+    for f in ("reloj_tramos", "reloj_caso"):
+        cuerpo = db.uno(cur, "SELECT prosrc FROM pg_proc WHERE proname = %s", (f,))["prosrc"]
+        assert "caso_estado" not in cuerpo and "participante_estado" not in cuerpo and "invoke.latido" not in cuerpo
+    privs = db.uno(cur, """SELECT has_function_privilege('invoke_lectura', 'invoke.reloj_caso(bigint, timestamptz, timestamptz)', 'EXECUTE') AS l,
+                                  has_function_privilege('invoke_lectura', 'invoke.registrar_latido(bigint, double precision)', 'EXECUTE') AS r""")
+    assert privs == {"l": True, "r": False}
+
 
 # ─────────────────────────── C91 enunciados ───────────────────────────
 
@@ -1093,6 +1371,214 @@ def test_c93_sin_suplentes(cur, esc):
 
 # ─────────────────────────── C94 duración neta ───────────────────────────
 
+def _intento_en(cur, caso, u, t, segundos, *, tel=4, enc=None, del_discador=False):
+    """Un intento entre t y t + segundos: originada, conectada (con participante), finalizada y sus disposiciones."""
+    import uuid
+
+    ll = str(uuid.uuid4())
+    _ev(cur, "llamada_originada", caso, None if del_discador else u, t, llamada_id=ll,
+        datos={"numero": caso["numero"], "modo": "preview", "tipo": "encuesta"})
+    _ev(cur, "llamada_conectada", caso, u, t, llamada_id=ll)
+    _ev(cur, "llamada_finalizada", caso, u, _t(t, segundos - 1), llamada_id=ll, datos={"causa": 16})
+    if tel is not None:
+        _ev(cur, "disposicion_telefono", caso, u, _t(t, segundos if enc is None else segundos - 1), llamada_id=ll, datos={"codigo": tel})
+    if enc is not None:
+        _ev(cur, "disposicion_encuesta", caso, u, _t(t, segundos), llamada_id=ll, datos={"codigo": enc})
+    return ll
+
+
+@pytest.mark.usefixtures("dsn_base")
+def test_c94_suma_los_tramos(cur, esc):
+    """Criterio 25: un caso que pasa por tres encuestadores suma los tres tramos: A lo suelta a los 60 s, B a los 120 y
+    C lo cierra con una completa (la disposición de encuesta que cierra es el fin; no hay caso_cerrado) a los 100. La
+    exportación lo trae en segundos enteros (R94.3). Y si A vuelve al caso, son dos tramos de A, sumados."""
+    from invoke.servicios import exportacion
+
+    e = esc.estudio()
+    a, b, c = esc.usuario(), esc.usuario(), esc.usuario()
+    caso, otro = esc.caso(e), esc.caso(e)
+    t0 = _t(_ahora(cur), -7200)
+    for u in (a, b, c):
+        _en_sesion(cur, e, u, t0)
+    _ev(cur, "caso_asignado", caso, a, _t(t0, 0))
+    _ev(cur, "caso_liberado", caso, a, _t(t0, 60))
+    _ev(cur, "caso_asignado", caso, b, _t(t0, 100))
+    _ev(cur, "caso_liberado", caso, b, _t(t0, 220))
+    _ev(cur, "caso_asignado", caso, c, _t(t0, 300))
+    _intento_en(cur, caso, c, _t(t0, 320), 80, tel=4, enc=3)
+    r = _reloj(cur, e)
+    assert [(k[1], f["neta_s"]) for k, f in r.items() if k[0] == caso["id"]] == [
+        (a.participante_id, 60), (b.participante_id, 120), (c.participante_id, 100)]
+    _, filas, meta = exportacion.datos(cur, e["id"], solo_completas=False)
+    netas = {f["caso_id"]: f["duracion_neta_s"] for f in filas}
+    assert netas[caso["id"]] == 280 and isinstance(netas[caso["id"]], int)
+    assert meta["duracion_neta_s"]["numerica"]
+    # A vuelve: dos tramos de A en el mismo caso.
+    _ev(cur, "caso_asignado", otro, a, _t(t0, 1000))
+    _ev(cur, "caso_liberado", otro, a, _t(t0, 1030))
+    _ev(cur, "caso_asignado", otro, a, _t(t0, 1100))
+    _intento_en(cur, otro, a, _t(t0, 1110), 40, tel=6)          # 6 «No contesta», reintentable: lo suelta
+    f = _reloj(cur, e)[(otro["id"], a.participante_id)]
+    assert (f["tramos"], f["neta_s"]) == (2, 30 + 50)
+    _, filas, _ = exportacion.datos(cur, e["id"], solo_completas=False)
+    assert {x["caso_id"]: x["duracion_neta_s"] for x in filas}[otro["id"]] == 80
+
+
+@pytest.mark.usefixtures("dsn_base")
+def test_c94_sin_trabajo_es_nulo(cur, esc):
+    """Criterio 26: un caso que nadie trabajó exporta vacío, no cero (en el CSV la celda vacía, en el .sav un valor
+    perdido de una variable numérica); uno asignado y soltado en el mismo instante sí es 0."""
+    import pandas as pd
+    import pyreadstat
+
+    from invoke.servicios import exportacion
+
+    e = esc.estudio()
+    a = esc.usuario()
+    nadie, cero = esc.caso(e), esc.caso(e)
+    t0 = _t(_ahora(cur), -3600)
+    _en_sesion(cur, e, a, t0)
+    _ev(cur, "caso_asignado", cero, a, _t(t0, 10))
+    _ev(cur, "caso_liberado", cero, a, _t(t0, 10))
+    columnas, filas, meta = exportacion.datos(cur, e["id"], solo_completas=False)
+    netas = {f["caso_id"]: f["duracion_neta_s"] for f in filas}
+    assert netas[nadie["id"]] is None and netas[cero["id"]] == 0
+    texto = exportacion.a_csv(columnas, filas).decode("utf-8-sig").splitlines()
+    i = texto[0].split(",").index("duracion_neta_s")
+    por_caso = {int(x.split(",")[0]): x.split(",")[i] for x in texto[1:]}
+    assert por_caso[nadie["id"]] == "" and por_caso[cero["id"]] == "0"
+    # Un estudio sin ningún caso trabajado: la columna sigue siendo numérica en el .sav, toda perdida.
+    solo = [f for f in filas if f["caso_id"] == nadie["id"]]
+    import os
+    import tempfile
+
+    with tempfile.TemporaryDirectory() as d:
+        ruta = os.path.join(d, "x.sav")
+        with open(ruta, "wb") as fh:
+            fh.write(exportacion.a_sav(columnas, solo, meta))
+        df, m = pyreadstat.read_sav(ruta)
+    col = [k for k, v in m.column_names_to_labels.items() if v and v.startswith("Duración neta")][0]
+    assert m.readstat_variable_types[col] == "double" and pd.isna(df[col][0])
+
+
+@pytest.mark.usefixtures("dsn_base")
+def test_c94_la_escucha_no_suma(cur, esc):
+    """Criterio 27: escuchar una llamada no es trabajar el caso. Los eventos de escucha (con el participante del
+    encuestador, la llamada y sin caso, como los escribe supervision.escuchar) y la sesión de escucha del supervisor
+    no cambian nada, y el supervisor no tiene fila."""
+    e = esc.estudio()
+    a = esc.usuario()
+    sup = esc.usuario("Sup", roles=("supervisor",))
+    caso = esc.caso(e)
+    t0 = _t(_ahora(cur), -3600)
+    _en_sesion(cur, e, a, t0)
+    _ev(cur, "caso_asignado", caso, a, _t(t0, 10))
+    ll = _intento_en(cur, caso, a, _t(t0, 20), 200, tel=4, enc=3)
+    antes = _reloj(cur, e)
+    _en_sesion(cur, e, sup, _t(t0, 30), estado="pausa", escucha=True)
+    db.evento(cur, "escucha_iniciada", estudio_id=e["id"], participante_id=a.participante_id, llamada_id=ll,
+              autor=sup.uid, ocurrido_en=_t(t0, 40), datos={"supervisor": sup.uid})
+    db.evento(cur, "escucha_finalizada", estudio_id=e["id"], participante_id=a.participante_id, llamada_id=ll,
+              autor=sup.uid, ocurrido_en=_t(t0, 150), datos={"supervisor": sup.uid})
+    despues = _reloj(cur, e)
+    assert despues == antes and list(antes) == [(caso["id"], a.participante_id)]
+    assert antes[(caso["id"], a.participante_id)]["neta_s"] == 210
+    sesiones_sup = db.todos(cur, """SELECT * FROM invoke.reloj_tramos(ARRAY[%s]::bigint[], '-infinity', clock_timestamp())
+                                    WHERE participante_id = %s""", (e["id"], sup.participante_id))
+    assert sesiones_sup == []
+
+
+@pytest.mark.usefixtures("dsn_base")
+def test_c94_predictivo_arranca_en_la_conexion(cur, esc):
+    """Power y predictivo no escriben caso_asignado: el caso pasa al encuestador con la llamada_conectada. Sin esto un
+    estudio predictivo exportaría todo vacío."""
+    e = esc.estudio(modo_discado="predictivo")
+    a = esc.usuario()
+    caso = esc.caso(e)
+    t0 = _t(_ahora(cur), -3600)
+    _en_sesion(cur, e, a, t0)
+    _intento_en(cur, caso, a, _t(t0, 100), 90, tel=4, enc=3, del_discador=True)
+    f = _reloj(cur, e)[(caso["id"], a.participante_id)]
+    assert (f["tramos"], f["asignado_s"], f["neta_s"]) == (1, 90, 90)
+
+
+@pytest.mark.usefixtures("dsn_base")
+def test_c94_fin_de_sesion_corta_el_tramo(cur, esc):
+    """«O el fin de su sesión»: el que cierra la sesión con el caso en llamada lo sigue teniendo y lo clasifica al
+    volver; el hueco entre las dos sesiones no cuenta. Y un tramo todavía abierto cuenta hasta el corte."""
+    import uuid
+
+    e = esc.estudio()
+    a = esc.usuario()
+    caso = esc.caso(e)
+    t0 = _t(_ahora(cur), -3600)
+    _en_sesion(cur, e, a, t0)
+    s1 = db.uno(cur, "SELECT sesion_id FROM invoke.participante_estado WHERE participante_id = %s", (a.participante_id,))["sesion_id"]
+    _ev(cur, "caso_asignado", caso, a, _t(t0, 0))
+    db.evento(cur, "sesion_finalizada", estudio_id=e["id"], participante_id=a.participante_id, ocurrido_en=_t(t0, 100),
+              datos={"sesion_id": str(s1), "motivo": "cierre"})
+    db.evento(cur, "sesion_iniciada", estudio_id=e["id"], participante_id=a.participante_id, ocurrido_en=_t(t0, 400),
+              datos={"sesion_id": str(uuid.uuid4())})
+    _ev(cur, "caso_liberado", caso, a, _t(t0, 450))
+    f = _reloj(cur, e)[(caso["id"], a.participante_id)]
+    assert (f["tramos"], f["asignado_s"]) == (1, 150)
+    piezas = db.todos(cur, """SELECT * FROM invoke.reloj_tramos(ARRAY[%s]::bigint[], '-infinity', clock_timestamp())
+                              WHERE clase = 'asignado'""", (e["id"],))
+    assert len(piezas) == 2 and len({p["tramo_id"] for p in piezas}) == 1
+    otro = esc.caso(e)
+    _ev(cur, "caso_asignado", otro, a, _t(t0, 500))
+    corte = _t(t0, 800)
+    f = db.uno(cur, "SELECT * FROM invoke.reloj_caso(%s, '-infinity', %s) WHERE caso_id = %s", (e["id"], corte, otro["id"]))
+    assert f["asignado_s"] == 300
+    abiertos = db.todos(cur, """SELECT abierto FROM invoke.reloj_tramos(ARRAY[%s]::bigint[], '-infinity', %s)
+                                WHERE clase = 'asignado' AND caso_id = %s""", (e["id"], corte, otro["id"]))
+    assert abiertos == [{"abierto": True}]
+
+
+@pytest.mark.usefixtures("dsn_base")
+def test_c94_tablero(cur, esc):
+    """R94.6: el promedio por estudio y por encuestador, donde están los otros indicadores de productividad (el
+    tablero de la sala, la misma función que el reporte de productividad, y su Excel)."""
+    import io
+
+    from openpyxl import load_workbook
+
+    from invoke.servicios import reportes, tablero, tablero_excel
+
+    e = esc.estudio()
+    a, b = esc.usuario(), esc.usuario()
+    c1, c2, c3 = esc.caso(e), esc.caso(e), esc.caso(e)
+    t0 = _t(_ahora(cur), -3000)
+    _en_sesion(cur, e, a, t0)
+    _en_sesion(cur, e, b, t0)
+    _ev(cur, "caso_asignado", c1, a, _t(t0, 0))
+    _ev(cur, "caso_liberado", c1, a, _t(t0, 100))
+    _ev(cur, "caso_asignado", c2, a, _t(t0, 200))
+    _ev(cur, "caso_liberado", c2, a, _t(t0, 500))
+    _ev(cur, "caso_asignado", c1, b, _t(t0, 600))
+    _ev(cur, "caso_liberado", c1, b, _t(t0, 650))
+    dias = db.uno(cur, """SELECT (now() AT TIME ZONE zona_horaria)::date::text AS hoy,
+                                 (now() AT TIME ZONE zona_horaria)::date - 1 || '' AS ayer
+                          FROM invoke.estudio WHERE id = %s""", (e["id"],))
+    d = tablero.sala(cur, e["id"], dias["ayer"], dias["hoy"])
+    # Por estudio: (100 + 50 de c1) + 300 de c2 = 450 en 2 casos → 225. No es el promedio de los promedios (200 y 50).
+    assert d["duracion_neta"] == {"casos": 2, "media_s": 225}
+    por = {f["participante_id"]: f for f in d["productividad"]}
+    assert (por[a.participante_id]["casos_trabajados"], por[a.participante_id]["duracion_neta_media_s"]) == (2, 200)
+    assert (por[b.participante_id]["casos_trabajados"], por[b.participante_id]["duracion_neta_media_s"]) == (1, 50)
+    assert reportes.productividad(cur, e["id"], d["periodo"]["t0"].isoformat(), d["periodo"]["t1"].isoformat())[0].keys() >= {
+        "casos_trabajados", "duracion_neta_media_s", "inactivo_s"}
+    import datetime as dt
+
+    contenido, _ = tablero_excel.sala(d, dt.datetime.now(dt.timezone.utc))
+    libro = load_workbook(io.BytesIO(contenido))
+    hoja = libro["Productividad"]
+    cab = [c.value for c in next(hoja.iter_rows(max_row=1))]
+    assert "Duración neta media (s)" in cab
+    valores = [r[cab.index("Duración neta media (s)")] for r in hoja.iter_rows(min_row=2, values_only=True)]
+    assert sorted(v for v in valores if v is not None) == [50, 200]
+    assert any("Duración neta media por caso del estudio: 225 s" in str(c.value) for fila in libro["Ficha"].iter_rows() for c in fila)
+
 
 # ─────────────────────────── C95 avance automático ───────────────────────────
 
@@ -1519,3 +2005,161 @@ def test_c98_sale_en_el_documento_marcada():
 
 
 # ─────────────────────────── C99 inactividad ───────────────────────────
+
+@pytest.mark.usefixtures("dsn_base")
+def test_c99_avisa_y_pausa(cur, esc):
+    """Criterio 41: al cruzar la tolerancia el participante queda en pausa con motivo «inactividad» (y el estado al
+    que vuelve), y la sala le lleva al puesto ese estado con sus datos, que es lo que pinta la advertencia (el texto,
+    en tests/js/c90_c99.test.mjs)."""
+    import asyncio
+    import json
+
+    from invoke.servicios import sesiones
+    from services.sala import main as sala_main
+
+    e, a, caso = _con_caso(cur, esc, tolerancia=5, caso_hace=900, interaccion_hace=600)
+    assert sesiones.latir(cur, a.participante_id, 600) == "inactividad_iniciada"
+    pe = esc.estado(a)
+    assert pe["estado"] == "pausa" and pe["inactivo_caso"] == caso["id"]
+    pausa = _ultimo_estado(cur, a)
+    assert pausa["datos"]["motivo"] == "inactividad" and pausa["datos"]["estado_previo"] == "preview"
+    assert pausa["datos"]["tolerancia_min"] == 5 and pausa["autor"] == "sistema"
+    assert pausa["ocurrido_en"] == _inactividad(cur, a)[0]["ocurrido_en"], "la pausa no corre el reloj de C16"
+
+    class WS:
+        def __init__(self):
+            self.enviados = []
+
+        async def send_text(self, t):
+            self.enviados.append(json.loads(t))
+
+    s = sala_main.Sala()
+    ws = WS()
+    s.encuestadores[a.participante_id].add(ws)
+    asyncio.run(s.al_evento({"id": pausa["id"], "tipo": "estado_participante", "participante_id": a.participante_id,
+                             "estudio_id": e["id"]}))
+    assert ws.enviados[0]["datos"]["motivo"] == "inactividad" and ws.enviados[0]["datos"]["tolerancia_min"] == 5
+
+
+@pytest.mark.usefixtures("dsn_base")
+def test_c99_conserva_el_caso(cur, esc):
+    """Criterio 42: el caso sigue asignado al mismo encuestador, en el mismo estado (R99.5)."""
+    from invoke.servicios import sesiones
+
+    e, a, caso = _con_caso(cur, esc, caso_hace=900, interaccion_hace=600)
+    antes = esc.caso_estado(caso["id"])
+    sesiones.latir(cur, a.participante_id, 600)
+    despues = esc.caso_estado(caso["id"])
+    assert despues["asignado_a"] == a.participante_id and despues["estado"] == antes["estado"] == "asignado"
+    assert esc.estado(a)["caso_id"] == caso["id"]
+    assert not db.todos(cur, "SELECT 1 FROM invoke.evento WHERE caso_id = %s AND tipo = 'caso_liberado'", (caso["id"],))
+
+
+@pytest.mark.usefixtures("dsn_base")
+def test_c99_solo_la_automatica_se_deshace(cur, esc):
+    """Criterio 43: la primera interacción saca de la pausa automática y devuelve el estado que tenía; una pausa que
+    pidió él no se deshace sola, ni la que pidió en medio de la automática."""
+    from invoke.servicios import estacion, sesiones
+
+    # (a) la automática: vuelve a «preview», con motivo fin_inactividad, en la interacción.
+    e, a, caso = _con_caso(cur, esc, caso_hace=900, interaccion_hace=600)
+    sesiones.latir(cur, a.participante_id, 600)
+    assert sesiones.latir(cur, a.participante_id, 0) == "inactividad_terminada"
+    vuelta = _ultimo_estado(cur, a)
+    assert esc.estado(a)["estado"] == "preview" and vuelta["datos"] == {"estado": "preview", "motivo": "fin_inactividad"}
+    assert vuelta["ocurrido_en"] == _inactividad(cur, a)[-1]["ocurrido_en"]
+    # (b) pidió pausa en medio de la automática: la interacción cierra el tramo pero no lo saca de la pausa.
+    e, b, caso = _con_caso(cur, esc, caso_hace=900, interaccion_hace=600)
+    sesiones.latir(cur, b.participante_id, 600)
+    estacion.cambiar_estado(cur, b, "pausa")
+    sesiones.latir(cur, b.participante_id, 0)
+    assert esc.estado(b)["estado"] == "pausa" and esc.estado(b)["inactivo_desde"] is None
+    assert _ultimo_estado(cur, b)["datos"] == {"estado": "pausa"}
+    # (c) ya estaba en pausa pedida, con el caso: el tramo se cuenta, pero no hay pausa automática que deshacer.
+    e, c, caso = _con_caso(cur, esc, caso_hace=900, interaccion_hace=1000)
+    db.evento(cur, "estado_participante", estudio_id=e["id"], participante_id=c.participante_id,
+              ocurrido_en=_t(_ahora(cur), -800), datos={"estado": "pausa"})
+    assert sesiones.latir(cur, c.participante_id, 1000) == "inactividad_iniciada"
+    assert _ultimo_estado(cur, c)["datos"] == {"estado": "pausa"}
+    assert sesiones.latir(cur, c.participante_id, 0) == "inactividad_terminada"
+    assert esc.estado(c)["estado"] == "pausa"
+
+
+@pytest.mark.usefixtures("dsn_base")
+def test_c99_la_pausa_se_deshace_aunque_el_tramo_lo_cierre_otro(cur, esc):
+    """Si el tramo lo cierra otra cosa antes que la interacción (el caso se suelta, entra una llamada), la pausa
+    automática igual se deshace: si no, quedaría en pausa sin saberlo (R99.6). Sin el caso vuelve a «disponible»."""
+    import uuid
+
+    from invoke.servicios import sesiones
+
+    e, a, caso = _con_caso(cur, esc, caso_hace=900, interaccion_hace=600)
+    sesiones.latir(cur, a.participante_id, 600)
+    _ev(cur, "caso_liberado", caso, a, None, datos={"motivo": "salteo"})
+    assert esc.estado(a)["estado"] == "disponible" and esc.estado(a)["inactivo_desde"] is None
+    assert _ultimo_estado(cur, a)["datos"] == {"estado": "disponible", "motivo": "fin_inactividad"}
+    # Una llamada que sale gana la carrera al latido: vuelve a «preview» y la llamada sigue su curso.
+    e, b, caso = _con_caso(cur, esc, caso_hace=900, interaccion_hace=600)
+    sesiones.latir(cur, b.participante_id, 600)
+    ll = str(uuid.uuid4())
+    _ev(cur, "llamada_originada", caso, b, None, llamada_id=ll, datos={"numero": caso["numero"], "modo": "preview", "tipo": "encuesta"})
+    assert _inactividad(cur, b)[-1]["datos"]["motivo"] == "llamada_originada"
+    assert esc.estado(b)["estado"] == "preview" and esc.estado(b)["llamada_id"] is not None
+    # El latido que llega después no escribe nada más.
+    assert sesiones.latir(cur, b.participante_id, 0) is None
+    assert [x["datos"].get("motivo") for x in db.todos(cur, """SELECT datos FROM invoke.evento WHERE participante_id = %s
+            AND tipo = 'estado_participante' ORDER BY id""", (b.participante_id,))][-2:] == ["inactividad", "fin_inactividad"]
+
+
+@pytest.mark.usefixtures("dsn_base")
+def test_c99_tolerancia_por_estudio(cur, esc):
+    """R99.1: minutos, por estudio, 5 por omisión, editable desde la administración (de 1 a 60)."""
+    from invoke.servicios import estudios
+
+    e = esc.estudio()
+    assert e["tolerancia_inactividad_min"] == 5
+    assert "tolerancia_inactividad_min" in estudios.EDITABLES
+    r = estudios.actualizar(cur, e["id"], {"tolerancia_inactividad_min": 3}, "admin")
+    assert r["tolerancia_inactividad_min"] == 3
+    hecho = db.uno(cur, """SELECT datos FROM invoke.evento WHERE estudio_id = %s AND tipo = 'estudio_modificado'
+                           ORDER BY id DESC LIMIT 1""", (e["id"],))
+    assert hecho["datos"]["cambios"] == {"tolerancia_inactividad_min": 3}
+    for malo in (0, 61, 2.5, "5", None, True):
+        with pytest.raises(ErrorHttp) as x:
+            estudios.actualizar(cur, e["id"], {"tolerancia_inactividad_min": malo}, "admin")
+        assert x.value.estado == 400
+
+
+@pytest.mark.usefixtures("dsn_base")
+def test_c99_la_tolerancia_no_reescribe_el_pasado(cur, esc):
+    """R99.2: cambiar la tolerancia no toca los tramos ya registrados (son hechos, con la tolerancia con que se
+    abrieron); la nueva rige para los que empiezan después."""
+    from invoke.servicios import estudios, sesiones
+
+    e, a, caso = _con_caso(cur, esc, tolerancia=5, caso_hace=900, interaccion_hace=600)
+    sesiones.latir(cur, a.participante_id, 600)
+    sesiones.latir(cur, a.participante_id, 0)
+    antes = _inactividad(cur, a)
+    estudios.actualizar(cur, e["id"], {"tolerancia_inactividad_min": 30}, "admin")
+    assert _inactividad(cur, a) == antes
+    # Un tramo que empieza después usa la tolerancia nueva (otro encuestador del mismo estudio, quieto 15 minutos).
+    b = esc.usuario()
+    otro = esc.caso(e)
+    _en_sesion(cur, e, b, _t(_ahora(cur), -1500))
+    _ev(cur, "caso_asignado", otro, b, _t(_ahora(cur), -1200))
+    _latido_en(cur, b, visto_hace=0, interaccion_hace=900)
+    assert sesiones.latir(cur, b.participante_id, 900) is None, "15 min quieto no alcanza con 30 de tolerancia"
+    estudios.actualizar(cur, e["id"], {"tolerancia_inactividad_min": 10}, "admin")
+    assert sesiones.latir(cur, b.participante_id, 900) == "inactividad_iniciada"
+    assert _inactividad(cur, b)[-1]["datos"]["tolerancia_min"] == 10 and antes[0]["datos"]["tolerancia_min"] == 5
+
+
+@pytest.mark.usefixtures("dsn_base")
+def test_c99_la_escucha_no_tiene_inactividad(cur, esc):
+    """La consola de un supervisor que escucha late, pero no trabaja un caso: su latido no abre tramos."""
+    from invoke.servicios import sesiones
+
+    e = esc.estudio(tolerancia_inactividad_min=1)
+    sup = esc.usuario("Sup", roles=("supervisor",))
+    _en_sesion(cur, e, sup, _t(_ahora(cur), -3600), estado="pausa", escucha=True)
+    assert sesiones.latir(cur, sup.participante_id, 3000) is None and _inactividad(cur, sup) == []

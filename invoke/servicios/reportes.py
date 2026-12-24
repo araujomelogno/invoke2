@@ -54,7 +54,36 @@ def productividad(cur, estudio_id: int, desde: str | None, hasta: str | None) ->
         f.update(formulas.productividad(f["completas"], float(f["horas_sesion"]), float(f["horas_en_llamada"])))
         f["cooperacion"] = formulas.Tasa("Cooperación", f["completas"],
                                          f["completas"] + f["interrumpidas"] + f["rechazos"]).como_dict()
+    # C94, R94.6: la duración neta media por encuestador, del reloj compartido, en el mismo período. No es una
+    # fórmula del documento de fórmulas (como el hueco de C25): es un indicador del pedido.
+    reloj = {r["participante_id"]: r for r in reloj_por_encuestador(cur, estudio_id, t0, t1)}
+    for f in filas:
+        r = reloj.get(f["participante_id"])
+        f["casos_trabajados"] = r["casos"] if r else 0
+        f["duracion_neta_media_s"] = r["media_s"] if r else None
+        f["inactivo_s"] = r["inactivo_s"] if r else 0
     return filas
+
+
+def reloj_por_encuestador(cur, estudio_id: int, t0, t1) -> list[dict]:
+    """C94: por encuestador, en [t0, t1): casos que trabajó, la suma de la neta de sus tramos en ellos dividida por
+    esos casos (segundos enteros), y su tiempo inactivo. Un caso que cruza el borde del período aporta lo de
+    adentro, como todo el reloj."""
+    return db.todos(cur, """
+        SELECT participante_id, count(DISTINCT caso_id)::int AS casos,
+               round(sum(neta_s)::numeric / count(DISTINCT caso_id))::int AS media_s,
+               sum(neta_s)::bigint AS neta_s, sum(inactivo_s)::bigint AS inactivo_s
+        FROM invoke.reloj_caso(%s, %s, %s) GROUP BY participante_id""", (estudio_id, t0, t1))
+
+
+def duracion_neta_estudio(cur, estudio_id: int, t0, t1) -> dict:
+    """C94, R94.6: el promedio del estudio en [t0, t1): la neta de todos dividida por los casos trabajados. Un caso
+    de dos encuestadores cuenta una vez, así que no es el promedio de los promedios de cada uno."""
+    f = db.uno(cur, """
+        SELECT count(*)::int AS casos, round(avg(s))::int AS media_s
+        FROM (SELECT caso_id, sum(neta_s) AS s FROM invoke.reloj_caso(%s, %s, %s) GROUP BY caso_id) x""",
+               (estudio_id, t0, t1))
+    return {"casos": f["casos"], "media_s": f["media_s"]}
 
 
 def fuera_de_marco(cur, estudio_id: int) -> dict:

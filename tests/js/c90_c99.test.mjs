@@ -280,3 +280,60 @@ test('R93.3 y R93.12: la guía de suplentes se marca con lo que queda; el tabler
   const admin = readFileSync(new URL('../../web/js/admin.js', import.meta.url), 'utf8');
   assert.match(admin, /de_suplentes: !!\$\('#g-de-suplentes'\)\?\.checked/);
 });
+
+// ─────────────────────────── El reloj y C99 (R99.1 a R99.6) ───────────────────────────
+
+import { FIN_INACTIVIDAD, MOTIVO_INACTIVIDAD, efectoInactividad, textoInactividad } from '../../web/js/estacion-reglas.js';
+import { EVENTOS_INTERACCION, INTERVALO_MS, crearLatido } from '../../web/js/latido.js';
+
+test('test_tipear_cuenta_como_actividad: tipear es interacción y ocho minutos tipeando nunca informan más de 30 s', () => {
+  assert.ok(EVENTOS_INTERACCION.includes('keydown'), 'el teclado cuenta: una abierta larga no se vuelve inactividad');
+  for (const t of ['pointerdown', 'pointermove', 'touchstart', 'wheel']) assert.ok(EVENTOS_INTERACCION.includes(/** @type {any} */ (t)));
+  let reloj = 0;
+  /** @type {number[]} */ const informados = [];
+  const l = crearLatido({ enviar: (m) => informados.push(m.sin_interaccion_s), ahora: () => reloj });
+  // Una tecla cada 7 s durante 8 minutos, sin cambiar de pantalla; el latido sale cada 30 s.
+  for (let ms = 0; ms <= 8 * 60_000; ms += 1000) {
+    reloj = ms;
+    if (ms % 7000 === 0) l.interaccion();
+    if (ms % INTERVALO_MS === 0) l.latir();
+  }
+  assert.equal(informados.length, 17);
+  assert.ok(Math.max(...informados) <= 30, `informó ${Math.max(...informados)} s`);
+  // Quieto los mismos 8 minutos, el latido sí lo dice: la base cruza la tolerancia con eso.
+  const quieto = crearLatido({ enviar: (m) => informados.push(m.sin_interaccion_s), ahora: () => reloj });
+  reloj += 8 * 60_000;
+  quieto.latir();
+  assert.equal(informados.at(-1), 480);
+});
+
+test('test_c99_avisa_y_pausa: la advertencia dice cuánto pasó, que el caso sigue siendo suyo y cómo seguir', () => {
+  assert.equal(MOTIVO_INACTIVIDAD, 'inactividad');
+  assert.equal(FIN_INACTIVIDAD, 'fin_inactividad');
+  const t = textoInactividad({ tolerancia_min: 5 });
+  assert.match(t, /^Pasaron 5 minutos sin actividad/);
+  assert.match(t, /quedó en pausa/);
+  assert.match(t, /El caso sigue siendo tuyo/);
+  assert.match(t, /tocá cualquier cosa/);
+  assert.match(textoInactividad({ tolerancia_min: 1 }), /^Pasaron 1 minuto sin/);
+  assert.match(textoInactividad(null), /^Pasaron un rato sin/);
+});
+
+test('test_c99_solo_la_automatica_se_deshace: el puesto saca el aviso con la vuelta o con cualquier otro estado', () => {
+  assert.equal(efectoInactividad({ estado: 'pausa', motivo: 'inactividad', estado_previo: 'preview' }), 'pausa_automatica');
+  assert.equal(efectoInactividad({ estado: 'preview', motivo: 'fin_inactividad' }), 'fin');
+  assert.equal(efectoInactividad({ estado: 'pausa' }), 'fin', 'una pausa pedida reemplaza a la automática');
+  assert.equal(efectoInactividad({ estado: 'pausa', motivo: 'no_atendio' }), 'fin');
+  assert.equal(efectoInactividad(null), 'nada');
+});
+
+test('R99.3: la advertencia no es modal: está en el flujo de la página, con role=status, fuera de la ficha', () => {
+  const html = readFileSync(new URL('../../web/estacion.html', import.meta.url), 'utf8');
+  const m = html.match(/<div id="aviso-inactividad"[^>]*>/);
+  assert.ok(m, 'el aviso está en la página');
+  assert.match(m[0], /role="status"/);
+  assert.doesNotMatch(m[0], /modal|dialog/);
+  assert.ok(html.indexOf('id="aviso-inactividad"') < html.indexOf('<main id="main">'), 'arriba del puesto, no encima del caso');
+  const css = readFileSync(new URL('../../web/css/equipos.css', import.meta.url), 'utf8');
+  assert.doesNotMatch(css.match(/\.aviso-inactividad \{[^}]*\}/)?.[0] || 'falta', /position:\s*(fixed|absolute)|falta/);
+});

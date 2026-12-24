@@ -19,7 +19,12 @@ from . import muestra
 
 COLUMNAS_FIJAS = ["caso_id", "identificador", "origen", "caso_origen", "estrato", "area", "guia",
                   "grupo_calculo", "disposicion_encuesta", "disposicion_telefono", "intentos",
-                  "encuestador_cierre", "version_cuestionario", "ponderable", "notas"]
+                  "encuestador_cierre", "duracion_neta_s", "version_cuestionario", "ponderable", "notas"]
+
+# C94, R94.3: la duración neta del caso va en segundos enteros (se promedia y se filtra sin parsear nada). Sale del
+# reloj compartido (invoke.reloj_caso), no de un contador. Vacía si nadie trabajó el caso (R94.4).
+META_DURACION_NETA = {"texto": "Duración neta del caso, en segundos: tiempo asignado menos inactividad (C94)",
+                      "etiquetas": {}, "numerica": True}
 
 # C31, R31.6: las notas del caso salen en la exportación, una debajo de la otra, con fecha y autor. Son
 # texto libre que escribe el encuestador: la pantalla de exportación lo advierte.
@@ -358,6 +363,14 @@ def datos(cur, estudio_id: int, solo_completas: bool = True, con_avisos: bool = 
         for r in db.todos(cur, "SELECT caso_id, variable, valor FROM invoke.respuesta_vigente WHERE caso_id = ANY(%s)", (ids,)):
             respuestas.setdefault(r["caso_id"], {})[r["variable"]] = r["valor"]
     variables, meta = _variables(definicion, list(respuestas.values()))
+    meta["duracion_neta_s"] = META_DURACION_NETA
+    # C94: la vida entera del caso hasta ahora, sumando a todos los que lo trabajaron. Un caso sin fila en el reloj
+    # no lo trabajó nadie: queda None (la celda vacía), no 0 (R94.4).
+    netas: dict[int, int] = {}
+    if ids:
+        for f in db.todos(cur, """SELECT caso_id, sum(neta_s)::bigint AS s FROM invoke.reloj_caso(%s)
+                                  WHERE caso_id = ANY(%s) GROUP BY caso_id""", (estudio_id, ids)):
+            netas[f["caso_id"]] = int(f["s"])
     notas: dict[int, list[str]] = {}
     if ids:
         for n in db.todos(cur, """
@@ -400,6 +413,7 @@ def datos(cur, estudio_id: int, solo_completas: bool = True, con_avisos: bool = 
         caso = _Caso(definicion, r, c["caso_id"], guia, rotaciones.get(c["caso_id"]))
         fila = dict(c)
         fila["notas"] = "\n".join(notas.get(c["caso_id"], [])) or None
+        fila["duracion_neta_s"] = netas.get(c["caso_id"])
         fila["version_cuestionario"] = cq_["version"]
         # Política: un caso fuera de marco no tiene peso de diseño y queda fuera del análisis ponderado.
         fila["ponderable"] = 1 if c["origen"] == "marco" else 0
@@ -492,6 +506,8 @@ def a_sav(columnas: list[str], filas: list[dict], meta: dict) -> bytes:
             etiquetas_val[col] = {int(k): v[:120] for k, v in m["etiquetas"].items()}
             if m.get("faltantes"):                    # C85: el «no se vio» es perdido declarado por el usuario
                 faltantes[col] = list(m["faltantes"])
+        elif m and m.get("numerica"):                 # C94: numérica aunque esté toda vacía (sin trabajo = perdido)
+            df[nombres[c]] = pd.to_numeric(df[nombres[c]], errors="coerce")
     with tempfile.TemporaryDirectory() as d:
         ruta = os.path.join(d, "datos.sav")
         pyreadstat.write_sav(df, ruta, column_labels=etiquetas_var, variable_value_labels=etiquetas_val,

@@ -170,6 +170,8 @@ async function parametros() {
         ${campo('p-nombre', 'Nombre', e.nombre, '', 'text')}
         <div class="form-row">${campo('p-objetivo_completas', 'Objetivo de completas', e.objetivo_completas)}${campo('p-cliente', 'Cliente', e.cliente, '', 'text')}</div>
         <div class="form-row">${campo('p-tope_intentos_caso', 'Tope de intentos por caso', e.tope_intentos_caso)}${campo('p-tope_intentos_franja', 'Tope por franja', e.tope_intentos_franja)}</div>
+        ${campo('p-tolerancia_inactividad_min', 'Tolerancia de inactividad (min)', e.tolerancia_inactividad_min,
+    'C99: con un caso abierto y sin llamada, pasado este tiempo sin tocar nada el puesto avisa y queda en pausa (el caso sigue siendo suyo). De 1 a 60. Rige para los tramos que empiezan después del cambio.')}
         ${check('p-fuera_marco_habilitado', 'Admite casos fuera de marco (derivados)', e.fuera_marco_habilitado)}
         ${campo('p-umbral_alerta_derivados', 'Alerta de composición derivada por estrato', e.umbral_alerta_derivados, 'Proporción; vacío = sin alerta')}
         ${check('p-sustitutos_habilitados', 'Usa grupos de sustitutos', e.sustitutos_habilitados)}
