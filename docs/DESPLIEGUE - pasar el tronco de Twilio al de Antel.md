@@ -4,7 +4,7 @@ Actualizado Dec 24, 2026 · @Equipos
 
 Guía paso a paso para mover la salida telefónica de INVOKE 2 del tronco SIP de Twilio al de Antel, hospedado en el SBC de Isbel. Los pasos se siguen en orden.
 
-**Revisada el 24 de diciembre contra el código** (migración `0041`) **y contra las respuestas de Isbel.** Lo que corre en la VM y el SQL se probaron en un laboratorio, con la imagen real del PBX y el servicio `ari` contra un SBC simulado. Los comandos de `gcloud` se contrastaron con el repositorio, pero no se corrieron. Lo que contesten Isbel y Antel se ve recién acá.
+**Revisada el 24 de diciembre contra el código** (migración `0041`) **y contra las respuestas de Isbel.** Lo que corre en la VM y el SQL se probaron en un laboratorio, con la imagen real del PBX y el servicio `ari` contra un SBC simulado. Los comandos de `gcloud` se contrastaron con el repositorio, pero no se corrieron. El SBC real de Isbel y la red de Antel no se probaron: cómo responden se ve recién al hacer A3 y A4.
 
 **Cómo leer cada paso.** Igual que en `docs/despliegue.md`, cada paso dice **dónde** se ejecuta, trae los comandos para copiar y pegar y termina con un **Comprobá**. Si una comprobación falla, no sigas. «Si algo falla» dice qué mirar y «Volver atrás» cómo deshacer.
 
@@ -20,7 +20,7 @@ Guía paso a paso para mover la salida telefónica de INVOKE 2 del tronco SIP de
 | `~/invoke-despliegue.env` en la Mac | Los mismos valores, para que un despliegue futuro no vuelva a Twilio | En el corte (B5) |
 | Números que nunca se discan (`invoke.numero_prohibido`) y tipo **Tarifado** | Se completa la lista y se decide si algún estudio disca 0900 | Antes del corte (A7). Queda aunque se vuelva a Twilio |
 | Asterisk en ejecución | Un tronco de prueba `antel`, al lado del de Twilio. Se borra solo al reiniciar el PBX | A3 a B4 |
-| Los estudios activos | Se pausan durante el corte y se reactivan al final | B1 y D1 |
+| Los estudios activos | Se pausan durante el corte. Los de manual y preview se reactivan al final; los de power y predictivo, de a uno el primer día | B1, D1 y D2 |
 | Firewall de GCP | Una regla nueva para el SBC en UDP 5060; la de Twilio (`invoke-pbx-sip`) se borra un día después | A1 y E1 |
 | Cuenta de Twilio | Se deshabilita el tronco y se borran sus credenciales | Una semana después (E2) |
 
@@ -46,7 +46,7 @@ Guía paso a paso para mover la salida telefónica de INVOKE 2 del tronco SIP de
 | Parte | Qué | Corta llamadas | Tiempo |
 | --- | --- | --- | --- |
 | A | Probar el tronco de Antel al lado del de Twilio y dejar todo listo | No: se puede hacer en horario de sala | Una hora y media, uno o más días antes |
-| B | El corte: pausar, cambiar el tronco y el identificador | **Sí**: reinicia el PBX y `ari` | 20 minutos |
+| B | El corte: pausar, cambiar el tronco y el identificador | **Sí**: reinicia el PBX y `ari` | 20 minutos, y hasta 15 más si `ari` tarda en cerrar la instancia anterior (B5) |
 | C | Las plantillas de discado | La sala no disca hasta que termina | 5 minutos |
 | D | Comprobar, reactivar los estudios y mirar el primer día | No | 20 minutos, y el primer día |
 | E | Sacar la regla de Twilio, cerrar su cuenta y controlar el gasto | No | Al día siguiente y a la semana |
@@ -132,8 +132,8 @@ Con Twilio, lo que autenticaba era un usuario y una clave. Con Antel es la IP: e
 | Asterisk | No hay endpoint anónimo: un INVITE que no viene de la IP del tronco ni se autentica como puesto se rechaza | `pjsip.conf`, `[global]` y `[trunk-identify]` |
 | Entrantes | Toda llamada que entra por el tronco se corta | `extensions.conf`, `[invoke-entrante]` |
 | Puestos | Un navegador solo puede entrar a su propia sala: no puede marcar un número afuera | `extensions.conf`, `[invoke-puesto]` |
-| ARI | El servicio `ari` la usa por el puerto 8088, que escucha solo en la IP privada y donde el firewall solo deja entrar desde el conector de la VPC. Toda la API pide además `ARI_CLAVE` | `http.conf`, `ari.conf` y regla `invoke-ari` |
-| La base | Antes de cada llamada controla números prohibidos, tipo habilitado para el estudio y permiso del pacer. En **Probar** (solo administradores) controla los números prohibidos, pero no mira ningún estudio | `tg_evento_validar_discado` (`0021` y `0033`) |
+| ARI | Lo que la protege es `ARI_CLAVE`: quien la tenga puede originar, y no hay que contar con que la red lo impida. El servicio `ari` la usa por el puerto 8088, que además escucha solo en la IP privada y donde el firewall solo deja entrar desde el conector de la VPC | `http.conf`, `ari.conf` y regla `invoke-ari` |
+| La base | Antes de cada llamada controla números prohibidos, tipo habilitado para el estudio y permiso del discador automático. En **Probar** (solo administradores) controla los números prohibidos, pero no mira ningún estudio | `tg_evento_validar_discado` (`0021` y `0033`) |
 | SSH | Solo por IAP | Regla `invoke-ssh-iap` |
 
 O sea: **las llamadas que salen son las que origina `ari`, y `ari` solo origina lo que la base validó, mientras nadie más tenga `ARI_CLAVE`.** Eso no cambia con Antel. Lo que sí hay que hacer:
@@ -152,9 +152,9 @@ Los puertos 6000–13999 que dio Isbel son **los del SBC**, de donde sale el aud
 
 ### El techo de 30 canales
 
-El tronco tiene 30 canales simultáneos, y hoy INVOKE no tiene ningún tope de llamadas en curso. El pacer apunta a `agentes_disponibles × N`, con **N máximo** en 3,0 por omisión: con diez encuestadores en power o predictivo ya puede pedir 30. Si se pasa, Antel rechaza por falta de circuitos (un `503` queda como «Ocupado»), y el pacer repone cada llamada rechazada a los 2 segundos: mientras dure el exceso, cada rechazo gasta un intento de un caso.
+El tronco tiene 30 canales simultáneos, y hoy INVOKE no tiene ningún tope de llamadas en curso. El discador automático (el servicio `pacer`) apunta a `agentes_disponibles × N`, con **N máximo** en 3,0 por omisión: con diez encuestadores en power o predictivo ya puede pedir 30. Si se pasa, lo esperable es que Antel rechace con un `503`, que queda como «Ocupado» (causa 34). Qué código manda de verdad todavía no se sabe: si con muchas llamadas a la vez aparece otra causa en Observabilidad, pensá también en el techo. El discador repone cada llamada rechazada a los 2 segundos: mientras dure el exceso, cada rechazo gasta un intento de un caso.
 
-Para el piloto, con menos gente, no molesta. Si se crece, lo barato es bajar el **N máximo** con margen, porque el pacer no cuenta las llamadas que ya atendieron y están en el detector de contestador, ni las manuales, ni las de otros estudios. En una simulación con 15 encuestadores, N máximo 2,0 llegó a 36 llamadas a la vez. Una regla prudente: **encuestadores conectados en todos los estudios × N máximo, no más de 24**. Con 15 encuestadores, 1,6.
+Para el piloto, con menos gente, no molesta. Si se crece, lo barato es bajar el **N máximo** con margen, porque el discador no cuenta las llamadas que ya atendieron y están en el detector de contestador, ni las manuales, ni las de otros estudios. En una simulación con 15 encuestadores, N máximo 2,0 llegó a 36 llamadas a la vez. Una regla prudente: **encuestadores conectados en todos los estudios × N máximo, no más de 24**. Con 15 encuestadores, 1,6.
 
 Si al guardar aparece `violates check constraint "estudio_check1"`, el N vigente está por encima del máximo nuevo:
 
@@ -173,7 +173,7 @@ Se trabaja sobre el PBX de producción, pero sin cambiar el tronco: se agrega un
 
 **Dónde:** la Mac.
 
-Se agrega una regla para el SBC sin sacar la de Twilio: los dos troncos conviven hasta E1.
+Se agrega una regla para el SBC sin sacar la de Twilio: las dos reglas conviven hasta E1.
 
 ```bash
 source ~/invoke-despliegue.env
@@ -359,7 +359,7 @@ gcloud secrets versions access latest --secret=DB_CLAVE_POSTGRES >/dev/null && e
 
 ### B1. Pausar los estudios y comprobar que no quede nadie
 
-1. **Dónde:** el navegador, como administrador. En cada estudio activo, menos el de prueba de A6: **Parámetros → Pausar**. Hacelo cuando ya no haya llamadas: las que están timbrando no se cuelgan, y si atienden quedan como abandonadas.
+1. **Dónde:** el navegador, como administrador. En cada estudio activo, menos el de prueba de A6: **Parámetros → Pausar**. **Anotá el código y el modo de cada uno que pauses**: al final se reactivan esos, y no otros que ya estaban en pausa. Hacelo con la sala ya desconectada (en **Supervisión**, cada estudio dice «No hay encuestadores conectados en este estudio»): las llamadas que están timbrando no se cuelgan, y si atienden quedan como abandonadas.
 
    Sin la pausa, un estudio en power o predictivo sigue discando durante el corte. Cada llamada sale mal y gasta un intento de un caso, y lo que el discador mande con el PBX abajo deja el caso trabado.
 
@@ -377,11 +377,11 @@ sudo docker exec invoke-pbx asterisk -rx "core show channels concise" | grep -c 
 
 **Comprobá:** `puestos conectados: 0`, `llamadas sin terminar: 0`, el único estudio activo es el de prueba, y la última línea es `0`. Si no, esperá o avisá en la sala: reiniciar ahora corta esas llamadas, y las que están timbrando quedan como «No contesta», con un intento contado.
 
-Si el primer comando pide iniciar sesión o la consulta no entra a la base, volvé a A8. **Dejá esta sesión abierta**, con `ADMIN_DSN`: la usan C y D1.
+Si `gcloud` da un error o la consulta no entra a la base, volvé a A8. **Dejá esta sesión abierta**, con `ADMIN_DSN`: la usan C y D1.
 
 ### B2. Guardar lo que hay
 
-Los dos archivos se copian solo si todavía no tienen los valores de Antel: así, repetir el paso no pisa la vuelta atrás.
+Cada valor se guarda solo si todavía no es el de Antel: así, repetir el paso no pisa la vuelta atrás.
 
 1. **Dónde:** la VM `pbx`.
 
@@ -398,8 +398,8 @@ sudo grep '^TRUNK_' ~/pbx.conf.twilio
 source ~/invoke-despliegue.env
 grep -q '^export TRUNK_HOST=200.125.27.241' ~/invoke-despliegue.env || cp ~/invoke-despliegue.env ~/invoke-despliegue.env.twilio
 CALLER_HOY=$(gcloud run services describe ari --region=$REGION \
-  --format="value(spec.template.spec.containers[0].env.filter('name:INVOKE_CALLER_ID').extract('value').flatten())")
-[ "$CALLER_HOY" = 20999316 ] || echo "$CALLER_HOY" > ~/invoke-caller-id.twilio
+  --format="value(spec.template.spec.containers[0].env.filter('name:INVOKE_CALLER_ID').extract('value').flatten())") \
+  && { [ "$CALLER_HOY" = 20999316 ] || echo "$CALLER_HOY" > ~/invoke-caller-id.twilio; }
 grep -E '^export (INVOKE_CALLER_ID|TRUNK_)' ~/invoke-despliegue.env.twilio
 echo "identificador de ari: [$(cat ~/invoke-caller-id.twilio)]"
 ```
@@ -465,7 +465,8 @@ gcloud run services logs read ari --region=$REGION --limit=30
 
 - El primer comando termina con `is serving 100 percent of traffic`. Si dice `0 percent`, el tráfico había quedado fijo en una revisión anterior: `gcloud run services update-traffic ari --region=$REGION --to-latest`.
 - El segundo muestra `20999316`.
-- Los logs dicen `conectado a ARI` después del reinicio.
+- Los logs dicen `conectado a ARI`. Esa línea sola no alcanza: la instancia anterior también la escribe, al reconectarse después de B4.
+- En **Administración → Observabilidad**, bloque **Servicios**, `ari` figura con la revisión que nombró el primer comando, y ninguna otra revisión de `ari` latió hace menos de un minuto. Cloud Run puede tardar hasta 15 minutos en cerrar la instancia anterior y, mientras vive, toma parte de las llamadas y las manda con el identificador de Twilio. Podés seguir con el punto 2 y con la Parte C, pero **no empieces D1 hasta que deje de latir**.
 
 2. Dejá los valores nuevos en el archivo de valores. `gcloud run deploy ari` y la guía de instalación arman las variables desde ahí: si queda el valor viejo, un despliegue futuro devuelve `ari` a Twilio sin que nadie lo note. La copia con los de Twilio ya la hizo B2.
 
@@ -551,7 +552,7 @@ Afecta solo a las llamadas que empiezan después: la cadena se arma al originar.
 
 Con Twilio quedó sin responder si el tronco completa cortos y 0800: es la pregunta **P-C17** del pedido C17. Después de D1 se puede contestar con **Probar**, en **Administración → Telefonía**: en la fila Gratuito con un 0800 conocido, y en la fila Corto con un corto de un servicio que conozcas.
 
-El 911 también se prueba con **Probar**, en la fila Corto y **sin tocar la plantilla**: INVOKE tiene que negarse antes de discar, porque está en la lista. Lo que se compara con la lista es el número que escribís, no la cadena que arma la plantilla.
+El 911 también se prueba con **Probar**, pero **primero mirá que figure en «Números que nunca se discan»**: un administrador lo pudo haber sacado, y sin él la llamada sale de verdad. Si no está, agregalo. Con el 911 en la lista, probalo en la fila Corto y **sin tocar la plantilla**: INVOKE tiene que negarse antes de discar. Lo que se compara con la lista es el número que escribís, no la cadena que arma la plantilla.
 
 Si los cortos completan, el tipo corto sigue con `pacer = false`: detrás de un corto suele haber un menú, y el detector de contestador lo cortaría como máquina.
 
@@ -590,7 +591,7 @@ sudo docker run --rm --network host postgres:16 psql "$ADMIN_DSN" -Atc \
 
 Si alguna de las cuatro falla y no se resuelve en el momento: «Volver atrás».
 
-5. **Reactivar los estudios**, recién cuando las cuatro dieron bien. En cada uno de los que pausaste en B1, **Parámetros → Activar**. Los de power y predictivo, de a uno (D2).
+5. **Reactivar los estudios**, recién cuando las cuatro dieron bien. De los que anotaste en B1, activá ahora solo los de manual y preview: **Parámetros → Activar**. Los de power y predictivo quedan en pausa hasta el día siguiente: se activan de a uno, con la sala trabajando (D2).
 6. **Cerrar tu sesión de `gcloud` en la VM:**
 
 ```bash
@@ -599,7 +600,7 @@ gcloud auth revoke
 
 ### D2. El primer día de operación
 
-**Empezá de a poco.** Si Antel rechaza las llamadas, en manual y preview se nota en la primera. En power y predictivo, el discador repone cada rechazo a los 2 segundos: en una simulación con 10 encuestadores gastó unos 450 casos por minuto, cada uno con un intento contado que volver a Twilio no devuelve. Abrí el día en manual o preview, o con un solo estudio en power y pocos encuestadores, y mirá Observabilidad unos minutos antes de activar el resto.
+**Empezá de a poco.** Si Antel rechaza las llamadas, en manual y preview se nota en la primera. En power y predictivo, el discador repone cada rechazo a los 2 segundos: en una simulación con 10 encuestadores gastó unos 450 casos por minuto, cada uno con un intento contado que volver a Twilio no devuelve. Abrí el día en manual o preview, o con un solo estudio en power y pocos encuestadores, y mirá Observabilidad unos minutos antes de activar el siguiente.
 
 **Dónde mirar:** **Administración → Observabilidad**, como administrador. En el bloque **Telefonía, todo el sistema**, la fila **Fallas del tronco** y la tabla **Causas de fin más frecuentes hoy**.
 
@@ -616,8 +617,8 @@ Además:
 | --- | --- |
 | Tasa de contacto por franja, contra la semana anterior | Si baja, puede ser el identificador de llamante nuevo (Parte C) |
 | Proporción de «fuera de servicio», «no contesta» y «ocupado» | Si cambia y no es nada de la tabla de arriba, Antel puede devolver códigos SIP distintos de los de Twilio para la misma situación, y el mapeo de causas a disposiciones necesita revisión |
-| Contestador detectado y abandono, en predictivo | Si saltan, el detector puede estar leyendo distinto el audio de Antel. Pasá esos estudios a preview y probá con celulares propios |
-| Abandono en power, las primeras dos semanas | El discador todavía calcula con la contactabilidad del número anterior (Parte C). Bajá el N máximo |
+| Contestador detectado (Observabilidad, fila **Contestador**) y abandono, en power y predictivo | Si saltan, el detector puede estar leyendo distinto el audio de Antel. Pasá esos estudios a preview y probá con celulares propios |
+| Abandono en power, las primeras dos semanas. Se mira en **Supervisión**, en cada estudio, en **Abandono real**: Observabilidad solo cuenta el del predictivo | El discador todavía calcula con la contactabilidad del número anterior (Parte C). Bajá el N máximo |
 | Audio en un solo sentido | RTP: que `invoke-pbx-medios` siga en pie |
 | Atienden y la llamada no se conecta | Supervisión de atención en la red del operador: a Isbel, con hora y número |
 | Llamadas que se cortan siempre a los 15 o a los 30 minutos | La renovación de la sesión SIP (A4): a Isbel, con hora y número |
@@ -695,7 +696,20 @@ gcloud auth revoke
 
 **Comprobá:** `al_exterior`, `tarifados` y `de_22_a_8` en cero, salvo que haya un estudio que lo explique. `pruebas` son las de **Probar**. Cualquier otra cosa se mira ese mismo día.
 
-**Una vez por mes, contra el detalle de Antel.** Esa consulta solo ve lo que pasó por INVOKE. Compará el total y los destinos con el detalle de llamadas que factura Antel: una que esté ahí y no acá es la que hay que investigar.
+**Una vez por mes, contra el detalle de llamadas que factura Antel.** La consulta semanal cuenta intentos y no muestra destinos. Para comparar, en la misma sesión:
+
+```bash
+sudo docker run --rm --network host postgres:16 psql "$ADMIN_DSN" \
+  -c "SELECT count(*) AS atendidas, round(sum(extract(epoch FROM finalizada_en - atendida_en)) / 60) AS minutos
+      FROM invoke.llamada WHERE atendida_en > now() - interval '31 days'" \
+  -c "SELECT to_char(e.ocurrido_en AT TIME ZONE 'America/Montevideo', 'YYYY-MM-DD HH24:MI') AS hora, e.tipo, e.datos ->> 'cadena' AS cadena
+      FROM invoke.evento e LEFT JOIN invoke.tipo_numero t ON t.clave = e.datos ->> 'tipo_numero'
+      WHERE e.tipo IN ('llamada_originada', 'prueba_discado') AND e.ocurrido_en > now() - interval '31 days'
+        AND (t.internacional OR t.clave = 'tarifado' OR e.datos ->> 'cadena' LIKE 'PJSIP/00%' OR e.datos ->> 'cadena' LIKE 'PJSIP/090%')
+      ORDER BY e.id"
+```
+
+**Comprobá:** las atendidas y los minutos se parecen a los de Antel, y cada llamada al exterior o a un 0900 de su detalle está en la segunda lista. Una que esté ahí y no acá no pasó por INVOKE: es la que hay que investigar. Las únicas esperables son las que hiciste desde la consola en A4.
 
 **Pedile a Antel un tope.** Preguntá qué tope de gasto o de minutos internacionales ofrece sobre el tronco. Es lo único que sigue funcionando cuando nadie mira, y conviene pedirlo ahora que se está contratando.
 
@@ -723,18 +737,25 @@ Las respuestas SIP de la prueba con el tronco `antel` están en A4, y lo que se 
 
 | Síntoma | Qué mirar |
 | --- | --- |
-| B1, C1 o C2: `gcloud` pide iniciar sesión, o `psql` dice `password authentication failed` | No hay sesión con tu usuario en la VM: A8, y de nuevo las dos primeras líneas de B1. Si el tronco ya está cambiado y no se resuelve en minutos, «Volver atrás», pasos 1 y 3: las plantillas todavía son las de Twilio |
+| B1, C1 o C2: `gcloud` da un error de permiso o pide iniciar sesión, y después `psql` dice `fe_sendauth: no password supplied` | La clave llegó vacía: en la VM no hay sesión con tu usuario, o venció. A8, y de nuevo las dos primeras líneas de B1. Si el tronco ya está cambiado y no se resuelve en minutos, «Volver atrás», pasos 1 y 3: las plantillas todavía son las de Twilio |
 | B2 o B3: `Permission denied` en `pbx.conf` | Faltó el `sudo`: el archivo solo lo lee root |
 | B4: `invoke-pbx` no queda `active` | `sudo journalctl -u invoke-pbx -n 50`. Una línea de `pbx.conf` mal escrita, o `TRUNK_CLAVE` que no se puede leer |
-| B4: el contacto del `aor trunk` queda **Unavail** | El SBC no contesta. Si en A3 contestaba, compará `TRUNK_HOST` con `200.125.27.241`. Si está bien, va a Isbel |
+| B4: el contacto del `aor trunk` queda **Unavail** | El SBC no contesta. Si en A3 contestaba, compará `TRUNK_HOST` con `200.125.27.241`. Si está bien, va a Isbel. Si no lo resuelven dentro de la ventana, «Volver atrás», pasos 1 y 3 |
 | B5: los logs de `ari` no dicen `conectado a ARI` | El PBX todavía está levantando. Si en dos minutos sigue igual, mirá los logs con `--limit=100` y B4 |
-| D1.1: **Probar** termina con causa 21 | Antel rechaza el `From` o la IP. Que B5 haya quedado en `20999316` |
+| D1.1: **Probar** termina con causa 21 | Primero, en Observabilidad, que no siga latiendo la revisión anterior de `ari` (B5), que disca con el identificador de Twilio: si late, esperá a que se cierre y repetí la prueba. Si no, Antel rechaza el `From` o la IP: que B5 haya quedado en `20999316` |
 | D1.1: **Probar** termina con causa 1 o 28 | El formato. La cadena del diálogo tiene que ser `PJSIP/099…@trunk`; si dice `+598`, falta C2 o recargar la página |
 | D1.1: «Asterisk no originó la llamada» | El tronco está fuera de línea: `sudo docker exec invoke-pbx asterisk -rx "pjsip show aor trunk"` |
 | D1.2: el puesto no tiene audio y **Probar** anda | `ari` no se reinició después del PBX (B4). Repetí el paso 1 de B5 y recargá el puesto |
-| Con la sala en marcha: `ari` en rojo, «el tronco está fuera de línea» | El SBC dejó de contestar. Pausá los estudios, llamá a Isbel y mirá `pjsip show aor trunk` hasta que vuelva a **Avail**. Los puestos que quedaron llamando no se destraban solos: en **Supervisión**, **Cerrar sesión** en cada uno devuelve su caso a la cola. En power y predictivo pueden quedar casos trabados sin puesto: la consulta de abajo los cuenta |
+| Con la sala en marcha: `ari` en rojo, «el tronco está fuera de línea» | El SBC dejó de contestar: seguí los pasos de abajo |
 
-Los casos trabados sin puesto, en la VM, con `ADMIN_DSN` y sin llamadas en curso. Si no da `0`, avisá a desarrollo:
+**Si el SBC deja de contestar con la sala trabajando.** El orden importa: primero se cierran las sesiones y después se pausa. Con el estudio en pausa, Supervisión ya no lo lista y el discador ya no libera sus casos.
+
+1. Avisá en la sala que nadie disque.
+2. En **Supervisión**, en cada estudio, **Cerrar sesión** en todos los puestos, también en los que están disponibles. El que quedó llamando no se destraba solo; así su caso vuelve a la cola. En power y predictivo hacelo en menos de dos minutos: apenas no queda ningún puesto, el discador descarta las llamadas que quedaron abiertas y devuelve esos casos sin contar el intento.
+3. Esperá diez segundos y pausá los estudios: **Parámetros → Pausar**. Anotá cuáles.
+4. Llamá a Isbel y mirá `pjsip show aor trunk` hasta que vuelva a **Avail**. Si no vuelve pronto y todavía no hiciste E2, «Volver atrás».
+
+Si igual quedaron casos trabados sin puesto, esta consulta los cuenta. En la VM, con `ADMIN_DSN` y sin llamadas en curso; si no da `0`, avisá a desarrollo:
 
 ```bash
 sudo docker run --rm --network host postgres:16 psql "$ADMIN_DSN" -Atc \
@@ -745,9 +766,16 @@ sudo docker run --rm --network host postgres:16 psql "$ADMIN_DSN" -Atc \
 
 Mientras no se haya hecho E2, volver a Twilio son unos minutos. **Las tres cosas van juntas**: con el tronco de Twilio las plantillas de Antel no discan, y Twilio rechaza un `From` que no sea suyo.
 
-**También corta llamadas**: reinicia el PBX y `ari`. Antes de empezar, B1 entero: pausar los estudios y esperar los ceros.
+**También corta llamadas**: reinicia el PBX y `ari`. Antes de empezar, los estudios tienen que estar en pausa y la consulta de B1 en cero:
 
-- **Si el corte quedó a mitad de camino:** los pasos 1 y 3 van siempre. El 3 va aunque no hayas llegado a B5, porque es el que reinicia `ari`. El 2, solo si llegaste a C2.
+- **Si estás en la ventana del corte**, eso ya está hecho.
+- **Si la sala está trabajando y Antel rechaza las llamadas**, pausá enseguida, sin esperar a que terminen: en power y predictivo el discador sigue llamando hasta que pausás, y cada rechazo gasta un intento. Anotá cuáles pausaste y después esperá los ceros.
+- **Si el SBC no contesta**, primero los pasos de «Si algo falla». `llamadas sin terminar` puede tardar diez minutos en bajar a cero: con `puestos conectados: 0` y la última línea de B1 en `0`, seguí sin esperarla.
+
+Qué pasos hacen falta:
+
+- **Si paraste en B1 o en B2:** ninguno, porque no cambió nada. Reactivá los estudios. No sigas con lo de abajo: sin las copias de B2, el paso 3 deja a `ari` sin identificador.
+- **Si paraste de B3 en adelante:** los pasos 1, 3 y 4 van siempre. El 3 va aunque no hayas llegado a B5, porque es el que reinicia `ari`. El 2, solo si llegaste a C2.
 - **Si ya hiciste E1:** primero hay que recrear la regla de Twilio, con la IP que quedó en la copia. En la Mac:
 
 ```bash
@@ -791,7 +819,7 @@ SQL
 diff ~/invoke-despliegue.env.twilio ~/invoke-despliegue.env
 ```
 
-**Comprobá:** solo difieren `INVOKE_CALLER_ID`, `TRUNK_HOST`, `TRUNK_IP` y `TRUNK_DOMINIO`. Si hay algo más, se agregó después del corte: anotalo y volvé a ponerlo después de copiar.
+**Comprobá:** solo difieren `INVOKE_CALLER_ID`, `TRUNK_HOST`, `TRUNK_IP` y `TRUNK_DOMINIO`. Si no muestra nada, no habías llegado a B5: seguí igual. Si hay algo más, se agregó después del corte: anotalo y volvé a ponerlo después de copiar.
 
 ```bash
 cp ~/invoke-despliegue.env.twilio ~/invoke-despliegue.env
@@ -800,9 +828,9 @@ gcloud run services update ari --region=$REGION --update-env-vars=INVOKE_CALLER_
 gcloud run services logs read ari --region=$REGION --limit=30
 ```
 
-**Comprobá:** termina con `is serving 100 percent of traffic`, y los logs dicen `conectado a ARI`.
+**Comprobá:** termina con `is serving 100 percent of traffic`, los logs dicen `conectado a ARI` y, en Observabilidad, la revisión anterior de `ari` dejó de latir, como en B5.
 
-4. **Que ande.** Recargá **Administración → Telefonía** y hacé **Probar** en **Celular** y en **Fijo**, sin tocar la plantilla. **Comprobá:** suenan, y la cadena vuelve a decir `+598`. Recién entonces, reactivá los estudios.
+4. **Que ande.** Recargá **Administración → Telefonía** y hacé **Probar** en **Celular** y en **Fijo**, sin tocar la plantilla. **Comprobá:** suenan, y la cadena vuelve a decir `+598`. Recién entonces, reactivá los estudios que pausaste.
 
 Los intentos del rato con Antel quedan contados. Para ver cuántos fueron, en la VM, con la hora del corte en lugar de `FECHA_Y_HORA` (por ejemplo, `2026-12-28 20:00-03`):
 
