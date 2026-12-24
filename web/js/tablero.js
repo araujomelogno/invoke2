@@ -12,6 +12,7 @@
 import { $, $$, api, barraLateral, crearFiltro, descargar, encabezado, ErrorApi, esc, fechaHora, iniciarSesion, pantallaDe, salir, toast } from './comun.js';
 import { completasContraObjetivo, barrasTasa, escalonesN, grillaAbandono } from './graficos.js';
 import { PERIODOS, conFormato, consultaPeriodo, hoyEn, nombreExcel, vistasPara } from './tablero-vistas.js';
+import { MODOS_SUPLENTES, cuentasTablero } from './suplentes.js';
 
 /** @type {any} */
 const S = { yo: null, vistas: [], vista: null, estudios: [], estudio: null, periodo: 'operativo', fechas: {}, datos: null, ruta: null, despues: null };
@@ -302,6 +303,14 @@ function vMuestra(d) {
     `${stat(tasa(g.parte_hard), 'Marcadas hard', 's-free', 'Compromisos sobre el total de agendas')}` +
     `${stat(tasa(g.cumplimiento_hard), 'Hard llamadas en su ventana', 's-free', `${g.hard_en_ventana} de ${g.hard}`)}</div>` +
     '<p class="small muted">Si las hard suben y el cumplimiento baja, la etiqueta se está usando para que el caso vuelva antes: hay que hablarlo con la sala.</p>');
+
+  // C93, R93.12: los reemplazos pedidos y los que no se pudieron cubrir. Solo si el estudio usa suplentes.
+  const sup = d.suplentes;
+  if (sup) {
+    const modo = MODOS_SUPLENTES.find(([v]) => v === sup.modo)?.[1] ?? sup.modo;
+    h += tarjeta('Suplentes', (sup.aviso ? `<div class="alert alert-warn">${esc(sup.aviso)}</div>` : '') +
+      `<div class="stat-grid">${cuentasTablero(sup).map((x) => stat(x.n, x.etiqueta, x.clase, x.extra ? esc(x.extra) : '')).join('')}</div>`, esc(modo));
+  }
 
   const f = d.fuera_de_marco;
   h += '<div class="grid-2">' +

@@ -19,7 +19,9 @@ EDITABLES = {
     "tope_intentos_caso", "tope_intentos_franja", "zona_horaria", "proporcion_frescos",
     "version_diccionario", "version_formulas",
     "impedir_telefonos_repetidos",
+    "modo_suplentes",
 }
+MODOS_SUPLENTES = ("uno_a_uno", "cuota", "libre")
 ESTADOS = {"borrador", "activo", "pausado", "cerrado"}
 TIPOS_DIA = ("semana", "sabado", "domingo")
 ORDEN_TIPO_DIA = "array_position(ARRAY['semana', 'sabado', 'domingo'], tipo_dia)"
@@ -106,6 +108,11 @@ def obtener(cur, estudio_id: int) -> dict:
         SELECT g.*, (SELECT count(*) FROM invoke.caso c WHERE c.guia_id = g.id) AS casos,
                (SELECT count(*) FROM invoke.caso c WHERE c.guia_id = g.id AND c.origen <> 'marco') AS fuera_marco
         FROM invoke.guia g WHERE g.estudio_id = %s ORDER BY g.prioridad DESC, g.id""", (estudio_id,))
+    # C93: cuántos casos de cada guía de suplentes no entraron todavía (del registro, regla 2).
+    sin_usar = reserva_sin_usar(cur, estudio_id)
+    for g in e["guias"]:
+        g["sin_usar"] = sin_usar.get(g["id"], 0) if g["de_suplentes"] else None
+    e["suplentes"] = suplentes(cur, e, sin_usar)
     e["encuestadores"] = db.todos(cur, """
         SELECT u.uid, u.nombre, u.email, u.activo FROM invoke.estudio_usuario eu JOIN invoke.usuario u ON u.uid = eu.usuario_uid
         WHERE eu.estudio_id = %s ORDER BY u.nombre""", (estudio_id,))
@@ -126,9 +133,18 @@ def crear(cur, datos: dict[str, Any], autor: str) -> dict:
 def actualizar(cur, estudio_id: int, datos: dict[str, Any], autor: str) -> dict:
     actual = obtener(cur, estudio_id)
     cambios = {k: v for k, v in datos.items() if k in EDITABLES and actual.get(k) != v}
-    desconocidos = set(datos) - EDITABLES - {"estado", "franjas", "reintentos"}
+    desconocidos = set(datos) - EDITABLES - {"estado", "franjas", "reintentos", "condiciones_suplente"}
     if desconocidos:
         raise ErrorHttp(400, f"campos no editables: {', '.join(sorted(desconocidos))}")
+    # C93, R93.2: el modo de suplentes queda fijo con la primera llamada. La base lo rechaza igual
+    # (estudio_modo_suplentes_fijo); acá con las mismas palabras y un 409.
+    if "modo_suplentes" in cambios:
+        if cambios["modo_suplentes"] not in MODOS_SUPLENTES:
+            raise ErrorHttp(400, "el modo de suplentes es uno a uno, por cuota o libre")
+        primera = db.uno(cur, """SELECT to_char(invoke.estudio_primera_llamada(id) AT TIME ZONE zona_horaria, 'DD/MM/YYYY HH24:MI') AS t
+                                FROM invoke.estudio WHERE id = %s""", (estudio_id,))["t"]
+        if primera is not None:
+            raise ErrorHttp(409, texto_modo_suplentes_fijo(primera))
     # C25, R25.1: el disparo automático es solo de preview. La base lo rechaza con un CHECK; acá se
     # dice con palabras. Pasar a otro modo sin tocar el disparo lo apaga solo (tg_estudio_disparo).
     modo = datos.get("modo_discado", actual["modo_discado"])
@@ -151,6 +167,17 @@ def actualizar(cur, estudio_id: int, datos: dict[str, Any], autor: str) -> dict:
     if "reintentos" in datos:
         _reintentos(cur, estudio_id, datos["reintentos"])
         cambios["reintentos"] = datos["reintentos"]
+    if "condiciones_suplente" in datos:
+        cambiadas = _condiciones_suplente(cur, estudio_id, datos["condiciones_suplente"])
+        if cambiadas:
+            cambios["condiciones_suplente"] = cambiadas
+    # C93: pasar a uno a uno con una reserva cargada sin ranuras avisa; no bloquea (el modo todavía no rige).
+    if cambios.get("modo_suplentes") == "uno_a_uno":
+        n = db.uno(cur, """SELECT count(*)::int AS n FROM invoke.caso c JOIN invoke.guia g ON g.id = c.guia_id AND g.de_suplentes
+                           WHERE c.estudio_id = %s AND c.sustituto IS NULL""", (estudio_id,))["n"]
+        if n:
+            avisos.append(f"{n} casos de las guías de suplentes no tienen ranura (sustituto): en uno a uno no van a entrar nunca. "
+                          "Cargá la reserva otra vez con la ranura de cada titular.")
     if cambios:
         db.evento(cur, "estudio_modificado", estudio_id=estudio_id, autor=autor,
                   datos={"accion": "parametros", "cambios": {k: _json(v) for k, v in cambios.items()}})
@@ -258,6 +285,79 @@ def _franjas(cur, estudio_id: int, franjas: list[dict]) -> bool:
         cur.execute("INSERT INTO invoke.franja (estudio_id, tipo_dia, nombre, desde, hasta) VALUES (%s, %s, %s, %s, %s)",
                     (estudio_id, t, nombre, desde, hasta))
     return True
+
+
+def texto_modo_suplentes_fijo(primera: str) -> str:
+    """R93.2: el mismo texto que la base (estudio_modo_suplentes_fijo). `primera`, en la zona del estudio."""
+    return ("El modo de suplentes de este estudio ya no se puede cambiar: quedó fijo con la primera llamada "
+            f"({primera}). Cambiarlo dejaría parte de la muestra reemplazada con un criterio y parte con otro.")
+
+
+def _condiciones_suplente(cur, estudio_id: int, condiciones: list[dict]) -> list[dict]:
+    """C93, R93.10: la anulación por estudio de `activa_sustituto`. Cada una es {tabla, codigo,
+    levanta}: true o false anula el diccionario para este estudio; null vuelve a lo que dice el
+    diccionario. Solo valen las disposiciones de `condiciones_suplente` (las que cierran el caso, de la
+    versión del diccionario del estudio). Devuelve las que cambiaron, para el hecho estudio_modificado."""
+    if not isinstance(condiciones, list):
+        raise ErrorHttp(400, "condiciones_suplente es una lista de {tabla, codigo, levanta}")
+    actuales = {(r["tabla"], r["codigo"]): r for r in db.todos(
+        cur, "SELECT * FROM invoke.condiciones_suplente(%s)", (estudio_id,))}
+    cambiadas = []
+    for x in condiciones:
+        try:
+            clave = (str(x["tabla"]), int(x["codigo"]))
+        except (KeyError, TypeError, ValueError):
+            raise ErrorHttp(400, "cada condición lleva tabla (telefono o encuesta), codigo y levanta") from None
+        levanta = x.get("levanta")
+        if levanta not in (True, False, None):
+            raise ErrorHttp(400, "levanta es sí, no o vacío (lo que diga el diccionario)")
+        actual = actuales.get(clave)
+        if actual is None:
+            raise ErrorHttp(400, f"la disposición {clave[1]} de {clave[0]} no cierra el caso en el diccionario del estudio")
+        if actual["anulacion"] == levanta:
+            continue
+        if levanta is None:
+            cur.execute("DELETE FROM invoke.estudio_condicion_suplente WHERE estudio_id = %s AND tabla = %s AND codigo = %s",
+                        (estudio_id, *clave))
+        else:
+            cur.execute("""INSERT INTO invoke.estudio_condicion_suplente (estudio_id, tabla, codigo, levanta)
+                           VALUES (%s, %s, %s, %s)
+                           ON CONFLICT (estudio_id, tabla, codigo) DO UPDATE SET levanta = EXCLUDED.levanta""",
+                        (estudio_id, *clave, levanta))
+        cambiadas.append({"tabla": clave[0], "codigo": clave[1], "levanta": levanta})
+    return cambiadas
+
+
+def reserva_sin_usar(cur, estudio_id: int) -> dict[int, int]:
+    """C93: por guía de suplentes, los casos que ningún `suplente_activado` hizo entrar (sobre el
+    registro, regla 2: no lee caso_estado)."""
+    return {r["guia_id"]: r["n"] for r in db.todos(cur, """
+        SELECT c.guia_id, count(*)::int AS n
+        FROM invoke.caso c JOIN invoke.guia g ON g.id = c.guia_id AND g.de_suplentes
+        WHERE c.estudio_id = %s AND c.id NOT IN (
+          SELECT (x.datos ->> 'entrante')::bigint FROM invoke.evento x
+          WHERE x.estudio_id = %s AND x.tipo = 'suplente_activado' AND x.datos ->> 'entrante' IS NOT NULL)
+        GROUP BY c.guia_id""", (estudio_id, estudio_id))}
+
+
+def suplentes(cur, e: dict, sin_usar: dict[int, int] | None = None) -> dict:
+    """C93: lo que la pantalla necesita del modo de suplentes. `modo_fijo_desde` es la primera llamada
+    (R93.2); `condiciones`, una fila por disposición que cierra con lo que dice el diccionario, la
+    anulación del estudio y lo que vale (R93.10); `solo_cuotas_por_pregunta` es el aviso de R93.7."""
+    if sin_usar is None:
+        sin_usar = reserva_sin_usar(cur, e["id"])
+    q = db.uno(cur, """SELECT count(*) FILTER (WHERE momento = 'pool')::int AS pool,
+                              count(*) FILTER (WHERE momento = 'entrevista')::int AS pregunta
+                       FROM invoke.cuota WHERE estudio_id = %s AND activa""", (e["id"],))
+    r = db.uno(cur, """SELECT count(DISTINCT g.id)::int AS guias, count(c.id)::int AS casos
+                       FROM invoke.guia g LEFT JOIN invoke.caso c ON c.guia_id = g.id
+                       WHERE g.estudio_id = %s AND g.de_suplentes""", (e["id"],))
+    return {"modo": e["modo_suplentes"],
+            "modo_fijo_desde": db.uno(cur, "SELECT invoke.estudio_primera_llamada(%s) AS t", (e["id"],))["t"],
+            "condiciones": db.todos(cur, "SELECT * FROM invoke.condiciones_suplente(%s)", (e["id"],)),
+            "cuotas_de_pool": q["pool"],
+            "solo_cuotas_por_pregunta": q["pool"] == 0 and q["pregunta"] > 0,
+            "reserva": {"guias": r["guias"], "casos": r["casos"], "sin_usar": sum(sin_usar.values())}}
 
 
 def texto_franjas_fijas(primera: str) -> str:

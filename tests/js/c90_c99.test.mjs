@@ -245,3 +245,38 @@ test('R92.2 a R92.4: el diálogo dice que la Ñ se conserva y que el dato no cam
   assert.match(admin, /id="x-mayusculas"/);
   assert.match(admin, /mayusculas: \$\('#x-mayusculas'\)\.checked/);
 });
+
+// ─────────────────────────── C93 ───────────────────────────
+
+import { AVISO_SOLO_PREGUNTA, MODOS_SUPLENTES, ayudaModo, cuentasTablero, htmlCondiciones, leerCondicion, marcaGuia, textoCuando, valorCondicion } from '../../web/js/suplentes.js';
+
+test('R93.1: tres modos, y por cuota con solo cuotas por pregunta lo dice (R93.7)', () => {
+  assert.deepEqual(MODOS_SUPLENTES.map(([v]) => v), ['uno_a_uno', 'cuota', 'libre']);
+  assert.equal(ayudaModo('cuota', { solo_cuotas_por_pregunta: true }), AVISO_SOLO_PREGUNTA);
+  assert.match(ayudaModo('cuota', { solo_cuotas_por_pregunta: false }), /mismas celdas/);
+  assert.match(ayudaModo('uno_a_uno', {}), /grupo_sustituto/);
+});
+
+test('R93.10: la anulación por estudio va y vuelve, con null para «según el diccionario»', () => {
+  const c = { tabla: 'encuesta', codigo: 4, etiqueta: 'Rechazada', cuando: 'cierra', diccionario: true, anulacion: null, vale: true };
+  assert.equal(valorCondicion(c), '');
+  assert.equal(valorCondicion({ ...c, anulacion: false }), 'no');
+  assert.deepEqual(leerCondicion('encuesta:4', ''), { tabla: 'encuesta', codigo: 4, levanta: null });
+  assert.deepEqual(leerCondicion('telefono:7', 'si'), { tabla: 'telefono', codigo: 7, levanta: true });
+  assert.deepEqual(leerCondicion('encuesta:8', 'no'), { tabla: 'encuesta', codigo: 8, levanta: false });
+  assert.equal(textoCuando({ cuando: 'al_agotar_intentos' }), 'al agotar los intentos con esta disposición');
+  const html = htmlCondiciones([c], true);
+  assert.match(html, /data-cond="encuesta:4"/);
+  assert.match(html, /Según el diccionario \(sí\)/);
+  assert.match(htmlCondiciones([c], false), /disabled/);
+});
+
+test('R93.3 y R93.12: la guía de suplentes se marca con lo que queda; el tablero avisa lo no cubierto', () => {
+  assert.equal(marcaGuia({ de_suplentes: false }), '');
+  assert.match(marcaGuia({ de_suplentes: true, sin_usar: 7 }), /suplentes · 7 sin usar/);
+  const c = cuentasTablero({ pedidos: 3, cubiertos: 2, no_cubiertos: 1, reserva: 5, reserva_sin_usar: 3 });
+  assert.deepEqual(c.map((x) => x.n), [3, 2, 1, 3]);
+  assert.equal(c[2].clase, 's-warn');
+  const admin = readFileSync(new URL('../../web/js/admin.js', import.meta.url), 'utf8');
+  assert.match(admin, /de_suplentes: !!\$\('#g-de-suplentes'\)\?\.checked/);
+});

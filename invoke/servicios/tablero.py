@@ -364,7 +364,37 @@ def muestra(cur, estudio_id: int) -> dict:
                            "umbral": None if est["umbral_alerta_derivados"] is None else float(est["umbral_alerta_derivados"])},
         "agotamiento": calc.agotamiento_pool(k, est["objetivo_completas"]),
         "agendas": calc.cumplimiento_agendas(ag),
+        "suplentes": suplentes(cur, est),
     }
+
+
+def texto_sin_cubrir(n: int) -> str:
+    """R93.12: quedarse sin suplentes es una decisión de supervisión, no un detalle técnico."""
+    pedidos = "Se pidió un reemplazo que no se pudo cubrir" if n == 1 else f"Se pidieron {n} reemplazos que no se pudieron cubrir"
+    return (f"{pedidos}: no quedaba un suplente que sirviera (la reserva se agotó o la ranura no tenía otro). "
+            "Los casos quedaron cerrados; para seguir reemplazando hay que cargar otra guía de suplentes.")
+
+
+def suplentes(cur, est: dict) -> dict | None:
+    """C93, R93.12: los reemplazos pedidos, los cubiertos y los que no, y la reserva sin usar. Todo del
+    registro (regla 2): un pedido es un `suplente_activado`, cubierto si tiene `entrante`; la reserva son
+    los casos de las guías de suplentes y la sin usar, los que ningún hecho hizo entrar. None si el
+    estudio no usa suplentes."""
+    if not est["sustitutos_habilitados"]:
+        return None
+    r = db.uno(cur, """
+        WITH h AS (SELECT (datos ->> 'entrante')::bigint AS entrante FROM invoke.evento
+                   WHERE estudio_id = %(e)s AND tipo = 'suplente_activado')
+        SELECT (SELECT count(*) FROM h)::int AS pedidos,
+               (SELECT count(*) FROM h WHERE entrante IS NOT NULL)::int AS cubiertos,
+               (SELECT count(*) FROM invoke.caso c JOIN invoke.guia g ON g.id = c.guia_id AND g.de_suplentes
+                 WHERE c.estudio_id = %(e)s)::int AS reserva,
+               (SELECT count(*) FROM invoke.caso c JOIN invoke.guia g ON g.id = c.guia_id AND g.de_suplentes
+                 WHERE c.estudio_id = %(e)s AND c.id NOT IN (SELECT entrante FROM h WHERE entrante IS NOT NULL))::int AS reserva_sin_usar""",
+               {"e": est["id"]})
+    no_cubiertos = r["pedidos"] - r["cubiertos"]
+    return {"modo": est["modo_suplentes"], **r, "no_cubiertos": no_cubiertos,
+            "aviso": texto_sin_cubrir(no_cubiertos) if no_cubiertos else None}
 
 
 def _etiquetar(cur, est: dict, distribucion: dict) -> list[dict]:

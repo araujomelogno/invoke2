@@ -290,7 +290,7 @@ GUIAS: tuple[Guia, ...] = (
         AMano("la plantilla de Equipos cargada una sola vez en Administración → Plantilla del documento: la parte E de la guía"),
     )),
     Guia("DESPLIEGUE - C90 a C99 tope de llamadas, editor, exportación, suplentes e inactividad.md", (
-        _migraciones("0042", "0043"),
+        _migraciones("0042", "0043", "0044"),
         Ruta("/api/parametros-globales"),
         Web("observabilidad.js", "Ignoradas por antigüedad"),
         Web("admin.js", "tope-llamadas"),
@@ -305,6 +305,9 @@ GUIAS: tuple[Guia, ...] = (
         Web("avance.js", "export function debeAvanzar"),
         Web("admin.js", "x-mayusculas"),
         Web("exportar-reglas.js", "export function rutaExportar"),
+        Web("suplentes.js", "export function cuentasTablero"),
+        Web("admin.js", "g-de-suplentes"),
+        Web("tablero.js", "cuentasTablero(sup)"),
         Validada("invoke.evento", "evento_tipo_check"),
         AMano("el tope bajado de 200 a 30 en Administración → Telefonía → Llamadas simultáneas, con todo ya desplegado"),
     )),

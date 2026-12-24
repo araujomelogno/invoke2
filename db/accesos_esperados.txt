@@ -24,6 +24,7 @@ funcion invoke_app EXECUTE invoke.condicion_error_nodo(jsonb,integer,integer)
 funcion invoke_app EXECUTE invoke.condicion_eval(jsonb,jsonb,jsonb)
 funcion invoke_app EXECUTE invoke.condicion_operadores()
 funcion invoke_app EXECUTE invoke.condicion_variables(jsonb)
+funcion invoke_app EXECUTE invoke.condiciones_suplente(bigint)
 funcion invoke_app EXECUTE invoke.consecuencias_desactivar(text)
 funcion invoke_app EXECUTE invoke.consecuencias_desactivar_guia(bigint)
 funcion invoke_app EXECUTE invoke.consecuencias_quitar_encuestadores(bigint,text[])
@@ -180,6 +181,7 @@ tabla asterisk_rt SELECT asterisk.ps_endpoints
 tabla invoke_app DELETE invoke.cuota
 tabla invoke_app DELETE invoke.diccionario_borrador
 tabla invoke_app DELETE invoke.entrevista_prueba
+tabla invoke_app DELETE invoke.estudio_condicion_suplente
 tabla invoke_app DELETE invoke.estudio_tipo_numero
 tabla invoke_app DELETE invoke.estudio_usuario
 tabla invoke_app DELETE invoke.franja
@@ -201,6 +203,7 @@ tabla invoke_app INSERT invoke.cuestionario
 tabla invoke_app INSERT invoke.cuota
 tabla invoke_app INSERT invoke.diccionario_borrador
 tabla invoke_app INSERT invoke.estudio
+tabla invoke_app INSERT invoke.estudio_condicion_suplente
 tabla invoke_app INSERT invoke.estudio_tipo_numero
 tabla invoke_app INSERT invoke.estudio_usuario
 tabla invoke_app INSERT invoke.evento
@@ -249,6 +252,7 @@ tabla invoke_app SELECT invoke.disposicion_encuesta
 tabla invoke_app SELECT invoke.disposicion_telefono
 tabla invoke_app SELECT invoke.entrevista_prueba
 tabla invoke_app SELECT invoke.estudio
+tabla invoke_app SELECT invoke.estudio_condicion_suplente
 tabla invoke_app SELECT invoke.estudio_tipo_numero
 tabla invoke_app SELECT invoke.estudio_tipo_numero_cambio
 tabla invoke_app SELECT invoke.estudio_usuario
@@ -303,6 +307,7 @@ tabla invoke_app UPDATE invoke.cuota
 tabla invoke_app UPDATE invoke.diccionario_borrador
 tabla invoke_app UPDATE invoke.entrevista_prueba
 tabla invoke_app UPDATE invoke.estudio
+tabla invoke_app UPDATE invoke.estudio_condicion_suplente
 tabla invoke_app UPDATE invoke.franja
 tabla invoke_app UPDATE invoke.guia
 tabla invoke_app UPDATE invoke.latido
@@ -332,6 +337,7 @@ tabla invoke_lectura SELECT invoke.cuota_llena
 tabla invoke_lectura SELECT invoke.disposicion_encuesta
 tabla invoke_lectura SELECT invoke.disposicion_telefono
 tabla invoke_lectura SELECT invoke.estudio
+tabla invoke_lectura SELECT invoke.estudio_condicion_suplente
 tabla invoke_lectura SELECT invoke.evento
 tabla invoke_lectura SELECT invoke.grabacion_en_bucket
 tabla invoke_lectura SELECT invoke.grabacion_pendiente

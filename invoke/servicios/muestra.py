@@ -380,16 +380,26 @@ def analizar_guia(cur, contenido_csv: str, mapeo: dict | None = None, *, separad
 def cargar_guia(cur, estudio_id: int, nombre: str, contenido_csv: str, autor: str, *,
                 prioridad: int = 0, tope_fuera_marco: float | None = None,
                 origen: str = "marco", separador: str | None = None, semilla: int | None = None,
-                mapeo: dict | None = None) -> dict:
+                mapeo: dict | None = None, de_suplentes: bool = False) -> dict:
     """Carga una guía. El orden aleatorio de cada caso se deriva de (semilla, número de
     línea) (encargo de cierre H3): la misma guía con la misma semilla da el mismo orden.
     Sin semilla se genera una, que queda en la guía y en el evento 'muestra_cargada'.
 
     `mapeo` es el que confirmó quien carga (C12): {columna: {destino, reservada?, propiedad?,
     valores?}}. Sin mapeo, el de siempre (_mapeo_por_defecto). El resumen repite las cuentas de
-    la revisión."""
+    la revisión.
+
+    C93, R93.3: `de_suplentes` marca la guía como reserva de suplentes. Sus casos nacen inactivos y
+    entran solo por un relevo. En uno a uno la base exige que cada fila traiga la ranura de un titular
+    que existe (R93.6); el motivo vuelve en `rechazadas`, como el de cualquier fila mal formada."""
     if origen not in ("marco", "lista_externa"):
         raise ErrorHttp(400, "una guía cargada es del marco o una lista externa")
+    if de_suplentes:
+        est = db.uno(cur, "SELECT sustitutos_habilitados FROM invoke.estudio WHERE id = %s", (estudio_id,))
+        if not est or not est["sustitutos_habilitados"]:
+            raise ErrorHttp(400, "Este estudio no usa suplentes: prendé «Usa grupos de sustitutos» antes de cargar una guía de suplentes.")
+        if origen != "marco":
+            raise ErrorHttp(400, "una guía de suplentes es parte del marco: no puede ser una lista externa")
     separador, columnas, filas = _leer_csv(contenido_csv, separador)
     if mapeo is None:
         if not any(propiedades.plano(c).startswith("telefono") for c in columnas):
@@ -403,9 +413,9 @@ def cargar_guia(cur, estudio_id: int, nombre: str, contenido_csv: str, autor: st
         raise ErrorHttp(400, "la semilla tiene que ser un entero no negativo")
     regla = regla_telefono(cur, estudio_id)
     revision = _revision(cur, filas, mapa, usadas, regla, estudio_id)
-    guia = db.uno(cur, """INSERT INTO invoke.guia (estudio_id, nombre, prioridad, tope_fuera_marco, semilla)
-                          VALUES (%s, %s, %s, %s, %s) RETURNING *""",
-                  (estudio_id, nombre, prioridad, tope_fuera_marco, int(semilla)))
+    guia = db.uno(cur, """INSERT INTO invoke.guia (estudio_id, nombre, prioridad, tope_fuera_marco, semilla, de_suplentes)
+                          VALUES (%s, %s, %s, %s, %s, %s) RETURNING *""",
+                  (estudio_id, nombre, prioridad, tope_fuera_marco, int(semilla), bool(de_suplentes)))
     cols_tel = _columnas_telefono(mapa)
     reservada = {m["reservada"]: c for c, m in mapa.items() if m["destino"] == "reservada"}
     cols_ficha = [c for c, m in mapa.items() if m["destino"] == "ficha"]
@@ -480,7 +490,7 @@ def cargar_guia(cur, estudio_id: int, nombre: str, contenido_csv: str, autor: st
                "mapeo": {c: {k: v for k, v in m.items() if k != "valores"} for c, m in mapa.items()}}
     db.evento(cur, "muestra_cargada", estudio_id=estudio_id, autor=autor,
               datos={k: v for k, v in resumen.items() if k not in ("rechazadas", "telefonos_invalidos")}
-              | {"nombre": nombre, "origen": origen})
+              | {"nombre": nombre, "origen": origen, "de_suplentes": bool(de_suplentes)})
     return resumen
 
 

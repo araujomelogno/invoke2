@@ -238,7 +238,18 @@ def muestra(d: dict) -> tuple[bytes, str]:
                [[x["estrato"], x["completas"], x["completas_fuera_marco"],
                  {"valor": float(x["proporcion"]), "texto": "", "porcentaje": True}, "sí" if x["en_alerta"] else "no"]
                 for x in f["alertas_por_estrato"]])
+    # C93, R93.12: los reemplazos, solo si el estudio usa suplentes.
+    s = d.get("suplentes")
+    if s:
+        libro.hoja("Suplentes", ["Indicador", "Valor"],
+                   [["Modo", _MODOS_SUPLENTES.get(s["modo"], s["modo"])], ["Reemplazos pedidos", s["pedidos"]],
+                    ["Cubiertos", s["cubiertos"]], ["No cubiertos", s["no_cubiertos"]],
+                    ["Casos en las guías de suplentes", s["reserva"]], ["Suplentes sin usar", s["reserva_sin_usar"]]]
+                   + ([["Aviso", s["aviso"]]] if s["aviso"] else []))
     return libro.bytes(), _nombre(est, "muestra", None)
+
+
+_MODOS_SUPLENTES = {"uno_a_uno": "Uno a uno", "cuota": "Por cuota", "libre": "Libre"}
 
 
 def resumen(filas: list[dict], ahora: dt.datetime, zona: str) -> tuple[bytes, str]:

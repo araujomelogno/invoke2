@@ -716,6 +716,380 @@ def test_c92_la_exportacion_del_estudio(cur, esc, monkeypatch):
 
 # ─────────────────────────── C93 suplentes ───────────────────────────
 
+# Lo que ya estaba (0003/0004) es el modo uno a uno; la 0044 lo lleva a estudio + ranura, agrega la guía de
+# suplentes, los modos por cuota y libre, la anulación por estudio y el hecho suplente_activado.
+
+def _guia_suplentes(cur, e, nombre="reserva", semilla=11):
+    return db.uno(cur, """INSERT INTO invoke.guia (estudio_id, nombre, semilla, de_suplentes)
+                          VALUES (%s, %s, %s, true) RETURNING id""", (e["id"], nombre, semilla))["id"]
+
+
+def _activo(esc, caso):
+    return esc.caso_estado(caso["id"])["activo"]
+
+
+def _hechos(cur, e):
+    return db.todos(cur, """SELECT * FROM invoke.evento WHERE estudio_id = %s AND tipo = 'suplente_activado'
+                            ORDER BY id""", (e["id"],))
+
+
+def _apartar(cur, caso):
+    """El suplente que entró podría salir primero en la cola: se lo corre un día para que el test elija."""
+    cur.execute("RESET ROLE")
+    cur.execute("UPDATE invoke.caso_estado SET disponible_desde = now() + interval '1 day' WHERE caso_id = %s", (caso["id"],))
+    cur.execute("SET ROLE invoke_app")
+
+
+def _cae(cur, esc, a, caso, enc=4, tel=4):
+    """El encuestador recibe ese caso y lo cierra (por omisión, Rechazada: activa_sustituto en el diccionario)."""
+    from invoke.servicios import estacion
+
+    assert estacion.siguiente_caso(cur, a)["id"] == caso["id"]
+    esc.intento(a, caso, tel, enc, motivo="prueba" if enc in (7, 8) else None)
+    assert esc.caso_estado(caso["id"])["estado"] == "cerrado"
+
+
+@pytest.mark.usefixtures("dsn_base")
+def test_c93_empareja_por_estudio(cur, esc):
+    # Criterio 15: titular y suplente en guías distintas del mismo estudio (R93.4).
+    from invoke.servicios import estacion
+
+    e = esc.estudio(sustitutos_habilitados=True)
+    a = esc.usuario()
+    esc.sesion(a, e)
+    t = esc.caso(e, identificador="T1")
+    s = esc.caso(e, guia_id=_guia_suplentes(cur, e), sustituto="T1", grupo_sustituto=1)
+    assert _activo(esc, t) and not _activo(esc, s), "la reserva nace inactiva"
+    _cae(cur, esc, a, t)
+    assert _activo(esc, s)
+    assert estacion.siguiente_caso(cur, a)["id"] == s["id"]
+
+
+@pytest.mark.usefixtures("dsn_base")
+def test_c93_no_rompe_lo_anterior(cur, esc):
+    # Criterio 16: los dos en la misma guía, como test_base::test_sustitutos (que no se tocó).
+    from invoke.servicios import estacion
+
+    e = esc.estudio(sustitutos_habilitados=True)
+    a = esc.usuario()
+    esc.sesion(a, e)
+    t = esc.caso(e, sustituto="R1", grupo_sustituto=1)
+    s = esc.caso(e, sustituto="R1", grupo_sustituto=2)
+    assert _activo(esc, t) and not _activo(esc, s)
+    _cae(cur, esc, a, t)
+    assert _activo(esc, s)
+    assert estacion.siguiente_caso(cur, a)["id"] == s["id"]
+    [h] = _hechos(cur, e)
+    assert h["caso_id"] == t["id"] and h["datos"]["entrante"] == s["id"]
+    assert h["datos"]["modo"] == "uno_a_uno" and h["datos"]["ranura"] == "R1"
+
+
+@pytest.mark.usefixtures("dsn_base")
+def test_c93_cadena_ordenada(cur, esc):
+    # Criterio 17: una ranura con dos suplentes los activa en orden (R93.5).
+    e = esc.estudio(sustitutos_habilitados=True)
+    a = esc.usuario()
+    esc.sesion(a, e)
+    t = esc.caso(e, identificador="T1")
+    g = _guia_suplentes(cur, e)
+    s2 = esc.caso(e, guia_id=g, sustituto="T1", grupo_sustituto=2)   # cargado antes, pero va segundo
+    s1 = esc.caso(e, guia_id=g, sustituto="T1", grupo_sustituto=1)
+    _cae(cur, esc, a, t)
+    assert _activo(esc, s1) and not _activo(esc, s2)
+    _cae(cur, esc, a, s1, enc=7)   # Interrumpida: también levanta en el diccionario
+    assert _activo(esc, s2)
+    h1, h2 = _hechos(cur, e)
+    assert (h1["caso_id"], h1["datos"]["entrante"]) == (t["id"], s1["id"])
+    assert (h2["caso_id"], h2["datos"]["entrante"]) == (s1["id"], s2["id"])
+    assert h2["datos"]["disparo"] == {"tabla": "encuesta", "codigo": 7, "segun": "diccionario"}
+
+
+@pytest.mark.usefixtures("dsn_base")
+def test_c93_valida_el_titular(cur, esc):
+    # Criterio 18 (R93.6): la ranura que no es de ningún titular se rechaza en la carga, con el motivo.
+    from invoke.servicios import muestra
+
+    adm = esc.usuario("Adm", roles=("administrador",))
+    e = esc.estudio(sustitutos_habilitados=True)
+    esc.caso(e, identificador="T1")
+    esc.caso(e, sustituto="R9", grupo_sustituto=1)          # un titular de antes, con su ranura
+    csv_ = ("telefono,sustituto,grupo_sustituto\n"
+            "099000101,T1,1\n099000102,NOEXISTE,1\n099000103,,\n099000104,R9,2\n")
+    r = muestra.cargar_guia(cur, e["id"], "reserva", csv_, adm.uid, de_suplentes=True)
+    assert r["casos"] == 2
+    motivos = {x["linea"]: x["motivo"] for x in r["rechazadas"]}
+    assert motivos == {3: "la ranura «NOEXISTE» no corresponde a ningún titular del estudio",
+                       4: "un suplente uno a uno necesita la ranura del titular (sustituto) y su orden (grupo_sustituto)"}
+    g = db.uno(cur, "SELECT de_suplentes FROM invoke.guia WHERE id = %s", (r["guia_id"],))
+    assert g["de_suplentes"] is True
+    cargada = db.uno(cur, "SELECT datos FROM invoke.evento WHERE estudio_id = %s AND tipo = 'muestra_cargada'", (e["id"],))
+    assert cargada["datos"]["de_suplentes"] is True
+    # Un identificador repetido entre titulares tampoco es una ranura.
+    esc.caso(e, identificador="T2")
+    esc.caso(e, identificador="T2")
+    r = muestra.cargar_guia(cur, e["id"], "reserva 2", "telefono,sustituto,grupo_sustituto\n099000105,T2,1\n",
+                            adm.uid, de_suplentes=True)
+    assert r["casos"] == 0 and "corresponde a 2 titulares" in r["rechazadas"][0]["motivo"]
+    # Sin suplentes en el estudio, o como lista externa, no se carga una reserva.
+    otro = esc.estudio()
+    with pytest.raises(ErrorHttp) as x:
+        muestra.cargar_guia(cur, otro["id"], "reserva", csv_, adm.uid, de_suplentes=True)
+    assert x.value.estado == 400 and "no usa suplentes" in x.value.mensaje
+    with pytest.raises(ErrorHttp):
+        muestra.cargar_guia(cur, e["id"], "externa", csv_, adm.uid, de_suplentes=True, origen="lista_externa")
+    # La marca no cambia con casos cargados.
+    _rechaza(cur, "UPDATE invoke.guia SET de_suplentes = false WHERE de_suplentes AND estudio_id = %s", (e["id"],))
+
+
+def _reserva_ordenada(cur, esc, e, g, semilla, perfiles):
+    """Un caso de la reserva por perfil, en orden_aleatorio creciente: el primer perfil queda primero
+    en el orden. Cada perfil es (area, estrato, region)."""
+    orden = db.todos(cur, """SELECT p AS posicion FROM generate_series(1, %s) p
+                             ORDER BY invoke.orden_determinista(%s, p)""", (len(perfiles), semilla))
+    casos = []
+    for (area, estrato, region), o in zip(perfiles, orden):
+        casos.append(_con_region(cur, esc.caso(e, guia_id=g, area=area, estrato=estrato, posicion=o["posicion"]), region))
+    ordenes = [db.uno(cur, "SELECT orden_aleatorio FROM invoke.caso WHERE id = %s", (c["id"],))["orden_aleatorio"] for c in casos]
+    assert ordenes == sorted(ordenes)
+    return casos
+
+
+def _con_region(cur, caso, region):
+    p = db.uno(cur, "SELECT id FROM invoke.propiedad_guia WHERE clave = 'region'")
+    cur.execute("""INSERT INTO invoke.caso_propiedad (caso_id, propiedad_id, valor_texto, valor_crudo)
+                   VALUES (%s, %s, %s, %s)""", (caso["id"], p["id"], region, region))
+    return caso
+
+
+def _estudio_por_cuota(cur, esc):
+    from invoke.servicios import propiedades
+
+    adm = esc.usuario("Adm", roles=("administrador",))
+    if not db.uno(cur, "SELECT 1 AS x FROM invoke.propiedad_guia WHERE clave = 'region'"):
+        propiedades.crear(cur, adm, {"clave": "region", "etiqueta": "Región", "tipo": "texto"})
+    e = esc.estudio(sustitutos_habilitados=True, modo_suplentes="cuota")
+    a = esc.usuario()
+    esc.sesion(a, e)
+    return e, a
+
+
+@pytest.mark.usefixtures("dsn_base")
+def test_c93_cuota_coincide(cur, esc):
+    # Criterio 19 (R93.7, R93.8): el elegido cae en las mismas celdas que el titular en todas las cuotas
+    # activas de área y propiedad; entre los que coinciden, el de menor orden_aleatorio.
+    e, a = _estudio_por_cuota(cur, esc)
+    cuotas.crear(cur, e["id"], {"nombre": "norte", "objetivo": 9, "condicion": {"op": "==", "args": [{"guia": "region"}, "norte"]}})
+    cuotas.crear(cur, e["id"], {"nombre": "centro", "objetivo": 9, "condicion": {"op": "==", "args": [{"guia": "area"}, "centro"]}})
+    q = cuotas.crear(cur, e["id"], {"nombre": "estrato A", "objetivo": 9, "condicion": {"op": "==", "args": [{"guia": "estrato"}, "A"]}})
+    cuotas.actualizar(cur, q["id"], {"activa": False})   # inactiva: no pesa
+    t = _con_region(cur, esc.caso(e, area="centro", estrato="A"), "norte")
+    otra_region, otra_area, elegido, despues = _reserva_ordenada(cur, esc, e, _guia_suplentes(cur, e, semilla=29), 29, [
+        ("centro", "A", "sur"), ("norte", "A", "norte"), ("centro", "B", "norte"), ("centro", "A", "norte")])
+    _cae(cur, esc, a, t)
+    [h] = _hechos(cur, e)
+    assert h["datos"]["entrante"] == elegido["id"]
+    assert h["datos"]["modo"] == "cuota" and h["datos"]["como_libre"] is False
+    assert _activo(esc, elegido) and not any(_activo(esc, c) for c in (otra_region, otra_area, despues))
+
+
+@pytest.mark.usefixtures("dsn_base")
+def test_c93_cuota_por_pregunta_se_ignora(cur, esc):
+    # Criterio 20 (R93.7): una cuota por pregunta no participa; si solo hay de esas, elige como el libre.
+    from invoke.servicios import estudios
+
+    e, a = _estudio_por_cuota(cur, esc)
+    cuotas.crear(cur, e["id"], {"nombre": "mujeres", "objetivo": 9, "condicion": _cond("SEXO", "2")})
+    sup = estudios.obtener(cur, e["id"])["suplentes"]
+    assert sup["solo_cuotas_por_pregunta"] is True and sup["cuotas_de_pool"] == 0
+    t = esc.caso(e, area="centro")
+    primero, _ = _reserva_ordenada(cur, esc, e, _guia_suplentes(cur, e, semilla=31), 31, [("sur", None, "x"), ("centro", None, "x")])
+    _cae(cur, esc, a, t)
+    [h] = _hechos(cur, e)
+    assert h["datos"]["entrante"] == primero["id"] and h["datos"]["como_libre"] is True
+    # Con una cuota de pool además, la de pregunta sigue sin pesar: entra el primero que coincide en el área.
+    e, a = _estudio_por_cuota(cur, esc)
+    cuotas.crear(cur, e["id"], {"nombre": "mujeres", "objetivo": 9, "condicion": _cond("SEXO", "2")})
+    cuotas.crear(cur, e["id"], {"nombre": "centro", "objetivo": 9, "condicion": {"op": "==", "args": [{"guia": "area"}, "centro"]}})
+    assert estudios.obtener(cur, e["id"])["suplentes"]["solo_cuotas_por_pregunta"] is False
+    t = esc.caso(e, area="centro")
+    _, elegido = _reserva_ordenada(cur, esc, e, _guia_suplentes(cur, e, semilla=31), 31, [("sur", None, "x"), ("centro", None, "x")])
+    _cae(cur, esc, a, t)
+    [h] = _hechos(cur, e)
+    assert h["datos"]["entrante"] == elegido["id"] and h["datos"]["como_libre"] is False
+
+
+@pytest.mark.usefixtures("dsn_base")
+def test_c93_anulacion_por_estudio(cur, esc):
+    # Criterio 21 (R93.10): la anulación del estudio manda sobre activa_sustituto del diccionario.
+    from invoke.servicios import estudios
+
+    adm = esc.usuario("Adm", roles=("administrador",))
+    e = esc.estudio(sustitutos_habilitados=True, tope_intentos_caso=1)
+    a = esc.usuario()
+    esc.sesion(a, e)
+    r = estudios.actualizar(cur, e["id"], {"condiciones_suplente": [
+        {"tabla": "encuesta", "codigo": 4, "levanta": False},     # Rechazada: el diccionario dice sí
+        {"tabla": "encuesta", "codigo": 8, "levanta": True},      # No cumple condición: el diccionario dice no
+        {"tabla": "telefono", "codigo": 7, "levanta": True}]}, adm.uid)   # Fuera de servicio, al agotar intentos
+    vale = {(c["tabla"], c["codigo"]): (c["diccionario"], c["anulacion"], c["vale"]) for c in r["suplentes"]["condiciones"]}
+    assert vale[("encuesta", 4)] == (True, False, False) and vale[("encuesta", 8)] == (False, True, True)
+    assert vale[("encuesta", 7)] == (True, None, True) and vale[("telefono", 7)] == (False, True, True)
+    assert ("encuesta", 5) not in vale and ("telefono", 4) not in vale, "solo las disposiciones que cierran"
+    mod = db.uno(cur, """SELECT datos FROM invoke.evento WHERE estudio_id = %s AND tipo = 'estudio_modificado'
+                         ORDER BY id DESC LIMIT 1""", (e["id"],))
+    assert len(mod["datos"]["cambios"]["condiciones_suplente"]) == 3
+    g = _guia_suplentes(cur, e)
+
+    def par(n):   # de a uno, para que la cola entregue ese titular
+        return esc.caso(e, identificador=f"T{n}"), esc.caso(e, guia_id=g, sustituto=f"T{n}", grupo_sustituto=1)
+
+    t1, s1 = par(1)
+    _cae(cur, esc, a, t1, enc=4)
+    assert not _activo(esc, s1) and _hechos(cur, e) == []
+    t2, s2 = par(2)
+    _cae(cur, esc, a, t2, enc=8)
+    assert _activo(esc, s2)
+    _apartar(cur, s2)
+    t3, s3 = par(3)
+    _cae(cur, esc, a, t3, tel=7, enc=None)   # tope de intentos = 1: se cierra con la 7
+    assert esc.caso_estado(t3["id"])["motivo_cierre"] == "tope_intentos" and _activo(esc, s3)
+    disparos = [(h["caso_id"], h["datos"]["disparo"]) for h in _hechos(cur, e)]
+    assert disparos == [(t2["id"], {"tabla": "encuesta", "codigo": 8, "segun": "estudio"}),
+                        (t3["id"], {"tabla": "telefono", "codigo": 7, "segun": "estudio"})]
+    # null vuelve al diccionario; una disposición que no cierra no se anula.
+    estudios.actualizar(cur, e["id"], {"condiciones_suplente": [{"tabla": "encuesta", "codigo": 4, "levanta": None}]}, adm.uid)
+    assert db.uno(cur, "SELECT count(*) AS n FROM invoke.estudio_condicion_suplente WHERE estudio_id = %s", (e["id"],))["n"] == 2
+    with pytest.raises(ErrorHttp) as x:
+        estudios.actualizar(cur, e["id"], {"condiciones_suplente": [{"tabla": "encuesta", "codigo": 5, "levanta": True}]}, adm.uid)
+    assert x.value.estado == 400
+    _rechaza(cur, "INSERT INTO invoke.estudio_condicion_suplente VALUES (%s, 'telefono', 4, true)", (e["id"],))
+
+
+@pytest.mark.usefixtures("dsn_base")
+def test_c93_desconectado_espera_al_cierre(cur, esc):
+    # Decisión de C93: el relevo se evalúa al cerrarse el caso. La 8 «Desconectado» (reintentable, levanta
+    # en el diccionario) ya no trae al suplente con el titular todavía en la cola; sí cuando con ella se
+    # agotan los intentos.
+    from invoke.servicios import estacion
+
+    e = esc.estudio(sustitutos_habilitados=True, tope_intentos_caso=2)
+    a = esc.usuario()
+    esc.sesion(a, e)
+    t = esc.caso(e, identificador="T1")
+    s = esc.caso(e, guia_id=_guia_suplentes(cur, e), sustituto="T1", grupo_sustituto=1)
+    assert estacion.siguiente_caso(cur, a)["id"] == t["id"]
+    esc.intento(a, t, 8)
+    assert esc.caso_estado(t["id"])["estado"] != "cerrado" and not _activo(esc, s) and _hechos(cur, e) == []
+    cur.execute("UPDATE invoke.regla_reintento SET espera_min = 0 WHERE estudio_id = %s", (e["id"],))
+    cur.execute("RESET ROLE")
+    cur.execute("UPDATE invoke.caso_estado SET disponible_desde = now() - interval '1 day' WHERE caso_id = %s", (t["id"],))
+    cur.execute("SET ROLE invoke_app")
+    _cae(cur, esc, a, t, tel=8, enc=None)
+    assert _activo(esc, s) and _hechos(cur, e)[0]["datos"]["motivo_cierre"] == "tope_intentos"
+
+
+@pytest.mark.usefixtures("dsn_base")
+def test_c93_el_modo_se_congela(cur, esc):
+    # Criterio 22 (R93.2): con el estudio empezado (la primera llamada), el modo no cambia.
+    from invoke.servicios import estacion, estudios
+
+    adm = esc.usuario("Adm", roles=("administrador",))
+    e = esc.estudio(sustitutos_habilitados=True)
+    assert estudios.obtener(cur, e["id"])["suplentes"]["modo_fijo_desde"] is None
+    assert estudios.actualizar(cur, e["id"], {"modo_suplentes": "libre"}, adm.uid)["modo_suplentes"] == "libre"
+    with pytest.raises(ErrorHttp) as x:
+        estudios.actualizar(cur, e["id"], {"modo_suplentes": "mezcla"}, adm.uid)
+    assert x.value.estado == 400
+    a = esc.usuario()
+    esc.sesion(a, e)
+    c = esc.caso(e)
+    assert estacion.siguiente_caso(cur, a)["id"] == c["id"]
+    estacion.llamar(cur, a, {"caso_id": c["id"], "telefono_id": c["telefono_id"]})
+    assert estudios.obtener(cur, e["id"])["suplentes"]["modo_fijo_desde"] is not None
+    with pytest.raises(ErrorHttp) as x:
+        estudios.actualizar(cur, e["id"], {"modo_suplentes": "cuota"}, adm.uid)
+    assert x.value.estado == 409 and "quedó fijo con la primera llamada" in x.value.mensaje
+    # Mandar el mismo modo (la pantalla manda todo con «Guardar») no es un cambio.
+    estudios.actualizar(cur, e["id"], {"modo_suplentes": "libre", "nombre": "otro nombre"}, adm.uid)
+    _rechaza(cur, "UPDATE invoke.estudio SET modo_suplentes = 'uno_a_uno' WHERE id = %s", (e["id"],))
+
+
+@pytest.mark.usefixtures("dsn_base")
+def test_c93_queda_el_hecho(cur, esc):
+    # Criterio 23 (R93.11): cada relevo es un suplente_activado con el caído, el que entra y el modo.
+    e = esc.estudio(sustitutos_habilitados=True)
+    a = esc.usuario()
+    esc.sesion(a, e)
+    t = esc.caso(e, identificador="T1")
+    g = _guia_suplentes(cur, e)
+    s = esc.caso(e, guia_id=g, sustituto="T1", grupo_sustituto=1)
+    sin_usar = esc.caso(e, guia_id=g, sustituto="T1", grupo_sustituto=2)
+    _cae(cur, esc, a, t)
+    [h] = _hechos(cur, e)
+    disp = db.uno(cur, """SELECT * FROM invoke.evento WHERE caso_id = %s AND tipo = 'disposicion_encuesta'""", (t["id"],))
+    assert h["caso_id"] == t["id"] and h["autor"] == "sistema" and h["ocurrido_en"] == disp["ocurrido_en"]
+    d = h["datos"]
+    assert d["caso_caido"] == t["id"] and d["entrante"] == s["id"] and d["modo"] == "uno_a_uno"
+    assert d["disparo"] == {"tabla": "encuesta", "codigo": 4, "segun": "diccionario"} and d["evento"] == disp["id"]
+    assert d["motivo_cierre"] == "disposicion_final"
+    # La proyección se reconstruye desde los hechos: el que entró sigue activo, la reserva sin usar no.
+    cur.execute("RESET ROLE")
+    for c in (s, sin_usar, t):
+        cur.execute("SELECT invoke.reconstruir_caso_estado(%s)", (c["id"],))
+    cur.execute("SET ROLE invoke_app")
+    assert _activo(esc, s) and not _activo(esc, sin_usar)
+    # Un solo relevo por caído, y el hecho lo escribe la base, no la aplicación.
+    _rechaza(cur, "INSERT INTO invoke.evento (tipo, caso_id, autor, datos) VALUES ('suplente_activado', %s, 'sistema', %s)",
+             (t["id"], db.Jsonb({"entrante": sin_usar["id"]})), psycopg.errors.UniqueViolation)
+    otro = esc.caso(e)
+    _apartar(cur, s)
+    _cae(cur, esc, a, otro, enc=8)   # No cumple condición: no levanta
+    with pytest.raises(psycopg.errors.RaiseException, match="lo escribe la base"):
+        with cur.connection.transaction():
+            cur.execute("INSERT INTO invoke.evento (tipo, caso_id, autor, datos) VALUES ('suplente_activado', %s, 'sistema', '{}')",
+                        (otro["id"],))
+    # La aplicación no escribe la proyección: activar a mano no se puede.
+    _rechaza(cur, "UPDATE invoke.caso_estado SET activo = true WHERE caso_id = %s", (sin_usar["id"],),
+             psycopg.errors.InsufficientPrivilege)
+
+
+@pytest.mark.usefixtures("dsn_base")
+def test_c93_sin_suplentes(cur, esc):
+    # Criterio 24 (R93.12): sin candidato el caso queda cerrado y el tablero cuenta el no cubierto.
+    import io
+
+    from openpyxl import load_workbook
+
+    from invoke.servicios import tablero, tablero_excel
+
+    e = esc.estudio(sustitutos_habilitados=True, modo_suplentes="libre")
+    a = esc.usuario()
+    esc.sesion(a, e)
+    t = esc.caso(e)
+    _guia_suplentes(cur, e)   # la reserva existe pero está vacía
+    _cae(cur, esc, a, t)
+    [h] = _hechos(cur, e)
+    assert h["caso_id"] == t["id"] and h["datos"]["entrante"] is None and h["datos"]["modo"] == "libre"
+    sup = tablero.muestra(cur, e["id"])["suplentes"]
+    assert (sup["pedidos"], sup["cubiertos"], sup["no_cubiertos"], sup["reserva"], sup["reserva_sin_usar"]) == (1, 0, 1, 0, 0)
+    assert sup["aviso"].startswith("Se pidió un reemplazo que no se pudo cubrir")
+    libro = load_workbook(io.BytesIO(tablero_excel.muestra(tablero.muestra(cur, e["id"]))[0]))
+    filas = {r[0]: r[1] for r in libro["Suplentes"].iter_rows(values_only=True)}
+    assert filas["Reemplazos pedidos"] == 1 and filas["No cubiertos"] == 1
+    # Con reserva, el pedido se cubre y la reserva sin usar baja; un estudio sin suplentes no trae el bloque.
+    g = _guia_suplentes(cur, e, nombre="reserva 2")
+    s1, s2 = esc.caso(e, guia_id=g), esc.caso(e, guia_id=g)
+    t2 = esc.caso(e)
+    _cae(cur, esc, a, t2)
+    sup = tablero.muestra(cur, e["id"])["suplentes"]
+    assert (sup["pedidos"], sup["cubiertos"], sup["no_cubiertos"], sup["reserva"], sup["reserva_sin_usar"]) == (2, 1, 1, 2, 1)
+    from invoke.servicios import estudios
+
+    guias = {x["id"]: x for x in estudios.obtener(cur, e["id"])["guias"]}
+    assert guias[g]["sin_usar"] == 1 and guias[e["guia_id"]]["sin_usar"] is None
+    assert s1 and s2
+    assert tablero.muestra(cur, esc.estudio()["id"])["suplentes"] is None
+
 
 # ─────────────────────────── C94 duración neta ───────────────────────────
 

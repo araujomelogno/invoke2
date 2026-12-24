@@ -137,7 +137,8 @@ def guias_cargar(p):
         return muestra.cargar_guia(cur, p.entero("id"), d["nombre"], d["csv"], p.usuario.uid,
                                    prioridad=int(d.get("prioridad", 0)), tope_fuera_marco=d.get("tope_fuera_marco"),
                                    origen=d.get("origen", "marco"), mapeo=d.get("mapeo"),
-                                   semilla=int(d["semilla"]) if d.get("semilla") not in (None, "") else None)
+                                   semilla=int(d["semilla"]) if d.get("semilla") not in (None, "") else None,
+                                   de_suplentes=bool(d.get("de_suplentes")))
 
 
 @app.ruta("POST", "/api/estudios/{id}/guias/analizar", *ADMIN)
