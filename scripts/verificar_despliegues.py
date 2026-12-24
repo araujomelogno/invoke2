@@ -272,6 +272,9 @@ GUIAS: tuple[Guia, ...] = (
         Web("prueba-reglas.js", "preguntasComentables"),
         AMano("la plantilla de Equipos cargada una sola vez en Administración → Plantilla del documento: la parte E de la guía"),
     )),
+    Guia("DESPLIEGUE - pasar el tronco de Twilio al de Antel.md", (
+        AMano("no cambia ninguna versión, solo configuración: los «Comprobá» de B4 (tronco), B5 (identificador), C2 (plantillas) y E1 (firewall)"),
+    )),
 )
 
 
