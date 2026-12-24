@@ -357,3 +357,59 @@ test('R96.2 y R96.4: el diálogo dice qué trae el archivo adicional y que la mi
   assert.match(NOTA_INTERVENCIONES, /\.zip/);
   assert.match(NOTA_INTERVENCIONES, /le cuenta a los dos/);
 });
+
+// ─────────────────────────── C99 lo que ve la supervisión (R99.7 a R99.10) ───────────────────────────
+
+import * as inactividadSup from '../../web/js/inactividad-reglas.js';
+import * as reglasPuesto from '../../web/js/estacion-reglas.js';
+
+test('C99 R99.7: la card corre lo inactivo de hoy solo si el tramo está abierto', () => {
+  const { inactividadDePuesto } = inactividadSup;
+  assert.deepEqual(inactividadDePuesto({ inactivo_hoy_s: 300, tramos_hoy: 2, inactivo_hace_s: null }, 10), { hoy_s: 300, tramos: 2, hace_s: null });
+  assert.deepEqual(inactividadDePuesto({ inactivo_hoy_s: 900, tramos_hoy: 2, inactivo_hace_s: 600 }, 10.7), { hoy_s: 910, tramos: 2, hace_s: 610 });
+  assert.deepEqual(inactividadDePuesto({}, 5), { hoy_s: 0, tramos: 0, hace_s: null }, 'un puesto sin estudio no inventa nada');
+});
+
+test('C99 R99.7 y R99.8: los textos de la card', () => {
+  const { textoInactivoHoy, textoInactivoAhora, tiempoInactivo } = inactividadSup;
+  assert.equal(textoInactivoHoy(0, 0), 'inactivo hoy 00:00');
+  assert.equal(textoInactivoHoy(750, 1), 'inactivo hoy 12:30 · 1 tramo');
+  assert.equal(textoInactivoHoy(3900, 3), 'inactivo hoy 1h 05m · 3 tramos');
+  assert.equal(textoInactivoAhora(372, '14:03'), 'Inactivo hace 06:12 (desde 14:03)');
+  assert.equal(textoInactivoAhora(5), 'Inactivo hace 00:05');
+  assert.equal(tiempoInactivo(-3), '00:00');
+  // No pisa los nombres del puesto (estacion-reglas.js).
+  assert.equal(Object.keys(inactividadSup).filter((k) => k in reglasPuesto).length, 0);
+});
+
+test('C99 R99.8: el filtro «inactivo ahora» deja solo a los que tienen el tramo abierto', () => {
+  const { OPCIONES_INACTIVIDAD, inactivoAhora, resumenInactivos } = inactividadSup;
+  const puestos = [{ n: 'a', inactivo_hace_s: 0 }, { n: 'b', inactivo_hace_s: null }, { n: 'c', inactivo_hace_s: 400 }, { n: 'd' }];
+  assert.deepEqual(OPCIONES_INACTIVIDAD.map(([v]) => v), ['ahora', 'no']);
+  assert.deepEqual(puestos.filter((p) => inactivoAhora(p) === 'ahora').map((p) => p.n), ['a', 'c']);
+  assert.equal(resumenInactivos(puestos), '2 inactivos ahora');
+  assert.equal(resumenInactivos(puestos.slice(0, 2)), '1 inactivo ahora');
+  assert.equal(resumenInactivos([{ inactivo_hace_s: null }]), '');
+});
+
+test('C99 R99.10: la ruta, el rango y la vista previa del informe', () => {
+  const { errorRango, filasInforme, hms, rutaInforme } = inactividadSup;
+  assert.equal(rutaInforme({ desde: '2026-12-01', hasta: '2026-12-07', estudios: [] }), '/api/supervision/inactividad?desde=2026-12-01&hasta=2026-12-07');
+  assert.equal(rutaInforme({ desde: '2026-12-01', hasta: '2026-12-07', estudios: [3, 1], formato: 'xlsx' }),
+    '/api/supervision/inactividad?desde=2026-12-01&hasta=2026-12-07&estudios=3%2C1&formato=xlsx');
+  assert.equal(rutaInforme({ desde: '2026-12-01', hasta: '2026-12-01', formato: 'json' }), '/api/supervision/inactividad?desde=2026-12-01&hasta=2026-12-01');
+  assert.equal(errorRango('2026-12-01', '2026-12-01'), '');
+  assert.equal(errorRango('2026-09-01', '2026-12-01'), '', '92 días, los dos incluidos');
+  assert.match(errorRango('2026-08-31', '2026-12-01'), /92 días/);
+  assert.match(errorRango('2026-12-02', '2026-12-01'), /antes de empezar/);
+  assert.match(errorRango('', '2026-12-01'), /dos fechas/);
+  assert.equal(hms(0), '0:00:00');
+  assert.equal(hms(3725), '1:02:05');
+  assert.equal(hms(null), '—');
+  const filas = filasInforme({
+    filas: [{ dia: '2026-12-01', encuestador: 'Ana', estudios: 'A, B', logueado_s: 7200, asignado_s: 3000, inactivo_s: 720, tramos: 2 }],
+    totales: { logueado_s: 7200, asignado_s: 3000, inactivo_s: 720, tramos: 2 },
+  });
+  assert.deepEqual(filas, [['2026-12-01', 'Ana', 'A, B', '2:00:00', '0:50:00', '0:12:00', '2'], ['', 'Total', '', '2:00:00', '0:50:00', '0:12:00', '2']]);
+  assert.deepEqual(filasInforme({ filas: [], totales: {} }), [], 'sin filas no hay total');
+});

@@ -367,7 +367,9 @@ def test_r19_4_la_advertencia_dice_que_se_cierra(cur, esc):
     assert c["estado"] == "en_llamada" and c["reservas"] == 2
     assert c["texto"].startswith("Ana está en llamada en el estudio Opinión Pública")
     assert "van a quedar libres" in c["texto"]
-    assert c["reservas_hoy"] == (1 if db.uno(cur, """SELECT (agenda_desde AT TIME ZONE %s)::date
+    # «Para hoy» mira el fin de la exclusividad (reserva_hasta), no el inicio de la agenda: de noche, una agenda
+    # en media hora puede terminar su reserva mañana.
+    assert c["reservas_hoy"] == (1 if db.uno(cur, """SELECT (reserva_hasta AT TIME ZONE %s)::date
                                                        = (clock_timestamp() AT TIME ZONE %s)::date AS hoy
                                                      FROM invoke.caso_estado WHERE caso_id = %s""",
                                              (e["zona_horaria"], e["zona_horaria"], c1["id"]))["hoy"] else 0)

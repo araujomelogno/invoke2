@@ -14,6 +14,7 @@ import { completasContraObjetivo, barrasTasa, escalonesN, grillaAbandono } from 
 import { PERIODOS, conFormato, consultaPeriodo, hoyEn, nombreExcel, vistasPara } from './tablero-vistas.js';
 import { MODOS_SUPLENTES, cuentasTablero } from './suplentes.js';
 import { minSeg } from './duracion-simulada.js';
+import { hms } from './inactividad-reglas.js';
 
 /** @type {any} */
 const S = { yo: null, vistas: [], vista: null, estudios: [], estudio: null, periodo: 'operativo', fechas: {}, datos: null, ruta: null, despues: null };
@@ -184,6 +185,9 @@ function vOperativo(d) {
       `Reportado: ${tasa(ab.reportada)} · objetivo ${esc(String(d.abandono.objetivo * 100).replace('.', ','))} %`) : '') +
     stat(d.descartadas, 'Descartadas', 's-warn', 'Llamadas que el discador soltó sin encuestador. No son intentos ni abandonos.') +
     stat(tasa(d.contactabilidad), 'Contactabilidad', 's-free', 'Contactos humanos sobre intentos') +
+    // C99, R99.9: tiempo y tramos, no una tasa (un «% inactivo» sería una fórmula nueva).
+    (d.inactividad ? stat(esc(hms(d.inactividad.inactivo_s)), 'Tiempo inactivo', 's-warn',
+      `en ${d.inactividad.tramos} ${d.inactividad.tramos === 1 ? 'tramo' : 'tramos'} · de ${esc(hms(d.inactividad.asignado_s))} con un caso asignado`) : '') +
     '</div>';
 
   h += tarjeta('Completas contra objetivo', completasContraObjetivo(
@@ -233,6 +237,16 @@ function vSala(d) {
     (f) => [`<span class="td-strong">${esc(f.nombre)}</span>`, num(f.horas_sesion), f.ocupacion == null ? '—' : `${num(f.ocupacion * 100, 0)} %`,
       f.intentos, f.contactos, f.completas, tasa(f.cooperacion), esc(f.completas_por_hora_texto), esc(minSeg(f.duracion_neta_media_s ?? null))],
     'cooperación y completas por hora van juntas: una sin la otra engaña · duración neta: por caso trabajado, en minutos:segundos');
+
+  // C99, R99.9: el tiempo asignado y lo inactivo de cada encuestador, con los tramos (del mismo reloj que la neta).
+  const ina = d.inactividad;
+  if (ina) {
+    const fila = (/** @type {any} */ f, /** @type {string} */ nombre) => [nombre, esc(hms(f.logueado_s)), esc(hms(f.asignado_s)), esc(hms(f.inactivo_s)), f.tramos];
+    h += tarjeta('Tiempo asignado e inactividad', tabla(['Encuestador', 'Logueado', 'Asignado', 'Inactivo', 'Tramos inactivos'],
+      [...ina.por_encuestador.map((/** @type {any} */ f) => fila(f, `<span class="td-strong">${esc(f.nombre)}</span>`)),
+        ...(ina.por_encuestador.length ? [fila(ina.total, '<b>Total</b>')] : [])]),
+    'inactivo: con el caso y sin llamada, quieto más que la tolerancia, contado entero · asignado menos inactivo es la duración neta', true);
+  }
 
   const q = d.calidad;
   h += tarjeta('Calidad de audio', tabla(['Encuestador', 'Muestras', 'Red degradada', 'Por TURN', 'En Opus (transcodifica)'],
@@ -337,11 +351,13 @@ function vResumen(filas) {
     desplegables: [{ clave: 'estado', etiqueta: 'Estado', valor: (f) => f.estado, opciones: estados.map((e) => /** @type {[string, string]} */ ([e, e])) }],
     alCambiar: () => fRes.alCambiarCuerpo() });
   return tarjetaFiltrada('Operativos abiertos', fRes, filas,
-    ['Estudio', 'Estado', 'Días de campo', 'Completas', 'Avance', 'Tasa de respuesta', 'Abandono real', 'Fecha estimada', 'Correcciones'],
+    ['Estudio', 'Estado', 'Días de campo', 'Completas', 'Avance', 'Tasa de respuesta', 'Abandono real', 'Fecha estimada', 'Correcciones', 'Inactivo'],
     (f) => [`<span class="td-strong">${esc(f.codigo)}</span> · ${esc(f.nombre)}`, esc(f.estado), f.dias_campo,
       `${f.completas}${f.objetivo ? ` / ${f.objetivo}` : ''}`, tasa(f.avance), tasa(f.tasa_respuesta), tasa(f.abandono_real),
       f.fecha_estimada ? esc(f.fecha_estimada) : esc({ alcanzado: 'alcanzado', sin_objetivo: 'sin objetivo', sin_ritmo: 'sin ritmo aún' }[/** @type {'alcanzado'} */ (f.proyeccion)] || '—'),
-      f.correcciones ?? 0],
+      f.correcciones ?? 0,
+      // C99, R99.9: lo inactivo de todo el operativo, con sus tramos.
+      f.inactivo_s == null ? '—' : `${esc(hms(f.inactivo_s))} <span class="small muted">· ${f.tramos_inactivos} tramos</span>`],
     'cada estudio tiene su marco: las tasas no se comparan entre filas');
 }
 

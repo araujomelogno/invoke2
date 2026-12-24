@@ -35,7 +35,11 @@ def sala(cur, estudio_id: int | None = None) -> list[dict]:
                 WHERE x.participante_id = p.id AND x.tipo = 'caso_liberado' AND x.datos ->> 'salteo' = 'true'
                   AND x.datos ->> 'motivo' <> 'telefono_no_discable'
                   AND x.id > COALESCE((SELECT max(y.id) FROM invoke.evento y WHERE y.participante_id = p.id
-                                         AND y.tipo = 'sesion_iniciada'), 0))::int AS salteos_turno
+                                         AND y.tipo = 'sesion_iniciada'), 0))::int AS salteos_turno,
+               -- C99, R99.7: lo inactivo de hoy (zona del estudio) en el estudio en que trabaja, de los hechos.
+               -- R99.8: quién está inactivo ahora y desde cuándo (la última interacción), del tramo abierto.
+               ina.inactivo_hoy_s, ina.tramos_hoy, pe.inactivo_desde,
+               EXTRACT(epoch FROM (clock_timestamp() - pe.inactivo_desde))::int AS inactivo_hace_s
         FROM invoke.participante p
         JOIN invoke.participante_estado pe ON pe.participante_id = p.id
         LEFT JOIN invoke.latido l ON l.participante_id = p.id
@@ -44,6 +48,7 @@ def sala(cur, estudio_id: int | None = None) -> list[dict]:
         LEFT JOIN LATERAL (SELECT * FROM invoke.calidad_red q WHERE q.participante_id = p.id
                            AND q.tomada_en > clock_timestamp() - interval '2 minutes'
                            ORDER BY q.tomada_en DESC LIMIT 1) q ON true
+        LEFT JOIN LATERAL invoke.inactividad_del_dia(p.id, pe.estudio_id) ina ON true
         WHERE pe.estado <> 'desconectado' AND (%s::bigint IS NULL OR pe.estudio_id = %s)
         ORDER BY e.codigo, p.nombre""", (estudio_id, estudio_id))
     for f in filas:

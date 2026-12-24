@@ -11,7 +11,7 @@ from . import db
 from .auth import autenticar
 from .config import config
 from .enrutador import Enrutador, ErrorHttp, Peticion, Respuesta
-from .servicios import (agendas, cuestionarios, cuotas, descargas, desde_word, detalle_llamadas, diccionario, documento, estacion, estudios, exportacion, grabaciones, libreria, lista_negra,
+from .servicios import (agendas, cuestionarios, cuotas, descargas, desde_word, detalle_llamadas, diccionario, documento, estacion, estudios, exportacion, grabaciones, inactividad, libreria, lista_negra,
                         mis_numeros, muestra, observabilidad, parametros, plantilla_documento, propiedades, pruebas, reclasificar, simulacion,
                         reportes, sesiones, supervision, tablero, tablero_excel, telefonia, usuarios)
 
@@ -684,6 +684,21 @@ def sup_sala(p):
     e = p.query.get("estudio")
     with db.transaccion() as cur:
         return supervision.sala(cur, int(e) if e else None)
+
+
+@app.ruta("GET", "/api/supervision/inactividad", *SUPERV)
+def sup_inactividad(p):
+    """C99, R99.10: el informe de inactividad, una fila por encuestador y día, por fechas y por estudios
+    (?estudios=1,2; vacío: todos). Lleva nombres: supervisión y administración, como la vista Sala del tablero.
+    ?formato=json (por omisión), xlsx o csv, con los mismos números."""
+    formato = p.query.get("formato", "json")
+    if formato not in inactividad.FORMATOS:
+        raise ErrorHttp(400, "formato: json, xlsx o csv")
+    with db.transaccion() as cur:
+        if formato == "json":
+            return inactividad.informe(cur, p.query)
+        contenido, tipo, nombre = inactividad.exportar(cur, p.query, formato)
+        return Respuesta(200, contenido, tipo, {"Content-Disposition": f'attachment; filename="{nombre}"'})
 
 
 @app.ruta("GET", "/api/supervision/estudios/{id}/puestos/{participante}/numeros", *SUPERV)

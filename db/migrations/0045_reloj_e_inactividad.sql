@@ -19,6 +19,9 @@
 --   (regla 2): no leen participante_estado ni caso_estado.
 -- * sesiones_vencidas (C16): una sesión que vence por inactividad con un tramo abierto se cierra a la hora
 --   del último latido, no a la de la última interacción (decisión del coordinador, opción B de la revisión).
+-- * Lo que ve la supervisión (R99.7 a R99.10): la inactividad de hoy en la card de la sala
+--   (inactividad_del_dia), y por día, encuestador y estudio para los tableros y el informe
+--   (inactividad_por_dia, informe_inactividad), sobre el mismo reloj.
 --
 -- `lock_timeout`: CREATE TRIGGER sobre invoke.evento toma SHARE ROW EXCLUSIVE, que frena los INSERT de la
 -- sala hasta el commit. Si no lo consigue en 5 s la migración falla entera y se vuelve a correr.
@@ -480,9 +483,101 @@ LANGUAGE sql STABLE AS $$
   SELECT g.caso_id, g.participante_id, g.tramos, g.tramos_inactivos, g.a, g.i, g.a - g.i FROM g
 $$;
 
+-- ─────────────────────────── lo que ve la supervisión (R99.7 a R99.10) ───────────────────────────
+
+-- R99.7: la card de la sala, una vez por segundo por estudio y por puesto. Por eso no corre el reloj del
+-- estudio entero: aparea los inactividad_* de ese participante (evento_participante_idx) desde las 00:00 de
+-- hoy en la zona del estudio. Solo los tramos de ese estudio (la card mira el estudio en que trabaja).
+-- Un tramo que cruzó la medianoche suma desde las 00:00 y no se cuenta hoy: los tramos van al día en que
+-- empiezan, como en el informe. El abierto corre hasta ahora. Se mira un día hacia atrás para encontrar el
+-- inicio de un tramo que cruzó la medianoche: un tramo no sobrevive a su sesión, y C16 la cierra a los
+-- 20 minutos sin actividad o a los 90 segundos sin latido.
+-- R99.8 (quién está inactivo ahora y desde cuándo) no pasa por acá: es participante_estado.inactivo_desde,
+-- el estado vivo que la card ya lee.
+CREATE FUNCTION invoke.inactividad_del_dia(p_participante bigint, p_estudio bigint)
+RETURNS TABLE (inactivo_hoy_s integer, tramos_hoy integer)
+LANGUAGE sql STABLE AS $$
+  WITH d AS (
+    SELECT date_trunc('day', clock_timestamp() AT TIME ZONE e.zona_horaria) AT TIME ZONE e.zona_horaria AS t0
+    FROM invoke.estudio e WHERE e.id = p_estudio
+  ), ev AS (
+    SELECT x.id, x.tipo, x.estudio_id, x.ocurrido_en,
+           lag(x.tipo) OVER w AS previo, lead(x.tipo) OVER w AS sig_tipo, lead(x.ocurrido_en) OVER w AS sig_en
+    FROM d, invoke.evento x
+    WHERE x.participante_id = p_participante AND x.ocurrido_en >= d.t0 - interval '1 day'
+      AND x.tipo IN ('inactividad_iniciada', 'inactividad_terminada')
+    WINDOW w AS (ORDER BY x.id)
+  ), tramos AS (
+    SELECT ev.ocurrido_en AS desde,
+           CASE WHEN ev.sig_tipo = 'inactividad_terminada' THEN ev.sig_en ELSE clock_timestamp() END AS hasta
+    FROM ev
+    WHERE ev.tipo = 'inactividad_iniciada' AND ev.previo IS DISTINCT FROM 'inactividad_iniciada'
+      AND ev.estudio_id = p_estudio
+  )
+  SELECT COALESCE(round(sum(GREATEST(0, EXTRACT(epoch FROM t.hasta - GREATEST(t.desde, d.t0))))), 0)::int,
+         count(*) FILTER (WHERE t.desde >= d.t0)::int
+  FROM d JOIN tramos t ON t.hasta > d.t0
+$$;
+
+-- R99.9 y R99.10: la base de los tableros y del informe. Una fila por día × encuestador × estudio, con los
+-- días en la zona que se pide (la del estudio en los tableros, la del sistema en el informe), todo del reloj
+-- compartido (regla 2: ni proyecciones ni invoke.latido):
+--   * logueado: los pedazos 'sesion' (sin las sesiones de escucha); asignado e inactivo, los suyos. Como cada
+--     uno contiene al siguiente, logueado ≥ asignado ≥ inactivo vale también después de redondear.
+--   * los segundos se parten en la medianoche; un tramo inactivo cuenta en «tramos» una vez, el día en que
+--     empieza (su inactividad_iniciada), aunque esté partido: el total de la columna es la cantidad de tramos.
+--     Uno que empezó antes del período suma sus segundos pero no se cuenta.
+--   * lo abierto corre hasta ahora, no hasta el fin del día.
+CREATE FUNCTION invoke.inactividad_por_dia(p_desde date, p_hasta date, p_zona text, p_estudios bigint[] DEFAULT NULL)
+RETURNS TABLE (dia date, participante_id bigint, estudio_id bigint,
+               logueado_s integer, asignado_s integer, inactivo_s integer, tramos integer)
+LANGUAGE sql STABLE AS $$
+  WITH dias AS (
+    SELECT d::date AS dia, d AT TIME ZONE p_zona AS t0, (d + interval '1 day') AT TIME ZONE p_zona AS t1
+    FROM generate_series(p_desde::timestamp, p_hasta::timestamp, interval '1 day') d
+  ), lim AS (
+    SELECT min(t0) AS t0, LEAST(max(t1), clock_timestamp()) AS t1 FROM dias
+  ), t AS (
+    SELECT r.* FROM lim, invoke.reloj_tramos(p_estudios, lim.t0, lim.t1) r WHERE lim.t0 < lim.t1
+  ), piezas AS (
+    SELECT d.dia, t.participante_id, t.estudio_id, t.clase, t.tramo_id,
+           EXTRACT(epoch FROM LEAST(t.hasta, d.t1) - GREATEST(t.desde, d.t0)) AS s,
+           (t.clase = 'inactivo' AND ini.ocurrido_en >= d.t0 AND ini.ocurrido_en < d.t1) AS empieza
+    FROM dias d
+    JOIN t ON t.hasta > d.t0 AND t.desde < d.t1
+    LEFT JOIN invoke.evento ini ON t.clase = 'inactivo' AND ini.id = t.tramo_id
+  )
+  SELECT p.dia, p.participante_id, p.estudio_id,
+         round(COALESCE(sum(p.s) FILTER (WHERE p.clase = 'sesion'), 0))::int,
+         round(COALESCE(sum(p.s) FILTER (WHERE p.clase = 'asignado'), 0))::int,
+         round(COALESCE(sum(p.s) FILTER (WHERE p.clase = 'inactivo'), 0))::int,
+         count(DISTINCT p.tramo_id) FILTER (WHERE p.empieza)::int
+  FROM piezas p
+  GROUP BY p.dia, p.participante_id, p.estudio_id
+$$;
+
+-- R99.10: el informe. Una fila por encuestador y día, sumando los estudios elegidos (NULL: todos), con los
+-- códigos de los que trabajó ese día. Un participante tiene una sola sesión a la vez, así que las sumas no
+-- se pisan.
+CREATE FUNCTION invoke.informe_inactividad(p_desde date, p_hasta date, p_zona text, p_estudios bigint[] DEFAULT NULL)
+RETURNS TABLE (dia date, participante_id bigint, encuestador text, estudios text,
+               logueado_s integer, asignado_s integer, inactivo_s integer, tramos integer)
+LANGUAGE sql STABLE AS $$
+  SELECT r.dia, r.participante_id, p.nombre, string_agg(DISTINCT e.codigo, ', ' ORDER BY e.codigo),
+         sum(r.logueado_s)::int, sum(r.asignado_s)::int, sum(r.inactivo_s)::int, sum(r.tramos)::int
+  FROM invoke.inactividad_por_dia(p_desde, p_hasta, p_zona, p_estudios) r
+  JOIN invoke.participante p ON p.id = r.participante_id
+  JOIN invoke.estudio e ON e.id = r.estudio_id
+  GROUP BY r.dia, r.participante_id, p.nombre
+  ORDER BY r.dia, p.nombre, r.participante_id
+$$;
+
 -- ─────────────────────────── accesos ───────────────────────────
 -- La sala late por la función (que escribe los hechos con los permisos del dueño); los reportes leen el reloj.
 -- _deshacer_pausa_automatica y las funciones de disparador no llevan EXECUTE: las llaman funciones del dueño.
 GRANT EXECUTE ON FUNCTION invoke.registrar_latido(bigint, double precision) TO invoke_app;
 GRANT EXECUTE ON FUNCTION invoke.reloj_tramos(bigint[], timestamptz, timestamptz, bigint),
                           invoke.reloj_caso(bigint, timestamptz, timestamptz) TO invoke_app, invoke_lectura;
+GRANT EXECUTE ON FUNCTION invoke.inactividad_del_dia(bigint, bigint) TO invoke_app;
+GRANT EXECUTE ON FUNCTION invoke.inactividad_por_dia(date, date, text, bigint[]),
+                          invoke.informe_inactividad(date, date, text, bigint[]) TO invoke_app, invoke_lectura;

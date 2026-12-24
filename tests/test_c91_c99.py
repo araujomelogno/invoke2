@@ -2352,3 +2352,321 @@ def test_c99_la_escucha_no_tiene_inactividad(cur, esc):
     sup = esc.usuario("Sup", roles=("supervisor",))
     _en_sesion(cur, e, sup, _t(_ahora(cur), -3600), estado="pausa", escucha=True)
     assert sesiones.latir(cur, sup.participante_id, 3000) is None and _inactividad(cur, sup) == []
+
+
+
+# ─────────────────────────── C99 lo que ve la supervisión y el informe (R99.7 a R99.10) ───────────────────────────
+
+ZONA_C99 = "America/Montevideo"
+
+
+def _hora_local(cur, dia, hhmm, zona=ZONA_C99):
+    """El instante de `dia` a la hora `hhmm` en `zona` (los días del informe son días de esa zona)."""
+    return db.uno(cur, "SELECT (%s::date + %s::time)::timestamp AT TIME ZONE %s AS t", (dia, hhmm, zona))["t"]
+
+
+def _sesion_c99(cur, e, u, ini, *, escucha=False):
+    """Abre una sesión de `u` en `e` en `ini` (disponible, salvo la de escucha). Devuelve con qué cerrarla."""
+    import uuid
+
+    sid = str(uuid.uuid4())
+    cur.execute("INSERT INTO invoke.estudio_usuario VALUES (%s, %s) ON CONFLICT DO NOTHING", (e["id"], u.uid))
+    db.evento(cur, "sesion_iniciada", estudio_id=e["id"], participante_id=u.participante_id, ocurrido_en=ini,
+              datos={"sesion_id": sid, **({"escucha": True} if escucha else {})})
+    if not escucha:
+        db.evento(cur, "estado_participante", estudio_id=e["id"], participante_id=u.participante_id, ocurrido_en=ini,
+                  datos={"estado": "disponible"})
+
+    def cerrar(fin):
+        db.evento(cur, "sesion_finalizada", estudio_id=e["id"], participante_id=u.participante_id, ocurrido_en=fin,
+                  datos={"sesion_id": sid, "motivo": "salir"})
+    return cerrar
+
+
+def _tramo_c99(cur, caso, u, ini, fin=None):
+    _ev(cur, "inactividad_iniciada", caso, u, ini)
+    if fin is not None:
+        _ev(cur, "inactividad_terminada", caso, u, fin, datos={"motivo": "interaccion"})
+
+
+def _escenario_informe(cur, esc):
+    """Dos estudios en la misma zona, dos encuestadores, los tres días anteriores a hoy (d1, d2, d3):
+      d1, A, Uno: sesión 10:00–12:00; caso 10:10–11:00 con dos tramos inactivos, de 10 y de 2 minutos; después una
+          sesión de escucha 12:30–13:00, que no suma.
+      d2, B, Uno: sesión 09:00–10:00; caso 09:10–09:30 con un tramo de 5 minutos.
+      d2 → d3, A, Dos: sesión 23:00–01:00; caso 23:30–00:30 con un tramo 23:50–00:10 que cruza la medianoche."""
+    import datetime as dt
+
+    hoy = db.uno(cur, "SELECT (clock_timestamp() AT TIME ZONE %s)::date AS d", (ZONA_C99,))["d"]
+    d1, d2, d3 = (hoy - dt.timedelta(days=n) for n in (3, 2, 1))
+    a = esc.estudio(zona_horaria=ZONA_C99)
+    b = esc.estudio(zona_horaria=ZONA_C99)
+    # El resumen del tablero mira todo el operativo, desde que se creó el estudio.
+    cur.execute("UPDATE invoke.estudio SET creado_en = %s WHERE id IN (%s, %s)", (_hora_local(cur, d1, "00:00"), a["id"], b["id"]))
+    u1, u2 = esc.usuario("Uno"), esc.usuario("Dos")
+    a1, a2, b1 = esc.caso(a), esc.caso(a), esc.caso(b)
+
+    def h(d, x):
+        return _hora_local(cur, d, x)
+
+    cerrar = _sesion_c99(cur, a, u1, h(d1, "10:00"))
+    _ev(cur, "caso_asignado", a1, u1, h(d1, "10:10"))
+    _tramo_c99(cur, a1, u1, h(d1, "10:20"), h(d1, "10:30"))
+    _tramo_c99(cur, a1, u1, h(d1, "10:40"), h(d1, "10:42"))
+    _ev(cur, "caso_liberado", a1, u1, h(d1, "11:00"))
+    cerrar(h(d1, "12:00"))
+    _sesion_c99(cur, a, u1, h(d1, "12:30"), escucha=True)(h(d1, "13:00"))
+
+    cerrar = _sesion_c99(cur, b, u1, h(d2, "09:00"))
+    _ev(cur, "caso_asignado", b1, u1, h(d2, "09:10"))
+    _tramo_c99(cur, b1, u1, h(d2, "09:15"), h(d2, "09:20"))
+    _ev(cur, "caso_liberado", b1, u1, h(d2, "09:30"))
+    cerrar(h(d2, "10:00"))
+
+    cerrar = _sesion_c99(cur, a, u2, h(d2, "23:00"))
+    _ev(cur, "caso_asignado", a2, u2, h(d2, "23:30"))
+    _tramo_c99(cur, a2, u2, h(d2, "23:50"), h(d3, "00:10"))
+    _ev(cur, "caso_liberado", a2, u2, h(d3, "00:30"))
+    cerrar(h(d3, "01:00"))
+    return {"d1": d1, "d2": d2, "d3": d3, "a": a, "b": b, "u1": u1, "u2": u2, "h": h}
+
+
+def _informe(cur, x, desde, hasta, estudios=()):
+    """Las filas del informe de los dos encuestadores del escenario (la base de tests es compartida), por (día, quién)."""
+    from invoke.servicios import inactividad
+
+    d = inactividad.informe(cur, {"desde": str(desde), "hasta": str(hasta), "estudios": ",".join(str(e["id"]) for e in estudios)})
+    nuestros = {x["u1"].participante_id: "Uno", x["u2"].participante_id: "Dos"}
+    return d, {(f["dia"], nuestros[f["participante_id"]]): f for f in d["filas"] if f["participante_id"] in nuestros}
+
+
+def _get(u, ruta, query):
+    from invoke import api
+    from invoke.enrutador import Peticion
+
+    return api.despachar(Peticion("GET", ruta, query, b"", {"X-Dev-Uid": u.uid}))
+
+
+def _segundos(v):
+    """Una duración leída del Excel ([h]:mm:ss): openpyxl la devuelve como timedelta, o como fracción de día."""
+    import datetime as dt
+
+    if isinstance(v, dt.timedelta):
+        return round(v.total_seconds())
+    if isinstance(v, dt.time):
+        return v.hour * 3600 + v.minute * 60 + v.second
+    return round(float(v) * 86400)
+
+
+@pytest.mark.usefixtures("dsn_base")
+def test_c99_informe(cur, esc, monkeypatch):
+    """Criterio 44: el informe filtra por fecha y por un estudio, varios o todos, y trae tramos además del total. Una fila
+    por encuestador y día con tiempo logueado, asignado e inactivo (R99.10)."""
+    import csv
+    import io
+    import json
+
+    from openpyxl import load_workbook
+
+    monkeypatch.setenv("INVOKE_TZ", ZONA_C99)
+    monkeypatch.setenv("INVOKE_AUTH_DEV", "1")
+    x = _escenario_informe(cur, esc)
+    d1, d2, d3, a, b = x["d1"], x["d2"], x["d3"], x["a"], x["b"]
+
+    # (a) un día: solo las filas de ese día. (c) dos tramos, inactivo entero (600 + 120), la escucha no suma (e).
+    d, filas = _informe(cur, x, d1, d1)
+    assert set(filas) == {(d1, "Uno")}
+    f = filas[(d1, "Uno")]
+    assert (f["logueado_s"], f["asignado_s"], f["inactivo_s"], f["tramos"]) == (7200, 3000, 720, 2)
+    assert f["estudios"] == a["codigo"] and d["zona"] == ZONA_C99
+
+    # (b) un estudio, varios, todos.
+    _, solo_a = _informe(cur, x, d1, d3, [a])
+    assert set(solo_a) == {(d1, "Uno"), (d2, "Dos"), (d3, "Dos")}, "el día de Uno en B no está con solo A"
+    _, a_y_b = _informe(cur, x, d1, d3, [a, b])
+    _, todos = _informe(cur, x, d1, d3)
+    assert a_y_b == todos and set(todos) == {(d1, "Uno"), (d2, "Uno"), (d2, "Dos"), (d3, "Dos")}
+    assert (todos[(d2, "Uno")]["estudios"], todos[(d2, "Uno")]["inactivo_s"], todos[(d2, "Uno")]["tramos"]) == (b["codigo"], 300, 1)
+    _, solo_b = _informe(cur, x, d1, d3, [b])
+    assert set(solo_b) == {(d2, "Uno")}
+
+    # (d) logueado ≥ asignado ≥ inactivo en cada fila.
+    for f in todos.values():
+        assert f["logueado_s"] >= f["asignado_s"] >= f["inactivo_s"] >= 0
+
+    # (f) el tramo que cruza la medianoche parte los segundos y se cuenta una vez, el día en que empieza.
+    assert (todos[(d2, "Dos")]["inactivo_s"], todos[(d2, "Dos")]["tramos"]) == (600, 1)
+    assert (todos[(d3, "Dos")]["inactivo_s"], todos[(d3, "Dos")]["tramos"]) == (600, 0)
+    assert (todos[(d2, "Dos")]["logueado_s"], todos[(d3, "Dos")]["logueado_s"]) == (3600, 3600)
+    assert (todos[(d2, "Dos")]["asignado_s"], todos[(d3, "Dos")]["asignado_s"]) == (1800, 1800)
+
+    # El reloj cierra: asignado − inactivo del día es la duración neta (C94) de sus tramos en ese día.
+    neta = db.uno(cur, "SELECT sum(neta_s)::int AS n FROM invoke.reloj_caso(%s, %s, %s) WHERE participante_id = %s",
+                  (a["id"], x["h"](d1, "00:00"), x["h"](d2, "00:00"), x["u1"].participante_id))["n"]
+    assert neta == 3000 - 720
+
+    # (g) el Excel y el CSV traen los mismos números que el json, por la ruta y con su nombre.
+    sup = esc.usuario("Sup", roles=("supervisor",))
+    q = {"desde": str(d1), "hasta": str(d3), "estudios": f"{a['id']},{b['id']}"}
+    r = _get(sup, "/api/supervision/inactividad", q)
+    assert r.estado == 200
+    j = json.loads(r.cuerpo)
+    nuestras = [f for f in j["filas"] if f["participante_id"] in (x["u1"].participante_id, x["u2"].participante_id)]
+    assert len(nuestras) == 4 and j["totales"]["tramos"] == sum(f["tramos"] for f in j["filas"])
+    base = f"inactividad-{d1:%Y%m%d}-{d3:%Y%m%d}-America_Montevideo"
+    r = _get(sup, "/api/supervision/inactividad", {**q, "formato": "csv"})
+    assert r.estado == 200 and r.tipo.startswith("text/csv") and f'filename="{base}.csv"' in r.cabeceras["Content-Disposition"]
+    assert r.cuerpo.startswith("\ufeff".encode())
+    texto = r.cuerpo.decode("utf-8-sig")
+    lineas = list(csv.reader(io.StringIO(texto), delimiter=";"))
+    assert lineas[0] == ["fecha", "encuestador", "estudios", "logueado_s", "asignado_s", "inactivo_s", "tramos"]
+    por_csv = {(ln[0], ln[1]): [int(v) for v in ln[3:]] for ln in lineas[1:]}
+    for f in nuestras:
+        assert por_csv[(f["dia"], f["encuestador"])] == [f["logueado_s"], f["asignado_s"], f["inactivo_s"], f["tramos"]]
+    r = _get(sup, "/api/supervision/inactividad", {**q, "formato": "xlsx"})
+    assert r.estado == 200 and f'filename="{base}.xlsx"' in r.cabeceras["Content-Disposition"]
+    libro = load_workbook(io.BytesIO(r.cuerpo))
+    assert libro.sheetnames == ["Ficha", "Inactividad por día"]
+    ficha = {fila[0]: fila[1] for fila in libro["Ficha"].iter_rows(min_row=2, values_only=True)}
+    assert ficha["Zona horaria"] == ZONA_C99 and ficha["Estudios"] == ", ".join(sorted([a["codigo"], b["codigo"]]))
+    hoja = libro["Inactividad por día"]
+    cab = [c.value for c in hoja[1]]
+    assert cab == ["Fecha", "Encuestador", "Estudios", "Tiempo logueado", "Tiempo asignado", "Tiempo inactivo", "Tramos inactivos"]
+    assert hoja.cell(row=2, column=6).number_format == "[h]:mm:ss"
+    por_xlsx = {}
+    for fila in hoja.iter_rows(min_row=2, values_only=True):
+        if fila[1] == "Total":
+            assert [_segundos(v) for v in fila[3:6]] + [fila[6]] == [j["totales"][k] for k in ("logueado_s", "asignado_s", "inactivo_s", "tramos")]
+            continue
+        por_xlsx[(str(fila[0])[:10], fila[1])] = [_segundos(v) for v in fila[3:6]] + [fila[6]]
+    for f in nuestras:
+        assert por_xlsx[(f["dia"], f["encuestador"])] == [f["logueado_s"], f["asignado_s"], f["inactivo_s"], f["tramos"]]
+
+    # (h) más de 92 días, el período al revés, sin fechas, un estudio que no es número o un formato que no existe: 400.
+    import datetime as dt
+
+    for malo in ({"desde": str(d3 - dt.timedelta(days=92)), "hasta": str(d3)}, {"desde": str(d3), "hasta": str(d1)},
+                 {"hasta": str(d3)}, {"desde": "ayer", "hasta": str(d3)}, {**q, "estudios": "1,x"}, {**q, "formato": "pdf"}):
+        assert _get(sup, "/api/supervision/inactividad", malo).estado == 400, malo
+    assert _get(sup, "/api/supervision/inactividad", {"desde": str(d3 - dt.timedelta(days=91)), "hasta": str(d3)}).estado == 200
+
+
+@pytest.mark.usefixtures("dsn_base")
+def test_c99_informe_roles(cur, esc, monkeypatch):
+    """El informe lleva nombres: supervisión y administración, como la vista Sala del tablero. El encuestador y la
+    investigación, 403."""
+    monkeypatch.setenv("INVOKE_AUTH_DEV", "1")
+    q = {"desde": "2026-01-01", "hasta": "2026-01-02"}
+    for rol, estado in (("encuestador", 403), ("investigador", 403), ("supervisor", 200), ("administrador", 200)):
+        assert _get(esc.usuario(rol, roles=(rol,)), "/api/supervision/inactividad", q).estado == estado, rol
+
+
+def _zona_de_dia():
+    """Una zona en la que ahora es de día (entre las 3 y las 21): la card cuenta desde las 00:00 del estudio, y los
+    eventos del test van hasta hora y media atrás."""
+    import datetime as dt
+    from zoneinfo import ZoneInfo
+
+    for z in ("America/Montevideo", "Europe/Madrid", "Asia/Tokyo", "Pacific/Auckland"):
+        if 3 <= dt.datetime.now(ZoneInfo(z)).hour < 21:
+            return z
+    raise AssertionError("ninguna zona de día")
+
+
+@pytest.mark.usefixtures("dsn_base")
+def test_c99_sala_muestra_inactividad(cur, esc):
+    """R99.7 y R99.8: la card de la sala trae lo inactivo de hoy (los tramos cerrados más el abierto hasta ahora) y la
+    cantidad de tramos, en el estudio en que trabaja; y quién está inactivo ahora, desde la última interacción. Ayer no
+    cuenta, ni otro estudio."""
+    from invoke.servicios import supervision
+
+    zona = _zona_de_dia()
+    e, otro = esc.estudio(zona_horaria=zona), esc.estudio(zona_horaria=zona)
+    a, quieto = esc.usuario("Ana"), esc.usuario("Beto")
+    ahora = _ahora(cur)
+    ayer = _t(ahora, -86400)
+    # Ayer, en el mismo estudio: un tramo que no es de hoy.
+    cerrar = _sesion_c99(cur, e, a, _t(ayer, -600))
+    c0 = esc.caso(e)
+    _ev(cur, "caso_asignado", c0, a, _t(ayer, -500))
+    _tramo_c99(cur, c0, a, _t(ayer, -400), _t(ayer, -100))
+    _ev(cur, "caso_liberado", c0, a, _t(ayer, -50))
+    cerrar(_t(ayer, 0))
+    # Hoy, en otro estudio: un tramo que no es de esta card.
+    cerrar = _sesion_c99(cur, otro, a, _t(ahora, -5000))
+    c1 = esc.caso(otro)
+    _ev(cur, "caso_asignado", c1, a, _t(ahora, -4900))
+    _tramo_c99(cur, c1, a, _t(ahora, -4800), _t(ahora, -4500))
+    _ev(cur, "caso_liberado", c1, a, _t(ahora, -4400))
+    cerrar(_t(ahora, -4300))
+    # Hoy, en este estudio: uno cerrado de 300 s y uno abierto desde hace 600.
+    _sesion_c99(cur, e, a, _t(ahora, -3000))
+    c2 = esc.caso(e)
+    _ev(cur, "caso_asignado", c2, a, _t(ahora, -2800))
+    _tramo_c99(cur, c2, a, _t(ahora, -2700), _t(ahora, -2400))
+    _tramo_c99(cur, c2, a, _t(ahora, -600))
+    _sesion_c99(cur, e, quieto, _t(ahora, -3000))
+    puestos = {p["participante_id"]: p for p in supervision.sala(cur, e["id"])}
+    p = puestos[a.participante_id]
+    assert p["tramos_hoy"] == 2
+    assert abs(p["inactivo_hoy_s"] - 900) <= 2
+    abierto = _inactividad(cur, a)[-1]
+    assert abierto["tipo"] == "inactividad_iniciada" and p["inactivo_desde"] == abierto["ocurrido_en"]
+    assert abs(p["inactivo_hace_s"] - 600) <= 2
+    q = puestos[quieto.participante_id]
+    assert (q["inactivo_hoy_s"], q["tramos_hoy"], q["inactivo_desde"], q["inactivo_hace_s"]) == (0, 0, None, None)
+    # La consola sin filtro trae a todos: la card de cada uno, en su estudio.
+    assert supervision.sala(cur)[0].keys() >= {"inactivo_hoy_s", "tramos_hoy", "inactivo_desde", "inactivo_hace_s"}
+
+
+def test_c99_sala_refresca_la_foto():
+    """Un tramo que se abre o se cierra rehace la foto del supervisor aunque el estado del puesto no cambie."""
+    import asyncio
+
+    from services.sala import main as sala_main
+
+    assert {"inactividad_iniciada", "inactividad_terminada"} <= sala_main.PARA_SUPERVISOR
+    s = sala_main.Sala()
+    s.supervisores[object()] = 7
+    for tipo in ("inactividad_iniciada", "inactividad_terminada"):
+        s._pendiente_foto.clear()
+        asyncio.run(s.al_evento({"id": 1, "tipo": tipo, "participante_id": None, "estudio_id": 7}))
+        assert s._pendiente_foto == {7}
+
+
+@pytest.mark.usefixtures("dsn_base")
+def test_c99_tablero_por_encuestador_y_estudio(cur, esc, monkeypatch):
+    """R99.9: en los tableros, la inactividad por encuestador (Sala) y por estudio (Operativo y Resumen), con los mismos
+    números que el informe del mismo estudio en su zona, y en el Excel de la sala."""
+    import datetime as dt
+    import io
+
+    from openpyxl import load_workbook
+
+    from invoke.servicios import tablero, tablero_excel
+
+    monkeypatch.setenv("INVOKE_TZ", ZONA_C99)
+    x = _escenario_informe(cur, esc)
+    a, d1, d3 = x["a"], x["d1"], x["d3"]
+    s = tablero.sala(cur, a["id"], str(d1), str(d3))["inactividad"]
+    _, inf = _informe(cur, x, d1, d3, [a])
+    for f in s["por_encuestador"]:
+        nombre = "Uno" if f["participante_id"] == x["u1"].participante_id else "Dos"
+        suyas = [r for (dia, quien), r in inf.items() if quien == nombre]
+        for k in ("logueado_s", "asignado_s", "inactivo_s", "tramos"):
+            assert f[k] == sum(r[k] for r in suyas), (nombre, k)
+    por = {f["participante_id"]: f for f in s["por_encuestador"]}
+    assert (por[x["u1"].participante_id]["inactivo_s"], por[x["u1"].participante_id]["tramos"]) == (720, 2)
+    assert (por[x["u2"].participante_id]["inactivo_s"], por[x["u2"].participante_id]["tramos"]) == (1200, 1)
+    assert s["total"] == {"logueado_s": 7200 + 7200, "asignado_s": 3000 + 3600, "inactivo_s": 1920, "tramos": 3}
+    assert tablero.operativo(cur, a["id"], str(d1), str(d3))["inactividad"] == s["total"]
+    # El resumen mira todo el operativo (hoy no hay nada más).
+    fila = next(f for f in tablero.resumen(cur) if f["id"] == a["id"])
+    assert (fila["inactivo_s"], fila["tramos_inactivos"]) == (1920, 3)
+    # El Excel de la sala trae la hoja con los mismos números.
+    d = tablero.sala(cur, a["id"], str(d1), str(d3))
+    libro = load_workbook(io.BytesIO(tablero_excel.sala(d, dt.datetime.now(dt.timezone.utc))[0]))
+    filas = list(libro["Inactividad"].iter_rows(values_only=True))
+    assert filas[0] == ("Encuestador", "Tiempo logueado", "Tiempo asignado", "Tiempo inactivo", "Tramos inactivos")
+    total = filas[-1]
+    assert total[0] == "Total" and [_segundos(v) for v in total[1:4]] == [14400, 6600, 1920] and total[4] == 3

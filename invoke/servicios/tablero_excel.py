@@ -43,6 +43,8 @@ class _Libro:
             return v, "yyyy-mm-dd hh:mm"
         if isinstance(v, dt.date):
             return v, "yyyy-mm-dd"
+        if isinstance(v, dt.timedelta):        # C99: duraciones que se suman en Excel (una celda es un día)
+            return v.total_seconds() / 86400, "[h]:mm:ss"
         if hasattr(v, "is_finite"):           # Decimal
             return float(v), None
         return v, None
@@ -99,6 +101,10 @@ def _periodo(p: dict) -> str:
     return str(p["desde"]) if p["desde"] == p["hasta"] else f"{p['desde']} a {p['hasta']}"
 
 
+def _dur(segundos) -> dt.timedelta | None:
+    return None if segundos is None else dt.timedelta(seconds=int(segundos))
+
+
 def _nombre(est: dict, vista: str, p: dict | None) -> str:
     sufijo = "" if p is None else (f"-{p['desde']}" if p["desde"] == p["hasta"] else f"-{p['desde']}_{p['hasta']}")
     return f"tablero-{est['codigo']}-{vista}{sufijo}.xlsx"
@@ -128,6 +134,10 @@ def operativo(d: dict, ahora: dt.datetime) -> tuple[bytes, str]:
                     ["Objetivo de abandono", {"valor": d["abandono"]["objetivo"], "texto": "", "porcentaje": True}],
                     ["AMD: detectadas como máquina", d["amd"]["detectadas"]], ["AMD: falsos positivos (32)", d["amd"]["falsos_positivos"]],
                     ["AMD: tasa de falsos positivos", d["amd"]["tasa_falsos_positivos"]]]
+    ina = d.get("inactividad")
+    if ina:      # C99, R99.9: tiempo y tramos, no una tasa
+        resumen += [["Tiempo asignado a encuestadores", _dur(ina["asignado_s"])], ["Tiempo inactivo", _dur(ina["inactivo_s"])],
+                    ["Tramos inactivos", ina["tramos"]]]
     resumen += [["Frescos entregados", d["reparto"]["efectivo"]], ["Frescos", d["reparto"]["frescos"]],
                 ["Reintentos", d["reparto"]["reintentos"]],
                 ["Proporción de frescos configurada", {"valor": d["reparto"]["configurada"], "texto": "", "porcentaje": True}]]
@@ -202,6 +212,15 @@ def sala(d: dict, ahora: dt.datetime) -> tuple[bytes, str]:
                [["Liberados solos por no tener número discable (no cuentan)", pu["liberados_por_sistema"]]])
     libro.hoja("Interrumpidas por motivo", ["Motivo", "Casos", "Proporción"],
                [[f["motivo"], f["casos"], f["proporcion"]] for f in pu["interrumpidas"]])
+    # C99, R99.9: el tiempo asignado y lo inactivo de cada encuestador en el período, del reloj compartido.
+    ina = d.get("inactividad")
+    if ina:
+        t = ina["total"]
+        libro.hoja("Inactividad", ["Encuestador", "Tiempo logueado", "Tiempo asignado", "Tiempo inactivo", "Tramos inactivos"],
+                   [[f["nombre"], _dur(f["logueado_s"]), _dur(f["asignado_s"]), _dur(f["inactivo_s"]), f["tramos"]]
+                    for f in ina["por_encuestador"]] +
+                   ([["Total", _dur(t["logueado_s"]), _dur(t["asignado_s"]), _dur(t["inactivo_s"]), t["tramos"]]]
+                    if ina["por_encuestador"] else []))
     # C60, R60.8: las correcciones del período, por el encuestador del intento corregido.
     co = d.get("correcciones") or []
     libro.hoja("Correcciones", ["Encuestador", "Intentos corregidos", "Pasaron a completa", "Dejaron de ser completa"],
@@ -268,12 +287,33 @@ def resumen(filas: list[dict], ahora: dt.datetime, zona: str) -> tuple[bytes, st
     libro.ficha("Resumen", None, "operativos abiertos", ahora,
                 [NOTA_GENERAL, "Cada estudio tiene su marco: las tasas no se comparan entre filas."])
     libro.hoja("Operativos", ["Código", "Estudio", "Estado", "Modo de discado", "Días de campo", "Completas", "Objetivo",
-                              "Avance", "Tasa de respuesta", "Abandono real", "Fecha estimada", "Proyección", "Correcciones"],
+                              "Avance", "Tasa de respuesta", "Abandono real", "Fecha estimada", "Proyección", "Correcciones",
+                              "Tiempo inactivo", "Tramos inactivos"],
                [[f["codigo"], f["nombre"], f["estado"], f["modo_discado"], f["dias_campo"], f["completas"], f["objetivo"],
                  f["avance"], f["tasa_respuesta"], f["abandono_real"], f["fecha_estimada"], f["proyeccion"],
-                 f.get("correcciones", 0)] for f in filas])
+                 f.get("correcciones", 0), _dur(f.get("inactivo_s")), f.get("tramos_inactivos")] for f in filas])
     hoy = ahora.astimezone(ZoneInfo(zona)).date()
     return libro.bytes(), f"tablero-resumen-{hoy}.xlsx"
+
+
+def inactividad(d: dict) -> tuple[bytes, str]:
+    """C99, R99.10: el informe de inactividad (invoke.servicios.inactividad.informe), con los mismos números que el
+    json y el CSV: una ficha y una hoja con una fila por encuestador y día, las duraciones en [h]:mm:ss."""
+    f = d["filtro"]
+    libro = _Libro(d["zona"])
+    periodo = str(f["desde"]) if f["desde"] == f["hasta"] else f"{f['desde']} a {f['hasta']}"
+    libro.hoja("Ficha", ["Campo", "Valor"],
+               [["Vista", "Inactividad por encuestador y día"], ["Período", periodo],
+                ["Estudios", ", ".join(f["estudios_codigos"]) or "todos"], ["Zona horaria", d["zona"]],
+                ["Cifras al", d["corte"]]] + [["Nota", n] for n in d["notas"]])
+    t = d["totales"]
+    libro.hoja("Inactividad por día",
+               ["Fecha", "Encuestador", "Estudios", "Tiempo logueado", "Tiempo asignado", "Tiempo inactivo", "Tramos inactivos"],
+               [[x["dia"], x["encuestador"], x["estudios"], _dur(x["logueado_s"]), _dur(x["asignado_s"]), _dur(x["inactivo_s"]),
+                 x["tramos"]] for x in d["filas"]] +
+               ([[None, "Total", None, _dur(t["logueado_s"]), _dur(t["asignado_s"]), _dur(t["inactivo_s"]), t["tramos"]]]
+                if d["filas"] else []))
+    return libro.bytes(), d["nombre"]["xlsx"]
 
 
 def mis_numeros(d: dict, nombre: str, ahora: dt.datetime, zona: str) -> tuple[bytes, str]:
