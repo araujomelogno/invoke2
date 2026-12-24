@@ -7437,6 +7437,1443 @@
     "rama": null,
     "fuera_de_recorrido": []
    }
+  },
+  {
+   "nombre": "C91: con condición, el enunciado se ve y no exige respuesta",
+   "def": "enunciados",
+   "semilla": 1,
+   "respuestas": {
+    "F": "1",
+    "M": [
+     "1",
+     "2"
+    ],
+    "A": 40,
+    "C": "1",
+    "G": "1"
+   },
+   "esperado": {
+    "visitadas": [
+     "N_S1",
+     "N_S2",
+     "N_S3",
+     "N_S4",
+     "N_S5"
+    ],
+    "fin": 3,
+    "errores": {},
+    "respuestas": {
+     "F": "1",
+     "M": [
+      "1",
+      "2"
+     ],
+     "A": 40,
+     "C": "1",
+     "G": "1"
+    },
+    "secuencia": [
+     "N_S1",
+     "N_S2",
+     "N_S3",
+     "N_S4",
+     "N_S5"
+    ],
+    "secuencia_de": [
+     "N_S1",
+     "N_S2",
+     "N_S3",
+     "N_S4",
+     "N_S5"
+    ],
+    "pantallas": [
+     {
+      "pantalla": "N_S1",
+      "texto": "",
+      "preguntas": [
+       {
+        "id": "F",
+        "tipo": "simple",
+        "texto": "¿Usa el servicio?",
+        "opciones": [
+         [
+          "1",
+          "Sí"
+         ],
+         [
+          "2",
+          "No"
+         ]
+        ]
+       },
+       {
+        "id": "M",
+        "tipo": "multiple",
+        "texto": "¿Cuáles usa?",
+        "opciones": [
+         [
+          "1",
+          "Web"
+         ],
+         [
+          "2",
+          "App"
+         ]
+        ]
+       }
+      ]
+     },
+     {
+      "pantalla": "N_S2",
+      "texto": "",
+      "preguntas": [
+       {
+        "id": "E1",
+        "tipo": "enunciado",
+        "texto": "Ahora, Pepe, le leo unas preguntas."
+       },
+       {
+        "id": "A",
+        "tipo": "numero",
+        "texto": "¿Cuántos años tiene?"
+       },
+       {
+        "id": "C",
+        "tipo": "simple",
+        "texto": "¿Recomienda?",
+        "opciones": [
+         [
+          "1",
+          "Sí"
+         ],
+         [
+          "2",
+          "No"
+         ]
+        ]
+       },
+       {
+        "id": "B",
+        "tipo": "texto",
+        "texto": "¿Por qué?"
+       }
+      ]
+     },
+     {
+      "pantalla": "N_S3",
+      "texto": "",
+      "preguntas": [
+       {
+        "id": "E2",
+        "tipo": "enunciado",
+        "texto": "Aclaración para quien lo usa."
+       }
+      ]
+     },
+     {
+      "pantalla": "N_S4",
+      "texto": "",
+      "preguntas": [
+       {
+        "id": "E3",
+        "tipo": "enunciado",
+        "texto": "Sobre lo que eligió:"
+       },
+       {
+        "id": "G",
+        "tipo": "simple",
+        "texto": "¿Cuál prefiere?",
+        "opciones": [
+         [
+          "1",
+          "Web"
+         ],
+         [
+          "2",
+          "App"
+         ]
+        ]
+       }
+      ]
+     },
+     {
+      "pantalla": "N_S5",
+      "texto": "",
+      "preguntas": [
+       {
+        "id": "I",
+        "tipo": "texto",
+        "texto": "¿Y otra cosa?"
+       },
+       {
+        "id": "E4",
+        "tipo": "enunciado",
+        "texto": "Gracias por su tiempo."
+       },
+       {
+        "id": "H",
+        "tipo": "texto",
+        "texto": "¿Algo más?"
+       }
+      ]
+     }
+    ],
+    "avisos": {},
+    "rama": null,
+    "fuera_de_recorrido": []
+   }
+  },
+  {
+   "nombre": "C91: sin condición la pantalla de solo enunciado se saltea",
+   "def": "enunciados",
+   "semilla": 1,
+   "respuestas": {
+    "F": "2",
+    "A": 30,
+    "C": "2"
+   },
+   "esperado": {
+    "visitadas": [
+     "N_S1",
+     "N_S2",
+     "N_S5"
+    ],
+    "fin": 3,
+    "errores": {},
+    "respuestas": {
+     "F": "2",
+     "A": 30,
+     "C": "2"
+    },
+    "secuencia": [
+     "N_S1",
+     "N_S2",
+     "N_S3",
+     "N_S4",
+     "N_S5"
+    ],
+    "secuencia_de": [
+     "N_S1",
+     "N_S2",
+     "N_S3",
+     "N_S4",
+     "N_S5"
+    ],
+    "pantallas": [
+     {
+      "pantalla": "N_S1",
+      "texto": "",
+      "preguntas": [
+       {
+        "id": "F",
+        "tipo": "simple",
+        "texto": "¿Usa el servicio?",
+        "opciones": [
+         [
+          "1",
+          "Sí"
+         ],
+         [
+          "2",
+          "No"
+         ]
+        ]
+       },
+       {
+        "id": "M",
+        "tipo": "multiple",
+        "texto": "¿Cuáles usa?",
+        "opciones": [
+         [
+          "1",
+          "Web"
+         ],
+         [
+          "2",
+          "App"
+         ]
+        ]
+       }
+      ]
+     },
+     {
+      "pantalla": "N_S2",
+      "texto": "",
+      "preguntas": [
+       {
+        "id": "E1",
+        "tipo": "enunciado",
+        "texto": "Ahora, Pepe, le leo unas preguntas."
+       },
+       {
+        "id": "A",
+        "tipo": "numero",
+        "texto": "¿Cuántos años tiene?"
+       },
+       {
+        "id": "C",
+        "tipo": "simple",
+        "texto": "¿Recomienda?",
+        "opciones": [
+         [
+          "1",
+          "Sí"
+         ],
+         [
+          "2",
+          "No"
+         ]
+        ]
+       },
+       {
+        "id": "B",
+        "tipo": "texto",
+        "texto": "¿Por qué?"
+       }
+      ]
+     },
+     {
+      "pantalla": "N_S5",
+      "texto": "",
+      "preguntas": [
+       {
+        "id": "I",
+        "tipo": "texto",
+        "texto": "¿Y otra cosa?"
+       },
+       {
+        "id": "E4",
+        "tipo": "enunciado",
+        "texto": "Gracias por su tiempo."
+       },
+       {
+        "id": "H",
+        "tipo": "texto",
+        "texto": "¿Algo más?"
+       }
+      ]
+     }
+    ],
+    "avisos": {},
+    "rama": null,
+    "fuera_de_recorrido": []
+   }
+  },
+  {
+   "nombre": "C91: el enunciado queda en su lugar al aleatorizar (semilla 2)",
+   "def": "enunciados",
+   "semilla": 2,
+   "respuestas": {
+    "F": "1",
+    "M": [
+     "1",
+     "2"
+    ],
+    "A": 40,
+    "C": "1",
+    "G": "1"
+   },
+   "esperado": {
+    "visitadas": [
+     "N_S1",
+     "N_S2",
+     "N_S3",
+     "N_S4",
+     "N_S5"
+    ],
+    "fin": 3,
+    "errores": {},
+    "respuestas": {
+     "F": "1",
+     "M": [
+      "1",
+      "2"
+     ],
+     "A": 40,
+     "C": "1",
+     "G": "1"
+    },
+    "secuencia": [
+     "N_S1",
+     "N_S2",
+     "N_S3",
+     "N_S4",
+     "N_S5"
+    ],
+    "secuencia_de": [
+     "N_S1",
+     "N_S2",
+     "N_S3",
+     "N_S4",
+     "N_S5"
+    ],
+    "pantallas": [
+     {
+      "pantalla": "N_S1",
+      "texto": "",
+      "preguntas": [
+       {
+        "id": "F",
+        "tipo": "simple",
+        "texto": "¿Usa el servicio?",
+        "opciones": [
+         [
+          "1",
+          "Sí"
+         ],
+         [
+          "2",
+          "No"
+         ]
+        ]
+       },
+       {
+        "id": "M",
+        "tipo": "multiple",
+        "texto": "¿Cuáles usa?",
+        "opciones": [
+         [
+          "1",
+          "Web"
+         ],
+         [
+          "2",
+          "App"
+         ]
+        ]
+       }
+      ]
+     },
+     {
+      "pantalla": "N_S2",
+      "texto": "",
+      "preguntas": [
+       {
+        "id": "E1",
+        "tipo": "enunciado",
+        "texto": "Ahora, Pepe, le leo unas preguntas."
+       },
+       {
+        "id": "B",
+        "tipo": "texto",
+        "texto": "¿Por qué?"
+       },
+       {
+        "id": "A",
+        "tipo": "numero",
+        "texto": "¿Cuántos años tiene?"
+       },
+       {
+        "id": "C",
+        "tipo": "simple",
+        "texto": "¿Recomienda?",
+        "opciones": [
+         [
+          "1",
+          "Sí"
+         ],
+         [
+          "2",
+          "No"
+         ]
+        ]
+       }
+      ]
+     },
+     {
+      "pantalla": "N_S3",
+      "texto": "",
+      "preguntas": [
+       {
+        "id": "E2",
+        "tipo": "enunciado",
+        "texto": "Aclaración para quien lo usa."
+       }
+      ]
+     },
+     {
+      "pantalla": "N_S4",
+      "texto": "",
+      "preguntas": [
+       {
+        "id": "E3",
+        "tipo": "enunciado",
+        "texto": "Sobre lo que eligió:"
+       },
+       {
+        "id": "G",
+        "tipo": "simple",
+        "texto": "¿Cuál prefiere?",
+        "opciones": [
+         [
+          "1",
+          "Web"
+         ],
+         [
+          "2",
+          "App"
+         ]
+        ]
+       }
+      ]
+     },
+     {
+      "pantalla": "N_S5",
+      "texto": "",
+      "preguntas": [
+       {
+        "id": "H",
+        "tipo": "texto",
+        "texto": "¿Algo más?"
+       },
+       {
+        "id": "E4",
+        "tipo": "enunciado",
+        "texto": "Gracias por su tiempo."
+       },
+       {
+        "id": "I",
+        "tipo": "texto",
+        "texto": "¿Y otra cosa?"
+       }
+      ]
+     }
+    ],
+    "avisos": {},
+    "rama": null,
+    "fuera_de_recorrido": []
+   }
+  },
+  {
+   "nombre": "C91: el enunciado queda en su lugar al aleatorizar (semilla 7)",
+   "def": "enunciados",
+   "semilla": 7,
+   "respuestas": {
+    "F": "1",
+    "M": [
+     "1",
+     "2"
+    ],
+    "A": 40,
+    "C": "1",
+    "G": "1"
+   },
+   "esperado": {
+    "visitadas": [
+     "N_S1",
+     "N_S2",
+     "N_S3",
+     "N_S4",
+     "N_S5"
+    ],
+    "fin": 3,
+    "errores": {},
+    "respuestas": {
+     "F": "1",
+     "M": [
+      "1",
+      "2"
+     ],
+     "A": 40,
+     "C": "1",
+     "G": "1"
+    },
+    "secuencia": [
+     "N_S1",
+     "N_S2",
+     "N_S3",
+     "N_S4",
+     "N_S5"
+    ],
+    "secuencia_de": [
+     "N_S1",
+     "N_S2",
+     "N_S3",
+     "N_S4",
+     "N_S5"
+    ],
+    "pantallas": [
+     {
+      "pantalla": "N_S1",
+      "texto": "",
+      "preguntas": [
+       {
+        "id": "F",
+        "tipo": "simple",
+        "texto": "¿Usa el servicio?",
+        "opciones": [
+         [
+          "1",
+          "Sí"
+         ],
+         [
+          "2",
+          "No"
+         ]
+        ]
+       },
+       {
+        "id": "M",
+        "tipo": "multiple",
+        "texto": "¿Cuáles usa?",
+        "opciones": [
+         [
+          "1",
+          "Web"
+         ],
+         [
+          "2",
+          "App"
+         ]
+        ]
+       }
+      ]
+     },
+     {
+      "pantalla": "N_S2",
+      "texto": "",
+      "preguntas": [
+       {
+        "id": "E1",
+        "tipo": "enunciado",
+        "texto": "Ahora, Pepe, le leo unas preguntas."
+       },
+       {
+        "id": "A",
+        "tipo": "numero",
+        "texto": "¿Cuántos años tiene?"
+       },
+       {
+        "id": "C",
+        "tipo": "simple",
+        "texto": "¿Recomienda?",
+        "opciones": [
+         [
+          "1",
+          "Sí"
+         ],
+         [
+          "2",
+          "No"
+         ]
+        ]
+       },
+       {
+        "id": "B",
+        "tipo": "texto",
+        "texto": "¿Por qué?"
+       }
+      ]
+     },
+     {
+      "pantalla": "N_S3",
+      "texto": "",
+      "preguntas": [
+       {
+        "id": "E2",
+        "tipo": "enunciado",
+        "texto": "Aclaración para quien lo usa."
+       }
+      ]
+     },
+     {
+      "pantalla": "N_S4",
+      "texto": "",
+      "preguntas": [
+       {
+        "id": "E3",
+        "tipo": "enunciado",
+        "texto": "Sobre lo que eligió:"
+       },
+       {
+        "id": "G",
+        "tipo": "simple",
+        "texto": "¿Cuál prefiere?",
+        "opciones": [
+         [
+          "1",
+          "Web"
+         ],
+         [
+          "2",
+          "App"
+         ]
+        ]
+       }
+      ]
+     },
+     {
+      "pantalla": "N_S5",
+      "texto": "",
+      "preguntas": [
+       {
+        "id": "I",
+        "tipo": "texto",
+        "texto": "¿Y otra cosa?"
+       },
+       {
+        "id": "E4",
+        "tipo": "enunciado",
+        "texto": "Gracias por su tiempo."
+       },
+       {
+        "id": "H",
+        "tipo": "texto",
+        "texto": "¿Algo más?"
+       }
+      ]
+     }
+    ],
+    "avisos": {},
+    "rama": null,
+    "fuera_de_recorrido": []
+   }
+  },
+  {
+   "nombre": "C91: el enunciado queda en su lugar al aleatorizar (semilla 19)",
+   "def": "enunciados",
+   "semilla": 19,
+   "respuestas": {
+    "F": "1",
+    "M": [
+     "1",
+     "2"
+    ],
+    "A": 40,
+    "C": "1",
+    "G": "1"
+   },
+   "esperado": {
+    "visitadas": [
+     "N_S1",
+     "N_S2",
+     "N_S3",
+     "N_S4",
+     "N_S5"
+    ],
+    "fin": 3,
+    "errores": {},
+    "respuestas": {
+     "F": "1",
+     "M": [
+      "1",
+      "2"
+     ],
+     "A": 40,
+     "C": "1",
+     "G": "1"
+    },
+    "secuencia": [
+     "N_S1",
+     "N_S2",
+     "N_S3",
+     "N_S4",
+     "N_S5"
+    ],
+    "secuencia_de": [
+     "N_S1",
+     "N_S2",
+     "N_S3",
+     "N_S4",
+     "N_S5"
+    ],
+    "pantallas": [
+     {
+      "pantalla": "N_S1",
+      "texto": "",
+      "preguntas": [
+       {
+        "id": "F",
+        "tipo": "simple",
+        "texto": "¿Usa el servicio?",
+        "opciones": [
+         [
+          "1",
+          "Sí"
+         ],
+         [
+          "2",
+          "No"
+         ]
+        ]
+       },
+       {
+        "id": "M",
+        "tipo": "multiple",
+        "texto": "¿Cuáles usa?",
+        "opciones": [
+         [
+          "1",
+          "Web"
+         ],
+         [
+          "2",
+          "App"
+         ]
+        ]
+       }
+      ]
+     },
+     {
+      "pantalla": "N_S2",
+      "texto": "",
+      "preguntas": [
+       {
+        "id": "E1",
+        "tipo": "enunciado",
+        "texto": "Ahora, Pepe, le leo unas preguntas."
+       },
+       {
+        "id": "C",
+        "tipo": "simple",
+        "texto": "¿Recomienda?",
+        "opciones": [
+         [
+          "1",
+          "Sí"
+         ],
+         [
+          "2",
+          "No"
+         ]
+        ]
+       },
+       {
+        "id": "A",
+        "tipo": "numero",
+        "texto": "¿Cuántos años tiene?"
+       },
+       {
+        "id": "B",
+        "tipo": "texto",
+        "texto": "¿Por qué?"
+       }
+      ]
+     },
+     {
+      "pantalla": "N_S3",
+      "texto": "",
+      "preguntas": [
+       {
+        "id": "E2",
+        "tipo": "enunciado",
+        "texto": "Aclaración para quien lo usa."
+       }
+      ]
+     },
+     {
+      "pantalla": "N_S4",
+      "texto": "",
+      "preguntas": [
+       {
+        "id": "E3",
+        "tipo": "enunciado",
+        "texto": "Sobre lo que eligió:"
+       },
+       {
+        "id": "G",
+        "tipo": "simple",
+        "texto": "¿Cuál prefiere?",
+        "opciones": [
+         [
+          "1",
+          "Web"
+         ],
+         [
+          "2",
+          "App"
+         ]
+        ]
+       }
+      ]
+     },
+     {
+      "pantalla": "N_S5",
+      "texto": "",
+      "preguntas": [
+       {
+        "id": "I",
+        "tipo": "texto",
+        "texto": "¿Y otra cosa?"
+       },
+       {
+        "id": "E4",
+        "tipo": "enunciado",
+        "texto": "Gracias por su tiempo."
+       },
+       {
+        "id": "H",
+        "tipo": "texto",
+        "texto": "¿Algo más?"
+       }
+      ]
+     }
+    ],
+    "avisos": {},
+    "rama": null,
+    "fuera_de_recorrido": []
+   }
+  },
+  {
+   "nombre": "C91: el enunciado queda en su lugar al rotar (0)",
+   "def": "enunciados",
+   "semilla": 1,
+   "rotacion": 0,
+   "respuestas": {
+    "F": "1",
+    "M": [
+     "1",
+     "2"
+    ],
+    "A": 40,
+    "C": "1",
+    "G": "1"
+   },
+   "esperado": {
+    "visitadas": [
+     "N_S1",
+     "N_S2",
+     "N_S3",
+     "N_S4",
+     "N_S5"
+    ],
+    "fin": 3,
+    "errores": {},
+    "respuestas": {
+     "F": "1",
+     "M": [
+      "1",
+      "2"
+     ],
+     "A": 40,
+     "C": "1",
+     "G": "1"
+    },
+    "secuencia": [
+     "N_S1",
+     "N_S2",
+     "N_S3",
+     "N_S4",
+     "N_S5"
+    ],
+    "secuencia_de": [
+     "N_S1",
+     "N_S2",
+     "N_S3",
+     "N_S4",
+     "N_S5"
+    ],
+    "pantallas": [
+     {
+      "pantalla": "N_S1",
+      "texto": "",
+      "preguntas": [
+       {
+        "id": "F",
+        "tipo": "simple",
+        "texto": "¿Usa el servicio?",
+        "opciones": [
+         [
+          "1",
+          "Sí"
+         ],
+         [
+          "2",
+          "No"
+         ]
+        ]
+       },
+       {
+        "id": "M",
+        "tipo": "multiple",
+        "texto": "¿Cuáles usa?",
+        "opciones": [
+         [
+          "1",
+          "Web"
+         ],
+         [
+          "2",
+          "App"
+         ]
+        ]
+       }
+      ]
+     },
+     {
+      "pantalla": "N_S2",
+      "texto": "",
+      "preguntas": [
+       {
+        "id": "E1",
+        "tipo": "enunciado",
+        "texto": "Ahora, Pepe, le leo unas preguntas."
+       },
+       {
+        "id": "A",
+        "tipo": "numero",
+        "texto": "¿Cuántos años tiene?"
+       },
+       {
+        "id": "C",
+        "tipo": "simple",
+        "texto": "¿Recomienda?",
+        "opciones": [
+         [
+          "1",
+          "Sí"
+         ],
+         [
+          "2",
+          "No"
+         ]
+        ]
+       },
+       {
+        "id": "B",
+        "tipo": "texto",
+        "texto": "¿Por qué?"
+       }
+      ]
+     },
+     {
+      "pantalla": "N_S3",
+      "texto": "",
+      "preguntas": [
+       {
+        "id": "E2",
+        "tipo": "enunciado",
+        "texto": "Aclaración para quien lo usa."
+       }
+      ]
+     },
+     {
+      "pantalla": "N_S4",
+      "texto": "",
+      "preguntas": [
+       {
+        "id": "E3",
+        "tipo": "enunciado",
+        "texto": "Sobre lo que eligió:"
+       },
+       {
+        "id": "G",
+        "tipo": "simple",
+        "texto": "¿Cuál prefiere?",
+        "opciones": [
+         [
+          "1",
+          "Web"
+         ],
+         [
+          "2",
+          "App"
+         ]
+        ]
+       }
+      ]
+     },
+     {
+      "pantalla": "N_S5",
+      "texto": "",
+      "preguntas": [
+       {
+        "id": "H",
+        "tipo": "texto",
+        "texto": "¿Algo más?"
+       },
+       {
+        "id": "E4",
+        "tipo": "enunciado",
+        "texto": "Gracias por su tiempo."
+       },
+       {
+        "id": "I",
+        "tipo": "texto",
+        "texto": "¿Y otra cosa?"
+       }
+      ]
+     }
+    ],
+    "avisos": {},
+    "rama": null,
+    "fuera_de_recorrido": []
+   }
+  },
+  {
+   "nombre": "C91: el enunciado queda en su lugar al rotar (1)",
+   "def": "enunciados",
+   "semilla": 1,
+   "rotacion": 1,
+   "respuestas": {
+    "F": "1",
+    "M": [
+     "1",
+     "2"
+    ],
+    "A": 40,
+    "C": "1",
+    "G": "1"
+   },
+   "esperado": {
+    "visitadas": [
+     "N_S1",
+     "N_S2",
+     "N_S3",
+     "N_S4",
+     "N_S5"
+    ],
+    "fin": 3,
+    "errores": {},
+    "respuestas": {
+     "F": "1",
+     "M": [
+      "1",
+      "2"
+     ],
+     "A": 40,
+     "C": "1",
+     "G": "1"
+    },
+    "secuencia": [
+     "N_S1",
+     "N_S2",
+     "N_S3",
+     "N_S4",
+     "N_S5"
+    ],
+    "secuencia_de": [
+     "N_S1",
+     "N_S2",
+     "N_S3",
+     "N_S4",
+     "N_S5"
+    ],
+    "pantallas": [
+     {
+      "pantalla": "N_S1",
+      "texto": "",
+      "preguntas": [
+       {
+        "id": "F",
+        "tipo": "simple",
+        "texto": "¿Usa el servicio?",
+        "opciones": [
+         [
+          "1",
+          "Sí"
+         ],
+         [
+          "2",
+          "No"
+         ]
+        ]
+       },
+       {
+        "id": "M",
+        "tipo": "multiple",
+        "texto": "¿Cuáles usa?",
+        "opciones": [
+         [
+          "1",
+          "Web"
+         ],
+         [
+          "2",
+          "App"
+         ]
+        ]
+       }
+      ]
+     },
+     {
+      "pantalla": "N_S2",
+      "texto": "",
+      "preguntas": [
+       {
+        "id": "E1",
+        "tipo": "enunciado",
+        "texto": "Ahora, Pepe, le leo unas preguntas."
+       },
+       {
+        "id": "A",
+        "tipo": "numero",
+        "texto": "¿Cuántos años tiene?"
+       },
+       {
+        "id": "C",
+        "tipo": "simple",
+        "texto": "¿Recomienda?",
+        "opciones": [
+         [
+          "1",
+          "Sí"
+         ],
+         [
+          "2",
+          "No"
+         ]
+        ]
+       },
+       {
+        "id": "B",
+        "tipo": "texto",
+        "texto": "¿Por qué?"
+       }
+      ]
+     },
+     {
+      "pantalla": "N_S3",
+      "texto": "",
+      "preguntas": [
+       {
+        "id": "E2",
+        "tipo": "enunciado",
+        "texto": "Aclaración para quien lo usa."
+       }
+      ]
+     },
+     {
+      "pantalla": "N_S4",
+      "texto": "",
+      "preguntas": [
+       {
+        "id": "E3",
+        "tipo": "enunciado",
+        "texto": "Sobre lo que eligió:"
+       },
+       {
+        "id": "G",
+        "tipo": "simple",
+        "texto": "¿Cuál prefiere?",
+        "opciones": [
+         [
+          "1",
+          "Web"
+         ],
+         [
+          "2",
+          "App"
+         ]
+        ]
+       }
+      ]
+     },
+     {
+      "pantalla": "N_S5",
+      "texto": "",
+      "preguntas": [
+       {
+        "id": "I",
+        "tipo": "texto",
+        "texto": "¿Y otra cosa?"
+       },
+       {
+        "id": "E4",
+        "tipo": "enunciado",
+        "texto": "Gracias por su tiempo."
+       },
+       {
+        "id": "H",
+        "tipo": "texto",
+        "texto": "¿Algo más?"
+       }
+      ]
+     }
+    ],
+    "avisos": {},
+    "rama": null,
+    "fuera_de_recorrido": []
+   }
+  },
+  {
+   "nombre": "C91: un valor viejo en E1 no cuenta como fuera de recorrido",
+   "def": "enunciados",
+   "semilla": 1,
+   "respuestas": {
+    "F": "1",
+    "M": [
+     "1",
+     "2"
+    ],
+    "A": 40,
+    "C": "1",
+    "G": "1",
+    "E1": "x",
+    "E2": null
+   },
+   "esperado": {
+    "visitadas": [
+     "N_S1",
+     "N_S2",
+     "N_S3",
+     "N_S4",
+     "N_S5"
+    ],
+    "fin": 3,
+    "errores": {},
+    "respuestas": {
+     "F": "1",
+     "M": [
+      "1",
+      "2"
+     ],
+     "A": 40,
+     "C": "1",
+     "G": "1",
+     "E1": "x",
+     "E2": null
+    },
+    "secuencia": [
+     "N_S1",
+     "N_S2",
+     "N_S3",
+     "N_S4",
+     "N_S5"
+    ],
+    "secuencia_de": [
+     "N_S1",
+     "N_S2",
+     "N_S3",
+     "N_S4",
+     "N_S5"
+    ],
+    "pantallas": [
+     {
+      "pantalla": "N_S1",
+      "texto": "",
+      "preguntas": [
+       {
+        "id": "F",
+        "tipo": "simple",
+        "texto": "¿Usa el servicio?",
+        "opciones": [
+         [
+          "1",
+          "Sí"
+         ],
+         [
+          "2",
+          "No"
+         ]
+        ]
+       },
+       {
+        "id": "M",
+        "tipo": "multiple",
+        "texto": "¿Cuáles usa?",
+        "opciones": [
+         [
+          "1",
+          "Web"
+         ],
+         [
+          "2",
+          "App"
+         ]
+        ]
+       }
+      ]
+     },
+     {
+      "pantalla": "N_S2",
+      "texto": "",
+      "preguntas": [
+       {
+        "id": "E1",
+        "tipo": "enunciado",
+        "texto": "Ahora, Pepe, le leo unas preguntas."
+       },
+       {
+        "id": "A",
+        "tipo": "numero",
+        "texto": "¿Cuántos años tiene?"
+       },
+       {
+        "id": "C",
+        "tipo": "simple",
+        "texto": "¿Recomienda?",
+        "opciones": [
+         [
+          "1",
+          "Sí"
+         ],
+         [
+          "2",
+          "No"
+         ]
+        ]
+       },
+       {
+        "id": "B",
+        "tipo": "texto",
+        "texto": "¿Por qué?"
+       }
+      ]
+     },
+     {
+      "pantalla": "N_S3",
+      "texto": "",
+      "preguntas": [
+       {
+        "id": "E2",
+        "tipo": "enunciado",
+        "texto": "Aclaración para quien lo usa."
+       }
+      ]
+     },
+     {
+      "pantalla": "N_S4",
+      "texto": "",
+      "preguntas": [
+       {
+        "id": "E3",
+        "tipo": "enunciado",
+        "texto": "Sobre lo que eligió:"
+       },
+       {
+        "id": "G",
+        "tipo": "simple",
+        "texto": "¿Cuál prefiere?",
+        "opciones": [
+         [
+          "1",
+          "Web"
+         ],
+         [
+          "2",
+          "App"
+         ]
+        ]
+       }
+      ]
+     },
+     {
+      "pantalla": "N_S5",
+      "texto": "",
+      "preguntas": [
+       {
+        "id": "I",
+        "tipo": "texto",
+        "texto": "¿Y otra cosa?"
+       },
+       {
+        "id": "E4",
+        "tipo": "enunciado",
+        "texto": "Gracias por su tiempo."
+       },
+       {
+        "id": "H",
+        "tipo": "texto",
+        "texto": "¿Algo más?"
+       }
+      ]
+     }
+    ],
+    "avisos": {},
+    "rama": null,
+    "fuera_de_recorrido": []
+   }
   }
  ],
  "ramas": [

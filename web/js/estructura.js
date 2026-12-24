@@ -17,6 +17,15 @@ export function preguntasEnOrden(def) {
   return out;
 }
 
+/**
+ * C91 y C98: si el resto del cuestionario puede nombrar esta pregunta (en una condición, un origen, una
+ * precarga, una cuota o un {X}). Un enunciado no tiene valor y una oculta no se contesta. Es el único
+ * criterio del editor: lo usan origenesPosibles, anterioresReferenciables, variablesDelCuestionario y
+ * los operandos del armador. En el servidor, lo rechaza el recorrido referencias_a_preguntas.
+ * @param {any} q @returns {boolean}
+ */
+export const referenciable = (q) => !!q && q.tipo !== 'enunciado' && !q.oculta;
+
 /** @param {unknown} x @returns {{pregunta: string, tomar?: string}[]} */
 export const origenes = (x) => (Array.isArray(x) ? x : x ? [/** @type {any} */ (x)] : []);
 

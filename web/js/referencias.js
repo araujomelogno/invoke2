@@ -5,6 +5,8 @@
  * vive en el servidor (invoke/dominio/cuestionario.py, validar_referencias).
  */
 
+import { referenciable } from './estructura.js';
+
 /** Sin tildes y en minúsculas, para buscar «educacion» y encontrar «Educación». @param {string} t */
 export const plano = (t) => String(t ?? '').normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase();
 
@@ -45,6 +47,7 @@ export function variablesDelCuestionario(def) {
   /** @type {{variable: string, descripcion: string, etiqueta: boolean}[]} */
   const vars = [];
   for (const b of def?.bloques ?? []) for (const p of b.pantallas ?? []) for (const q of p.preguntas ?? []) {
+    if (!referenciable(q)) continue; // C91: un enunciado no tiene valor que mostrar (C98: una oculta tampoco)
     const texto = String(q.texto ?? '').trim();
     vars.push({ variable: q.id, descripcion: `${q.tipo}${texto ? ` · ${texto}` : ''}`, etiqueta: q.tipo === 'simple' || q.tipo === 'multiple' });
     if ((q.opciones ?? []).some((/** @type {any} */ o) => o.otro)) vars.push({ variable: `${q.id}.otro`, descripcion: 'lo que especificó en «otro»', etiqueta: false });

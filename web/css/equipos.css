@@ -338,6 +338,8 @@ tbody tr:hover td { background: #FAFAFA; }
 .pregunta { padding: 1.1rem 0; border-bottom: 1px solid var(--border); }
 .pregunta:last-child { border-bottom: none; }
 .pregunta .q-texto { font-size: 1rem; font-weight: 700; color: var(--dark); margin-bottom: 0.75rem; }
+/* C91: un enunciado se lee como texto, no como pregunta. */
+.pregunta.enunciado .q-texto { font-weight: 400; margin-bottom: 0; border-left: 3px solid var(--orange); padding-left: 0.8rem; }
 .pregunta .q-id { font-size: 0.62rem; font-weight: 800; letter-spacing: 0.1em; color: var(--orange); text-transform: uppercase; }
 .opciones { display: grid; gap: 0.45rem; }
 .opcion { display: flex; align-items: center; gap: 0.6rem; padding: 0.65rem 0.85rem; border: 1.5px solid var(--border); border-radius: 4px; cursor: pointer; font-size: 0.9rem; font-weight: 600; text-transform: none; letter-spacing: 0; color: var(--dark2); margin: 0; transition: all .12s; }
@@ -386,6 +388,11 @@ tbody tr:hover td { background: #FAFAFA; }
 /* C16: una llamada de power entregada a un puesto que no la atendió; la supervisión interviene. */
 .puesto.no-atendio { box-shadow: inset 0 0 0 2px var(--amber); }
 .puesto .p-aviso { font-size: 0.74rem; font-weight: 700; color: #7A5310; margin-top: 0.4rem; }
+/* C99, R99.7 y R99.8: lo inactivo de hoy en la card, y el puesto inactivo ahora, marcado. */
+.puesto.inactivo { box-shadow: inset 0 0 0 2px var(--orange); }
+.puesto .p-inactivo { white-space: nowrap; }
+.puesto .p-inactivo.con { color: #7A5310; font-weight: 700; }
+.puesto .p-aviso-inactivo { color: var(--orange); }
 .puesto .p-nombre { font-weight: 800; color: var(--dark); font-size: 0.92rem; }
 .puesto .p-meta { font-size: 0.74rem; color: var(--gray); margin-top: 0.2rem; }
 .puesto .p-red { display: flex; gap: 0.7rem; font-size: 0.72rem; font-weight: 700; margin-top: 0.6rem; color: var(--gray); font-variant-numeric: tabular-nums; }
@@ -444,6 +451,8 @@ tbody tr:hover td { background: #FAFAFA; }
 .ed-presencia { margin-bottom: 0.8rem; }
 .ed-sin-guardar { font-size: 0.7rem; }
 .btn.ed-pendiente { box-shadow: 0 0 0 3px rgba(232,93,4,0.35); }
+/* C97 (R97.6): la envoltura muestra la explicación del botón Guardar aun apagado (hay navegadores que no muestran el title de un botón disabled). */
+.ed-guardar { display: inline-block; }
 .ed-no-aplicado { margin-top: 0.6rem; padding: 0.5rem 0.7rem; border-radius: 4px; background: var(--red-light); color: var(--red); font-size: 0.78rem; font-weight: 600; }
 .item-ref.activo { border-color: var(--orange); background: var(--gray-xlight); }
 .arbol { font-size: 0.8rem; }
@@ -519,6 +528,7 @@ input.arm-texto { width: auto; flex: 1 1 160px; }
 .filtro-vacio .btn { margin-left: 0.5rem; }
 mark { background: #ffe08a; color: inherit; padding: 0 1px; border-radius: 2px; }
 .arbol .item.preg.fuera { opacity: 0.55; }
+.arbol .item.preg.oculta { opacity: 0.6; font-style: italic; } /* C98 */
 .arbol .preg-texto { display: block; font-size: 0.72rem; font-weight: 400; margin-top: 0.15rem; white-space: normal; }
 
 /* C18b: agendas y asignación */
@@ -543,6 +553,9 @@ details.multi[open] > summary { border-color: var(--orange); }
 /* C24 a C31: el puesto del encuestador */
 .error-global { position: sticky; top: 0; z-index: 60; display: flex; gap: 0.8rem; align-items: center; justify-content: center;
   background: var(--red-light); color: var(--red); border-bottom: 2px solid var(--red); padding: 0.6rem 1rem; font-weight: 600; font-size: 0.88rem; }
+/* C99, R99.3: la advertencia de inactividad. En el flujo de la página, debajo de la barra: no es un modal ni tapa el caso. */
+.aviso-inactividad { position: sticky; top: 0; z-index: 50; background: var(--amber-light); color: #7A5310;
+  border-bottom: 2px solid var(--amber); padding: 0.6rem 1rem; font-weight: 600; font-size: 0.9rem; text-align: center; }
 .pasos { display: flex; flex-wrap: wrap; gap: 0.3rem; list-style: none; padding: 0; margin: 0 0 0.4rem; counter-reset: paso; }
 .pasos li { counter-increment: paso; font-size: 0.72rem; font-weight: 600; color: var(--gray); background: var(--gray-xlight);
   border: 1px solid var(--border); border-radius: 999px; padding: 0.15rem 0.6rem; }

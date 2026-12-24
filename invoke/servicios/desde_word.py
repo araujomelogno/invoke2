@@ -76,6 +76,10 @@ lleva "otro": true.
 o con "siguiente" en la pantalla, usando expresiones como {"op": "==", "args": [{"var": "P3"}, "1"]}. Los \
 códigos se comparan como texto. Un filtro que termina la entrevista va con "fin": 20 (Filtrada).
 - Las instrucciones al encuestador ("leer opciones", "no leer", "espontánea") van en "ayuda".
+- Un texto que se le lee al entrevistado y no pregunta nada (la presentación de una sección, una aclaración \
+antes de un bloque) es un "enunciado", con id E1, E2… y solo "texto", "ayuda" o "mostrar_si": no lleva \
+opciones ni "obligatoria", y nada puede nombrarlo en un filtro. Las instrucciones al encuestador siguen yendo \
+en "ayuda" de la pregunta.
 - "Rotar opciones", "opciones rotadas" o "ROTAR" en un Word quieren decir que el orden cambia de un caso a \
 otro: "aleatorizar_opciones": true (lo mismo con filas, preguntas de una pantalla y pantallas de un bloque, con \
 "aleatorizar": true). El valor "rotar" (reparto cíclico entre los casos) va solo si el Word pide explícitamente \

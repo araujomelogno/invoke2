@@ -554,6 +554,19 @@
     ]
    },
    "esperado": "AUTO es Sí"
+  },
+  {
+   "definicion": "enunciados",
+   "expr": {
+    "op": "==",
+    "args": [
+     {
+      "var": "F"
+     },
+     "1"
+    ]
+   },
+   "esperado": "F es Sí"
   }
  ]
 }

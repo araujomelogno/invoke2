@@ -21,7 +21,7 @@ import json
 import pathlib
 import re
 from dataclasses import dataclass, field
-from typing import Any, Mapping
+from typing import Any, Iterable, Mapping
 
 from . import expresiones as ex
 
@@ -31,6 +31,23 @@ ESQUEMA = json.loads(
 
 COMPLETA = 3
 FUERA_DE_CUOTA = 6
+
+# C91: un enunciado es un texto que se lee y no pregunta nada. No ocupa variable (no hay columna, ni fila
+# en invoke.respuesta, ni entrada en el diccionario), admite mostrar_si y no se puede referenciar.
+ENUNCIADO = "enunciado"
+# Lo único que lleva un enunciado. `oculta` es de C98: un enunciado oculto no se muestra.
+CAMPOS_ENUNCIADO = frozenset({"id", "tipo", "texto", "ayuda", "mostrar_si", "oculta"})
+
+
+def es_enunciado(q: Mapping[str, Any] | None) -> bool:
+    """C91: si la pregunta es un enunciado (lo usan también C95, que no lo cuenta, y C98)."""
+    return bool(q) and q.get("tipo") == ENUNCIADO
+
+
+def referenciable(q: Mapping[str, Any]) -> bool:
+    """C91 y C98: si el resto del cuestionario puede nombrar esta pregunta. Un enunciado no tiene valor y una
+    oculta no se contesta. Gemelo de `referenciable` de web/js/estructura.js (los operandos del armador)."""
+    return not es_enunciado(q) and not q.get("oculta")
 
 
 # ───────────────────────── aleatoriedad reproducible ─────────────────────────
@@ -171,12 +188,17 @@ def validar_definicion(definicion: Mapping[str, Any]) -> list[str]:
             if p["id"] in ids_pantalla:
                 errores.append(f"pantalla duplicada: {p['id']}")
             ids_pantalla.add(p["id"])
+            if p.get("avance_automatico") and (motivo := motivo_sin_avance(p)):
+                errores.append(f"{p['id']}: avance automático: {MOTIVOS_SIN_AVANCE[motivo]} (R95.2, R95.4)")
             for q in p["preguntas"]:
                 if q["id"] in ids_variable:
                     errores.append(f"pregunta duplicada: {q['id']}")
                 if q["id"] in ("guia", "iter"):
                     errores.append(f"una pregunta no puede llamarse {q['id']}: {{{q['id']}.x}} es una referencia reservada")
                 ids_variable.add(q["id"])
+                if es_enunciado(q) and set(q) - CAMPOS_ENUNCIADO:
+                    errores.append(f"{q['id']}: un enunciado solo lleva texto, ayuda y condición de visualización "
+                                   f"(sobra: {', '.join(sorted(set(q) - CAMPOS_ENUNCIADO))})")
                 for lista in ("opciones", "filas"):
                     codigos = [o["codigo"] for o in q.get(lista, [])]
                     if len(codigos) != len(set(codigos)):
@@ -201,6 +223,8 @@ def validar_definicion(definicion: Mapping[str, Any]) -> list[str]:
     for ruta, expr in _expresiones(definicion):
         errores.extend(f"{ruta}: {e}" for e in ex.validar(expr))
     errores.extend(_validar_origenes(definicion))
+    errores.extend(_validar_enunciados(definicion))
+    errores.extend(texto_ocultas(ocultas_referenciadas(definicion)))
     bloque_de_pantalla = {p["id"]: b for b in definicion["bloques"] for p in b["pantallas"]}
     for b in definicion["bloques"]:
         for p in b["pantallas"]:
@@ -243,6 +267,8 @@ def _validar_origenes(definicion: Mapping[str, Any]) -> list[str]:
         if src is None:
             errores.append(f"{desde}: {que} nombra a {qid}, que no existe")
             return None
+        if es_enunciado(src["q"]):
+            return None                       # C91: lo informa _validar_enunciados, con dónde está
         if dst is not None and (src["i"] >= dst["i"] or (not misma_pantalla and src["pantalla"] == dst["pantalla"])):
             errores.append(f"{desde}: {que} tiene que ser una pregunta anterior ({qid} no lo es)")
             return None
@@ -298,9 +324,145 @@ def _validar_origenes(definicion: Mapping[str, Any]) -> list[str]:
                     o["codigo"] for o in opciones_estaticas(definicion, qid)}
                 if faltan:
                     errores.append(f"{qid}: para precargar con {pre['pregunta']} tiene que tener sus códigos (faltan {', '.join(sorted(faltan))})")
-        if "precargar" in q and q["tipo"] in ("tabla", "suma", "grilla", "ranking", "formula"):
+        if "precargar" in q and q["tipo"] in ("tabla", "suma", "grilla", "ranking", "formula", ENUNCIADO):
             errores.append(f"{qid}: una pregunta {q['tipo']} no se precarga")
     return errores
+
+
+def _validar_enunciados(definicion: Mapping[str, Any]) -> list[str]:
+    """C91, R91.3: un enunciado no tiene valor, así que nada lo puede nombrar: ni una expresión (condición,
+    flujo, validación, fórmula, cantidad de filas o de vueltas) ni un origen (opciones_desde, filas_desde,
+    cascada_de, repetir.por, precargar). Las llaves {E1} de los textos las informa validar_referencias."""
+    enunciados = {qid for qid, l in _orden(definicion).items() if es_enunciado(l["q"])}
+    if not enunciados:
+        return []
+    return [f"{r['ubicacion']} · {r['campo']}: {r['variable']} es un enunciado: no tiene valor y no se puede usar"
+            for r in referencias_a_preguntas(definicion)
+            if r["pregunta"] in enunciados and r["fuente"] != "texto"]
+
+
+def _base(variable: str) -> str:
+    """La pregunta de una variable: «P6[3].otro» → «P6», «T.1.edad» → «T». Igual que invoke.pregunta_de_variable
+    y baseDe de web/js."""
+    m = re.match(r"[A-Za-z_][A-Za-z0-9_]*", variable)
+    return m.group(0) if m else variable
+
+
+def referencias_a_preguntas(definicion: Mapping[str, Any]):
+    """Cada lugar del cuestionario que nombra una pregunta (C91 y C98, el único recorrido de referencias).
+
+    Devuelve dicts {pregunta, variable, fuente, ubicacion, campo, desde}: `pregunta` es la base nombrada,
+    `variable` lo que dice textualmente (P6[3].otro), `desde` el id de la pregunta que contiene la referencia
+    (None si está en una pantalla, un bloque o la presentación). `fuente` es uno de: condicion (mostrar_si de
+    bloque, pantalla, pregunta, opción, fila, columna u opción de una columna), flujo, validacion, formula,
+    filas_veces, repetir (veces y por), opciones_desde, filas_desde, cascada_de, precargar y texto (las llaves
+    {X} de los textos y de los mensajes de las validaciones). La ubicación tiene la forma de _condiciones."""
+    def de_expresion(expr: Any, fuente: str, ubicacion: str, campo: str, desde: str | None):
+        for v in sorted(ex.variables(expr)):
+            yield {"pregunta": _base(v), "variable": v, "fuente": fuente, "ubicacion": ubicacion, "campo": campo, "desde": desde}
+
+    def de_nombre(qid: str, fuente: str, ubicacion: str, campo: str, desde: str | None):
+        return {"pregunta": qid, "variable": qid, "fuente": fuente, "ubicacion": ubicacion, "campo": campo, "desde": desde}
+
+    def de_texto(t: Any, ubicacion: str, campo: str, desde: str | None):
+        for m in _LLAVE.finditer(t if isinstance(t, str) else ""):
+            v = _REF_VAR.fullmatch(m.group(1))
+            if v and v.group(1) not in ("guia", "iter", "ficha"):
+                yield {"pregunta": v.group(1), "variable": m.group(1), "fuente": "texto", "ubicacion": ubicacion,
+                       "campo": campo, "desde": desde}
+
+    for b in definicion.get("bloques", []):
+        lb = f"Bloque {b['id']}"
+        if "mostrar_si" in b:
+            yield from de_expresion(b["mostrar_si"], "condicion", lb, "mostrar solo si", None)
+        rep = b.get("repetir") or {}
+        if isinstance(rep.get("veces"), dict):
+            yield from de_expresion(rep["veces"], "repetir", lb, "cantidad de vueltas", None)
+        if rep.get("por"):
+            yield de_nombre(rep["por"], "repetir", lb, "se repite por", None)
+        for p in b.get("pantallas", []):
+            lugar = f"{lb} › Pantalla {p['id']}"
+            if "mostrar_si" in p:
+                yield from de_expresion(p["mostrar_si"], "condicion", lugar, "mostrar solo si", None)
+            for i, r in enumerate(p.get("siguiente", [])):
+                if "si" in r:
+                    yield from de_expresion(r["si"], "flujo", lugar, f"flujo, regla {i + 1}", None)
+            for i, v in enumerate(p.get("validaciones", [])):
+                yield from de_expresion(v.get("si"), "validacion", lugar, f"validación {i + 1}", None)
+                yield from de_texto(v.get("error"), lugar, f"mensaje de la validación {i + 1}", None)
+            for q in p.get("preguntas", []):
+                lq, qid = f"{lugar} › Pregunta {q['id']}", q["id"]
+                if "mostrar_si" in q:
+                    yield from de_expresion(q["mostrar_si"], "condicion", lq, "mostrar solo si", qid)
+                if "expresion" in q:
+                    yield from de_expresion(q["expresion"], "formula", lq, "fórmula", qid)
+                if isinstance(q.get("filas_veces"), dict):
+                    yield from de_expresion(q["filas_veces"], "filas_veces", lq, "cantidad de filas", qid)
+                for o in q.get("opciones", []) + q.get("filas", []):
+                    if "mostrar_si" in o:
+                        yield from de_expresion(o["mostrar_si"], "condicion", lq, f"mostrar solo si de {o['codigo']}", qid)
+                for c in q.get("columnas", []):
+                    if "mostrar_si" in c:
+                        yield from de_expresion(c["mostrar_si"], "condicion", lq, f"mostrar solo si de la columna {c['id']}", qid)
+                    # La celda de una tabla se valida contra las opciones visibles de su columna: esa condición corre.
+                    for o in c.get("opciones", []):
+                        if "mostrar_si" in o:
+                            yield from de_expresion(o["mostrar_si"], "condicion", lq,
+                                                    f"mostrar solo si de la opción {o['codigo']} de la columna {c['id']}", qid)
+                for campo in ("opciones_desde", "filas_desde"):
+                    for o in _origenes(q.get(campo)):
+                        yield de_nombre(o["pregunta"], campo, lq, campo, qid)
+                if q.get("cascada_de"):
+                    yield de_nombre(q["cascada_de"], "cascada_de", lq, "cascada_de", qid)
+                if (q.get("precargar") or {}).get("pregunta"):
+                    yield de_nombre(q["precargar"]["pregunta"], "precargar", lq, "precargar", qid)
+    for lugar, campo, t in textos(definicion):
+        desde = lugar.rsplit(" › Pregunta ", 1)[1] if " › Pregunta " in lugar else None
+        yield from de_texto(t, lugar, campo, desde)
+
+
+# C98, R98.5: lo que dice el rechazo. El editor (textoOcultas de web/js/editor_modelo.js) dice lo mismo.
+OCULTA_USADA = "está oculta y la usan"
+
+
+def ocultas_referenciadas(definicion: Mapping[str, Any], cuotas: Iterable[Mapping[str, Any]] = ()) -> list[dict]:
+    """C98, R98.4: cada uso de una pregunta oculta. Una oculta no se contesta nunca, así que lo que la nombra
+    (una condición, un salto, una validación, una fórmula, una lista, una cascada, una precarga, las vueltas de
+    un bloque, una llave {X} de un texto o una cuota) dejaría de funcionar en silencio.
+
+    La regla es sobre el documento entero, así cubre las dos direcciones: ocultar algo que se usa y usar algo
+    oculto (o volver a mostrar una pregunta que usa a una oculta). Lo que está dentro de una oculta (incluida
+    ella misma) no cuenta: no corre. `cuotas` son las del estudio, {nombre, activa, variables}; una inactiva
+    no cuenta (la base no la deja reactivar sobre una oculta). Devuelve dicts {pregunta, fuente, ubicacion,
+    campo, desde}, sin repetidos y en el orden del documento. Gemelo de ocultasReferenciadas (editor_modelo.js)."""
+    ocultas = {qid for qid, l in _orden(definicion).items() if l["q"].get("oculta")}
+    if not ocultas:
+        return []
+    out: list[dict] = []
+    vistos: set[tuple] = set()
+    for r in referencias_a_preguntas(definicion):
+        if r["pregunta"] not in ocultas or r["desde"] in ocultas:
+            continue
+        clave = (r["pregunta"], r["fuente"], r["ubicacion"], r["campo"])
+        if clave not in vistos:
+            vistos.add(clave)
+            out.append({k: r[k] for k in ("pregunta", "fuente", "ubicacion", "campo", "desde")})
+    for c in cuotas:
+        if not c.get("activa", True):
+            continue
+        for qid in sorted({_base(v) for v in c.get("variables") or ()} & ocultas):
+            out.append({"pregunta": qid, "fuente": "cuota", "ubicacion": f"Cuota «{c['nombre']}»", "campo": "condición",
+                        "desde": None})
+    return out
+
+
+def texto_ocultas(usos: Iterable[Mapping[str, Any]]) -> list[str]:
+    """C98, R98.5: un mensaje por pregunta oculta que nombra a quién la usa, para arreglarlo primero."""
+    por: dict[str, list[str]] = {}
+    for u in usos:
+        por.setdefault(u["pregunta"], []).append(f"{u['ubicacion']} ({u['campo']})")
+    return [f"{q} {OCULTA_USADA}: {'; '.join(lugares)}. Quitá esas referencias o volvé a mostrarla"
+            for q, lugares in por.items()]
 
 
 # C44, R44.2: qué tipo de origen sirve para precargar cada tipo de pregunta.
@@ -325,6 +487,9 @@ def avisos_definicion(definicion: Mapping[str, Any]) -> list[str]:
     avisos = []
     for qid, lugar in _orden(definicion).items():
         q = lugar["q"]
+        if es_enunciado(q) and not str(q.get("texto") or "").strip():
+            # C91: el editor lo crea vacío y el guardado en vivo no lo puede rechazar.
+            avisos.append(f"{qid}: enunciado sin texto")
         for campo in ("opciones_desde", "filas_desde"):
             textos: dict[str, tuple[str, str]] = {}
             for o in _origenes(q.get(campo)):
@@ -384,6 +549,9 @@ def _expresiones(definicion: Mapping[str, Any]):
                 for c in q.get("columnas", []):
                     if "mostrar_si" in c:
                         yield f"{q['id']}.{c['id']}.mostrar_si", c["mostrar_si"]
+                    for o in c.get("opciones", []):
+                        if "mostrar_si" in o:
+                            yield f"{q['id']}.{c['id']}.{o['codigo']}.mostrar_si", o["mostrar_si"]
 
 
 def _condiciones(definicion: Mapping[str, Any]):
@@ -416,6 +584,9 @@ def _condiciones(definicion: Mapping[str, Any]):
                 for c in q.get("columnas", []):
                     if "mostrar_si" in c:
                         yield lq, f"mostrar solo si de la columna {c['id']}", c["mostrar_si"]
+                    for o in c.get("opciones", []):
+                        if "mostrar_si" in o:
+                            yield lq, f"mostrar solo si de la opción {o['codigo']} de la columna {c['id']}", o["mostrar_si"]
 
 
 # Columnas reservadas de la guía que el cuestionario y las cuotas pueden citar como propiedad (C14):
@@ -473,6 +644,8 @@ def _variables(definicion: Mapping[str, Any]) -> tuple[set[str], set[str], set[s
         vueltas = vueltas_estaticas(definicion, b)
         for p in b.get("pantallas", []):
             for q in p.get("preguntas", []):
+                if es_enunciado(q):
+                    continue                  # C91: no tiene valor que mostrar
                 propios = {q["id"]}
                 if q.get("tipo") in ("simple", "multiple", "ranking"):
                     con_texto.add(q["id"])
@@ -521,6 +694,7 @@ def validar_referencias(definicion: Mapping[str, Any], catalogo: Mapping[str, An
     precarga. Devuelve un error por referencia, con dónde está.
     """
     nombres, con_texto, abiertas = _variables(definicion)
+    enunciados = {qid for qid, l in _orden(definicion).items() if es_enunciado(l["q"])}
     errores: list[dict] = []
 
     def activa(clave: str) -> bool:
@@ -559,6 +733,8 @@ def validar_referencias(definicion: Mapping[str, Any], catalogo: Mapping[str, An
             elif cuerpo in ("iter.codigo", "iter.texto"):
                 if not lugar.startswith(tuple(f"Bloque {b['id']} " for b in definicion.get("bloques", []) if b.get("repetir"))):
                     error(ref, f"{ref} solo vale dentro de un bloque que se repite")
+            elif v and v.group(1) in enunciados:
+                error(ref, f"«{v.group(1)}» es un enunciado: no tiene valor que mostrar")
             elif v and v.group(1) != "guia":
                 var = v.group(1) + (v.group(2) or "")
                 if v.group(3) == ".texto":
@@ -666,11 +842,48 @@ def pantallas_que_pueden_quedar_vacias(definicion: Mapping[str, Any]) -> list[di
         for p in b.get("pantallas", []):
             if _con_texto(p):
                 continue
-            # Una pregunta sin condición ni lista que se arme en el momento siempre se ve.
-            if any("mostrar_si" not in q and not any(k in q for k in _DINAMICAS) for q in p.get("preguntas", [])):
+            # Una pregunta sin condición ni lista que se arme en el momento siempre se ve. Un enunciado
+            # sin condición también (C91), salvo que la pantalla tenga una lista que se arma en el momento
+            # (no oculta): el enunciado vale como el texto de la pantalla y no sostiene esa lista vacía.
+            # Es la misma regla que Motor.pantalla_visible.
+            qs = p.get("preguntas", [])
+            dinamica = any(k in q for q in qs if not q.get("oculta") for k in _DINAMICAS)
+            if any("mostrar_si" not in q and not any(k in q for k in _DINAMICAS) and not q.get("oculta")
+                   and not (dinamica and es_enunciado(q))
+                   for q in qs):
                 continue
             out.append({"bloque": b["id"], "pantalla": p["id"], "con_reglas": bool(p.get("siguiente"))})
     return out
+
+
+# C95: por qué una pantalla no puede tener avance automático. Gemelo de MOTIVOS en web/js/avance.js (los
+# mismos códigos y los mismos textos; la batería tests/compartidos/avance.json corre contra los dos).
+MOTIVOS_SIN_AVANCE = {
+    "preguntas": "tiene que tener una sola pregunta (los enunciados no cuentan)",
+    "tipo": "la pregunta tiene que ser simple",
+    "fin": "una regla de flujo termina la entrevista y después del fin no hay Volver",
+}
+
+
+def cuenta_para_avance(q: Mapping[str, Any]) -> bool:
+    """C95, R95.2: si la pregunta cuenta para «una sola pregunta». No cuentan el enunciado (C91), la fórmula
+    (no se muestra ni se contesta) ni la oculta (C98)."""
+    return q.get("tipo") not in (ENUNCIADO, "formula") and not q.get("oculta")
+
+
+def motivo_sin_avance(p: Mapping[str, Any]) -> str | None:
+    """C95: None si la pantalla puede tener avance automático; si no, el código del motivo
+    ('preguntas', 'tipo' o 'fin', claves de MOTIVOS_SIN_AVANCE). Es estático: `mostrar_si` no se mira.
+    'fin' es R95.4 en INVOKE 2: la única transición sin Volver que la definición puede prever es una regla
+    de flujo que termina la entrevista (en el link de prueba el fin cierra la entrevista en el acto)."""
+    cuentan = [q for q in p.get("preguntas", []) if cuenta_para_avance(q)]
+    if len(cuentan) != 1:
+        return "preguntas"
+    if cuentan[0].get("tipo") != "simple":
+        return "tipo"
+    if any("fin" in r for r in p.get("siguiente", [])):
+        return "fin"
+    return None
 
 
 def partir(pid: str) -> tuple[str, str | None]:
@@ -955,20 +1168,28 @@ class Motor:
         p = self._pantallas[base]
         if not (self._visible(self._bloque_de[base], respuestas, it) and self._visible(p, respuestas, it)):
             return False
-        if p["preguntas"] and any(k in q for q in p["preguntas"] for k in _DINAMICAS):
-            return bool(self.preguntas(pid, respuestas))
+        if any(k in q for q in p["preguntas"] if not q.get("oculta") for k in _DINAMICAS):
+            # C91: un enunciado vale como el texto de la pantalla: no sostiene una lista que quedó vacía.
+            # C98: una dinámica oculta no cuenta (no se arma nunca): la pantalla sigue la regla de C75.
+            return any(q["tipo"] != ENUNCIADO for q in self.preguntas(pid, respuestas))
         # C75: una pantalla sin ninguna pregunta visible y sin texto no se muestra, y como no se
         # visita, tampoco corren sus reglas de flujo (R75.5). Una de solo texto sí (R75.2). Una
-        # fórmula cuenta como pregunta: si la pantalla se salteara, la fórmula no se calcularía.
+        # fórmula cuenta como pregunta: si la pantalla se salteara, la fórmula no se calcularía. Un
+        # enunciado visible también la muestra (C91): se lee.
         return bool(self.preguntas(pid, respuestas)) or _con_texto(p)
 
     def preguntas(self, pid: str, respuestas: Mapping[str, Any]) -> list[dict]:
         base, _ = partir(pid)
         p = self._pantallas[base]
         it = self.iteracion(pid, respuestas)
-        qs = self._ordenar(list(p["preguntas"]), p.get("aleatorizar"), pid + ":preguntas")
+        # C91: al aleatorizar o rotar, un enunciado queda en su lugar (sin enunciados, el orden es el de siempre).
+        qs = self._ordenar(list(p["preguntas"]), p.get("aleatorizar"), pid + ":preguntas", fijo=es_enunciado)
         out = []
         for q in qs:
+            if q.get("oculta"):
+                # C98 (R98.2, R98.3): no se muestra y no corre nada suyo (ni su condición, ni sus saltos, ni su
+                # fórmula, ni su validación). Se saca después de ordenar: el orden de las demás no cambia.
+                continue
             qi = self._instancia(q, it)
             if self._visible(q, respuestas, it) and not self._lista_vacia(qi, respuestas):
                 out.append(qi)
@@ -1112,7 +1333,7 @@ class Motor:
         tipo = q["tipo"]
         obligatoria = q.get("obligatoria", True)
         msg = q.get("error")
-        if tipo == "formula":
+        if tipo in ("formula", ENUNCIADO):
             return None
         if tipo == "grilla":
             celdas = {o["codigo"] for o in self.opciones(q, r)}
@@ -1334,9 +1555,10 @@ class Motor:
     # ── fuera del recorrido (C52) ──
 
     def variables_de(self, pid: str, respuestas: Mapping[str, Any]) -> list[str]:
-        """Las variables que guarda una pantalla (todas sus preguntas, visibles o no), con su vuelta."""
+        """Las variables que guarda una pantalla (todas sus preguntas, visibles o no), con su vuelta. Un
+        enunciado no guarda nada (C91)."""
         it = self.iteracion(pid, respuestas)
-        return [self._instancia(q, it)["id"] for q in self.pantalla(pid)["preguntas"]]
+        return [self._instancia(q, it)["id"] for q in self.pantalla(pid)["preguntas"] if not es_enunciado(q)]
 
     def fuera_de_recorrido(self, respuestas: Mapping[str, Any], visitadas: list[str]) -> list[str]:
         """C52, R52.2: las variables respondidas que son de una pantalla que no está en `visitadas`.
@@ -1348,8 +1570,11 @@ class Motor:
                 continue
             base, _ = partir(k)
             raiz = k.split(".", 1)[0]
-            if base.split(".", 1)[0] not in self._preguntas:
-                continue
+            q = self._preguntas.get(base.split(".", 1)[0])
+            if q is None or es_enunciado(q):
+                continue                      # C91: un valor que diga ser de un enunciado no es una respuesta
+            if q.get("oculta"):
+                continue                      # C98 (R98.6): lo que se contestó antes de ocultarla queda
             if raiz in propias or any(k == x or k.startswith(x + ".") for x in propias):
                 continue
             out.append(k)

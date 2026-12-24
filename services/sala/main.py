@@ -16,8 +16,11 @@ Protocolo: el cliente abre /sala y manda {"token": "<id token de Firebase>",
 
 C16: el puesto (y la consola con audio de escucha) manda cada 30 s
 {"tipo": "latido", "sin_interaccion_s": n}, que se guarda en invoke.latido. Con eso
-el pacer cierra las sesiones que se fueron. Un cierre o una pausa que el
-encuestador no pidió le llega con su motivo, para que la pantalla diga qué pasó.
+el pacer cierra las sesiones que se fueron, y la base detecta la inactividad de C99
+(invoke.registrar_latido): la pausa automática le llega al puesto como estado_participante.
+Un cierre o una pausa que el encuestador no pidió le llega con su motivo, para que la
+pantalla diga qué pasó. Al supervisor, el tramo que se abre o se cierra le rehace la foto:
+la card muestra lo inactivo de hoy y quién está inactivo ahora (R99.7, R99.8).
 """
 from __future__ import annotations
 
@@ -49,8 +52,11 @@ PARA_ENCUESTADOR = {"caso_asignado", "llamada_originada", "llamada_timbrando", "
                     "escucha_iniciada", "escucha_finalizada", "estado_participante", "sesion_finalizada"}
 # Avisos que llegan al puesto con los datos del evento (el NOTIFY de la base no los trae).
 CON_DATOS = {"sesion_finalizada", "estado_participante"}
+# C99, R99.7 y R99.8: un tramo inactivo que se abre o se cierra cambia la card aunque el estado no cambie
+# (quien ya estaba en pausa, o el tramo que cierra la vuelta al caso), así que también rehace la foto.
 PARA_SUPERVISOR = PARA_ENCUESTADOR | {"sesion_iniciada", "disposicion_encuesta",
-                                      "llamada_abandonada", "pacer_ajuste", "llamada_descartada"}
+                                      "llamada_abandonada", "pacer_ajuste", "llamada_descartada",
+                                      "inactividad_iniciada", "inactividad_terminada"}
 
 
 class Sala:
@@ -91,9 +97,12 @@ class Sala:
             return sesiones.datos_evento(cur, evento_id)
 
     @staticmethod
-    def _latido(participante_id: int, sin_interaccion_s) -> None:
+    def _latido(participante_id: int, sin_interaccion_s) -> str | None:
         with db.transaccion() as cur:
-            sesiones.latir(cur, participante_id, sin_interaccion_s)
+            r = sesiones.latir(cur, participante_id, sin_interaccion_s)
+        if r:
+            log.info("participante %s: %s", participante_id, r)
+        return r
 
     @staticmethod
     def _foto(estudio_id: int | None) -> dict:

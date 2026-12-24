@@ -5,7 +5,8 @@ import json
 import math
 
 from .. import db
-from ..dominio.cuestionario import _orden, avisos_definicion, describir, validar_definicion, validar_referencias
+from ..dominio.cuestionario import (OCULTA_USADA, _orden, avisos_definicion, describir, es_enunciado, ocultas_referenciadas,
+                                    texto_ocultas, validar_definicion, validar_referencias)
 from ..dominio.simulador import MAX_ENTREVISTAS, MIN_ENTREVISTAS
 from ..enrutador import ErrorHttp
 
@@ -54,12 +55,42 @@ def avisos(cur, estudio_id: int, definicion: dict) -> list[str]:
     """Lo que el guardado avisa sin rechazar: códigos con dos textos entre orígenes (R37.7) y cuotas que
     nombran una variable que el borrador ya no tiene, por ejemplo después de renombrarla (R35.4)."""
     out = avisos_definicion(definicion)
-    preguntas = set(_orden(definicion))
+    orden = _orden(definicion)
     for q in db.todos(cur, """SELECT nombre, v FROM invoke.cuota, unnest(invoke.condicion_variables(condicion)) v
                               WHERE estudio_id = %s ORDER BY nombre, v""", (estudio_id,)):
-        if db.uno(cur, "SELECT invoke.pregunta_de_variable(%s) AS p", (q["v"],))["p"] not in preguntas:
+        base = db.uno(cur, "SELECT invoke.pregunta_de_variable(%s) AS p", (q["v"],))["p"]
+        if base not in orden:
             out.append(f"la cuota «{q['nombre']}» usa {q['v']}, que el cuestionario ya no tiene: revisala antes de publicar")
+        elif es_enunciado(orden[base]["q"]):
+            # C91: si una pregunta pasó a enunciado, la cuota que la usaba no se llenaría nunca.
+            out.append(f"la cuota «{q['nombre']}» usa {q['v']}, que es un enunciado: no tiene valor y la cuota no se llenaría nunca")
     return out
+
+
+def cuotas_variables(cur, estudio_id: int) -> list[dict]:
+    """C98: las cuotas del estudio con las preguntas que lee su condición (la base, sin vuelta ni campo). El
+    editor las usa para no dejar ocultar una pregunta que una cuota usa; no calcula el avance."""
+    return db.todos(cur, """
+        SELECT id, nombre, activa, momento,
+               ARRAY(SELECT DISTINCT invoke.pregunta_de_variable(v) FROM unnest(invoke.condicion_variables(condicion)) v
+                      ORDER BY 1) AS variables
+        FROM invoke.cuota WHERE estudio_id = %s ORDER BY nombre, id""", (estudio_id,))
+
+
+def _exigir_valida(cur, estudio_id: int, definicion: dict, prefijo: str) -> None:
+    """El documento cumple el esquema y las reglas, y no oculta nada que se use (C98, R98.4 y R98.5).
+
+    Lo que usa una oculta dentro del cuestionario lo dice validar_definicion; las cuotas viven en el estudio y
+    se miran acá, al guardar y otra vez al publicar (pueden cambiar en el medio). El 422 trae la lista en
+    `detalle.ocultas` para que el editor la muestre."""
+    errores = validar_definicion(definicion)
+    if not errores:
+        usos = [u for u in ocultas_referenciadas(definicion, cuotas_variables(cur, estudio_id)) if u["fuente"] == "cuota"]
+        errores = texto_ocultas(usos)
+    if errores:
+        ocultas = any(OCULTA_USADA in e for e in errores)
+        raise ErrorHttp(422, prefijo + "; ".join(errores[:10]),
+                        {"ocultas": ocultas_referenciadas(definicion, cuotas_variables(cur, estudio_id))} if ocultas else None)
 
 
 def _es_entero(x) -> bool:
@@ -116,9 +147,7 @@ def guardar(cur, estudio_id: int, definicion: dict, autor: str, revision: int | 
     queda en su propia columna, fuera de la definición. Un dict lo reemplaza y None lo borra (R88.2).
     Sin pasarlo (SIN_CAMBIO) el borrador conserva el suyo, y una versión nueva hereda el de la última.
     """
-    errores = validar_definicion(definicion)
-    if errores:
-        raise ErrorHttp(422, "cuestionario inválido: " + "; ".join(errores[:10]))
+    _exigir_valida(cur, estudio_id, definicion, "cuestionario inválido: ")
     if cuadro_guia is not SIN_CAMBIO and cuadro_guia is not None:
         problema = _problema_cuadro(cuadro_guia)
         if problema:
@@ -159,9 +188,7 @@ def publicar(cur, cuestionario_id: int) -> dict:
     c = obtener(cur, cuestionario_id)
     if c["publicado_en"] is not None:
         raise ErrorHttp(409, "esa versión ya está publicada")
-    errores = validar_definicion(c["definicion"])
-    if errores:
-        raise ErrorHttp(422, "no se publica un cuestionario inválido: " + "; ".join(errores[:10]))
+    _exigir_valida(cur, c["estudio_id"], c["definicion"], "no se publica un cuestionario inválido: ")
     rotas = referencias(cur, c["definicion"])
     if rotas:
         n = len(rotas)

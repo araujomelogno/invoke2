@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://invoke2.equipos.com.uy/schemas/cuestionario.schema.json",
   "title": "Cuestionario INVOKE 2",
-  "description": "ADR-006: el cuestionario es un documento JSON validado contra este esquema; es a la vez fuente de verdad y formato de ejecución. Cubre el piso funcional del DTD legacy: opciones simples y múltiples, grillas, cajas de texto y código, fórmulas, validaciones por tipo, saltos condicionales, randomización de bloques, opciones y filas, y sustitución de texto desde la guía. C34 a C53: validación blanda, listas desde otra pregunta, bloques que se repiten, más aleatorización, ranking, suma, tabla, precarga y cascada. C86: total por columna en una tabla. C84: modo «rotar» (reparto cíclico entre los casos) en cada elemento que se ordena, y rotar_bloques.",
+  "description": "ADR-006: el cuestionario es un documento JSON validado contra este esquema; es a la vez fuente de verdad y formato de ejecución. Cubre el piso funcional del DTD legacy: opciones simples y múltiples, grillas, cajas de texto y código, fórmulas, validaciones por tipo, saltos condicionales, randomización de bloques, opciones y filas, y sustitución de texto desde la guía. C34 a C53: validación blanda, listas desde otra pregunta, bloques que se repiten, más aleatorización, ranking, suma, tabla, precarga y cascada. C86: total por columna en una tabla. C84: modo «rotar» (reparto cíclico entre los casos) en cada elemento que se ordena, y rotar_bloques. C91: tipo «enunciado», un texto que se lee y no pregunta nada (no ocupa variable; solo lleva texto, ayuda y mostrar_si). C98: «oculta» en la pregunta.",
   "type": "object",
   "required": ["formato", "id", "nombre", "bloques"],
   "additionalProperties": false,
@@ -204,7 +204,8 @@
                                                                   "oneOf": [{"required": ["ir_a"]}, {"required": ["fin"]}]
                                                                 }
                                                       },
-                                          "aleatorizar": {"oneOf": [{"type": "boolean"}, {"const": "rotar"}], "default": false, "description": "C42, R42.2: ordena sus preguntas; true las baraja, \"rotar\" las corre en forma cíclica entre los casos (C84)."}
+                                          "aleatorizar": {"oneOf": [{"type": "boolean"}, {"const": "rotar"}], "default": false, "description": "C42, R42.2: ordena sus preguntas; true las baraja, \"rotar\" las corre en forma cíclica entre los casos (C84)."},
+                                          "avance_automatico": {"type": "boolean", "default": false, "description": "C95: al responder la única pregunta simple de la pantalla se pasa a la siguiente sin tocar Siguiente. Solo con una pregunta simple (los enunciados, las fórmulas y las ocultas no cuentan) y sin reglas de flujo que terminen la entrevista (R95.2, R95.4). Es presentación: el motor no cambia (R95.5)."}
                                         }
                         },
             "opcion": {
@@ -244,7 +245,8 @@
                                                               "formula",
                                                               "ranking",
                                                               "suma",
-                                                              "tabla"
+                                                              "tabla",
+                                                              "enunciado"
                                                             ]
                                                   },
                                           "texto": {"type": "string"},
@@ -252,6 +254,8 @@
                                           "obligatoria": {"type": "boolean", "default": true},
                                           "no_simular": {"type": "boolean", "default": false,
                                                          "description": "C74: el simulador no la responde. Fuera de la simulación no hace nada."},
+                                          "oculta": {"type": "boolean", "default": false,
+                                                     "description": "C98: no se muestra al encuestador y no corre su lógica (condición, saltos, fórmula, validación). Lo ya respondido queda en la base, la exportación y el diccionario. No se puede ocultar una pregunta que otra cosa usa."},
                                           "mostrar_si": {"$ref": "#/$defs/expresion"},
                                           "opciones": {"type": "array", "items": {"$ref": "#/$defs/opcion"}},
                                           "aleatorizar_opciones": {"oneOf": [{"type": "boolean"}, {"const": "rotar"}], "default": false, "description": "true baraja las opciones; \"rotar\" las corre en forma cíclica entre los casos (C84). Las fijas quedan en su lugar."},
@@ -329,7 +333,8 @@
                                                 "anyOf": [{"required": ["filas"]}, {"required": ["filas_desde"]}, {"required": ["filas_veces"]}]
                                               }
                                     },
-                                    {"if": {"properties": {"tipo": {"const": "formula"}}}, "then": {"required": ["expresion"]}}
+                                    {"if": {"properties": {"tipo": {"const": "formula"}}}, "then": {"required": ["expresion"]}},
+                                    {"if": {"properties": {"tipo": {"const": "enunciado"}}}, "then": {"required": ["texto"]}}
                                   ]
                         },
             "origen": {

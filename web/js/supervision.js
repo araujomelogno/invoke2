@@ -5,13 +5,15 @@
  * tiempo en ese estado, la calidad de red de cada puesto, la escucha de llamadas
  * y, en power/predictivo, los indicadores del discador con el control de N.
  */
-import { $, $$, api, barraLateral, conectarSala, crearFiltro, duracion, encabezado, esc, exigir, fechaHora, hora, modal, salir, toast } from './comun.js';
+import { $, $$, api, barraLateral, conectarSala, crearFiltro, descargar, duracion, encabezado, esc, exigir, fechaHora, hora, modal, salir, toast } from './comun.js';
 import { GENERAL, NOTA_MAX, OPCIONES_CLASE, OPCIONES_ENTREGA, OPCIONES_FECHA, encuestadorDe, entrega, motivosNoEntrega, rangosDeFecha, situacion,
   textoAlertaHard, textoNoSeEntregan, ventana } from './agendas-reglas.js';
 import { htmlNumeros } from './mis-numeros-reglas.js';
 import { AVISO_CERRADO, avisosCorreccion, disposicionDe, resumenLote } from './reclasificar-reglas.js';
 import { montarDiccionario } from './diccionario.js';
 import { TIPOS_HISTORIAL, confirmacionResolver, numerosElegidos, resumenGrupo, textoOrigen } from './lista-negra-reglas.js';
+import { OPCIONES_INACTIVIDAD, errorRango, filasInforme, inactividadDePuesto, inactivoAhora, resumenInactivos, rutaInforme, textoInactivoAhora,
+  textoInactivoHoy } from './inactividad-reglas.js';
 import { LIMITE_PARTE, avisoSinGrabacion, duracionTotal, estadoPedido, hayEnCurso, partesEstimadas, quedan, rangoPorDefecto, tamano, textoFiltro }
   from './descargas-reglas.js';
 
@@ -46,6 +48,7 @@ setInterval(() => {
 function pintar() {
   const items = [
     { id: 'sala', icono: '🎧', texto: 'Sala en vivo', seccion: 'Operación' },
+    { id: 'inactividad', icono: '⏸️', texto: 'Inactividad' },
     { id: 'agendas', icono: '📅', texto: 'Agendas y asignación' },
     { id: 'parciales', icono: '✂️', texto: 'Parciales' },
     { id: 'correcciones', icono: '✏️', texto: 'Corregir clasificaciones' },
@@ -60,7 +63,7 @@ function pintar() {
   $('#app').innerHTML = barraLateral(S.yo, items, S.vista) + '<main class="main" id="main"></main>';
   $$('[data-nav]').forEach((b) => { b.onclick = () => { S.vista = b.dataset.nav; cerrarPanelPuesto(); pintar(); }; });
   $('#salir').onclick = salir;
-  ({ sala: pintarSala, agendas: pintarAgendas, parciales: pintarParciales, correcciones: pintarCorrecciones, amd: pintarAmd, fuera: pintarFuera, nodiscables: pintarNoDiscables, listanegra: pintarListaNegra, disposiciones: () => montarDiccionario($('#main'), { puedeEditar: false }), descargas: pintarDescargas, detalle: pintarDetalle })[S.vista]();
+  ({ sala: pintarSala, inactividad: pintarInactividad, agendas: pintarAgendas, parciales: pintarParciales, correcciones: pintarCorrecciones, amd: pintarAmd, fuera: pintarFuera, nodiscables: pintarNoDiscables, listanegra: pintarListaNegra, disposiciones: () => montarDiccionario($('#main'), { puedeEditar: false }), descargas: pintarDescargas, detalle: pintarDetalle })[S.vista]();
 }
 
 function selectorEstudio(lista = S.estudios) {
@@ -81,7 +84,9 @@ function filtroPuestos() {
   return S.fPuestos ??= crearFiltro({ id: 'sup-puestos', placeholder: 'Buscar encuestador', buscarEn: (p) => [p.nombre],
     desplegables: [{ clave: 'estado', etiqueta: 'Estado', valor: (p) => p.estado, opciones: [['disponible', 'disponible'], ['preview', 'preview'],
       ['en_llamada', 'en llamada'], ['clasificando', 'clasificando'], ['pausa', 'pausa']] },
-      { clave: 'salteos', etiqueta: 'Devolvió casos', valor: (p) => (p.salteos_turno > 0 ? 'si' : 'no'), opciones: [['si', 'devolvió en el turno'], ['no', 'no devolvió']] }],
+      { clave: 'salteos', etiqueta: 'Devolvió casos', valor: (p) => (p.salteos_turno > 0 ? 'si' : 'no'), opciones: [['si', 'devolvió en el turno'], ['no', 'no devolvió']] },
+      // C99, R99.8: quién está inactivo ahora.
+      { clave: 'inactividad', etiqueta: 'Inactividad', valor: inactivoAhora, opciones: OPCIONES_INACTIVIDAD }],
     alCambiar: () => pintarSala() });
 }
 
@@ -91,7 +96,7 @@ function pintarSala() {
   if (!$('#puestos')) {
     m.innerHTML = encabezado('Sala', 'en vivo', 'Estado, caso y calidad de red de cada puesto remoto.') +
       `<div id="reparto" class="mb"></div><div id="discador"></div><div class="card"><div class="card-header"><span class="card-header-title">Puestos</span>
-       <span class="row"><span id="resumen-codec" class="small muted"></span><span id="vivo" class="en-vivo ${S.vivo ? '' : 'off'}">en vivo</span></span></div>
+       <span class="row"><span id="resumen-inactivos"></span><span id="resumen-codec" class="small muted"></span><span id="vivo" class="en-vivo ${S.vivo ? '' : 'off'}">en vivo</span></span></div>
        <div class="card-header">${fPuestos.barra()}</div><div class="card-body"><div class="puestos" id="puestos"></div></div></div>`;
     $('#ph-acciones').innerHTML = selectorEstudio() + '<button class="btn btn-outline btn-sm" id="audio-sup">Conectar audio de escucha</button>';
     enlazarSelector(() => { $('#puestos').innerHTML = ''; cerrarPanelPuesto(); });
@@ -105,21 +110,28 @@ function pintarSala() {
   const enOpus = puestos.filter((/** @type {any} */ p) => p.transcodifica).length;
   $('#resumen-codec').innerHTML = enOpus
     ? `<span class="badge badge-warn">${enOpus} en Opus · Asterisk transcodifica</span>` : 'Todos los puestos en G.711';
+  // C99, R99.8: cuántos están inactivos ahora, a la vista aunque el filtro los esconda.
+  const inactivos = resumenInactivos(puestos);
+  $('#resumen-inactivos').innerHTML = inactivos ? `<span class="badge badge-warn">${esc(inactivos)}</span>` : '';
   const visibles = fPuestos.aplicar(puestos);
   $('#puestos').innerHTML = !puestos.length ? '<div class="empty-state"><span class="ei">🪑</span>No hay encuestadores conectados en este estudio.</div>'
     : !visibles.length ? fPuestos.vacio() : visibles.map((/** @type {any} */ p) => {
     const seg = p.segundos_en_estado + Math.floor((ahora - S.fotoEn) / 1000 || 0);
+    // C99, R99.7 y R99.8: lo inactivo de hoy en este estudio, y si lo está ahora, hace cuánto y desde qué hora.
+    const ina = inactividadDePuesto(p, (ahora - S.fotoEn) / 1000);
     const malP = p.perdida_pct != null && p.perdida_pct > 3, malJ = p.jitter_ms != null && p.jitter_ms > 30;
     // C16: sin latido hace más de 45 s el puesto probablemente se fue; a los 90 s se cierra solo.
     const sinSenal = p.segundos_sin_latido != null && p.segundos_sin_latido > 45;
     // C62: tocar la tarjeta abre sus números del turno; los botones hacen lo suyo (R62.2).
-    return `<div class="puesto p-${esc(p.estado)} ${p.red_degradada ? 'red-mala' : ''} ${p.no_atendio ? 'no-atendio' : ''} ${S.panel?.pid === p.participante_id ? 'elegido' : ''}"
+    return `<div class="puesto p-${esc(p.estado)} ${p.red_degradada ? 'red-mala' : ''} ${p.no_atendio ? 'no-atendio' : ''} ${ina.hace_s != null ? 'inactivo' : ''} ${S.panel?.pid === p.participante_id ? 'elegido' : ''}"
       data-puesto="${p.participante_id}" tabindex="0" role="button" title="Ver sus números de hoy">
       <div class="row between"><span class="p-nombre">${esc(p.nombre)}</span><span class="est est-${esc(p.estado)}">${esc(p.estado.replace('_', ' '))}</span></div>
       <div class="p-meta">${duracion(seg)} en el estado${p.caso_id ? ` · caso ${esc(p.caso_identificador || p.caso_id)}` : ''}
         ${p.permite_devolver ? `<span class="p-salteos${p.salteos_turno ? ' con' : ''}" title="Casos que devolvió a la cola en este turno (no cuenta los que el sistema liberó solo)">· devolvió ${p.salteos_turno || 0}</span>` : ''}
-        ${p.caso_origen && p.caso_origen !== 'marco' ? `<span class="badge badge-warn">${esc(p.caso_origen)}</span>` : ''}</div>
+        ${p.caso_origen && p.caso_origen !== 'marco' ? `<span class="badge badge-warn">${esc(p.caso_origen)}</span>` : ''}
+        <span class="p-inactivo${ina.hoy_s ? ' con' : ''}" title="Tiempo inactivo de hoy en este estudio, con el caso y sin llamada">· ${esc(textoInactivoHoy(ina.hoy_s, ina.tramos))}</span></div>
       ${p.no_atendio ? '<div class="p-aviso">No atendió la llamada que le entregó el discador: quedó en pausa.</div>' : ''}
+      ${ina.hace_s != null ? `<div class="p-aviso p-aviso-inactivo">${esc(textoInactivoAhora(ina.hace_s, hora(p.inactivo_desde)))}</div>` : ''}
       <div class="p-red">${sinSenal ? `<span class="mal">sin señal hace ${duracion(p.segundos_sin_latido)}</span>` : ''}${p.audio_conectado ? '' : '<span class="mal">sin audio</span>'}
         <span class="${malP ? 'mal' : ''}">pérdida ${p.perdida_pct ?? '—'}%</span>
         <span class="${malJ ? 'mal' : ''}">jitter ${p.jitter_ms ?? '—'} ms</span>
@@ -145,6 +157,69 @@ function pintarSala() {
   if (S.panel) estadoPanelPuesto(puestos.find((/** @type {any} */ x) => x.participante_id === S.panel.pid));
   pintarDiscador(f.discador);
   pintarReparto(f.reparto);
+}
+
+// ───────────────────────────── C99: el informe de inactividad ─────────────────────────────
+
+/**
+ * R99.10: una fila por encuestador y día, con tiempo logueado, asignado e inactivo y cuántos tramos, filtrado por
+ * fechas y por estudios (uno, varios o todos). Se ve antes de bajarlo, y baja en Excel o CSV con los mismos números.
+ * Todas las horas en la zona del sistema: un mismo archivo puede mezclar estudios.
+ */
+function pintarInactividad() {
+  const f = S.fInactividad ??= { ...rangoPorDefecto(new Date()), estudios: [] };
+  $('#main').innerHTML = encabezado('Inactividad', 'por encuestador y día',
+    'Tiempo logueado, tiempo con un caso asignado y tiempo inactivo, con la cantidad de tramos: veinte minutos en un tramo no se corrigen igual que en quince.') +
+    `<div class="card mb"><div class="card-header"><span class="card-header-title">Qué días y qué estudios</span></div><div class="card-body">
+      <div class="grid-3">
+        <div class="form-group"><label>Desde</label><input type="date" class="finput" id="i-desde" value="${esc(f.desde)}" required /></div>
+        <div class="form-group"><label>Hasta</label><input type="date" class="finput" id="i-hasta" value="${esc(f.hasta)}" required />
+          <div class="field-hint">Inclusive. A lo sumo 92 días.</div></div>
+        ${multiple('i-estudios', 'Estudios', S.todosEstudios.map((/** @type {any} */ e) => [e.id, `${e.codigo} · ${e.nombre}`]), f.estudios, 'todos')}
+      </div></div></div>
+    <div class="card"><div class="card-header"><span class="card-header-title">Informe</span>
+      <span class="row"><button class="btn btn-outline btn-sm" id="i-csv" disabled>Descargar CSV</button>
+        <button class="btn btn-orange btn-sm" id="i-xlsx" disabled>Descargar Excel</button></span></div>
+      <div class="card-body" id="i-informe" aria-live="polite"><div class="empty-state">Cargando…</div></div></div>`;
+  $('#ph-acciones').innerHTML = '';
+  const cambio = () => {
+    resumirMultiple('i-estudios');
+    S.fInactividad = { desde: $('#i-desde').value, hasta: $('#i-hasta').value, estudios: marcadasDe('i-estudios').map(Number) };
+    cargarInactividad();
+  };
+  $$('#main input').forEach((/** @type {any} */ i) => { i.addEventListener('change', cambio); });
+  resumirMultiple('i-estudios');
+  for (const formato of /** @type {const} */ (['csv', 'xlsx'])) {
+    $(`#i-${formato}`).onclick = async () => {
+      const d = S.informeInactividad;
+      if (!d) return;
+      try { await descargar(rutaInforme({ ...S.fInactividad, formato }), d.nombre[formato]); }
+      catch (e) { toast(/** @type {any} */ (e).message, 'err'); }
+    };
+  }
+  cargarInactividad();
+}
+
+async function cargarInactividad() {
+  const f = S.fInactividad, caja = $('#i-informe');
+  S.informeInactividad = null;
+  $$('#i-csv, #i-xlsx').forEach((/** @type {any} */ b) => { b.disabled = true; });
+  const error = errorRango(f.desde, f.hasta);
+  if (error) { caja.innerHTML = `<div class="alert alert-warn">${esc(error)}</div>`; return; }
+  /** @type {any} */
+  let d;
+  try { d = await api('GET', rutaInforme(f)); }
+  catch (e) { caja.innerHTML = `<div class="alert alert-error">${esc(/** @type {any} */ (e).message)}</div>`; return; }
+  if (S.fInactividad !== f || S.vista !== 'inactividad') return;      // el filtro cambió mientras tanto
+  S.informeInactividad = d;
+  const filas = filasInforme(d);
+  caja.innerHTML = `<p class="small muted mb">Días y horas en <b>${esc(d.zona)}</b> · ${d.filtro.estudios_codigos.length ? esc(d.filtro.estudios_codigos.join(', ')) : 'todos los estudios'}
+      · cifras al ${esc(fechaHora(d.corte))}</p>
+    ${filas.length ? `<div class="table-wrap"><table class="tabla-mini" id="i-tabla"><thead><tr>${d.columnas.map((/** @type {any} */ c) => `<th>${esc(c.titulo)}</th>`).join('')}</tr></thead>
+      <tbody>${filas.map((x, i) => `<tr${i === filas.length - 1 ? ' class="td-strong"' : ''}>${x.map((v) => `<td>${esc(v)}</td>`).join('')}</tr>`).join('')}</tbody></table></div>`
+      : '<div class="empty-state">Nadie trabajó en esos días y estudios.</div>'}
+    <ul class="small muted mt">${d.notas.map((/** @type {string} */ n) => `<li>${esc(n)}</li>`).join('')}</ul>`;
+  $$('#i-csv, #i-xlsx').forEach((/** @type {any} */ b) => { b.disabled = !filas.length; });
 }
 
 // ───────────────────────────── C62: los números de un puesto ─────────────────────────────

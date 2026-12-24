@@ -32,7 +32,7 @@ from invoke import api, db
 from invoke.dominio import formulas
 from invoke.dominio import tablero as calc
 from invoke.enrutador import Peticion
-from invoke.servicios import cuotas, reportes, supervision, tablero, tablero_excel
+from invoke.servicios import cuotas, inactividad, reportes, supervision, tablero, tablero_excel
 
 pytestmark = pytest.mark.usefixtures("dsn_base")
 
@@ -599,7 +599,10 @@ def test_cada_vista_carga_en_menos_de_3_segundos(cur, esc):
                       ("operativo (de nuevo)", lambda: tablero.operativo(cur, e["id"])),
                       ("sala", lambda: tablero.sala(cur, e["id"])),
                       ("muestra", lambda: tablero.muestra(cur, e["id"])),
-                      ("resumen", lambda: tablero.resumen(cur))):
+                      ("resumen", lambda: tablero.resumen(cur)),
+                      # C99, R99.10: el informe de inactividad de todos los estudios, en los 30 días.
+                      ("informe de inactividad", lambda: inactividad.informe(
+                          cur, {"desde": str(hoy - dt.timedelta(days=30)), "hasta": str(hoy)})["filas"])):
         t = time.perf_counter()
         r = fn()
         tiempos[vista] = time.perf_counter() - t

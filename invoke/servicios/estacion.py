@@ -9,12 +9,14 @@ from __future__ import annotations
 import uuid
 from typing import Any
 
+import psycopg
+
 from .. import db
 from ..config import config
 from ..dominio.cuestionario import COMPLETA, FUERA_DE_CUOTA, Motor, partir
 from ..dominio.expresiones import ErrorExpresion
 from ..dominio.expresiones import variables as ex_variables
-from ..enrutador import ErrorHttp, Usuario
+from ..enrutador import SIN_CANALES, ErrorHttp, Usuario
 from . import credenciales, cuestionarios, estudios, muestra, notas, sesiones
 
 ESTADOS_ELEGIBLES = ("disponible", "pausa")
@@ -178,7 +180,7 @@ def texto_no_discable(por: str) -> str:
     }.get(por, "ninguno de sus números se puede discar")
 
 
-def _disparar(cur, u: Usuario, caso_id: int) -> dict:
+def _disparar(cur, u: Usuario, caso_id: int, propagar_sin_canales: bool = False) -> dict:
     """C25: origina la llamada al teléfono que elige `invoke.telefono_a_discar`. Lo que el botón
     Llamar frena, frena acá (R25.4): sin audio no sale, y la pantalla ofrece reintentar."""
     tel = db.uno(cur, "SELECT (invoke.telefono_a_discar(%s)).id AS id", (caso_id,))["id"]
@@ -188,6 +190,13 @@ def _disparar(cur, u: Usuario, caso_id: int) -> dict:
         r = llamar(cur, u, {"caso_id": caso_id, "telefono_id": tel, "disparo": "automatico"})
     except DiscadoProhibido:
         raise
+    except SinCanales as e:
+        # C90, R90.6: el tope global está lleno. El caso queda asignado (la originación se deshizo sola,
+        # en su savepoint) y la ficha ofrece reintentar. El rechazo se cuenta acá, en la misma transacción.
+        if propagar_sin_canales:
+            raise
+        registrar_sin_canales(cur, e)
+        return {"ok": False, "motivo": e.mensaje, "reintentar": True, "sin_canales": True}
     except ErrorHttp as e:
         return {"ok": False, "motivo": e.mensaje, "reintentar": True}
     return {"ok": True, **r}
@@ -204,7 +213,8 @@ def disparar(cur, u: Usuario, caso_id: int) -> dict:
         raise ErrorHttp(409, "en este estudio la llamada no sale sola: usá Llamar")
     if ce["estado"] != "asignado":
         raise ErrorHttp(409, "el caso ya tiene una llamada")
-    d = _disparar(cur, u, caso_id)
+    # C90: sin canales, el rechazo sube como SinCanales y lo cuenta la ruta, en una transacción aparte.
+    d = _disparar(cur, u, caso_id, propagar_sin_canales=True)
     if not d["ok"]:
         raise ErrorHttp(409, d["motivo"])
     return d
@@ -255,6 +265,30 @@ class DiscadoProhibido(ErrorHttp):
     def __init__(self, numero: str, normalizado: str):
         super().__init__(409, f"{PROHIBIDO}: {normalizado} está en la lista de números que nunca se discan.")
         self.numero, self.normalizado = numero, normalizado
+
+
+class SinCanales(ErrorHttp):
+    """C90, R90.6: el tope global de llamadas simultáneas frenó un discado del puesto. No es un hecho del
+    caso (nunca hubo llamada): no hay evento, ni intento, ni disposición, y el caso sigue como estaba.
+    Quien lo atrapa lo cuenta en `invoke.rechazo_por_tope` (R90.11), que no es el registro de eventos."""
+
+    def __init__(self, camino: str, estudio_id: int | None, participante_id: int | None):
+        super().__init__(409, SIN_CANALES, {"motivo": "sin_canales"})
+        self.camino, self.estudio_id, self.participante_id = camino, estudio_id, participante_id
+
+
+def registrar_sin_canales(cur, e: SinCanales) -> None:
+    db.uno(cur, "SELECT invoke.registrar_rechazo_por_tope(%s, %s, %s)", (e.camino, e.estudio_id, e.participante_id))
+
+
+def _originar(cur, camino: str, **kw) -> None:
+    """La `llamada_originada` del puesto, en un savepoint: si el tope la rechaza se deshace solo el
+    insert y lo que vino antes en la transacción (la asignación del caso, en el disparo de C25) queda."""
+    try:
+        with cur.connection.transaction():
+            db.evento(cur, "llamada_originada", **kw)
+    except psycopg.errors.ConfigurationLimitExceeded:
+        raise SinCanales(camino, kw.get("estudio_id"), kw.get("participante_id")) from None
 
 
 def registrar_prohibido(cur, u: Usuario, numero: str, normalizado: str) -> None:
@@ -363,7 +397,7 @@ def llamar(cur, u: Usuario, datos: dict) -> dict:
         if est["modo_discado"] != "manual":
             raise ErrorHttp(409, "las llamadas administrativas se hacen en estudios con discado manual")
         normalizado = _discable(cur, numero, est["id"])
-        db.evento(cur, "llamada_originada", estudio_id=est["id"], llamada_id=llamada, participante_id=pid,
+        _originar(cur, "administrativa", estudio_id=est["id"], llamada_id=llamada, participante_id=pid,
                   datos={"numero": numero, "numero_normalizado": normalizado, "modo": "manual",
                          "tipo": "administrativa", "grabar": False})
     else:
@@ -393,7 +427,7 @@ def llamar(cur, u: Usuario, datos: dict) -> dict:
             if not est["disparo_automatico"]:
                 raise ErrorHttp(409, "en este estudio la llamada no sale sola")
             extra["disparo"] = "automatico"
-        db.evento(cur, "llamada_originada", estudio_id=est["id"], caso_id=caso_id, llamada_id=llamada,
+        _originar(cur, "disparo" if extra else "llamar", estudio_id=est["id"], caso_id=caso_id, llamada_id=llamada,
                   participante_id=pid,
                   datos={"telefono_id": tel["id"], "numero": numero, "numero_normalizado": normalizado,
                          "modo": est["modo_discado"], "tipo": "encuesta",
@@ -455,8 +489,15 @@ def guardar_respuestas(cur, u: Usuario, caso_id: int, respuestas: dict[str, Any]
     ce = db.uno(cur, "SELECT asignado_a FROM invoke.caso_estado WHERE caso_id = %s", (caso_id,))
     if not ce or ce["asignado_a"] != pid:
         raise ErrorHttp(409, "ese caso no está asignado a vos")
-    cq = db.uno(cur, """SELECT q.id FROM invoke.cuestionario_vigente q JOIN invoke.caso c ON c.estudio_id = q.estudio_id
+    # C91: los enunciados de la versión vigente, calculados en la base (no viaja la definición entera).
+    cq = db.uno(cur, """SELECT q.id, ARRAY(SELECT x ->> 'id' FROM jsonb_path_query(q.definicion,
+                               'strict $.bloques[*].pantallas[*].preguntas[*] ? (@.tipo == "enunciado")') x) AS enunciados
+                        FROM invoke.cuestionario_vigente q JOIN invoke.caso c ON c.estudio_id = q.estudio_id
                         WHERE c.id = %s""", (caso_id,))
+    # Un enunciado no ocupa variable (R91.2): lo que diga ser suyo se descarta en silencio. Es la defensa contra
+    # un puesto que no recargó y lo lee como pregunta (mandaría E1: null); un 400 trabaría la pantalla entera.
+    enunciados = set(cq["enunciados"] or ()) if cq else set()
+    respuestas = {k: v for k, v in respuestas.items() if partir(k)[0].split(".", 1)[0] not in enunciados}
     actuales = respuestas_vigentes(cur, caso_id)
     nuevas = {k: v for k, v in respuestas.items() if actuales.get(k, "__ausente__") != v}
     for var, val in nuevas.items():

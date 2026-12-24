@@ -22,7 +22,7 @@ import {
  *   cambiar: (def: any, sel?: any) => void,
  *   operandos: () => any,
  *   leerCond: (e: unknown) => string,
- *   recargar: () => Promise<void>,
+ *   recargar: (o?: {descartar?: boolean}) => Promise<void>,
  *   guardar: () => Promise<any>,
  *   pintar: () => void,
  *   elemento: () => ({tipo: 'bloque'|'pantalla'|'pregunta', id: string, definicion: any} | null),
@@ -341,8 +341,8 @@ export async function armarDesdeWord(ctx) {
           <p class="small muted">No se guardó nada. Se usaron ${tokens} en ${r.intentos} intento${r.intentos > 1 ? 's' : ''}.</p>` });
       return;
     }
-    S.sucio = false;
-    await ctx.recargar();
+    // C97: lo de pantalla se descarta sin volver a preguntar (ya se preguntó arriba); S.sucio es de solo lectura.
+    await ctx.recargar({ descartar: true });
     notasDelWord(r, f.name, tokens);
   };
   i.click();
@@ -500,6 +500,7 @@ export function leerFijadas(texto, def) {
     const [, v, valor] = m;
     const tipo = tipos.get(v.split(/[.[]/, 1)[0]);
     if (!tipo) throw new Error(`${v} no está en el cuestionario`);
+    if (tipo === 'enunciado') throw new Error(`${v} es un enunciado: no tiene respuesta para fijar`);
     r[v] = tipo === 'multiple' ? valor.split(',').map((x) => x.trim()).filter(Boolean) : tipo === 'numero' && valor.trim() !== '' && !Number.isNaN(Number(valor)) ? Number(valor) : valor.trim();
   }
   return r;

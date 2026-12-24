@@ -645,7 +645,9 @@ test('C88 R88.3: la copia del navegador lleva el cuadro', () => {
 
 test('C88 R88.3: el editor manda el cuadro en el mismo guardado y en la copia del navegador', () => {
   const ed = readFileSync(new URL('../../web/js/editor.js', import.meta.url), 'utf8');
-  assert.match(ed, /api\('PUT', `\/api\/estudios\/\$\{S\.estudio\}\/cuestionario\?revision=\$\{S\.revision\}`, \{ definicion: S\.def, cuadro_guia: S\.cuadroGuia \}\)/);
+  // C97: el PUT manda la foto de la definición y el cuadro, sacada junta antes de enviar.
+  assert.match(ed, /const foto = \{ def: S\.def, cuadro: S\.cuadroGuia \};/);
+  assert.match(ed, /api\('PUT', `\/api\/estudios\/\$\{S\.estudio\}\/cuestionario\?revision=\$\{S\.revision\}`, \{ definicion: f\.def, cuadro_guia: f\.cuadro \}\)/);
   assert.match(ed, /JSON\.stringify\(\{ def: S\.def, cuadro: S\.cuadroGuia,/);
   // Al abrir: el cuadro del servidor antes de recuperar la copia del navegador, y nada lo pisa después.
   const cargar = ed.slice(ed.indexOf('async function cargar('), ed.indexOf('// ───────────────────────────── C70: buscar el estudio'));

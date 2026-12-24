@@ -243,7 +243,9 @@ def test_r38_r43_r49_las_columnas_de_la_exportacion(cur, esc):
     assert (fila["G.1_1"], fila["G.1_2"]) == (1, 0)
     # C43 suma y C49 tabla: las filas de una expresión salen de los datos.
     assert (fila["SUMA.a"], fila["SUMA.b"]) == (60, 40)
-    assert fila["T.1.edad"] == 40 and fila["T.2.sexo"] == "1" and fila["T.1.trab_1"] == 1 and fila["T.2.trab_1"] == 0
+    assert fila["T.1.edad"] == 40 and fila["T.2.sexo"] == "1" and fila["T.1.trab_1"] == 1 and fila["T.1.trab_2"] == 0
+    # DI-221: T.2.trab no tiene valor (el puesto guarda null en una celda múltiple de tabla sin marcar): vacía, no «No».
+    assert fila["T.2.trab_1"] is None and fila["T.2.trab_2"] is None
     assert "Fila 2" in meta["T.2.edad"]["texto"]
     # C42: la rama es la que el motor eligió con el caso como semilla.
     assert fila["_RAMA"] == cq.Motor(DEFS["avanzado"], {}, c["id"]).rama in ("A", "B")

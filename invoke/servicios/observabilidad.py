@@ -37,7 +37,8 @@ REGLAS = {
     "base": "Rojo: conexiones en uso ≥ 90 % del máximo, o disco ≥ 80 %. Amarillo: conexiones ≥ 75 %, alguna "
             "consulta de más de 30 s, o menos de 30 días para llegar al 80 % del disco.",
     "telefonia": "De la última hora, con al menos 10 llamadas originadas. Rojo: fallas del tronco ≥ 20 % de las "
-                 "originadas. Amarillo: ≥ 5 %, o abandono del predictivo de hoy > 3 %.",
+                 "originadas. Amarillo: ≥ 5 %, o abandono del predictivo de hoy > 3 %, o alguna llamada sin "
+                 "terminar hace más que el umbral de huérfanas (el tope las ignora: algo se rompió).",
     "calidad": f"Muestra degradada: pérdida > {UMBRAL_PERDIDA:g} % o jitter > {UMBRAL_JITTER:g} ms. De la última "
                "hora, en cualquiera de los dos tramos: rojo con ≥ 15 % de muestras degradadas, amarillo con ≥ 5 %. "
                "Sin muestras, gris.",
@@ -107,7 +108,7 @@ def semaforo_base(base: dict) -> tuple[str, list[str]]:
     return (AMARILLO, motivos_amarillo) if motivos_amarillo else (VERDE, [])
 
 
-def semaforo_telefonia(hora: dict, hoy: dict) -> tuple[str, list[str]]:
+def semaforo_telefonia(hora: dict, hoy: dict, huerfanas: int = 0, umbral_min: int | None = None) -> tuple[str, list[str]]:
     motivos_rojo, motivos_amarillo = [], []
     n = hora["originadas"]
     if n >= 10:
@@ -119,6 +120,9 @@ def semaforo_telefonia(hora: dict, hoy: dict) -> tuple[str, list[str]]:
     ab = hoy.get("abandono")
     if ab is not None and ab > 0.03:
         motivos_amarillo.append(f"abandono del predictivo hoy: {ab:.1%}")
+    if huerfanas:
+        # C90, R90.10: la válvula tapa el síntoma; la causa sigue ahí.
+        motivos_amarillo.append(f"{huerfanas} llamada(s) sin terminar hace más de {umbral_min} min: el tope las ignora")
     if motivos_rojo:
         return ROJO, motivos_rojo + motivos_amarillo
     return (AMARILLO, motivos_amarillo) if motivos_amarillo else (VERDE, [])
@@ -266,12 +270,14 @@ def _etiqueta_causa(causa: str) -> str | None:
 def _telefonia(cur, t_hora, t_hoy) -> dict:
     hora = _telefonia_periodo(cur, t_hora)
     hoy = _telefonia_periodo(cur, t_hoy)
-    # En curso: originadas y sin fin. Las de más de 6 h sin fin son restos de un corte, no llamadas.
-    en_curso = db.uno(cur, """SELECT count(*)::int AS n FROM invoke.llamada
-                              WHERE finalizada_en IS NULL AND originada_en > clock_timestamp() - interval '6 hours'""")["n"]
-    color, motivos = semaforo_telefonia(hora, hoy)
-    return {"hora": hora, "hoy": hoy, "en_curso": en_curso, "semaforo": color, "motivos": motivos,
-            "regla": REGLAS["telefonia"]}
+    # C90 (R90.4, R90.8, R90.10, R90.11): en curso es el mismo conteo que corta el tope
+    # (invoke.llamadas_en_curso: sin fin y originadas dentro del umbral de huérfanas), contra el tope
+    # vigente; aparte, las que el umbral ignora y los rechazos del tope de la última hora por origen.
+    u = db.uno(cur, "SELECT * FROM invoke.uso_del_tronco()")
+    color, motivos = semaforo_telefonia(hora, hoy, u["huerfanas"], u["umbral_min"])
+    return {"hora": hora, "hoy": hoy, "en_curso": u["en_curso"], "tope": u["tope"], "umbral_min": u["umbral_min"],
+            "huerfanas": u["huerfanas"], "rechazos_hora": {"pacer": u["rechazos_pacer"], "manual": u["rechazos_manual"]},
+            "semaforo": color, "motivos": motivos, "regla": REGLAS["telefonia"]}
 
 
 def _calidad_periodo(cur, tabla: str, perdida: str, jitter: str, t0) -> dict:
