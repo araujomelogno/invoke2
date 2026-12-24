@@ -967,7 +967,7 @@ Qué mira, por cada guía:
 | Hosting | Un archivo de `web/js` publicado tiene una marca de esa versión |
 | Una sola vez | El bucket, el trabajo, el secreto o la variable de `functions/.env.$PROYECTO` que la guía crea |
 
-Las guías que cambian sobre todo la VM del PBX (`aplicar-correcciones-*`) dicen «a mano» y a qué **Comprobá** ir.
+Las guías que cambian sobre todo la VM del PBX (`aplicar-correcciones-*`) y la del tronco de Antel dicen «a mano» y a qué **Comprobá** ir.
 
 **Comprobá:** termina con «Todas las guías que se pueden comprobar desde acá están aplicadas» y sale con 0. Cada guía tiene una línea:
 
@@ -1069,6 +1069,11 @@ El paso desde un entorno ya desplegado está en `docs/DESPLIEGUE - C81 a C89 lo 
 Ninguna llamada nueva sale, ni del discador ni a mano, mientras haya en curso tantas como el tope global, que se cambia en **Administración → Telefonía → Llamadas simultáneas** sin desplegar; el encuestador rechazado conserva el caso, y **Observabilidad** muestra en curso contra el tope, las ignoradas por antigüedad y los rechazos (C90). El editor suma **+ Enunciado** (C91), **Avance automático** en una pantalla de una sola simple (C95) y **Oculta** (C98), y **Guardar** se apaga sin cambios (C97). La exportación puede sacar las abiertas en mayúscula sin tildes (C92), trae la duración neta del caso (C94) y, con una casilla, el archivo de intervenciones (C96). Los suplentes salen de una guía marcada como reserva, uno a uno, por cuota o libres, con lo que levanta suplente decidido por estudio (C93). Pasada la tolerancia del estudio con un caso abierto y sin tocar nada, el puesto avisa y queda en pausa sin perder el caso, y la supervisión lo ve en la sala, los tableros y el informe **Inactividad** (C99). Trae las migraciones `0042` a `0045`, Functions, las imágenes de `pacer` y `sala`, una revisión nueva de `ari` y Hosting, en ese orden. **Va fuera de horario de campo**: reiniciar `ari` corta las llamadas en curso.
 
 El paso desde un entorno ya desplegado está en `docs/DESPLIEGUE - C90 a C99 tope de llamadas, editor, exportación, suplentes e inactividad.md`, una sola guía para los dos pedidos. Incluye la copia de la base, la comparación de conteos y cuestionarios antes y después de migrar, el reinicio por los planes cacheados, por qué no se publica un cuestionario con enunciados, ocultas o avance automático hasta que recarguen todos, y que el relevo de suplentes nuevo rige apenas se migra. En un despliegue de cero también hay dos cosas que se hacen aparte, una sola vez: bajar el tope de 200 a 30 (parte F) y validar el CHECK de `invoke.evento` con `psql` (parte G).
+### Una sola vez: pasar el tronco de Twilio al de Antel
+
+La salida telefónica pasa del tronco de Twilio al de Antel, sobre el SBC de Isbel. No trae migraciones, imágenes ni cambios en `pjsip.conf`: cambian los valores del tronco en la VM `pbx`, el identificador de llamante de `ari`, las plantillas de discado y el firewall. **Corta llamadas**: reinicia el PBX y `ari`.
+
+El corte, con las pruebas previas al lado del tronco de Twilio, qué mirar el primer día y cómo volver atrás, está en `docs/DESPLIEGUE - pasar el tronco de Twilio al de Antel.md`. Hasta que se haga, lo que esta guía dice del tronco (0.3, pasos 2, 7.1 y 8) vale para Twilio.
 
 ## Operar
 
