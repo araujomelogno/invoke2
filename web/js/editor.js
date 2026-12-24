@@ -789,6 +789,9 @@ function aplicarFormulario(c, campos, obj) {
   return aplicarCampos(obj, sinId, leerCrudos(c, sinId));
 }
 
+/** @type {WeakMap<HTMLElement, AbortController>} Los oyentes de enVivo del formulario que está en cada contenedor. */
+const oyentesVivos = new WeakMap();
+
 /**
  * C79, R79.1: el formulario del elemento sin «Aplicar». Lo que se escribe entra al borrador con una
  * pausa corta; lo que se elige (una casilla, una lista, un botón del formulario, un diálogo que se
@@ -799,13 +802,25 @@ function aplicarFormulario(c, campos, obj) {
  * @param {{repintar?: (t: HTMLElement) => boolean}} [o] qué cambios vuelven a pintar el formulario (por omisión, el id)
  */
 function enVivo(c, aplicar, o = {}) {
+  // #props es el mismo nodo para todos los paneles: los oyentes del formulario anterior se sacan acá. Si no, cada
+  // elemento elegido sumaba los suyos y una tecla corría el `aplicar` de todos, con su pregunta vieja.
+  oyentesVivos.get(c)?.abort();
+  const fin = new AbortController();
+  oyentesVivos.set(c, fin);
+  const { signal } = fin;
   c.insertAdjacentHTML('beforeend', '<div class="ed-no-aplicado" hidden></div>');
   const aviso = /** @type {HTMLElement} */ ($('.ed-no-aplicado', c));
+  // El formulario sigue armado mientras su pie está en `c`. Si se repintó la página entera, `c` sale de ella con su
+  // formulario intacto y lo escrito igual se vuelca; si otro panel lo reemplazó en el lugar, ya no se puede leer.
+  const intacto = () => aviso.parentNode === c;
   let reloj = 0;
+  // Un formulario que quien lo armó descartó (cancelar) y que ya no está en la página no vuelca nada: un 'change'
+  // que el navegador dispara al sacarlo (el campo con foco) no pisa lo que lo reemplazó.
+  let descartado = false;
   const correr = (/** @type {boolean} */ repintar) => {
     clearTimeout(reloj);
     if (S.pendiente === pendiente) S.pendiente = null;
-    if (!c.isConnected && !repintar) { /* el formulario ya no está: igual se vuelca lo escrito */ }
+    if (!intacto() || (descartado && !c.isConnected)) { pintarGuardar(); return; }
     try {
       const r = aplicar();
       // C98 (R98.4 y R98.5): no entra un cambio que oculta algo que se usa, o que usa algo oculto. Un solo
@@ -818,6 +833,10 @@ function enVivo(c, aplicar, o = {}) {
     } catch (e) {
       aviso.hidden = false;
       aviso.textContent = `Todavía no entra al borrador: ${/** @type {Error} */ (e).message}`;
+    } finally {
+      // C97 (R97.1): lo por volcar ya no cuenta. Si el volcado no cambió nada (escribir y borrar) o no entró
+      // (un rechazo de C98), cambiarEnVivo no repinta: el botón se recalcula acá, en toda salida.
+      pintarGuardar();
     }
   };
   const pendiente = () => correr(false);
@@ -826,27 +845,34 @@ function enVivo(c, aplicar, o = {}) {
   const esperar = (/** @type {number} */ ms) => { clearTimeout(reloj); S.pendiente = pendiente; reloj = window.setTimeout(pendiente, ms); pintarGuardar(); };
   c.addEventListener('input', (e) => {
     const t = /** @type {HTMLElement} */ (e.target);
-    if (repinta(t)) return;
+    if (!intacto()) return;
+    // Como en 'change': cambiar el tipo vuelve a pintar el formulario con lo leído; un volcado del formulario viejo
+    // después escribiría el tipo nuevo sobre los campos viejos (C91: una pregunta que pasa a enunciado y vuelve).
+    if (repinta(t) || t.matches('[data-k="tipo"]')) return;
     esperar(t.matches('select, input[type=checkbox], input[type=radio]') ? 0 : 350);
-  });
+  }, { signal });
   c.addEventListener('change', (e) => {
     const t = /** @type {HTMLElement} */ (e.target);
-    if (t.matches('[data-k="tipo"]')) return; // cambiar el tipo ya vuelve a pintar el formulario
+    if (!intacto() || t.matches('[data-k="tipo"]')) return; // cambiar el tipo ya vuelve a pintar el formulario
     if (repinta(t)) { correr(true); return; }
     esperar(0);
-  });
+  }, { signal });
   // Los botones del formulario (agregar una opción, subir, quitar una regla…) cambian después de pintar.
   c.addEventListener('click', (e) => {
     const b = /** @type {HTMLElement|null} */ (/** @type {HTMLElement} */ (e.target).closest('button'));
-    if (!b) return;
+    if (!b || !intacto()) return;
     if (b.dataset.acc || /^mas-(bloque|pantalla|preg|enunciado)/.test(b.id)) { volcar(); return; }
     esperar(0);
-  }, true);
+  }, { capture: true, signal });
   const alCerrarDialogo = () => {
-    if (!c.isConnected) { document.removeEventListener('ed-dialogo', alCerrarDialogo); return; }
+    if (!c.isConnected || !intacto()) { document.removeEventListener('ed-dialogo', alCerrarDialogo); return; }
     esperar(0);
   };
   document.addEventListener('ed-dialogo', alCerrarDialogo);
+  return {
+    /** Descarta lo que este formulario tenía por volcar (lo que se escribió ya lo leyó quien llama). */
+    cancelar() { descartado = true; clearTimeout(reloj); if (S.pendiente === pendiente) S.pendiente = null; },
+  };
 }
 
 /** @param {HTMLElement} c */
@@ -1616,7 +1642,7 @@ function panelPregunta(c, qid) {
     return nuevo !== q.id ? renombrar(d, 'pregunta', q.id, nuevo) : d;
   }
 
-  enVivo(c, () => {
+  const vivo = enVivo(c, () => {
     const nuevo = idNuevoDe(c);
     return { def: leerPregunta2(), sel: { tipo: 'pregunta', pregunta: nuevo }, despues: nuevo !== q.id ? () => { avisarRenombre(q.id, nuevo); } : undefined };
   });
@@ -1624,6 +1650,9 @@ function panelPregunta(c, qid) {
   const selTipo = /** @type {HTMLSelectElement} */ ($('[data-k="tipo"]', c));
   const alCambiarTipo = selTipo.onchange;
   selTipo.onchange = (e) => {
+    // Lo escrito y todavía no volcado entra con el cambio de tipo (leerPregunta2 lee todo el formulario): el volcado
+    // pendiente se descarta, porque correría sobre el formulario viejo con el tipo nuevo y pisaría completarTipo.
+    vivo.cancelar();
     if (selTipo.value === 'enunciado' && t !== 'enunciado') avisarEnunciado(q.id);
     return alCambiarTipo?.call(selTipo, e);
   };

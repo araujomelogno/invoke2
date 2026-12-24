@@ -252,13 +252,20 @@ function reescribirExpr(e, f) {
   return out;
 }
 
-/** {P1}, {P1.texto}, {G.a}, {P6[3]}; {guia.x} e {iter.x} no son variables. @param {string} t @param {(v: string) => string} f */
+// Lo que el motor reemplaza en una llave (PIPE de motor.js, _REF_VAR de cuestionario.py): sin espacios.
+const REF_VAR = /^([A-Za-z_][A-Za-z0-9_]*)(\[[A-Za-z0-9_-]+\])?((?:\.[A-Za-z0-9_]+)*)$/;
+
+/**
+ * {P1}, {P1.texto}, {G.a}, {P6[3]}; {guia.x}, {iter.x} y {ficha.x} no son variables. Una llave mal escrita
+ * ({ P1 }) no es una referencia: el motor no la reemplaza y el servidor la rechaza por su forma; no se toca.
+ * Igual que de_texto de referencias_a_preguntas (cuestionario.py). @param {string} t @param {(v: string) => string} f
+ */
 function reescribirTexto(t, f) {
-  return t.replace(/\{([^{}]+)\}/g, (todo, adentro) => {
-    const x = adentro.trim();
-    if (x.startsWith('guia.') || x.startsWith('iter.')) return todo;
-    const n = f(x);
-    return n === x ? todo : `{${n}}`;
+  return t.replace(/\{([^{}]*)\}/g, (todo, adentro) => {
+    const r = REF_VAR.exec(adentro);
+    if (!r || ['guia', 'iter', 'ficha'].includes(r[1])) return todo;
+    const n = f(adentro);
+    return n === adentro ? todo : `{${n}}`;
   });
 }
 

@@ -332,8 +332,13 @@ def _valores(variables: list[str], meta: dict[str, dict], caso: _Caso) -> dict[s
             marcas = caso.precargas
             fila[v] = None if marcas is None else marcas.get(m["precarga_de"], cq.NO_VISTA)
         elif "multiple_de" in m:
-            elegidas = r.get(m["multiple_de"]) or []
-            fila[v] = 1 if m["codigo"] in [str(x) for x in (elegidas if isinstance(elegidas, list) else [elegidas])] else 0
+            # 1 la marcó, 0 contestó sin marcarla (también [] : la vio y no marcó nada). Sin valor (no se le
+            # mostró, o se ocultó después, R98.6) queda vacía: un 0 se leería como un «No» válido (DI-221).
+            elegidas = r.get(m["multiple_de"])
+            if elegidas is None or elegidas == "":
+                fila[v] = None
+            else:
+                fila[v] = 1 if m["codigo"] in [str(x) for x in (elegidas if isinstance(elegidas, list) else [elegidas])] else 0
         elif "posicion_de" in m:
             orden = r.get(m["posicion_de"]) or []
             fila[v] = orden[m["posicion"] - 1] if isinstance(orden, list) and len(orden) >= m["posicion"] else None
@@ -589,8 +594,9 @@ def intervenciones_de(cur, estudio_id: int, caso_ids: list[int]) -> list[dict]:
 
     - Cuenta variables distintas, no filas (R96.3): una corrección es otra fila de invoke.respuesta y la misma variable.
     - Cada uno cuenta lo suyo (R96.4): si dos contestaron la misma variable, le suma a los dos.
-    - «Respondió» es un valor no vacío: no cuentan el null que el puesto guarda al pasar una pantalla sin contestar
-      (DI-205) ni el descarte de C52 (valor SQL NULL).
+    - «Respondió» es un valor no vacío, como _vacio del motor: no cuentan el null que el puesto guarda al pasar una
+      pantalla sin contestar (DI-205), la lista vacía de una múltiple (o de una celda múltiple de grilla) que se pasó
+      sin marcar nada, el texto vacío ni el descarte de C52 (valor SQL NULL).
     - Las fórmulas no cuentan: las calcula el puesto, no las responde nadie. Se buscan en la versión del cuestionario
       con que se guardó cada fila.
     - Tiene fila quien respondió algo. Quien tuvo el caso sin responder nada (llamó y no atendieron) no la tiene, así
@@ -611,7 +617,7 @@ def intervenciones_de(cur, estudio_id: int, caso_ids: list[int]) -> list[dict]:
                  min(r.registrada_en) AS primera, max(r.registrada_en) AS ultima
           FROM invoke.respuesta r
           WHERE r.caso_id = ANY(%(ids)s) AND r.participante_id IS NOT NULL
-            AND r.valor IS NOT NULL AND r.valor <> 'null'::jsonb
+            AND r.valor IS NOT NULL AND r.valor NOT IN ('null'::jsonb, '[]'::jsonb, '""'::jsonb)
             AND NOT EXISTS (SELECT 1 FROM formulas f WHERE f.cuestionario_id = r.cuestionario_id
                             AND f.pregunta = split_part(regexp_replace(r.variable, '\[[^]]*\]', '', 'g'), '.', 1))
           GROUP BY r.caso_id, r.participante_id

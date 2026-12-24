@@ -164,7 +164,27 @@ REFERENCIAS = [
     _ref("llave en un texto", lambda d, s1, s2, s3: s2["preguntas"][0].update(texto="Dijo {P5.texto}: ¿por qué?")),
     _ref("llave en el mensaje de una validación", lambda d, s1, s2, s3: s2.update(
         validaciones=[{"si": _cond("P50"), "error": "Dijo {P5}"}])),
+    # La celda de una tabla se valida contra las opciones visibles de su columna: esa condición corre.
+    _ref("condición de una opción de una columna", lambda d, s1, s2, s3: _agregar(s3, {
+        "id": "T", "tipo": "tabla", "texto": "t", "filas": [{"codigo": "1", "texto": "f"}],
+        "columnas": [{"id": "c", "tipo": "simple", "opciones": [{"codigo": "1", "texto": "a", "mostrar_si": _cond("P5")},
+                                                                {"codigo": "2", "texto": "b"}]}]})),
+    _ref("llave en el speech de una pantalla", lambda d, s1, s2, s3: s2.update(texto="Dijo {P5}.")),
+    _ref("llave en la presentación", lambda d, s1, s2, s3: d.update(presentacion={"texto": "Hola", "ayuda": "Dijo {P5}"})),
+    _ref("llave en una opción", lambda d, s1, s2, s3: _agregar(s3, {
+        "id": "P14", "tipo": "simple", "texto": "¿P14?", "opciones": [{"codigo": "1", "texto": "Como {P5.texto}"},
+                                                                   {"codigo": "2", "texto": "b"}]})),
+    _ref("llave en una fila y una columna", lambda d, s1, s2, s3: _agregar(s3, {
+        "id": "G", "tipo": "grilla", "texto": "g", "opciones": [{"codigo": "1", "texto": "Igual que {P5}"}],
+        "filas": [{"codigo": "a", "texto": "Fila {P5}"}]})),
+    _ref("llave en una opción de una columna", lambda d, s1, s2, s3: _agregar(s3, {
+        "id": "T", "tipo": "tabla", "texto": "t", "filas": [{"codigo": "1", "texto": "f"}],
+        "columnas": [{"id": "c", "tipo": "simple", "texto": "Col", "opciones": [{"codigo": "1", "texto": "{P5}"}]}]})),
     # Lo que no bloquea: lo que está dentro de una oculta, P50 (no es P5) y una pregunta que nadie usa.
+    _ref("una llave con espacios no es una referencia", lambda d, s1, s2, s3: s2["preguntas"][0].update(
+        texto="Dijo { P5 } y {P5 .texto}")),
+    _ref("el mensaje de error de una pregunta no reemplaza llaves", lambda d, s1, s2, s3: s2["preguntas"][0].update(
+        error="Dijo {P5}")),
     _ref("desde adentro de otra oculta no cuenta", lambda d, s1, s2, s3: s2["preguntas"][0].update(
         oculta=True, mostrar_si=_cond("P5"), texto="{P5}")),
     _ref("P50 no es P5", lambda d, s1, s2, s3: s2["preguntas"][0].update(mostrar_si=_cond("P50"), texto="Dijo {P50}")),

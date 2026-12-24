@@ -177,3 +177,40 @@ test('C97 R97.5: el aviso al salir se mantiene y no depende del botón', () => {
   assert.ok(l);
   assert.match(l, /volcar\(\); if \(hayCambiosAhora\(\)\) \{ e\.preventDefault\(\); e\.returnValue = ''; \}/);
 });
+
+test('C97 R97.1 y R97.6: después de volcar lo pendiente, el botón se recalcula aunque no haya cambiado nada o no haya entrado', () => {
+  // Escribir «X» y borrarlo prende el botón con la primera tecla (porVolcar). Al volcar, S.pendiente se limpia y
+  // cambiarEnVivo no hace nada (igual a lo de antes); el rechazo de C98 cae en el catch. En los dos casos el botón
+  // tiene que volver a apagarse: lo repinta el finally de correr.
+  assert.deepEqual(estadoBoton({ pendiente: false, porVolcar: true }), { activo: true, titulo: CON_CAMBIOS }, 'mientras escribe');
+  assert.deepEqual(estadoBoton({ pendiente: false, porVolcar: false }), { activo: false, titulo: SIN_CAMBIOS }, 'volcado sin cambios');
+  const ed = fuente('editor.js');
+  const vivo = ed.slice(ed.indexOf('function enVivo('), ed.indexOf('function idNuevoDe('));
+  const correr = vivo.slice(vivo.indexOf('const correr = '), vivo.indexOf('const pendiente = '));
+  assert.match(correr, /if \(S\.pendiente === pendiente\) S\.pendiente = null;[\s\S]*\} catch \(e\) \{[\s\S]*\} finally \{[\s\S]*pintarGuardar\(\);[\s\S]*\}\s*\};\s*$/,
+    'correr repinta el botón en toda salida, después de limpiar S.pendiente');
+});
+
+test('C91 y C79: cambiar el tipo de una pregunta no deja un volcado del formulario viejo que pise completarTipo', () => {
+  const ed = fuente('editor.js');
+  const vivo = ed.slice(ed.indexOf('function enVivo('), ed.indexOf('function idNuevoDe('));
+  const alEscribir = vivo.slice(vivo.indexOf("c.addEventListener('input'"), vivo.indexOf("c.addEventListener('change'"));
+  assert.match(alEscribir, /t\.matches\('\[data-k="tipo"\]'\)\) return;/, "el 'input' del tipo no programa un volcado");
+  assert.match(vivo, /cancelar\(\) \{ descartado = true; clearTimeout\(reloj\); if \(S\.pendiente === pendiente\) S\.pendiente = null; \}/);
+  const preg = ed.slice(ed.indexOf('const vivo = enVivo(c, () => {'), ed.indexOf('function completarTipo('));
+  assert.match(preg, /selTipo\.onchange = \(e\) => \{\s*(\/\/[^\n]*\n\s*)*vivo\.cancelar\(\);[\s\S]*return alCambiarTipo\?\.call\(selTipo, e\);/,
+    'el cambio de tipo descarta lo pendiente antes de aplicar el formulario con el tipo nuevo');
+});
+
+test('C79: los oyentes del formulario anterior no quedan en #props (una tecla corría el aplicar de cada panel visto)', () => {
+  // #props es el mismo nodo para todos los paneles. Antes, elegir P_APP, otra y P_APP otra vez y escribir « (Q)»
+  // guardaba «… (Q) (Q)»: cada enVivo viejo volcaba su pregunta con el formulario nuevo (probado en el navegador).
+  const ed = fuente('editor.js');
+  const vivo = ed.slice(ed.indexOf('function enVivo('), ed.indexOf('function idNuevoDe('));
+  assert.match(vivo, /oyentesVivos\.get\(c\)\?\.abort\(\);\s*const fin = new AbortController\(\);\s*oyentesVivos\.set\(c, fin\);/);
+  assert.equal([...vivo.matchAll(/c\.addEventListener\(/g)].length, 3);
+  assert.equal([...vivo.matchAll(/\{ signal \}\)|\{ capture: true, signal \}\)/g)].length, 3, 'los tres oyentes de c se sacan con el formulario');
+  assert.match(vivo, /const intacto = \(\) => aviso\.parentNode === c;/);
+  assert.match(vivo, /if \(!intacto\(\) \|\| \(descartado && !c\.isConnected\)\) \{ pintarGuardar\(\); return; \}/,
+    'un volcado de un formulario reemplazado en el lugar, o descartado y fuera de la página, no corre');
+});

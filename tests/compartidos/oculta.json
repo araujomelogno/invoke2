@@ -4185,6 +4185,716 @@
    ]
   },
   {
+   "nombre": "condición de una opción de una columna",
+   "definicion": {
+    "formato": 1,
+    "id": "ref",
+    "nombre": "C98 referencias",
+    "bloques": [
+     {
+      "id": "B1",
+      "pantallas": [
+       {
+        "id": "S1",
+        "preguntas": [
+         {
+          "id": "P5",
+          "tipo": "simple",
+          "texto": "¿P5?",
+          "oculta": true,
+          "opciones": [
+           {
+            "codigo": "1",
+            "texto": "Sí"
+           },
+           {
+            "codigo": "2",
+            "texto": "No"
+           }
+          ]
+         },
+         {
+          "id": "P50",
+          "tipo": "simple",
+          "texto": "¿P50?",
+          "opciones": [
+           {
+            "codigo": "1",
+            "texto": "Sí"
+           },
+           {
+            "codigo": "2",
+            "texto": "No"
+           }
+          ]
+         }
+        ]
+       },
+       {
+        "id": "S2",
+        "preguntas": [
+         {
+          "id": "P12",
+          "tipo": "texto",
+          "texto": "¿P12?"
+         }
+        ]
+       },
+       {
+        "id": "S3",
+        "preguntas": [
+         {
+          "id": "P13",
+          "tipo": "texto",
+          "texto": "¿P13?"
+         },
+         {
+          "id": "T",
+          "tipo": "tabla",
+          "texto": "t",
+          "filas": [
+           {
+            "codigo": "1",
+            "texto": "f"
+           }
+          ],
+          "columnas": [
+           {
+            "id": "c",
+            "tipo": "simple",
+            "opciones": [
+             {
+              "codigo": "1",
+              "texto": "a",
+              "mostrar_si": {
+               "op": "==",
+               "args": [
+                {
+                 "var": "P5"
+                },
+                "1"
+               ]
+              }
+             },
+             {
+              "codigo": "2",
+              "texto": "b"
+             }
+            ]
+           }
+          ]
+         }
+        ]
+       }
+      ]
+     }
+    ]
+   },
+   "esperado": [
+    [
+     "P5",
+     "condicion",
+     "T"
+    ]
+   ]
+  },
+  {
+   "nombre": "llave en el speech de una pantalla",
+   "definicion": {
+    "formato": 1,
+    "id": "ref",
+    "nombre": "C98 referencias",
+    "bloques": [
+     {
+      "id": "B1",
+      "pantallas": [
+       {
+        "id": "S1",
+        "preguntas": [
+         {
+          "id": "P5",
+          "tipo": "simple",
+          "texto": "¿P5?",
+          "oculta": true,
+          "opciones": [
+           {
+            "codigo": "1",
+            "texto": "Sí"
+           },
+           {
+            "codigo": "2",
+            "texto": "No"
+           }
+          ]
+         },
+         {
+          "id": "P50",
+          "tipo": "simple",
+          "texto": "¿P50?",
+          "opciones": [
+           {
+            "codigo": "1",
+            "texto": "Sí"
+           },
+           {
+            "codigo": "2",
+            "texto": "No"
+           }
+          ]
+         }
+        ]
+       },
+       {
+        "id": "S2",
+        "preguntas": [
+         {
+          "id": "P12",
+          "tipo": "texto",
+          "texto": "¿P12?"
+         }
+        ],
+        "texto": "Dijo {P5}."
+       },
+       {
+        "id": "S3",
+        "preguntas": [
+         {
+          "id": "P13",
+          "tipo": "texto",
+          "texto": "¿P13?"
+         }
+        ]
+       }
+      ]
+     }
+    ]
+   },
+   "esperado": [
+    [
+     "P5",
+     "texto",
+     ""
+    ]
+   ]
+  },
+  {
+   "nombre": "llave en la presentación",
+   "definicion": {
+    "formato": 1,
+    "id": "ref",
+    "nombre": "C98 referencias",
+    "bloques": [
+     {
+      "id": "B1",
+      "pantallas": [
+       {
+        "id": "S1",
+        "preguntas": [
+         {
+          "id": "P5",
+          "tipo": "simple",
+          "texto": "¿P5?",
+          "oculta": true,
+          "opciones": [
+           {
+            "codigo": "1",
+            "texto": "Sí"
+           },
+           {
+            "codigo": "2",
+            "texto": "No"
+           }
+          ]
+         },
+         {
+          "id": "P50",
+          "tipo": "simple",
+          "texto": "¿P50?",
+          "opciones": [
+           {
+            "codigo": "1",
+            "texto": "Sí"
+           },
+           {
+            "codigo": "2",
+            "texto": "No"
+           }
+          ]
+         }
+        ]
+       },
+       {
+        "id": "S2",
+        "preguntas": [
+         {
+          "id": "P12",
+          "tipo": "texto",
+          "texto": "¿P12?"
+         }
+        ]
+       },
+       {
+        "id": "S3",
+        "preguntas": [
+         {
+          "id": "P13",
+          "tipo": "texto",
+          "texto": "¿P13?"
+         }
+        ]
+       }
+      ]
+     }
+    ],
+    "presentacion": {
+     "texto": "Hola",
+     "ayuda": "Dijo {P5}"
+    }
+   },
+   "esperado": [
+    [
+     "P5",
+     "texto",
+     ""
+    ]
+   ]
+  },
+  {
+   "nombre": "llave en una opción",
+   "definicion": {
+    "formato": 1,
+    "id": "ref",
+    "nombre": "C98 referencias",
+    "bloques": [
+     {
+      "id": "B1",
+      "pantallas": [
+       {
+        "id": "S1",
+        "preguntas": [
+         {
+          "id": "P5",
+          "tipo": "simple",
+          "texto": "¿P5?",
+          "oculta": true,
+          "opciones": [
+           {
+            "codigo": "1",
+            "texto": "Sí"
+           },
+           {
+            "codigo": "2",
+            "texto": "No"
+           }
+          ]
+         },
+         {
+          "id": "P50",
+          "tipo": "simple",
+          "texto": "¿P50?",
+          "opciones": [
+           {
+            "codigo": "1",
+            "texto": "Sí"
+           },
+           {
+            "codigo": "2",
+            "texto": "No"
+           }
+          ]
+         }
+        ]
+       },
+       {
+        "id": "S2",
+        "preguntas": [
+         {
+          "id": "P12",
+          "tipo": "texto",
+          "texto": "¿P12?"
+         }
+        ]
+       },
+       {
+        "id": "S3",
+        "preguntas": [
+         {
+          "id": "P13",
+          "tipo": "texto",
+          "texto": "¿P13?"
+         },
+         {
+          "id": "P14",
+          "tipo": "simple",
+          "texto": "¿P14?",
+          "opciones": [
+           {
+            "codigo": "1",
+            "texto": "Como {P5.texto}"
+           },
+           {
+            "codigo": "2",
+            "texto": "b"
+           }
+          ]
+         }
+        ]
+       }
+      ]
+     }
+    ]
+   },
+   "esperado": [
+    [
+     "P5",
+     "texto",
+     "P14"
+    ]
+   ]
+  },
+  {
+   "nombre": "llave en una fila y una columna",
+   "definicion": {
+    "formato": 1,
+    "id": "ref",
+    "nombre": "C98 referencias",
+    "bloques": [
+     {
+      "id": "B1",
+      "pantallas": [
+       {
+        "id": "S1",
+        "preguntas": [
+         {
+          "id": "P5",
+          "tipo": "simple",
+          "texto": "¿P5?",
+          "oculta": true,
+          "opciones": [
+           {
+            "codigo": "1",
+            "texto": "Sí"
+           },
+           {
+            "codigo": "2",
+            "texto": "No"
+           }
+          ]
+         },
+         {
+          "id": "P50",
+          "tipo": "simple",
+          "texto": "¿P50?",
+          "opciones": [
+           {
+            "codigo": "1",
+            "texto": "Sí"
+           },
+           {
+            "codigo": "2",
+            "texto": "No"
+           }
+          ]
+         }
+        ]
+       },
+       {
+        "id": "S2",
+        "preguntas": [
+         {
+          "id": "P12",
+          "tipo": "texto",
+          "texto": "¿P12?"
+         }
+        ]
+       },
+       {
+        "id": "S3",
+        "preguntas": [
+         {
+          "id": "P13",
+          "tipo": "texto",
+          "texto": "¿P13?"
+         },
+         {
+          "id": "G",
+          "tipo": "grilla",
+          "texto": "g",
+          "opciones": [
+           {
+            "codigo": "1",
+            "texto": "Igual que {P5}"
+           }
+          ],
+          "filas": [
+           {
+            "codigo": "a",
+            "texto": "Fila {P5}"
+           }
+          ]
+         }
+        ]
+       }
+      ]
+     }
+    ]
+   },
+   "esperado": [
+    [
+     "P5",
+     "texto",
+     "G"
+    ]
+   ]
+  },
+  {
+   "nombre": "llave en una opción de una columna",
+   "definicion": {
+    "formato": 1,
+    "id": "ref",
+    "nombre": "C98 referencias",
+    "bloques": [
+     {
+      "id": "B1",
+      "pantallas": [
+       {
+        "id": "S1",
+        "preguntas": [
+         {
+          "id": "P5",
+          "tipo": "simple",
+          "texto": "¿P5?",
+          "oculta": true,
+          "opciones": [
+           {
+            "codigo": "1",
+            "texto": "Sí"
+           },
+           {
+            "codigo": "2",
+            "texto": "No"
+           }
+          ]
+         },
+         {
+          "id": "P50",
+          "tipo": "simple",
+          "texto": "¿P50?",
+          "opciones": [
+           {
+            "codigo": "1",
+            "texto": "Sí"
+           },
+           {
+            "codigo": "2",
+            "texto": "No"
+           }
+          ]
+         }
+        ]
+       },
+       {
+        "id": "S2",
+        "preguntas": [
+         {
+          "id": "P12",
+          "tipo": "texto",
+          "texto": "¿P12?"
+         }
+        ]
+       },
+       {
+        "id": "S3",
+        "preguntas": [
+         {
+          "id": "P13",
+          "tipo": "texto",
+          "texto": "¿P13?"
+         },
+         {
+          "id": "T",
+          "tipo": "tabla",
+          "texto": "t",
+          "filas": [
+           {
+            "codigo": "1",
+            "texto": "f"
+           }
+          ],
+          "columnas": [
+           {
+            "id": "c",
+            "tipo": "simple",
+            "texto": "Col",
+            "opciones": [
+             {
+              "codigo": "1",
+              "texto": "{P5}"
+             }
+            ]
+           }
+          ]
+         }
+        ]
+       }
+      ]
+     }
+    ]
+   },
+   "esperado": [
+    [
+     "P5",
+     "texto",
+     "T"
+    ]
+   ]
+  },
+  {
+   "nombre": "una llave con espacios no es una referencia",
+   "definicion": {
+    "formato": 1,
+    "id": "ref",
+    "nombre": "C98 referencias",
+    "bloques": [
+     {
+      "id": "B1",
+      "pantallas": [
+       {
+        "id": "S1",
+        "preguntas": [
+         {
+          "id": "P5",
+          "tipo": "simple",
+          "texto": "¿P5?",
+          "oculta": true,
+          "opciones": [
+           {
+            "codigo": "1",
+            "texto": "Sí"
+           },
+           {
+            "codigo": "2",
+            "texto": "No"
+           }
+          ]
+         },
+         {
+          "id": "P50",
+          "tipo": "simple",
+          "texto": "¿P50?",
+          "opciones": [
+           {
+            "codigo": "1",
+            "texto": "Sí"
+           },
+           {
+            "codigo": "2",
+            "texto": "No"
+           }
+          ]
+         }
+        ]
+       },
+       {
+        "id": "S2",
+        "preguntas": [
+         {
+          "id": "P12",
+          "tipo": "texto",
+          "texto": "Dijo { P5 } y {P5 .texto}"
+         }
+        ]
+       },
+       {
+        "id": "S3",
+        "preguntas": [
+         {
+          "id": "P13",
+          "tipo": "texto",
+          "texto": "¿P13?"
+         }
+        ]
+       }
+      ]
+     }
+    ]
+   },
+   "esperado": []
+  },
+  {
+   "nombre": "el mensaje de error de una pregunta no reemplaza llaves",
+   "definicion": {
+    "formato": 1,
+    "id": "ref",
+    "nombre": "C98 referencias",
+    "bloques": [
+     {
+      "id": "B1",
+      "pantallas": [
+       {
+        "id": "S1",
+        "preguntas": [
+         {
+          "id": "P5",
+          "tipo": "simple",
+          "texto": "¿P5?",
+          "oculta": true,
+          "opciones": [
+           {
+            "codigo": "1",
+            "texto": "Sí"
+           },
+           {
+            "codigo": "2",
+            "texto": "No"
+           }
+          ]
+         },
+         {
+          "id": "P50",
+          "tipo": "simple",
+          "texto": "¿P50?",
+          "opciones": [
+           {
+            "codigo": "1",
+            "texto": "Sí"
+           },
+           {
+            "codigo": "2",
+            "texto": "No"
+           }
+          ]
+         }
+        ]
+       },
+       {
+        "id": "S2",
+        "preguntas": [
+         {
+          "id": "P12",
+          "tipo": "texto",
+          "texto": "¿P12?",
+          "error": "Dijo {P5}"
+         }
+        ]
+       },
+       {
+        "id": "S3",
+        "preguntas": [
+         {
+          "id": "P13",
+          "tipo": "texto",
+          "texto": "¿P13?"
+         }
+        ]
+       }
+      ]
+     }
+    ]
+   },
+   "esperado": []
+  },
+  {
    "nombre": "desde adentro de otra oculta no cuenta",
    "definicion": {
     "formato": 1,

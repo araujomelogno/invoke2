@@ -853,6 +853,20 @@ def test_c91_lista_dinamica_vacia_no_la_sostiene():
     assert m.pantalla_visible("N_S5", {}) is True
 
 
+def test_c91_el_aviso_de_c75_sigue_la_regla_del_enunciado():
+    """R75.6 con la regla de arriba: el aviso estático lista la pantalla que el motor puede saltear. N_S4 (E3 sin
+    condición y G con lista heredada de M) se saltea con M vacía, así que aparece; si tiene reglas, con_reglas.
+    Un enunciado solo, sin lista en la pantalla, la sigue sosteniendo; una lista oculta no cuenta (C98)."""
+    from invoke.dominio.cuestionario import pantallas_que_pueden_quedar_vacias
+
+    d = _def_enunciados()
+    assert [v["pantalla"] for v in pantallas_que_pueden_quedar_vacias(d)] == ["N_S3", "N_S4"]
+    _pantalla(d, "N_S4")["siguiente"] = [{"ir_a": "N_S5"}]
+    assert {"bloque": "N1", "pantalla": "N_S4", "con_reglas": True} in pantallas_que_pueden_quedar_vacias(d)
+    _pantalla(d, "N_S4")["preguntas"][1]["oculta"] = True
+    assert [v["pantalla"] for v in pantallas_que_pueden_quedar_vacias(d)] == ["N_S3"]
+
+
 def test_c91_la_racha_de_abiertas_no_se_corta():
     """Decisión (C83, DI-207): como la fórmula, un enunciado entre abiertas no corta la racha del aviso de fatiga."""
     from invoke.dominio.simulador import simular
@@ -2077,10 +2091,17 @@ def test_c96_cuenta_variables_distintas(cur, esc):
 
 @pytest.mark.usefixtures("dsn_base")
 def test_c96_lo_vacio_y_las_formulas_no_cuentan(cur, esc):
-    """«Respondió» es un valor no vacío: no cuenta el null que el puesto guarda al pasar una pantalla sin contestar
-    (DI-205), ni el descarte de C52 (valor SQL NULL), ni una fórmula (la calcula el puesto, también dentro de un
-    bloque que se repite). Quien solo dejó vacíos no tiene fila. Las respuestas sin participante no son de nadie."""
+    """«Respondió» es un valor no vacío (como _vacio del motor): no cuenta el null que el puesto guarda al pasar una
+    pantalla sin contestar (DI-205), ni la lista vacía que guarda una múltiple o una celda múltiple de grilla que se
+    pasó sin marcar nada, ni el texto vacío, ni el descarte de C52 (valor SQL NULL), ni una fórmula (la calcula el
+    puesto, también dentro de un bloque que se repite). Quien solo dejó vacíos no tiene fila. Las respuestas sin
+    participante no son de nadie."""
     d = _con_pregunta(id="F", tipo="formula", expresion={"op": "+", "args": [{"var": "NOTA"}, 1]})
+    d["bloques"][0]["pantallas"][1]["preguntas"] += [
+        {"id": "M", "tipo": "multiple", "texto": "m", "obligatoria": False, "opciones": [{"codigo": "1", "texto": "a"}]},
+        {"id": "GM", "tipo": "grilla", "texto": "g", "tipo_celda": "multiple", "obligatoria": False,
+         "opciones": [{"codigo": "1", "texto": "a"}], "filas": [{"codigo": "a", "texto": "a"}]},
+        {"id": "TX", "tipo": "texto", "texto": "t", "obligatoria": False}]
     d["bloques"].append({"id": "R", "repetir": {"veces": 2}, "pantallas": [{"id": "SR", "preguntas": [
         {"id": "G", "tipo": "formula", "texto": "g", "expresion": 1}, {"id": "Q", "tipo": "numero", "texto": "q"}]}]})
     e = esc.estudio(d)
@@ -2095,6 +2116,10 @@ def test_c96_lo_vacio_y_las_formulas_no_cuentan(cur, esc):
     _respuesta(cur, caso, b, "SEXO", None, _t(t0, 6), sql_null=True)   # el descarte de C52
     _respuesta(cur, caso, b, "NOTA", None, _t(t0, 7))
     _respuesta(cur, caso, None, "NOTA", 5, _t(t0, 8))
+    for u, s in ((a, 9), (b, 12)):                                      # múltiple, celda de grilla y texto sin nada
+        _respuesta(cur, caso, u, "M", [], _t(t0, s))
+        _respuesta(cur, caso, u, "GM.a", [], _t(t0, s + 1))
+        _respuesta(cur, caso, u, "TX", "", _t(t0, s + 2))
     assert [(f["participante_id"], f["preguntas_respondidas"]) for f in _intervenciones(cur, e, caso)] == [
         (a.participante_id, 2)]
     assert _intervenciones(cur, e) == []
@@ -2388,6 +2413,58 @@ def test_c98_no_borra_nada(cur, esc):
     assert "P5" in [c.value for c in libro.worksheets[0][1]]
     dic = libro["diccionario"]
     assert any(fila[0].value == "P5" for fila in dic.iter_rows()), "la variable sigue explicada en el diccionario"
+
+
+def _cuestionario_multiples(oculta):
+    """Una múltiple M y una grilla de celdas múltiples GM solas en su pantalla, entre SEXO y NOTA."""
+    d = copy.deepcopy(CUESTIONARIO_MINIMO)
+    extra = {"oculta": True} if oculta else {}
+    dos = [{"codigo": "1", "texto": "a"}, {"codigo": "2", "texto": "b"}]
+    d["bloques"][0]["pantallas"].insert(1, {"id": "SM", "preguntas": [
+        {"id": "M", "tipo": "multiple", "texto": "¿Cuáles?", "obligatoria": False, "opciones": dos, **extra},
+        {"id": "GM", "tipo": "grilla", "texto": "¿Y en cada una?", "tipo_celda": "multiple", "obligatoria": False,
+         "opciones": dos, "filas": [{"codigo": "x", "texto": "x"}], **extra}]})
+    return d
+
+
+@pytest.mark.usefixtures("dsn_base")
+def test_c98_una_multiple_oculta_queda_vacia_en_los_posteriores(cur, esc):
+    """R98.6 (DI-221): las columnas 0/1 de una múltiple oculta, y las de una grilla de celdas múltiples, quedan vacías en
+    los casos posteriores, no en 0 («No»). Quien la vio y no marcó nada (el puesto guarda []) sigue con 0. En el .sav
+    vacío es el valor perdido del sistema."""
+    import csv
+    import io
+
+    from invoke.servicios import estacion, exportacion
+    from tests.test_c24_c33 import COMPLETA, CONTESTA, _caso_en_mano, _d, _llamada
+
+    e = esc.estudio(cuestionario=_cuestionario_multiples(False), modo_discado="preview")
+
+    def completa(nombre, respuestas):
+        u = esc.usuario(nombre)
+        c = _caso_en_mano(esc, u, e)
+        ll = _llamada(esc, u, c)
+        estacion.calificar_llamada(cur, u, _d(c, ll, codigo=CONTESTA))
+        estacion.calificar_encuesta(cur, u, _d(c, ll, salida="acepta"))
+        estacion.guardar_respuestas(cur, u, c["id"], respuestas, ll)
+        estacion.terminar_encuesta(cur, u, _d(c, ll, codigo=COMPLETA))
+        return c["id"]
+
+    ana = completa("Ana", {"SEXO": "1", "M": ["1"], "GM.x": ["2"], "NOTA": 7})
+    caro = completa("Caro", {"SEXO": "2", "M": [], "GM.x": [], "NOTA": 6})
+    _publicar(cur, e["id"], _cuestionario_multiples(True))
+    beto = completa("Beto", {"SEXO": "1", "NOTA": 5})
+
+    cols = ["M_1", "M_2", "GM.x_1", "GM.x_2"]
+    _, filas, _ = exportacion.datos(cur, e["id"])
+    por = {f["caso_id"]: [f[k] for k in cols] for f in filas}
+    assert por == {ana: [1, 0, 0, 1], caro: [0, 0, 0, 0], beto: [None, None, None, None]}
+    texto, _, _ = exportacion.exportar(cur, e["id"], "csv")
+    beto_csv = next(f for f in csv.DictReader(io.StringIO(texto.decode("utf-8-sig"))) if f["caso_id"] == str(beto))
+    assert [beto_csv[k] for k in cols] == ["", "", "", ""]
+    df, _ = _leer_sav(exportacion.exportar(cur, e["id"], "sav")[0])
+    fila = df[df["caso_id"] == beto].iloc[0]
+    assert all(fila[k] != fila[k] for k in ("M_1", "M_2", "GM_x_1", "GM_x_2")), "NaN: perdido del sistema, no 0"
 
 
 def test_c98_no_cuenta_en_la_duracion():

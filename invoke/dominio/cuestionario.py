@@ -354,9 +354,9 @@ def referencias_a_preguntas(definicion: Mapping[str, Any]):
     Devuelve dicts {pregunta, variable, fuente, ubicacion, campo, desde}: `pregunta` es la base nombrada,
     `variable` lo que dice textualmente (P6[3].otro), `desde` el id de la pregunta que contiene la referencia
     (None si está en una pantalla, un bloque o la presentación). `fuente` es uno de: condicion (mostrar_si de
-    bloque, pantalla, pregunta, opción, fila o columna), flujo, validacion, formula, filas_veces, repetir
-    (veces y por), opciones_desde, filas_desde, cascada_de, precargar y texto (las llaves {X} de los textos
-    y de los mensajes de las validaciones). La ubicación tiene la forma de _condiciones."""
+    bloque, pantalla, pregunta, opción, fila, columna u opción de una columna), flujo, validacion, formula,
+    filas_veces, repetir (veces y por), opciones_desde, filas_desde, cascada_de, precargar y texto (las llaves
+    {X} de los textos y de los mensajes de las validaciones). La ubicación tiene la forma de _condiciones."""
     def de_expresion(expr: Any, fuente: str, ubicacion: str, campo: str, desde: str | None):
         for v in sorted(ex.variables(expr)):
             yield {"pregunta": _base(v), "variable": v, "fuente": fuente, "ubicacion": ubicacion, "campo": campo, "desde": desde}
@@ -404,6 +404,11 @@ def referencias_a_preguntas(definicion: Mapping[str, Any]):
                 for c in q.get("columnas", []):
                     if "mostrar_si" in c:
                         yield from de_expresion(c["mostrar_si"], "condicion", lq, f"mostrar solo si de la columna {c['id']}", qid)
+                    # La celda de una tabla se valida contra las opciones visibles de su columna: esa condición corre.
+                    for o in c.get("opciones", []):
+                        if "mostrar_si" in o:
+                            yield from de_expresion(o["mostrar_si"], "condicion", lq,
+                                                    f"mostrar solo si de la opción {o['codigo']} de la columna {c['id']}", qid)
                 for campo in ("opciones_desde", "filas_desde"):
                     for o in _origenes(q.get(campo)):
                         yield de_nombre(o["pregunta"], campo, lq, campo, qid)
@@ -544,6 +549,9 @@ def _expresiones(definicion: Mapping[str, Any]):
                 for c in q.get("columnas", []):
                     if "mostrar_si" in c:
                         yield f"{q['id']}.{c['id']}.mostrar_si", c["mostrar_si"]
+                    for o in c.get("opciones", []):
+                        if "mostrar_si" in o:
+                            yield f"{q['id']}.{c['id']}.{o['codigo']}.mostrar_si", o["mostrar_si"]
 
 
 def _condiciones(definicion: Mapping[str, Any]):
@@ -576,6 +584,9 @@ def _condiciones(definicion: Mapping[str, Any]):
                 for c in q.get("columnas", []):
                     if "mostrar_si" in c:
                         yield lq, f"mostrar solo si de la columna {c['id']}", c["mostrar_si"]
+                    for o in c.get("opciones", []):
+                        if "mostrar_si" in o:
+                            yield lq, f"mostrar solo si de la opción {o['codigo']} de la columna {c['id']}", o["mostrar_si"]
 
 
 # Columnas reservadas de la guía que el cuestionario y las cuotas pueden citar como propiedad (C14):
@@ -832,9 +843,14 @@ def pantallas_que_pueden_quedar_vacias(definicion: Mapping[str, Any]) -> list[di
             if _con_texto(p):
                 continue
             # Una pregunta sin condición ni lista que se arme en el momento siempre se ve. Un enunciado
-            # sin condición también (C91): se lee, como el texto de la pantalla.
+            # sin condición también (C91), salvo que la pantalla tenga una lista que se arma en el momento
+            # (no oculta): el enunciado vale como el texto de la pantalla y no sostiene esa lista vacía.
+            # Es la misma regla que Motor.pantalla_visible.
+            qs = p.get("preguntas", [])
+            dinamica = any(k in q for q in qs if not q.get("oculta") for k in _DINAMICAS)
             if any("mostrar_si" not in q and not any(k in q for k in _DINAMICAS) and not q.get("oculta")
-                   for q in p.get("preguntas", [])):
+                   and not (dinamica and es_enunciado(q))
+                   for q in qs):
                 continue
             out.append({"bloque": b["id"], "pantalla": p["id"], "con_reglas": bool(p.get("siguiente"))})
     return out
