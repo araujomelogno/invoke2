@@ -1165,6 +1165,92 @@ Esta tabla da el estado de los criterios de `specs/INVOKE 2 — C81 a C89 lo que
 
 Las decisiones DI-200 a DI-209 están en la tabla de decisiones de implementación.
 
+## C90 a C99: tope de llamadas, editor, exportación, suplentes e inactividad
+
+Esta tabla da el estado de los criterios de `specs/INVOKE 2 — C90 tope global de llamadas simultáneas.md` (20) y de `specs/INVOKE 2 — C91 a C99 editor, exportación, suplentes e inactividad.md` (44). Equipos pidió los dos pedidos en un PR y **una sola guía de despliegue**, aunque cada especificación nombraba la suya: comparten la base (los planes cacheados de la `0043` piden un solo reinicio) y la ventana fuera de horario. Donde una especificación se contradecía o pedía algo que no existe se eligió una lectura, escrita en su decisión: el tope se siembra en 200 y se baja a mano (DI-210), el conteo no lleva índice nuevo porque `invoke.llamada` es una vista (DI-210), «abierta» es el tipo `texto` (DI-216), el relevo se evalúa al cerrarse el caso (DI-217), R95.4 es «no hay avance hacia el fin» (DI-215) y la sesión que vence con un tramo inactivo abierto se cierra en el último latido, la opción B (DI-218).
+
+**Dónde están las pruebas:** `tests/test_c90.py` (C90), `tests/test_c91_c99.py` (la base de la `0043`, el reloj y C91 a C99), `tests/js/c90_c99.test.mjs`, `tests/js/avance.test.mjs` (C95) y `tests/js/guardar.test.mjs` (C97) en el navegador, y las baterías compartidas: `oculta.json` (C98, los dos motores y las referencias) y `avance.json` (C95), nuevas, y las de siempre con los casos de `enunciado` (C91). Parte de las pantallas se recorrió además con Playwright contra una base descartable durante la revisión; eso no queda como test, y la guía de despliegue, parte H, lo repite en producción.
+
+| Criterio | Estado | Dónde | Prueba |
+| --- | --- | --- | --- |
+| C90-1 Después de la migración existen los parámetros globales: el tope y el umbral de huérfanas en 120 minutos (R90.1) | Cumplido con otro valor inicial: 200, no 30. La misma especificación pide sembrar 200 y bajar a 30 después (Despliegue y Decisiones); bajarlo es la parte F de la guía | DI-210, `0042` | `test_r90_1_la_migracion_siembra_los_parametros` (200 y 120) |
+| C90-2 La tabla rechaza un tope en cero o negativo (R90.1) | Cumplido | DI-210 | `test_r90_1_el_tope_no_puede_ser_cero_ni_negativo` |
+| C90-3 `invoke_app` lee el parámetro y no lo escribe (R90.1) | Cumplido | DI-210, `db/accesos_esperados.txt` | `test_r90_1_invoke_app_no_escribe_parametros` |
+| C90-4 Un administrador cambia el tope desde Administración y queda quién y cuándo (R90.2) | Cumplido | DI-210 | `test_r90_2_el_cambio_queda_auditado`; la guía, F |
+| C90-5 Un supervisor y un encuestador no ven el campo (R90.2) | Cumplido | DI-210 | `test_r90_2_solo_el_administrador_ve_el_campo` |
+| C90-6 Bajar el tope por debajo de lo que hay en curso no corta ninguna llamada (R90.2) | Cumplido | DI-210 | `test_r90_2_bajar_el_tope_no_corta_llamadas` |
+| C90-7 En el tope, un `llamada_originada` falla (R90.3) | Cumplido | DI-210 | `test_r90_3_en_el_tope_no_se_origina`, `test_r90_3_conserva_las_reglas_de_c64` |
+| C90-8 Con N−1, el mismo insert pasa (R90.3) | Cumplido | DI-210 | `test_r90_3_bajo_el_tope_se_origina` |
+| C90-9 Las llamadas de estudios distintos cuentan juntas (R90.4) | Cumplido | DI-210 | `test_r90_4_el_conteo_es_global`, `test_r90_4_el_conteo_usa_el_indice_por_fecha` |
+| C90-10 Una llamada finalizada no cuenta (R90.4) | Cumplido | DI-210 | `test_r90_4_las_finalizadas_no_cuentan` |
+| C90-11 Una originada hace más del umbral y sin finalizar no cuenta, y el umbral se mueve (R90.9) | Cumplido | DI-210 | `test_r90_9_las_huerfanas_no_cuentan`, `test_r90_9_el_umbral_es_configurable` |
+| C90-12 Rechazado un discado manual, el caso sigue reservado al mismo encuestador y en el mismo estado (R90.6) | Cumplido | DI-210 | `test_r90_6_el_encuestador_conserva_el_caso`; la guía, H (C90) |
+| C90-13 El rechazo no escribe evento, no gasta intento ni deja disposición (R90.6) | Cumplido | DI-210 | `test_r90_6_el_rechazo_no_escribe_evento` |
+| C90-14 El mensaje habla de canales libres y de reintentar, sin «error» ni el número (R90.6) | Cumplido | DI-210 | `test_r90_6_el_mensaje_habla_de_canales`, `c90_c99.test.mjs` (R90.6, las dos) |
+| C90-15 Reintentar con un canal liberado funciona sin recargar (R90.6) | Cumplido | DI-210 | `test_r90_6_el_reintento_funciona`; la guía, H (C90) |
+| C90-16 Con el tope alcanzado, el pacer no intenta originar (R90.7) | Cumplido | DI-210 | `test_r90_7_el_pacer_descuenta_el_global`, `test_r90_7_el_pacer_que_pierde_la_carrera_no_explota` |
+| C90-17 Con medio tope ocupado por otro estudio, el pacer se recorta a lo que queda (R90.7) | Cumplido | DI-210 | `test_r90_7_el_pacer_respeta_lo_que_ocupan_otros` |
+| C90-18 Observabilidad muestra en curso / tope (R90.8) | Cumplido | DI-210 | `test_r90_8_muestra_el_uso_contra_el_tope`, `c90_c99.test.mjs` (R90.8, R90.10 y R90.11) |
+| C90-19 Muestra las ignoradas por antigüedad, y cero cuando no hay (R90.10) | Cumplido | DI-210 | `test_r90_10_muestra_las_huerfanas`, `c90_c99.test.mjs` (R90.8, R90.10 y R90.11) |
+| C90-20 Muestra los rechazos de la última hora, automático y manual por separado (R90.11) | Cumplido | DI-210, `invoke.rechazo_por_tope` | `test_r90_11_los_rechazos_se_separan_por_origen`, `c90_c99.test.mjs` (R90.8, R90.10 y R90.11) |
+| Reloj-1 Tiempo asignado = duración neta + inactividad, para todo caso y encuestador | Cumplido | DI-218, `0045` | `test_el_reloj_cierra`, `test_el_reloj_lee_solo_eventos` |
+| Reloj-2 Con tolerancia de 3 y una parada de 10 minutos, 600 segundos inactivos | Cumplido | DI-218 | `test_la_inactividad_se_cuenta_entera` |
+| Reloj-3 Quieto con una llamada activa no acumula inactividad | Cumplido | DI-218 | `test_en_llamada_no_hay_inactividad`, `test_c99_en_la_pausa_no_atendio_la_llamada_no_es_inactividad` |
+| Reloj-4 Quieto sin caso no acumula inactividad | Cumplido | DI-218 | `test_sin_caso_no_hay_inactividad` |
+| Reloj-5 Tipear ocho minutos una abierta no dispara la advertencia | Cumplido | DI-218 | `test_tipear_cuenta_como_actividad`, `c90_c99.test.mjs` (test_tipear_cuenta_como_actividad) |
+| Reloj-6 Un tramo inactivo son exactamente dos eventos | Cumplido | DI-218 | `test_dos_eventos_por_tramo`; la guía, H (C99) |
+| Reloj-7 El `inactividad_iniciada` lleva la hora de la última interacción | Cumplido | DI-218 | `test_el_tramo_arranca_en_la_interaccion` |
+| Reloj-8 Una sesión que vence con un tramo abierto lo cierra con el último latido | Cumplido (opción B) | DI-218 | `test_la_sesion_vencida_cierra_el_tramo` |
+| C91-9 Un enunciado no genera columna ni fila en `invoke.respuesta` | Cumplido | DI-213 | `test_c91_no_ocupa_variable`, `test_c91_la_bateria_suma_sin_cambiar_lo_anterior` |
+| C91-10 Acepta condición y no aparece en los selectores de pregunta previa | Cumplido | DI-213 | `test_c91_se_muestra_condicional`, `test_c91_no_es_referenciable`, `test_c91_no_es_referenciable_por_una_cuota`, `test_c91_una_cuota_no_usa_un_enunciado`, `c90_c99.test.mjs` (C91, cinco); la guía, H (C91) |
+| C91-11 Sus palabras cuentan en la duración estimada de C83 | Cumplido | DI-213 | `test_c91_cuenta_en_la_duracion`, `test_c91_la_racha_de_abiertas_no_se_corta` |
+| C92-12 `José` sale `JOSE` y `Muñoz` sale `MUÑOZ` | Cumplido | DI-216 | `test_c92_mayuscula_sin_tildes_con_enie`; la guía, H (C92) |
+| C92-13 Las etiquetas y los nombres de variable no cambian | Cumplido | DI-216 | `test_c92_solo_las_abiertas`, `test_c92_la_exportacion_del_estudio` |
+| C92-14 El texto guardado queda idéntico después de exportar | Cumplido | DI-216 | `test_c92_no_toca_el_dato`, `c90_c99.test.mjs` (R92.1 y R92.2 a R92.4) |
+| C93-15 Titular y suplente en guías distintas del mismo estudio: la caída activa al suplente | Cumplido: la guía aparte es la reserva marcada, que se empareja por estudio y ranura | DI-217, `0044` | `test_c93_empareja_por_estudio`; la guía, H (C93) |
+| C93-16 Un estudio con los dos en la misma guía sigue igual | Cumplido: entre guías titulares la clave sigue siendo guía y ranura | DI-217 | `test_c93_no_rompe_lo_anterior`, `test_c93_ranuras_repetidas_entre_guias`, `tests/test_base.py::test_sustitutos` sin cambios |
+| C93-17 Una ranura con dos suplentes los activa en orden | Cumplido | DI-217 | `test_c93_cadena_ordenada`, `test_c93_dos_caidas_y_la_primera_se_deshace` |
+| C93-18 Un suplente sin titular se rechaza en la carga, con el motivo | Cumplido | DI-217 | `test_c93_valida_el_titular`, `test_c93_la_carga_rechaza_al_suplente_que_no_entraria`; la guía, H (C93) |
+| C93-19 Por cuota, el suplente coincide en todas las cuotas activas de área y propiedad | Cumplido | DI-217 | `test_c93_cuota_coincide` |
+| C93-20 Una cuota por pregunta no participa | Cumplido | DI-217 | `test_c93_cuota_por_pregunta_se_ignora`, `c90_c99.test.mjs` (R93.1) |
+| C93-21 La anulación por estudio de `activa_sustituto`, en los dos sentidos | Cumplido | DI-217 | `test_c93_anulacion_por_estudio`, `test_c93_desconectado_espera_al_cierre`, `c90_c99.test.mjs` (R93.10) |
+| C93-22 El modo no cambia con el estudio con intentos | Cumplido | DI-217 | `test_c93_el_modo_se_congela`; la guía, H (C93) |
+| C93-23 Cada relevo escribe `suplente_activado` con el caído, el entrante y el modo | Cumplido | DI-217 | `test_c93_queda_el_hecho`; la guía, H (C93) |
+| C93-24 Sin candidato, el caso queda cerrado y el tablero cuenta el no cubierto | Cumplido | DI-217 | `test_c93_sin_suplentes`, `c90_c99.test.mjs` (R93.3 y R93.12) |
+| C94-25 Tres encuestadores en un caso suman los tres tramos | Cumplido | DI-218 | `test_c94_suma_los_tramos`, `test_c94_predictivo_arranca_en_la_conexion`, `test_c94_fin_de_sesion_corta_el_tramo` |
+| C94-26 Un caso que nadie trabajó exporta vacío, no cero | Cumplido | DI-218 | `test_c94_sin_trabajo_es_nulo` |
+| C94-27 Una escucha de supervisor no cambia la duración neta | Cumplido | DI-218 | `test_c94_la_escucha_no_suma`, `test_c99_la_escucha_no_tiene_inactividad` |
+| C95-28 Una pantalla de una simple avanza al responder | Cumplido | DI-215 | `avance.test.mjs` (C95 criterio 28, cinco); la guía, H (C95) |
+| C95-29 Una segunda pregunta apaga la casilla y avisa | Cumplido | DI-215 | `test_c95_se_apaga_sola`, `avance.test.mjs` (C95 criterio 29) |
+| C95-30 Un enunciado y una simple califican | Cumplido | DI-215 | `test_c95_el_enunciado_no_cuenta`, `avance.test.mjs` (C95 criterio 30), batería `avance.json` |
+| C95-31 Si después no se puede volver, el editor no ofrece la casilla | Cumplido, leído como «no hay avance hacia el fin» | DI-215 | `test_c95_exige_volver`, `test_c95_la_api_rechaza_una_pantalla_que_no_califica`, `avance.test.mjs` (C95 criterio 31) |
+| C96-32 Dos encuestadores en un caso dan dos filas, con sus conteos | Cumplido | DI-219 | `test_c96_una_fila_por_encuestador`, `test_c96_los_mismos_casos_y_la_neta_de_c94`, `c90_c99.test.mjs` (R96.1); la guía, H (C96) |
+| C96-33 Una respuesta corregida por la misma persona cuenta una | Cumplido | DI-219, DI-221 | `test_c96_cuenta_variables_distintas`, `test_c96_lo_vacio_y_las_formulas_no_cuentan` |
+| C96-34 La misma pregunta contestada por dos personas les cuenta a las dos | Cumplido | DI-219 | `test_c96_cuenta_a_los_dos`, `c90_c99.test.mjs` (R96.2 y R96.4) |
+| C97-35 Recién abierto apagado, con un cambio activo, deshaciendo apagado | Cumplido | DI-212 | `guardar.test.mjs` (C97 criterio 35); la guía, H (C97) |
+| C97-36 Reordenar claves sin cambiar contenido no enciende el botón | Cumplido | DI-212 | `guardar.test.mjs` (C97 criterio 36: test_c97_compara_normalizado) |
+| C97-37 Un guardado que falla deja el botón activo | Cumplido | DI-212 | `guardar.test.mjs` (C97 criterio 37: test_c97_el_error_reactiva) |
+| C98-38 Una oculta no se muestra ni ejecuta sus flujos | Cumplido | DI-214 | batería `oculta.json` (`test_oculta` y «oculta: …» en `compartidos.test.mjs`), `test_c98_al_aleatorizar_las_demas_no_cambian_de_orden`, `test_c98_no_cuenta_en_la_duracion` |
+| C98-39 El editor rechaza ocultar una pregunta usada (condición, `opciones_desde`, `filas_desde`, `cascada_de`, `precargar`, fórmula y cuota por pregunta) y nombra quién la usa | Cumplido, y también las llaves `{P5}` de los textos y `repetir` | DI-214 | `test_c98_bloquea_referenciadas` (un caso por fuente), `test_c98_referenciar_una_oculta_tambien_se_rechaza`, `test_c98_publicar_revisa_las_cuotas`, `test_c98_una_cuota_activa_no_usa_una_oculta`, `test_oculta_referencias`, `c90_c99.test.mjs` (criterio 39, dos); la guía, H (C98) |
+| C98-40 Lo respondido sigue en la exportación y la variable en el diccionario | Cumplido | DI-214, DI-221 | `test_c98_no_borra_nada`, `test_c98_una_multiple_oculta_queda_vacia_en_los_posteriores`, `test_c98_sale_en_el_documento_marcada` |
+| C99-41 Al cruzar la tolerancia, la advertencia y la pausa con motivo «inactividad» | Cumplido | DI-218 | `test_c99_avisa_y_pausa`, `test_c99_tolerancia_por_estudio`, `c90_c99.test.mjs` (test_c99_avisa_y_pausa, R99.3); la guía, H (C99) |
+| C99-42 El caso sigue asignado al mismo encuestador | Cumplido | DI-218 | `test_c99_conserva_el_caso` |
+| C99-43 La primera interacción saca de la pausa automática; una pedida no se deshace sola | Cumplido | DI-218 | `test_c99_solo_la_automatica_se_deshace`, `test_c99_la_pausa_se_deshace_aunque_el_tramo_lo_cierre_otro`, `test_c99_un_evento_ajeno_no_saca_de_la_pausa`, `test_c99_la_pausa_de_otra_sesion_no_se_deshace`, `c90_c99.test.mjs` (test_c99_solo_la_automatica_se_deshace) |
+| C99-44 El informe filtra por fecha y por uno, varios o todos los estudios, con tramos y total | Cumplido | DI-220 | `test_c99_informe`, `test_c99_informe_roles`, `c90_c99.test.mjs` (C99 R99.10); la guía, H (C99) |
+| C99 La card de la sala, el filtro y los tableros (R99.7 a R99.9) | Cumplido | DI-220 | `test_c99_sala_muestra_inactividad`, `test_c99_sala_refresca_la_foto`, `test_c99_tablero_por_encuestador_y_estudio`, `test_c94_tablero`, `c90_c99.test.mjs` (C99 R99.7 y R99.8, tres) |
+| La base compartida: columnas, tipos de evento en `NOT VALID`, candados que no frenan a la sala | Cumplido | DI-211, `0043` | `test_base_columnas_nuevas_con_sus_valores_por_omision`, `test_base_el_modo_y_la_tolerancia_tienen_su_rango`, `test_base_el_tramo_inactivo_es_proyeccion`, `test_base_tres_tipos_de_evento_nuevos_sin_perder_ninguno`, `test_base_validar_el_check_no_encuentra_nada_viejo`, `test_base_la_migracion_no_espera_el_lock_y_el_check_va_al_final`, `test_base_las_migraciones_no_le_abortan_una_escritura_a_la_sala`, `test_base_una_cuota_se_apaga_aunque_el_cuestionario_haya_cambiado` |
+| Manual y guía de despliegue | Cumplido | `docs/manual.md`, `docs/DESPLIEGUE - C90 a C99 tope de llamadas, editor, exportación, suplentes e inactividad.md` | `tests/test_despliegue_doc.py`, `tests/test_verificar_despliegues.py` |
+
+**A confirmar con Equipos.** Quedaron implementados con un valor que los implementadores eligieron y que conviene que Equipos mire:
+
+- **La reserva sin usar cuenta en el marco (C93).** `clasificar_casos` no cambia: los suplentes que nunca entraron siguen en el denominador, como contaban los de la misma guía. Sacarlos sería una versión 2 de las fórmulas, con su documento y su test (regla 12). El tablero ya muestra cuántos quedan sin usar (DI-217).
+- **Las preguntas `codigo` cuentan como respondidas (C96).** El encuestador tipea el código, así que suma a `preguntas_respondidas`; las fórmulas no, porque nadie las contesta (DI-219).
+- **El cierre de sesión con un tramo abierto, opción B (C99 con C16).** La sesión que vence por inactividad con un tramo abierto se cierra a la hora del último latido y no de la última actividad. Con la regla de C16 tal cual, el que se fue con un caso quedaba con todo en cero, que es justo lo que el informe quiere ver. Cambia las horas de sesión de esos casos de ahí en adelante (DI-218).
+- **Si el caso ya no está al salir de la pausa automática (R99.6).** El puesto vuelve a «disponible» y no al estado de antes (DI-218).
+- **Las llamadas cuyo `originar` falló (C90).** Si Asterisk rechaza el comando, `ari` lo marca en error pero no escribe el fin de la llamada: cuenta para el tope hasta el umbral de huérfanas (120 minutos) y después Observabilidad la muestra como ignorada. Que `ari` cierre esas llamadas, y las que deja al caerse, es un pedido aparte, que la especificación de C90 deja fuera.
+
+Las decisiones DI-210 a DI-221 están en la tabla de decisiones de implementación.
+
 ## Trazabilidad por fase
 
 | Fase | Estado | Qué hay |

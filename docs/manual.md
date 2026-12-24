@@ -80,6 +80,8 @@ Lo que ves en el puesto:
 
 **Pausas.** Con **Pausa** dejás de recibir casos. En medio de una llamada no se puede: usá **Pausa al terminar** (queda con un ✓) y quedás en pausa apenas se cierre el intento. Las horas de sesión se cuentan desde que empezás el turno hasta que salís, así que salí con **Salir** al terminar.
 
+**Si no hay canales libres.** Las líneas para llamar son las que da el proveedor, y se comparten entre todos los estudios y el discador. Cuando están todas ocupadas, al tocar **Llamar** el puesto dice «No hay canales libres en este momento: todas las líneas están ocupadas. Volvé a intentar en unos segundos.». No pasó nada con el caso: sigue en tu pantalla, no se gastó un intento y no hay nada que clasificar. Esperá unos segundos y tocá **Llamar** otra vez, sin recargar. Con disparo automático, la ficha dice «La llamada no salió: …» y ofrece **Reintentar**.
+
 ### Cuándo se cierra la sesión sin que toques «Salir»
 
 El puesto le avisa al sistema cada 30 segundos que sigue abierto, y cuándo fue la última vez que tocaste el mouse, el teclado o la pantalla. Con eso, la sesión se cierra sola en dos casos:
@@ -89,7 +91,9 @@ El puesto le avisa al sistema cada 30 segundos que sigue abierto, y cuándo fue 
 | Cerraste la pestaña o se cortó internet | A los 90 segundos sin aviso del puesto | La del último aviso |
 | Dejaste el puesto abierto sin usarlo | A los 20 minutos sin tocar nada y sin llamada en curso | La de tu última actividad |
 
-Una llamada larga no cierra la sesión: mientras estás en una llamada no corre la inactividad, y el reloj vuelve a empezar cuando termina. La supervisión también puede cerrar tu sesión desde la sala; en ese caso el puesto te lo dice en el momento («La supervisión cerró tu sesión») y vuelve a la elección de estudio.
+Una llamada larga no cierra la sesión: mientras estás en una llamada no corre la inactividad, y el reloj vuelve a empezar cuando termina.
+
+**Si te quedás quieto con un caso abierto.** Antes de eso hay un aviso. Con un caso en pantalla y sin llamada, si pasan unos minutos sin tocar nada (5 por omisión; cada estudio tiene los suyos), el puesto queda **en pausa** y lo dice en un aviso: «Pasaron 5 minutos sin actividad con el caso abierto y el puesto quedó en pausa. El caso sigue siendo tuyo: tocá cualquier cosa (mouse o teclado) para seguir.». Arriba dice **En pausa por inactividad**. El caso no se pierde y el discador no te manda otro: mové el mouse o tocá una tecla y seguís donde estabas. Escribir una respuesta larga cuenta como actividad, aunque no cambies de pantalla. Ese tiempo quieto queda registrado como inactividad: la supervisión lo ve, y no cuenta en la duración del caso. Una pausa que pediste vos no se deshace sola. La supervisión también puede cerrar tu sesión desde la sala; en ese caso el puesto te lo dice en el momento («La supervisión cerró tu sesión») y vuelve a la elección de estudio.
 
 En los tres casos, si tenías un caso en pantalla vuelve a la cola sin contar intento, y si había una llamada en curso se corta. Cuando volvés a entrar, arriba de la lista de estudios ves por qué y a qué hora se cerró:
 
@@ -173,6 +177,10 @@ En una lista **en cascada** (por ejemplo, la localidad después del departamento
 - Una **tabla** se carga fila por fila, con Tab entre celdas. Si una columna tiene que sumar un total (por ejemplo, porcentajes que cierran en 100), abajo, en la fila **Total**, se ve cuánto lleva, «90 de 100», y no deja seguir hasta que dé. Una fila que no se muestra no cuenta.
 
 **Texto con formato.** Las palabras en **negrita**, *cursiva* o subrayadas se leen con énfasis: así las marcó quien armó el cuestionario.
+
+**Textos para leer.** Entre las preguntas puede haber un texto sin número y sin lugar para responder, por ejemplo «Ahora le voy a leer unas frases». Leelo tal cual: no pide respuesta y no frena **Siguiente**.
+
+**Pantallas que pasan solas.** En una pantalla de una sola pregunta de opción única, el cuestionario puede estar armado para pasar a la siguiente apenas marcás la respuesta, sin tocar **Siguiente**. Si te equivocaste, **Atrás** vuelve y corregís. En la última pantalla no pasa sola: confirmás vos.
 
 **Lo que queda fuera del recorrido.** Si volvés atrás y cambiás una respuesta que hace saltear una pantalla que ya habías contestado, esas respuestas se descartan al completar. Solo queda lo que corresponde al recorrido final, y el valor anterior queda registrado.
 
@@ -292,6 +300,8 @@ Con la sala 100% remota, esta consola es el único mecanismo de control. Se actu
 **Los números de un encuestador.** Tocá la tarjeta (fuera de sus botones) y se abre un panel a la derecha con lo mismo que ese encuestador ve en su **Mis números**, para el turno de hoy y el estudio que estás mirando: completas, horas de sesión, horas en llamada, completas por hora y sus llamadas con las dos disposiciones. La fila **Promedio de la sala** pone al lado el promedio de los encuestadores que trabajaron hoy en el estudio: un número suelto no dice nada. La sala se sigue actualizando detrás, y los botones de la tarjeta (**Escuchar**, **Susurrar**, **Dejar**, **Cerrar sesión**) siguen a un clic. **×** o Escape cierran el panel. Para otro período, está el **Tablero**.
 
 **Puestos que se fueron.** Si una tarjeta dice «sin señal hace…», el puesto dejó de avisar que está abierto: probablemente cerraron la pestaña o se cortó la conexión. A los 90 segundos la sesión se cierra sola y la tarjeta desaparece; el caso que tenía vuelve a la cola sin contar intento. Un puesto que pasa 20 minutos sin que nadie lo toque y sin llamada en curso también se cierra solo.
+
+**Inactividad.** Con un caso abierto y sin llamada, un encuestador que no toca nada durante la tolerancia del estudio (**Tolerancia de inactividad (min)**, 5 por omisión) recibe un aviso y su puesto pasa a pausa, sin perder el caso. Su tarjeta lo marca y dice «Inactivo hace 06:12 (desde 14:03)», contado desde lo último que tocó y no desde el aviso, y arriba se cuentan los inactivos («2 inactivos ahora»). Cuando vuelve a tocar algo, la marca se va y la tarjeta acumula lo del día: «inactivo hoy 12:30 · 3 tramos». El filtro **Inactividad** (**inactivo ahora** o **no está inactivo**) deja solo a unos u otros. La tarjeta cuenta lo del estudio que estás mirando. Para otros días, está la vista **Inactividad** y el **Tablero**.
 
 **«No atendió la llamada».** En power y predictivo, si a un puesto le llega una llamada ya conectada y el encuestador no toca nada en 15 segundos, el puesto pasa a pausa para que el discador no le mande otra, y la tarjeta se marca con un borde ámbar y ese aviso. La persona sigue en línea con ese puesto: intervení (escuchá, o avisale al encuestador por otro medio). Cuando el encuestador clasifica, el puesto vuelve a disponible y la marca desaparece.
 
@@ -450,6 +460,16 @@ Para corregir **varios a la vez** (un encuestador que clasificó mal toda una ta
 
 En la ficha del caso, y en las notas que ve el encuestador, cada intento corregido dice qué decía, qué dice ahora, quién lo corrigió y por qué.
 
+### Inactividad
+
+**Inactividad**, en la barra lateral de la consola, es el informe por encuestador y día del tiempo quieto con un caso abierto. Lo ven la supervisión y la administración.
+
+1. Elegí **Desde** y **Hasta** (los dos días entran; a lo sumo 92 días por informe) y, en **Estudios**, uno, varios o ninguno marcado para todos.
+2. La vista previa trae una fila por día y encuestador: **Fecha**, **Encuestador**, **Estudios**, **Tiempo logueado**, **Tiempo asignado** (con un caso en pantalla), **Tiempo inactivo** y **Tramos inactivos**, con el total al final.
+3. **Descargar CSV** o **Descargar Excel** bajan lo mismo. El Excel trae además una hoja «Ficha» con el período, los estudios y la hora del corte.
+
+Un tramo inactivo empieza en lo último que tocó el encuestador (no en el aviso) y se cuenta entero: con una tolerancia de 3 minutos, una parada de 10 son 10 minutos inactivos, no 7. Quieto en una llamada o sin caso no es inactividad. Un tramo se cuenta el día en que empieza. Los días son los del sistema; los tableros usan la zona del estudio, así que un tramo cerca de la medianoche puede caer en otro día.
+
 ### Tablero: vista Sala
 
 La consola es para el momento; el **Tablero** es para mirar después qué pasó con la gente. Entrá por el acceso **Tablero** de la barra lateral: el supervisor ve la vista **Sala**.
@@ -463,6 +483,8 @@ Arriba se elige el **estudio** y el **período**: hoy, los últimos 7 días, el 
 - **Devueltos a la cola**: cuántos casos devolvió cada encuestador en el período. No cuenta los que el sistema liberó solo por no tener número discable, que se dicen aparte. Se cuentan desde esta versión: los devueltos de antes no se distinguen.
 - **Correcciones de clasificación**: cuántos intentos de cada encuestador se corrigieron en el período, y cuántos pasaron a completa o dejaron de serlo. Muchas correcciones sobre la misma persona son una señal de capacitación, no de mala fe.
 - **Interrumpidas por motivo**: cuántas interrumpidas hubo con cada motivo y qué parte del total son. «Sin motivo de la lista» son las de antes de esta versión.
+- **Duración neta**: arriba, «Duración neta media por caso del estudio», y en **Productividad por encuestador** la columna **Duración neta media**. Es el tiempo que los encuestadores tuvieron cada caso trabajado en pantalla, menos su inactividad, sin la escucha de la supervisión, en minutos:segundos.
+- **Tiempo asignado e inactividad**: por encuestador, **Logueado**, **Asignado**, **Inactivo** y **Tramos inactivos**, con el total. Asignado menos inactivo es la duración neta. Es tiempo y tramos, no una tasa. En el Excel es la hoja «Inactividad».
 
 El tablero no es en vivo: cada vez que cambiás el estudio o el período lee lo registrado hasta ese momento.
 
@@ -473,7 +495,7 @@ El tablero no es en vivo: cada vez que cambiás el estudio o el período lee lo 
 ### Crear y configurar un estudio
 
 1. **Estudios → Nuevo estudio**: código, nombre, cliente, **tipo de marco** y modo de discado. Marcá «prueba o capacitación» si no es un estudio real: así no aparece en ningún reporte.
-2. **Parámetros**: completá el objetivo de completas, los topes de intentos, los reintentos y las franjas.
+2. **Parámetros**: completá el objetivo de completas, los topes de intentos, los reintentos y las franjas. **Tolerancia de inactividad (min)** es cuánto puede quedar quieto un puesto con un caso abierto y sin llamada antes del aviso y la pausa (5 por omisión, de 1 a 60; ver «Inactividad», en Supervisor). Cambiarla rige para los tramos que empiezan después: no reescribe lo pasado.
 3. **Muestra**: cargá la guía.
 4. El investigador publica el **cuestionario** en el editor.
 5. **Encuestadores asignados**: marcá quiénes trabajan en el estudio. Con muchos encuestadores, buscá por nombre o elegí **Asignación: asignados** para ver solo los tildados (cuenta lo que está tildado en pantalla, aunque todavía no guardaste).
@@ -578,7 +600,7 @@ La carga tiene tres pasos. Elegís el archivo y tocás **Siguiente: mapear colum
 | Destino | Qué hace |
 | --- | --- |
 | Teléfono | `telefono`, `telefono2`… Uno o más números del mismo caso |
-| Columna reservada | `identificador`, `estrato`, `area`, `sustituto`, `grupo_sustituto`, que tienen uso propio |
+| Columna reservada | `identificador`, `estrato`, `area`, `sustituto`, `grupo_sustituto`, que tienen uso propio. En una guía de suplentes uno a uno, `sustituto` es el identificador del titular y `grupo_sustituto` el orden (ver «Suplentes») |
 | Propiedad del catálogo | El dato entra como esa propiedad de guía. Solo se ofrecen las activas |
 | Solo para la ficha | El encuestador lo ve en la ficha, y nada más: el cuestionario no lo puede citar |
 | Ignorar | No entra |
@@ -633,9 +655,37 @@ Mientras armás una cuota que se controla antes de discar, la **vista previa** d
 
 La tabla de cuotas muestra cada condición en castellano, dónde se controla y el avance. Las cuotas que existían antes de este cambio se convirtieron solas a su condición: una por área pasó a «Área es alguna de…», una por propiedad a «Propiedad es alguna de…» (con las categorías del catálogo) y una por pregunta a «Pregunta contiene…».
 
+### Suplentes
+
+Un estudio con suplentes reemplaza al titular que cae (rechaza, no es elegible…) por otro caso de una reserva. Se arma en tres pasos, antes de la primera llamada:
+
+1. **Parámetros → Estudio y muestra**: prendé **Usa grupos de sustitutos** y elegí el **Modo de suplentes**:
+
+   | Modo | Quién entra cuando cae un titular |
+   | --- | --- |
+   | **Uno a uno (la ranura del titular)** | El suplente que la reserva le asignó a ese titular: el 1; si cae el 1, el 2 |
+   | **Por cuota (mismas celdas de área y propiedades)** | El primero sin usar de la reserva, en orden aleatorio, que cae en las mismas celdas que el titular en todas las cuotas activas de área y propiedades. Las cuotas por pregunta no cuentan: un suplente sin entrevistar no tiene respuestas. Si el estudio solo tiene cuotas por pregunta, lo avisa: elige como el libre |
+   | **Libre (cualquiera de la reserva, en orden aleatorio)** | El primero sin usar de la reserva, en orden aleatorio, sin otro criterio |
+
+   El modo queda fijo con la primera llamada del estudio: después dice «Quedó fijo con la primera llamada (…): el modo no se cambia con el estudio empezado.»
+2. **Cuándo se pasa a suplente** (abajo, en **Parámetros**): una fila por disposición que cierra el caso. **Según el diccionario (sí/no)** deja lo que dice el diccionario; **Sí, en este estudio** y **No, en este estudio** lo cambian solo para este estudio. El relevo se evalúa **cuando el caso queda cerrado**: una disposición reintentable, como «Fuera de servicio» o «Desconectado», cuenta cuando con ella se agotan los intentos.
+3. **Muestra → Cargar guía**: los titulares van en una guía común. Los suplentes, en otra guía cargada con **Es una guía de suplentes (reserva)** marcada: sus casos no se llaman hasta que cae un titular. En **uno a uno**, cada fila de la reserva trae en `sustituto` el identificador de su titular y en `grupo_sustituto` su orden; la carga rechaza, con el motivo, la fila cuyo titular no existe o que no entraría nunca (un orden repetido, o que no es mayor que el del último que entró). En los otros modos no hace falta ranura. La marca va al cargar: una guía con casos no cambia de titular a suplentes ni al revés.
+
+En la lista de guías, la reserva lleva «suplentes · N sin usar». Cada relevo queda registrado con el caso que cayó, el que entró y el modo, también el que no se pudo cubrir porque no quedaba nadie: ese caso queda cerrado igual. Lo cuenta **Tablero → Muestra y cuotas** (ver abajo, en Investigador).
+
+Los suplentes que nunca entraron siguen contando en el marco para las tasas, como contaban los suplentes de antes. Un estudio que ya tenía titulares y suplentes en la misma guía sigue funcionando igual.
+
 ### Telefonía: tipos de número y números que nunca se discan
 
-**Administración → Telefonía** (solo administrador) tiene tres partes.
+**Administración → Telefonía** (solo administrador) tiene, arriba, el tope de llamadas simultáneas y, abajo, tres partes.
+
+**Llamadas simultáneas.** Es la cantidad de canales que da el tronco contratado (Antel: 30). Ninguna llamada nueva sale, ni del discador ni a mano, mientras haya esa cantidad en curso en todos los estudios juntos. Escribí el número en **Tope** y tocá **Guardar**: «Guardado. Rige desde la próxima llamada, sin reiniciar nada.». Al lado dice «En curso ahora: X / Y» y quién lo cambió por última vez.
+
+- **Bajarlo no corta nada**: las llamadas en curso siguen; solo no sale ninguna más hasta que bajen.
+- Al encuestador rechazado le queda el caso, sin intento, con el aviso de que no hay canales libres. El discador, en cambio, pide menos llamadas: antes de pedir descuenta las que hay en curso en todo el sistema.
+- No hay reserva para el discado manual: el primero que llega se queda con el canal. **Observabilidad** cuenta los rechazos del discador y los manuales por separado; si los manuales crecen, conviene bajar el **N máximo** de los estudios en predictivo.
+- **Avanzado: llamadas huérfanas**: **Minutos** (120 por omisión, mínimo 10) es cuánto tiempo cuenta para el tope una llamada que empezó y nunca terminó, por ejemplo porque `ari` se cayó en medio. Pasado ese tiempo deja de contar, y Observabilidad la muestra aparte. Más corto arriesga descontar llamadas vivas.
+- **Historial**: cada cambio, con cuándo, quién y de cuánto a cuánto.
 
 **Tipos de número.** Cada tipo tiene un nombre, un **patrón** sobre el número ya normalizado (sin espacios, sin +598 y sin el 0 inicial), un ejemplo, dónde se usa y la **plantilla** de discado que recibe Asterisk. Vienen cargados cinco:
 
@@ -707,7 +757,10 @@ Los supervisores y administradores no necesitan estar asignados: su escucha no s
 
 1. **Servicios.** `ari`, `pacer`, `sala` (por instancia) y `descargas`, con hace cuánto latieron y su revisión. De `ari`, si Asterisk está conectado, el estado del tronco y cuántas llamadas hay en curso. Verde con un latido de menos de 60 segundos, amarillo hasta 3 minutos, rojo más que eso. Una instancia vieja que Cloud Run ya reemplazó aparece en gris. `descargas` corre a pedido: no late si nadie pidió nada.
 2. **Base.** Tamaño, las 10 tablas más grandes, conexiones por servicio contra el máximo, las consultas de más de 30 segundos y el crecimiento de los últimos 30 días.
-3. **Telefonía, todo el sistema.** De la última hora y de hoy: originadas, atendidas, contestador, fallas del tronco (congestión o no disponible, con su causa), administrativas, llamadas en curso, abandono del predictivo y las 5 causas de fin más frecuentes.
+3. **Telefonía, todo el sistema.** De la última hora y de hoy: originadas, atendidas, contestador, fallas del tronco (congestión o no disponible, con su causa), administrativas, llamadas en curso, abandono del predictivo y las 5 causas de fin más frecuentes. Y el tope de **Telefonía**:
+   - **Llamadas en curso / tope**, por ejemplo «12 / 30», con el tope vigente.
+   - **Ignoradas por antigüedad (más de 120 min)**: llamadas que empezaron hace más que el umbral de huérfanas y nunca terminaron, y que el tope ya no cuenta. Se pinta en amarillo si no es 0: algo se rompió (por ejemplo, `ari` se cayó con llamadas en vuelo), y avisale a desarrollo.
+   - **Rechazadas por el tope (última hora)**: automático · manual. Si el manual crece, el discador se está comiendo los canales.
 4. **Calidad del audio, por tramo.** Del puesto (lo que mide el navegador) y del tronco (lo que mide `ari` con RTCP): muestras degradadas, jitter, pérdida y RTT. Del puesto, los 5 peores del día y cuántos van por TURN. Un dato que no llegó dice «sin dato», nunca 0.
 
 **Infraestructura en Google Cloud** abre el panel de Cloud Monitoring (CPU, memoria, disco e instancias). Las alertas llegan por correo aunque nadie mire la pantalla: sistema degradado, `ari` desconectado de Asterisk, base casi llena y VM `pbx` o `turn` caída.
@@ -727,10 +780,11 @@ El administrador ve las cuatro vistas del **Tablero**. Las de supervisión y de 
 - **N vigente del discador**, en escalones: N no cambia gradualmente, salta en cada ajuste. Cada salto tiene una marca; pasando el mouse se ve cuándo fue, de cuánto a cuánto, si lo hizo el pacer o un supervisor y el motivo. Debajo está la misma lista en una tabla.
 - **Abandono por día y franja**, en una grilla: verde por debajo del objetivo, rojo por encima, gris cuando la base es chica para un porcentaje.
 - **Detector de contestador** (detectadas y falsos positivos) y **reparto de frescos** efectivo contra el configurado.
+- **Tiempo inactivo**: cuánto estuvieron quietos los encuestadores con un caso asignado en el período, en cuántos tramos y sobre cuánto tiempo asignado. Es tiempo, no una tasa.
 
 Abandono, N, AMD y la grilla solo aparecen en estudios power o predictivo.
 
-**Resumen** tiene una fila por operativo abierto (activo o pausado): días de campo, completas contra objetivo, tasa de respuesta parcial, abandono real, fecha estimada y cuántos intentos se corrigieron. No tiene nombres de encuestadores y los estudios marcados como prueba o capacitación no aparecen. Las filas **no se comparan entre sí**: cada estudio tiene su marco, y una tasa de un estudio de base de clientes no es comparable con una de población general.
+**Resumen** tiene una fila por operativo abierto (activo o pausado): días de campo, completas contra objetivo, tasa de respuesta parcial, abandono real, fecha estimada, cuántos intentos se corrigieron y el tiempo **Inactivo**. No tiene nombres de encuestadores y los estudios marcados como prueba o capacitación no aparecen. Las filas **no se comparan entre sí**: cada estudio tiene su marco, y una tasa de un estudio de base de clientes no es comparable con una de población general.
 
 Todos los números del tablero son los mismos que dan los reportes y la consola para el mismo período: salen de los hechos registrados, con las mismas funciones.
 
@@ -757,6 +811,7 @@ El editor produce el mismo documento que ejecuta el puesto. La vista previa usa 
 - **Bloques**: agrupan pantallas. **Orden de sus pantallas** dice en qué orden se muestran: **Como está escrito**, **Aleatorizar** o **Rotar** (ver «Aleatorizar o rotar», abajo).
 - **Pantallas**: un speech y una o más preguntas. Una pantalla que se queda sin preguntas visibles (todas ocultas por sus condiciones) y no tiene texto propio **no se muestra**, ni corren sus reglas de flujo: se pasa a la siguiente. Si tiene texto, se muestra igual. Pueden tener reglas de **flujo** (ir a otra pantalla o terminar con una disposición) y **validaciones** que cruzan respuestas.
 - **Preguntas**: simple, múltiple, grilla, texto, número, código, fecha, hora y fórmula. Las opciones pueden ser «otro» (pide especificar), «exclusiva» (como Ns/Nc en una múltiple) o «fija» (no se aleatoriza).
+- **Enunciados**: **+ Enunciado**, al lado de **+ Pregunta**, agrega un texto que el encuestador lee y que no pregunta nada (el panel dice **Enunciado E1**). Lleva texto, ayuda y, si hace falta, una condición para mostrarse. No ocupa variable (no sale en la exportación ni en el diccionario), ninguna condición, cuota, precarga ni llave `{…}` lo puede nombrar, no frena **Siguiente** y sale en el documento sin número. Sus palabras cuentan en la duración estimada de **Simular**. Al aleatorizar las preguntas de la pantalla, queda en su lugar.
 
 **Condiciones.** «Mostrar solo si», las reglas de **flujo** de una pantalla y sus **validaciones** se arman con el mismo **armador**, sin escribir nada. Es el mismo que usan las cuotas.
 
@@ -801,7 +856,7 @@ En la vista previa, cada `{guia.x}` aparece como la etiqueta de la propiedad ent
 
 Mientras tanto, los cambios quedan en tu navegador y arriba dice **Cambios sin guardar desde …**. Si cerrás la pestaña sin querer, al volver a abrir el estudio se recuperan. Si mientras tanto alguien guardó el borrador, el editor te pregunta si recuperar lo tuyo o quedarte con lo guardado.
 
-**Guardar** manda todos los cambios juntos al servidor: valida contra el esquema y guarda sin afectar al campo. Además revisa cada llave `{…}` de los textos: que esté bien escrita (sin espacios ni tildes), que la propiedad exista y esté activa en el catálogo, y que la variable esté definida. Si algo falla, **guarda igual** y lista dónde: bloque, pantalla, pregunta y campo.
+**Guardar** manda todos los cambios juntos al servidor: valida contra el esquema y guarda sin afectar al campo. Está prendido solo si lo que hay en pantalla es distinto de lo guardado: recién abierto está apagado y, al pasar el mouse, dice «No hay cambios para guardar»; un cambio lo prende, y deshacerlo lo vuelve a apagar. Mientras guarda dice «Guardando…». Si el guardado falla, queda prendido y el error a la vista. En un estudio sin cuestionario dice «Todavía no hay nada guardado: Guardar crea el primer borrador». Además revisa cada llave `{…}` de los textos: que esté bien escrita (sin espacios ni tildes), que la propiedad exista y esté activa en el catálogo, y que la variable esté definida. Si algo falla, **guarda igual** y lista dónde: bloque, pantalla, pregunta y campo.
 
 ![Guardar con referencias rotas: el borrador se guarda y la lista dice dónde está cada una](img/editor-referencias-rotas.jpg)
 
@@ -822,6 +877,14 @@ Cada opción y cada fila tiene, además, sus propias acciones:
 - Cambiar el código de una pregunta o de una pantalla reescribe todas sus referencias: condiciones, flujos, validaciones, saltos, fórmulas y textos. Si ese código ya está en una versión publicada, el editor avisa que en la exportación la columna va a cambiar de nombre.
 - **Borrar** algo que otra parte cita muestra quién lo cita y pide confirmación.
 - Guardar avisa, sin frenar, si una condición usa una respuesta que todavía no se preguntó.
+
+**Ocultar una pregunta en lugar de borrarla.** En toda pregunta, **Oculta: no se le muestra al encuestador (C98)** la saca del cuestionario sin borrarla: no se muestra, no corre su condición ni sus saltos, no se calcula y no frena. En la estructura queda atenuada con la marca **oculta**, y el documento la lista como oculta. Lo que ya se respondió queda: la variable sigue en la exportación y en el diccionario, y los casos posteriores la tienen vacía. Sirve para sacar una pregunta con el campo empezado, en una versión nueva.
+
+No se puede ocultar una pregunta que algo usa: una condición, **Opciones de otra pregunta**, **Filas de otra pregunta**, **En cascada de**, una precarga, una fórmula, una llave `{P5}` en un texto, un grupo que se repite por ella o una cuota activa por pregunta. El formulario dice «Todavía no entra al borrador: P5 está oculta y la usan: …», con quién y dónde, y el cambio no entra hasta que saques esas referencias o la vuelvas a mostrar. Tampoco se puede usar una pregunta oculta en algo nuevo. Si igual llega al servidor (por ejemplo, un JSON importado), guardar y publicar lo rechazan: «No se publicó: hay preguntas ocultas en uso.»
+
+**Pantallas que pasan solas.** En una pantalla, **Avance automático: responder pasa a la siguiente (C95)** hace que el puesto avance apenas se elige la respuesta, sin **Siguiente**. Se puede marcar solo si la pantalla tiene **una sola pregunta y es simple** (los enunciados, las fórmulas y las ocultas no cuentan) y si ninguna de sus reglas de flujo termina la entrevista: después del fin no hay **Atrás**. Si no, la casilla está apagada y dice por qué. Si una pantalla deja de calificar (le agregás otra pregunta, por ejemplo), la casilla se apaga sola y avisa: «Pantalla S1: se apagó el avance automático: tiene que tener una sola pregunta (los enunciados no cuentan).» En la última pantalla, o si las que siguen no se muestran, no avanza: el encuestador confirma.
+
+**Hasta que recarguen los puestos.** Un cuestionario con enunciados, ocultas o avance automático necesita que todos los puestos tengan la versión que los entiende. Después de cada actualización del sistema, publicalo recién cuando la supervisión confirme que la sala recargó.
 
 **Lo que se puede armar.** Además de lo de arriba:
 
@@ -915,6 +978,12 @@ Con menos de 30 casos en el denominador, la tasa se muestra como «x de y» y no
 - Por cada elemento aleatorizado o rotado sale, al final, una columna con el orden en que se mostró: `_ORDEN_BLOQUES_`, `_ORDEN_PANTALLAS_`, `_ORDEN_VUELTAS_`, `_ORDEN_PREGUNTAS_`, `_ORDEN_OPCIONES_` o `_ORDEN_FILAS_` y el código del elemento (en el .sav, `V_ORDEN_…`). Trae los códigos en el orden en que se mostraron, separados por coma, y queda vacía si el elemento no se mostró. En un bloque que se repite, una por vuelta.
 - Al lado de cada pregunta precargada sale `P.corregida` (en el .sav, `P_corregida`): **1** se corrigió, **0** se vio y se dejó como venía (reescribir el mismo valor no es corregir), **2** no se vio (oculta por una condición o la entrevista no llegó). Queda vacía si el caso no traía el dato. En SPSS el 2 es valor perdido, así que la media de la columna es la tasa de corrección.
 - Opcionalmente sale la cantidad de avisos confirmados por caso, con una hoja de detalle. El .sav lleva etiquetas de variable y de valor.
+- `duracion_neta_s`: los segundos que los encuestadores tuvieron el caso en pantalla, sumando todos sus tramos, menos el tiempo que estuvieron quietos (ver «Inactividad»), sin la escucha de la supervisión. Queda **vacía**, no en cero, si nadie trabajó el caso.
+- Una variable que el caso no tiene (porque no se mostró, o porque la pregunta se ocultó después) queda vacía, también en las columnas 0/1 de una múltiple.
+
+**Abiertas en mayúscula.** **Respuestas abiertas en mayúscula, sin tildes (la Ñ se conserva)** saca en mayúscula y sin tildes ni diéresis las respuestas de texto libre: las preguntas de texto, las celdas de texto de una grilla o una tabla y todo lo especificado en un «otro». «José Muñoz» sale «JOSE MUÑOZ», «pingüino» sale «PINGUINO». Solo cambia el archivo que baja: el dato guardado no se toca, y las etiquetas, los códigos, los nombres de variable, las fechas y las propiedades del caso quedan igual. Se elige en cada exportación.
+
+**Intervenciones.** **Agregar el archivo de intervenciones: una fila por caso y encuestador, con cuántas preguntas respondió y la duración neta de sus tramos** baja un `.zip` con dos archivos en el formato elegido: el de siempre y `…_intervenciones`, con los mismos casos. Columnas: `caso_id`, `identificador`, `participante_id`, `encuestador`, `preguntas_respondidas`, `primera_respuesta`, `ultima_respuesta` y `duracion_neta_s`. Una pregunta corregida por la misma persona cuenta una vez; si dos encuestadores contestaron la misma pregunta, les cuenta a los dos, así que la suma puede pasar las preguntas del cuestionario. Las respuestas vacías y las fórmulas no cuentan; los códigos tipeados sí. Un encuestador que tuvo el caso sin responder nada no tiene fila. Lleva nombres de encuestadores: cuidado al mandarlo afuera.
 
 ### Detalle de llamadas
 
@@ -929,6 +998,7 @@ En el **Tablero**, el investigador ve **Muestra y cuotas**, que responde «¿la 
 - **Tasas parciales** AAPOR (variante conservadora, e = 1), con la regla de los 30 casos, y la **distribución de disposiciones finales** con la etiqueta del diccionario del estudio.
 - **Agotamiento de la muestra**: cuántos casos siguen en proceso (y cuántos nunca se discaron), cuántas completas rinde cada caso resuelto, cuántas completas se esperan del pool si los casos en proceso rinden igual, y si eso **alcanza** para llegar al objetivo. Si no alcanza, es momento de pedir más muestra, no de insistir más sobre la misma.
 - **Fuera de marco** por origen y la **composición derivada por estrato**, con la alerta cuando un estrato supera el umbral.
+- **Suplentes**, en los estudios que los usan: **Reemplazos pedidos** (titulares que cayeron con una disposición que levanta suplente), **Cubiertos**, **No cubiertos** (no quedaba nadie en la reserva: se marca y avisa) y **Suplentes sin usar**, de cuántos hay en las guías de suplentes. En el Excel es la hoja «Suplentes».
 - **Agendas hard (compromiso de hora)**: de las agendas cuya ventana ya terminó, qué parte se marcó como compromiso y qué parte de los compromisos se llamó dentro de su ventana. Si la parte de compromisos sube y el cumplimiento baja, la sala está usando la marca como atajo para que un caso salga antes: hay que hablarlo con los encuestadores.
 
 Si el estudio está marcado como prueba o capacitación, la vista lo avisa arriba: sus tasas no van a ningún informe.

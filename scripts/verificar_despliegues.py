@@ -291,6 +291,9 @@ GUIAS: tuple[Guia, ...] = (
     )),
     Guia("DESPLIEGUE - C90 a C99 tope de llamadas, editor, exportación, suplentes e inactividad.md", (
         _migraciones("0042", "0043", "0044", "0045"),
+        Imagen("pacer", "3770da9fa716c099678b2db637a1053430b731f6"),
+        Imagen("ari", "3770da9fa716c099678b2db637a1053430b731f6"),
+        Imagen("sala", "94e0646e0800d200275443df12c29b8e9025b3ac"),
         Ruta("/api/parametros-globales"),
         Web("observabilidad.js", "Ignoradas por antigüedad"),
         Web("admin.js", "tope-llamadas"),
