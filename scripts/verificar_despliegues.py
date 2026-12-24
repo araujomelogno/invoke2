@@ -322,6 +322,7 @@ GUIAS: tuple[Guia, ...] = (
         Web("tablero.js", "Tiempo asignado e inactividad"),
         Validada("invoke.evento", "evento_tipo_check"),
         AMano("el tope bajado de 200 a 30 en Administración → Telefonía → Llamadas simultáneas, con todo ya desplegado"),
+    )),
     Guia("DESPLIEGUE - pasar el tronco de Twilio al de Antel.md", (
         AMano("no cambia ninguna versión, solo configuración: los «Comprobá» de B4 (tronco), B5 (identificador), C2 (plantillas) y E1 (firewall)"),
     )),
