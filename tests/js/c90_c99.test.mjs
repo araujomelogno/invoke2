@@ -13,7 +13,7 @@ import { operandos } from '../../web/js/condiciones.js';
 import { variablesDelCuestionario } from '../../web/js/referencias.js';
 import { referenciable } from '../../web/js/estructura.js';
 import { CAMPOS_ENUNCIADO, TIPOS_PREGUNTA, anterioresReferenciables, camposDe, origenesPosibles } from '../../web/js/editor_modelo.js';
-import { NOTA_MAYUSCULAS, TEXTO_MAYUSCULAS, rutaExportar } from '../../web/js/exportar-reglas.js';
+import { NOTA_INTERVENCIONES, NOTA_MAYUSCULAS, TEXTO_INTERVENCIONES, TEXTO_MAYUSCULAS, rutaExportar } from '../../web/js/exportar-reglas.js';
 
 // ─────────────────────────── C90 ───────────────────────────
 
@@ -336,4 +336,24 @@ test('R99.3: la advertencia no es modal: está en el flujo de la página, con ro
   assert.ok(html.indexOf('id="aviso-inactividad"') < html.indexOf('<main id="main">'), 'arriba del puesto, no encima del caso');
   const css = readFileSync(new URL('../../web/css/equipos.css', import.meta.url), 'utf8');
   assert.doesNotMatch(css.match(/\.aviso-inactividad \{[^}]*\}/)?.[0] || 'falta', /position:\s*(fixed|absolute)|falta/);
+});
+
+// ─────────────────────────── C96 ───────────────────────────
+
+test('R96.1: con la casilla de intervenciones la ruta lleva &intervenciones=1 y baja un .zip, en cualquier formato', () => {
+  for (const formato of ['csv', 'xlsx', 'sav']) {
+    assert.deepEqual(rutaExportar(3, 'EST9', { formato, intervenciones: true }),
+      { ruta: `/api/estudios/3/exportar?formato=${formato}&intervenciones=1`, nombre: 'EST9.zip' });
+    assert.deepEqual(rutaExportar(3, 'EST9', { formato, intervenciones: false }),
+      { ruta: `/api/estudios/3/exportar?formato=${formato}`, nombre: `EST9.${formato}` });
+  }
+  assert.equal(rutaExportar(3, 'EST9', { formato: 'csv', todas: true, intervenciones: true }).ruta,
+    '/api/estudios/3/exportar?formato=csv&todas=1&intervenciones=1');
+});
+
+test('R96.2 y R96.4: el diálogo dice qué trae el archivo adicional y que la misma pregunta le cuenta a los dos', () => {
+  assert.match(TEXTO_INTERVENCIONES, /una fila por caso y encuestador/);
+  assert.match(TEXTO_INTERVENCIONES, /duración neta/);
+  assert.match(NOTA_INTERVENCIONES, /\.zip/);
+  assert.match(NOTA_INTERVENCIONES, /le cuenta a los dos/);
 });

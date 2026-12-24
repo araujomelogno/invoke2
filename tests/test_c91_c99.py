@@ -1721,6 +1721,195 @@ def test_c95_la_api_rechaza_una_pantalla_que_no_califica(conn, esc, inv):
 
 # ─────────────────────────── C96 intervenciones ───────────────────────────
 
+# Las respuestas se escriben como las escribe el puesto (estacion.guardar_respuestas) o, para fijar la hora, directo en
+# invoke.respuesta como invoke_app (que tiene INSERT: es un hecho que se agrega, nunca se cambia).
+
+def _respuesta(cur, caso, u, variable, valor, t, *, sql_null=False):
+    cur.execute("""INSERT INTO invoke.respuesta (caso_id, cuestionario_id, participante_id, variable, valor, registrada_en)
+                   SELECT %s, q.id, %s, %s, %s, %s FROM invoke.cuestionario_vigente q WHERE q.estudio_id = %s""",
+                (caso["id"], u.participante_id if u else None, variable, None if sql_null else db.Jsonb(valor), t,
+                 caso["estudio_id"]))
+
+
+def _intervenciones(cur, e, *casos):
+    from invoke.servicios import exportacion
+
+    return exportacion.intervenciones_de(cur, e["id"], [c["id"] for c in casos])
+
+
+def _zip(contenido):
+    import io
+    import zipfile
+
+    with zipfile.ZipFile(io.BytesIO(contenido)) as z:
+        return {n: z.read(n) for n in z.namelist()}
+
+
+def _csv(contenido):
+    import csv
+    import io
+
+    return list(csv.DictReader(io.StringIO(contenido.decode("utf-8-sig"))))
+
+
+@pytest.mark.usefixtures("dsn_base")
+def test_c96_una_fila_por_encuestador(cur, esc, monkeypatch):
+    """Criterio 32 (R96.1, R96.2, R96.5): A responde dos preguntas y suelta el caso; B lo toma y responde una. Son dos
+    filas, A con 2 y B con 1, en el orden en que intervinieron, cada una con la neta de sus tramos (C94). Con la
+    casilla, la exportación baja un .zip con el archivo de siempre y el de intervenciones; sin ella, lo de siempre."""
+    from invoke import api
+    from invoke.enrutador import Peticion
+    from invoke.servicios import estacion, exportacion
+
+    monkeypatch.setenv("INVOKE_AUTH_DEV", "1")
+    e = esc.estudio(_con_pregunta(id="P3", tipo="texto"))
+    a, b = esc.usuario("Ana"), esc.usuario("Beto")
+    caso = esc.caso(e, identificador="C-1")
+    t0 = _t(_ahora(cur), -7200)
+    for u in (a, b):
+        _en_sesion(cur, e, u, t0)
+    _ev(cur, "caso_asignado", caso, a, t0)
+    estacion.guardar_respuestas(cur, a, caso["id"], {"SEXO": "1", "NOTA": 7}, None)
+    _ev(cur, "caso_liberado", caso, a, _t(t0, 60))
+    _ev(cur, "caso_asignado", caso, b, _t(t0, 100))
+    estacion.guardar_respuestas(cur, b, caso["id"], {"SEXO": "1", "NOTA": 7, "P3": "de noche"}, None)   # solo P3 es nueva
+    _ev(cur, "caso_liberado", caso, b, _t(t0, 220))
+
+    filas = _intervenciones(cur, e, caso)
+    assert [(f["participante_id"], f["encuestador"], f["preguntas_respondidas"], f["duracion_neta_s"]) for f in filas] == [
+        (a.participante_id, "Ana", 2, 60), (b.participante_id, "Beto", 1, 120)]
+    assert all(f["identificador"] == "C-1" and f["primera_respuesta"] <= f["ultima_respuesta"] for f in filas)
+    assert filas[0]["primera_respuesta"].tzinfo is None
+    assert list(filas[0]) == exportacion.COLUMNAS_INTERVENCIONES
+
+    contenido, tipo, nombre = exportacion.exportar(cur, e["id"], "csv", solo_completas=False, intervenciones=True)
+    assert (tipo, nombre) == ("application/zip", f"{e['codigo']}.zip")
+    archivos = _zip(contenido)
+    assert set(archivos) == {f"{e['codigo']}.csv", f"{e['codigo']}_intervenciones.csv"}
+    assert archivos[f"{e['codigo']}.csv"] == exportacion.exportar(cur, e["id"], "csv", solo_completas=False)[0]
+    adicional = archivos[f"{e['codigo']}_intervenciones.csv"].decode("utf-8-sig")
+    assert adicional.splitlines()[0] == ",".join(exportacion.COLUMNAS_INTERVENCIONES)
+    assert [(x["encuestador"], x["preguntas_respondidas"]) for x in _csv(archivos[f"{e['codigo']}_intervenciones.csv"])] == [
+        ("Ana", "2"), ("Beto", "1")]
+
+    # Por la ruta: ?intervenciones=1 con los mismos roles de siempre.
+    adm = esc.usuario("Adm", roles=("administrador",))
+
+    def pedir(u, query):
+        return api.despachar(Peticion("GET", f"/api/estudios/{e['id']}/exportar", query, b"", {"X-Dev-Uid": u.uid}))
+
+    r = pedir(adm, {"formato": "csv", "todas": "1", "intervenciones": "1"})
+    assert (r.estado, r.tipo) == (200, "application/zip") and _zip(r.cuerpo) == archivos
+    assert f'filename="{e["codigo"]}.zip"' in r.cabeceras["Content-Disposition"]
+    sin = pedir(adm, {"formato": "csv", "todas": "1"})
+    assert sin.estado == 200 and sin.cuerpo == archivos[f"{e['codigo']}.csv"]
+    assert pedir(esc.usuario("Enc"), {"formato": "csv", "intervenciones": "1"}).estado == 403
+    assert pedir(esc.usuario("Sup", roles=("supervisor",)), {"formato": "csv", "intervenciones": "1"}).estado == 403
+
+
+@pytest.mark.usefixtures("dsn_base")
+def test_c96_cuenta_variables_distintas(cur, esc):
+    """Criterio 33 (R96.3): A contesta SEXO y después lo corrige. Son dos filas en invoke.respuesta (el hecho queda
+    entero) y una pregunta respondida; la primera y la última respuesta son las de esas dos filas, en la hora del
+    estudio."""
+    import zoneinfo
+
+    e = esc.estudio()
+    a = esc.usuario("Ana")
+    caso = esc.caso(e)
+    t0 = _t(_ahora(cur), -3600)
+    _respuesta(cur, caso, a, "SEXO", "1", _t(t0, 10))
+    _respuesta(cur, caso, a, "SEXO", "2", _t(t0, 40))
+    [f] = _intervenciones(cur, e, caso)
+    assert f["preguntas_respondidas"] == 1
+    zona = zoneinfo.ZoneInfo(e["zona_horaria"])
+    hora = lambda s: _t(t0, s).astimezone(zona).replace(tzinfo=None, microsecond=0)   # noqa: E731
+    assert (f["primera_respuesta"], f["ultima_respuesta"]) == (hora(10), hora(40))
+    assert f["duracion_neta_s"] is None               # nadie le asignó el caso: sin tramo, vacío y no 0 (R94.4)
+    filas = db.todos(cur, "SELECT valor FROM invoke.respuesta WHERE caso_id = %s AND variable = 'SEXO' ORDER BY id", (caso["id"],))
+    assert [x["valor"] for x in filas] == ["1", "2"]
+
+
+@pytest.mark.usefixtures("dsn_base")
+def test_c96_lo_vacio_y_las_formulas_no_cuentan(cur, esc):
+    """«Respondió» es un valor no vacío: no cuenta el null que el puesto guarda al pasar una pantalla sin contestar
+    (DI-205), ni el descarte de C52 (valor SQL NULL), ni una fórmula (la calcula el puesto, también dentro de un
+    bloque que se repite). Quien solo dejó vacíos no tiene fila. Las respuestas sin participante no son de nadie."""
+    d = _con_pregunta(id="F", tipo="formula", expresion={"op": "+", "args": [{"var": "NOTA"}, 1]})
+    d["bloques"].append({"id": "R", "repetir": {"veces": 2}, "pantallas": [{"id": "SR", "preguntas": [
+        {"id": "G", "tipo": "formula", "texto": "g", "expresion": 1}, {"id": "Q", "tipo": "numero", "texto": "q"}]}]})
+    e = esc.estudio(d)
+    a, b = esc.usuario("Ana"), esc.usuario("Beto")
+    caso = esc.caso(e)
+    t0 = _t(_ahora(cur), -3600)
+    _respuesta(cur, caso, a, "SEXO", "1", _t(t0, 1))
+    _respuesta(cur, caso, a, "NOTA", None, _t(t0, 2))                  # 'null'::jsonb: vista sin contestar
+    _respuesta(cur, caso, a, "F", 8, _t(t0, 3))
+    _respuesta(cur, caso, a, "G[1]", 1, _t(t0, 4))
+    _respuesta(cur, caso, a, "Q[1]", 3, _t(t0, 5))                     # una numérica del bloque sí cuenta
+    _respuesta(cur, caso, b, "SEXO", None, _t(t0, 6), sql_null=True)   # el descarte de C52
+    _respuesta(cur, caso, b, "NOTA", None, _t(t0, 7))
+    _respuesta(cur, caso, None, "NOTA", 5, _t(t0, 8))
+    assert [(f["participante_id"], f["preguntas_respondidas"]) for f in _intervenciones(cur, e, caso)] == [
+        (a.participante_id, 2)]
+    assert _intervenciones(cur, e) == []
+
+
+@pytest.mark.usefixtures("dsn_base")
+def test_c96_cuenta_a_los_dos(cur, esc):
+    """Criterio 34 (R96.4 y R96.5): A y B contestan SEXO en el mismo caso; le cuenta a los dos, así que la suma (2)
+    supera las variables respondidas del caso (1). B contestó primero: va primero, aunque su número sea mayor."""
+    e = esc.estudio()
+    a, b = esc.usuario("Ana"), esc.usuario("Beto")
+    caso = esc.caso(e)
+    t0 = _t(_ahora(cur), -3600)
+    _respuesta(cur, caso, b, "SEXO", "1", _t(t0, 5))
+    _respuesta(cur, caso, a, "SEXO", "2", _t(t0, 50))
+    filas = _intervenciones(cur, e, caso)
+    assert [(f["participante_id"], f["preguntas_respondidas"]) for f in filas] == [(b.participante_id, 1), (a.participante_id, 1)]
+    vigentes = db.uno(cur, "SELECT count(*) AS n FROM invoke.respuesta_vigente WHERE caso_id = %s", (caso["id"],))["n"]
+    assert sum(f["preguntas_respondidas"] for f in filas) == 2 > vigentes == 1
+
+
+@pytest.mark.usefixtures("dsn_base")
+def test_c96_los_mismos_casos_y_la_neta_de_c94(cur, esc):
+    """El archivo adicional trae los mismos casos que el principal (solo completas, por omisión), en el mismo
+    formato: en Excel su hoja se llama «intervenciones» y en SPSS las horas son fecha y hora y los conteos
+    numéricos. La neta de cada fila es la de invoke.reloj_caso para ese caso y encuestador: con uno solo, la misma
+    que la columna duracion_neta_s del archivo principal. Sin la casilla, el tipo no es zip."""
+    from invoke.servicios import exportacion
+
+    e = esc.estudio(modo_discado="preview")
+    c = _completa_c92(esc, e, {"SEXO": "1", "NOTA": 4}, nombre="Ana")
+    otro = esc.caso(e)
+    _respuesta(cur, otro, esc.usuario("Beto"), "SEXO", "2", _ahora(cur))      # sin completar: no va
+    principal = _csv(exportacion.exportar(cur, e["id"], "csv")[0])
+    assert [int(f["caso_id"]) for f in principal] == [c["id"]]
+
+    archivos = _zip(exportacion.exportar(cur, e["id"], "xlsx", intervenciones=True)[0])
+    assert set(archivos) == {f"{e['codigo']}.xlsx", f"{e['codigo']}_intervenciones.xlsx"}
+    hojas = _hojas(archivos[f"{e['codigo']}_intervenciones.xlsx"])
+    assert list(hojas) == ["intervenciones", "diccionario"]
+    assert hojas["intervenciones"][0] == exportacion.COLUMNAS_INTERVENCIONES
+    [fila] = hojas["intervenciones"][1:]
+    pid = fila[2]
+    neta = db.uno(cur, "SELECT neta_s FROM invoke.reloj_caso(%s) WHERE caso_id = %s AND participante_id = %s",
+                  (e["id"], c["id"], pid))["neta_s"]
+    assert (fila[0], fila[3], fila[4], fila[7]) == (c["id"], "Ana", 2, neta)
+    assert int(principal[0]["duracion_neta_s"]) == neta
+
+    sav = _zip(exportacion.exportar(cur, e["id"], "sav", intervenciones=True)[0])[f"{e['codigo']}_intervenciones.sav"]
+    df, m = _leer_sav(sav)
+    assert list(df.columns) == exportacion.COLUMNAS_INTERVENCIONES
+    assert str(df["primera_respuesta"].dtype).startswith("datetime64")
+    assert df["preguntas_respondidas"].tolist() == [2] and m.column_labels[4].startswith("Variables distintas")
+    assert exportacion.exportar(cur, e["id"], "sav")[1] == "application/x-spss-sav"
+    # Un estudio sin completas: los dos archivos salen vacíos, también en SPSS (pyreadstat no escribía un .sav sin filas).
+    vacio = esc.estudio()
+    archivos = _zip(exportacion.exportar(cur, vacio["id"], "sav", intervenciones=True)[0])
+    assert [len(_leer_sav(b)[0]) for b in archivos.values()] == [0, 0]
+
+
 
 # ─────────────────────────── C97 Guardar ───────────────────────────
 

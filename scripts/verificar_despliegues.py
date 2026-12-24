@@ -305,6 +305,7 @@ GUIAS: tuple[Guia, ...] = (
         Web("avance.js", "export function debeAvanzar"),
         Web("admin.js", "x-mayusculas"),
         Web("exportar-reglas.js", "export function rutaExportar"),
+        Web("admin.js", "x-intervenciones"),
         Web("suplentes.js", "export function cuentasTablero"),
         Web("admin.js", "g-de-suplentes"),
         Web("tablero.js", "cuentasTablero(sup)"),

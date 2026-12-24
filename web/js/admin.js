@@ -17,7 +17,7 @@ import { REFRESCO_MS, htmlObservabilidad } from './observabilidad.js';
 import { textoMarca } from './reclasificar-reglas.js';
 import { coincideBusqueda, destinoPorTexto, htmlTiposEstudio, internacionalesNuevos, textoAvisoInternacional } from './tipos-estudio.js';
 import { filaFranja, franjasParaGuardar, htmlFranjas } from './franjas.js';
-import { NOTA_MAYUSCULAS, TEXTO_MAYUSCULAS, rutaExportar } from './exportar-reglas.js';
+import { NOTA_INTERVENCIONES, NOTA_MAYUSCULAS, TEXTO_INTERVENCIONES, TEXTO_MAYUSCULAS, rutaExportar } from './exportar-reglas.js';
 import { montarDiccionario } from './diccionario.js';
 import { cuerpoPlantilla, htmlPlantilla, htmlVistaPrevia, problemaLogo, problemaPie } from './plantilla-documento.js';
 import { MODOS_SUPLENTES, ayudaModo, htmlCondiciones, leerCondicion, marcaGuia, textoModoFijo } from './suplentes.js';
@@ -1181,15 +1181,19 @@ async function exportar() {
   $('#main').innerHTML = encabezado('Exportar', nombreEstudio(), 'Respuestas con el origen del caso en cada registro y la marca «ponderable» (los fuera de marco quedan fuera del análisis ponderado).') +
     `<div class="card"><div class="card-body"><label class="check-inline mb"><input type="checkbox" id="x-todas" /> Incluir casos no completos</label>
       <label class="check-inline mb"><input type="checkbox" id="x-mayusculas" /> ${esc(TEXTO_MAYUSCULAS)}</label>
-      <p class="ficha-note">${esc(NOTA_MAYUSCULAS)}</p><div class="big-actions">
+      <p class="ficha-note">${esc(NOTA_MAYUSCULAS)}</p>
+      <label class="check-inline mb"><input type="checkbox" id="x-intervenciones" /> ${esc(TEXTO_INTERVENCIONES)}</label>
+      <p class="ficha-note">${esc(NOTA_INTERVENCIONES)}</p><div class="big-actions">
       ${[['sav', 'SPSS (.sav)', '📊'], ['xlsx', 'Excel', '📗'], ['csv', 'CSV', '📄']].map(([f, t, i]) => `<button class="big-btn big-btn-out" data-fmt="${f}"><span class="bi">${i}</span>${t}</button>`).join('')}</div>
       <p class="ficha-note">Las variables de respuesta múltiple salen como una variable 0/1 por opción; las grillas, una variable por fila.</p>
       <div class="alert alert-warn mt" id="aviso-notas">${esc(AVISO_NOTAS)}</div></div></div>`;
   $$('[data-fmt]').forEach((b) => {
     b.onclick = async () => {
-      // C92: la casilla de mayúsculas va en la ruta (&mayusculas=1), elegida en cada exportación.
+      // C92: la casilla de mayúsculas va en la ruta (&mayusculas=1), elegida en cada exportación. C96: con la de
+      // intervenciones (&intervenciones=1) baja un .zip con los dos archivos.
       const { ruta, nombre } = rutaExportar(S.estudio.id, S.estudio.codigo, {
-        formato: b.dataset.fmt, todas: $('#x-todas').checked, mayusculas: $('#x-mayusculas').checked });
+        formato: b.dataset.fmt, todas: $('#x-todas').checked, mayusculas: $('#x-mayusculas').checked,
+        intervenciones: $('#x-intervenciones').checked });
       try { await descargar(ruta, nombre); }
       catch (e) { toast(/** @type {any} */ (e).message, 'err'); }
     };
