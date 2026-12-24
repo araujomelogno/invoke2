@@ -618,7 +618,8 @@ def rep_cdr(p):
 def exportar(p):
     with db.transaccion() as cur:
         contenido, tipo, nombre = exportacion.exportar(
-            cur, p.entero("id"), p.query.get("formato", "csv"), p.query.get("todas") != "1", p.query.get("avisos") == "1")
+            cur, p.entero("id"), p.query.get("formato", "csv"), p.query.get("todas") != "1", p.query.get("avisos") == "1",
+            mayusculas=p.query.get("mayusculas") == "1")       # C92, R92.1
     return Respuesta(200, contenido, tipo, {"Content-Disposition": f'attachment; filename="{nombre}"'})
 
 

@@ -512,6 +512,207 @@ def test_c91_la_bateria_suma_sin_cambiar_lo_anterior():
 
 # ─────────────────────────── C92 mayúsculas ───────────────────────────
 
+def test_c92_mayuscula_sin_tildes_con_enie():
+    """Criterio 12 (R92.4): sin tildes ni diéresis, pero la Ñ queda, también si llega descompuesta."""
+    from invoke.servicios.exportacion import mayuscula_sin_tildes as m
+
+    assert m("José") == "JOSE" and m("María") == "MARIA"
+    assert m("Muñoz") == "MUÑOZ" and m("muñoz") == "MUÑOZ" and m("MUÑOZ") == "MUÑOZ"
+    assert m("Mun\u0303oz") == "MUÑOZ"                 # n + tilde combinante (NFD, teclado Mac)
+    assert m("pingüino") == "PINGUINO"                  # la diéresis también se va
+    # No se pierde nada que no sea una marca: ni lo que no es ASCII ni lo que no se descompone.
+    assert m("Façade") == "FACADE" and m("São") == "SAO" and m("ÿ") == "Y"
+    assert m("«¿qué? € 😀»") == "«¿QUE? € 😀»"
+    assert m("Øresund") == "ØRESUND"                    # no se translitera
+    assert m("") == "" and m("ABC 123") == "ABC 123"
+
+
+def _def_c92():
+    """Todas las clases de abierta (pregunta texto, celda de grilla texto, columna de tabla texto, los «otro»
+    especificados y una pregunta texto en un bloque que se repite) junto a lo que no es abierta."""
+    return {"formato": 1, "id": "c92", "nombre": "C92", "bloques": [
+        {"id": "B1", "pantallas": [
+            {"id": "S1", "preguntas": [
+                {"id": "NOM", "tipo": "texto", "texto": "Nombre"},
+                {"id": "S", "tipo": "simple", "texto": "¿Conoce a José?",
+                 "opciones": [{"codigo": "1", "texto": "Sí, José"}, {"codigo": "2", "texto": "Otro (Muñoz)", "otro": True}]},
+                {"id": "F", "tipo": "fecha", "texto": "Fecha"},
+            ]},
+            {"id": "S2", "preguntas": [
+                {"id": "G", "tipo": "grilla", "texto": "Grilla", "tipo_celda": "texto", "opciones": [],
+                 "filas": [{"codigo": "f", "texto": "Fila"}]},
+                {"id": "T", "tipo": "tabla", "texto": "Tabla", "filas": [{"codigo": "f", "texto": "Fila"}],
+                 "columnas": [{"id": "c", "tipo": "texto", "texto": "Comentario"}, {"id": "d", "tipo": "fecha", "texto": "Día"},
+                              {"id": "e", "tipo": "simple", "texto": "Elección",
+                               "opciones": [{"codigo": "1", "texto": "Uno"}, {"codigo": "9", "texto": "Otra", "otro": True}]}]},
+            ]},
+        ]},
+        {"id": "B2", "repetir": {"veces": 2}, "pantallas": [
+            {"id": "S3", "preguntas": [{"id": "P6", "tipo": "texto", "texto": "Marca"}]},
+        ]},
+    ]}
+
+
+ABIERTAS_C92 = {"NOM", "S.otro", "G.f", "T.f.c", "T.f.e.otro", "P6[1]", "P6[2]"}
+RESPUESTAS_C92 = {"NOM": "José Muñoz", "S": "2", "S.otro": "la señora María", "F": "2026-12-23", "G.f": "pingüino",
+                  "T.f.c": "Güemes", "T.f.d": "2026-12-01", "T.f.e": "9", "T.f.e.otro": "ñandú", "P6[1]": "Peñarol",
+                  "P6[2]": "Nacional"}
+
+
+def _leer_sav(contenido):
+    import os
+    import tempfile
+
+    import pyreadstat
+
+    with tempfile.TemporaryDirectory() as d:
+        ruta = os.path.join(d, "x.sav")
+        with open(ruta, "wb") as fh:
+            fh.write(contenido)
+        return pyreadstat.read_sav(ruta)
+
+
+def _hojas(contenido):
+    import io
+
+    import openpyxl
+
+    libro = openpyxl.load_workbook(io.BytesIO(contenido))
+    return {h.title: [list(f) for f in h.iter_rows(values_only=True)] for h in libro.worksheets}
+
+
+def test_c92_solo_las_abiertas():
+    """Criterio 13 (R92.3): solo cambian las abiertas; las etiquetas de opciones, los nombres de variable, los
+    códigos y las propiedades del caso quedan como están, en los tres formatos."""
+    from invoke.dominio import cuestionario as cq
+    from invoke.servicios import exportacion as x
+
+    d = _def_c92()
+    assert cq.validar_definicion(d) == []
+    orden, meta = x._variables(d, [RESPUESTAS_C92])
+    assert {v for v in orden if meta[v].get("abierta")} == ABIERTAS_C92
+    fijas = {"caso_id": 1, "identificador": "José-1", "origen": "marco", "area": "Peñarol", "guia": "Guía ñ",
+             "encuestador_cierre": "María Núñez", "notas": "[2026-12-23 10:00 Ana] llamar a José", "ponderable": 1}
+    fila = {**fijas, **x.valores(orden, meta, RESPUESTAS_C92, d, 1)}
+    columnas = list(fijas) + orden
+    original = copy.deepcopy(fila)
+    filas = [fila]
+    x.abiertas_en_mayuscula(filas, meta)
+    assert {v: fila[v] for v in ABIERTAS_C92} == {
+        "NOM": "JOSE MUÑOZ", "S.otro": "LA SEÑORA MARIA", "G.f": "PINGUINO", "T.f.c": "GUEMES", "T.f.e.otro": "ÑANDU",
+        "P6[1]": "PEÑAROL", "P6[2]": "NACIONAL"}
+    assert {k: v for k, v in fila.items() if k not in ABIERTAS_C92} == {k: v for k, v in original.items() if k not in ABIERTAS_C92}
+    assert fila["S"] == "2" and fila["F"] == "2026-12-23" and fila["T.f.d"] == "2026-12-01" and fila["T.f.e"] == "9"
+    # Un vacío o un número en una abierta quedan como están.
+    otra = [{"NOM": None, "G.f": 7, "T.f.c": ""}]
+    x.abiertas_en_mayuscula(otra, meta)
+    assert otra == [{"NOM": None, "G.f": 7, "T.f.c": ""}]
+
+    # CSV: los encabezados (nombres de variable) iguales; cambia solo el texto de las abiertas.
+    sin, con = x.a_csv(columnas, [original]).decode("utf-8-sig"), x.a_csv(columnas, filas).decode("utf-8-sig")
+    assert sin.splitlines()[0] == con.splitlines()[0]
+    assert "JOSE MUÑOZ" in con and "José-1" in con and "llamar a José" in con and "María Núñez" in con
+    # XLSX: la hoja diccionario (rótulos y etiquetas de opciones) es la misma con y sin la opción.
+    h_sin, h_con = _hojas(x.a_xlsx(columnas, [original], meta)), _hojas(x.a_xlsx(columnas, filas, meta))
+    assert h_sin["diccionario"] == h_con["diccionario"]
+    assert ["S", "¿Conoce a José?", "1", "Sí, José"] in h_con["diccionario"]
+    assert h_sin["datos"][0] == h_con["datos"][0] == columnas
+    assert h_con["datos"][1][columnas.index("NOM")] == "JOSE MUÑOZ"
+    # SAV: mismas etiquetas de variable y de valores; el string sale con Ñ.
+    (df_sin, m_sin), (df_con, m_con) = _leer_sav(x.a_sav(columnas, [original], meta)), _leer_sav(x.a_sav(columnas, filas, meta))
+    assert m_sin.column_names == m_con.column_names
+    assert m_sin.column_labels == m_con.column_labels and m_sin.variable_value_labels == m_con.variable_value_labels
+    assert m_con.variable_value_labels["S"] == {1.0: "Sí, José", 2.0: "Otro (Muñoz)"}
+    assert df_con["NOM"].tolist() == ["JOSE MUÑOZ"] and df_con["P6_1"].tolist() == ["PEÑAROL"]
+    assert df_con["identificador"].tolist() == ["José-1"]
+
+
+def _completa_c92(esc, e, respuestas, nombre="José Pérez"):
+    """Una completa del estudio, con su encuestador y una nota del caso."""
+    from invoke.servicios import estacion
+    from tests.test_c24_c33 import COMPLETA, CONTESTA, _caso_en_mano, _d, _llamada
+
+    a = esc.usuario(nombre)
+    c = _caso_en_mano(esc, a, e, identificador="Muñoz-1")
+    ll = _llamada(esc, a, c)
+    db.evento(esc.cur, "caso_nota", caso_id=c["id"], autor=a.uid, datos={"texto": "volver a llamar a José"})
+    estacion.calificar_llamada(esc.cur, a, _d(c, ll, codigo=CONTESTA))
+    estacion.calificar_encuesta(esc.cur, a, _d(c, ll, salida="acepta"))
+    estacion.guardar_respuestas(esc.cur, a, c["id"], respuestas, ll)
+    estacion.terminar_encuesta(esc.cur, a, _d(c, ll, codigo=COMPLETA))
+    return c
+
+
+def _cuestionario_c92():
+    """El mínimo de siempre, con una abierta y un «otro» en SEXO."""
+    d = _con_pregunta(id="NOM", tipo="texto", texto="Nombre")
+    d["bloques"][0]["pantallas"][0]["preguntas"][0]["opciones"].append({"codigo": "3", "texto": "Otro, José", "otro": True})
+    return d
+
+
+def _filas_respuesta(cur, caso_id):
+    cur.execute("SELECT id, variable, valor, registrada_en FROM invoke.respuesta WHERE caso_id = %s ORDER BY id", (caso_id,))
+    hechos = cur.fetchall()
+    cur.execute("SELECT * FROM invoke.respuesta_vigente WHERE caso_id = %s ORDER BY variable", (caso_id,))
+    return hechos, cur.fetchall()
+
+
+@pytest.mark.usefixtures("dsn_base")
+def test_c92_no_toca_el_dato(cur, esc):
+    """Criterio 14 (R92.2): exportar en mayúscula no cambia lo guardado en invoke.respuesta, en ningún formato."""
+    from invoke.servicios import exportacion
+
+    e = esc.estudio(_cuestionario_c92(), modo_discado="preview")
+    c = _completa_c92(esc, e, {"SEXO": "3", "SEXO.otro": "señora", "NOTA": 4, "NOM": "José Muñoz"})
+    antes = _filas_respuesta(cur, c["id"])
+    assert {f["variable"]: f["valor"] for f in antes[0]}["NOM"] == "José Muñoz"
+    sav = exportacion.exportar(cur, e["id"], "sav", mayusculas=True)
+    df, _ = _leer_sav(sav[0])
+    assert df["NOM"].tolist() == ["JOSE MUÑOZ"] and df["SEXO_otro"].tolist() == ["SEÑORA"]
+    hojas = _hojas(exportacion.exportar(cur, e["id"], "xlsx", mayusculas=True)[0])
+    assert "JOSE MUÑOZ" in hojas["datos"][1]
+    csv_ = exportacion.exportar(cur, e["id"], "csv", mayusculas=True)
+    assert "JOSE MUÑOZ" in csv_[0].decode("utf-8-sig") and csv_[2] == f"{e['codigo']}.csv"
+    despues = _filas_respuesta(cur, c["id"])
+    assert despues == antes                          # mismas filas, mismos ids, mismos valores
+    assert {f["variable"]: f["valor"] for f in despues[1]}["NOM"] == "José Muñoz"
+
+
+@pytest.mark.usefixtures("dsn_base")
+def test_c92_la_exportacion_del_estudio(cur, esc, monkeypatch):
+    """R92.1 y R92.3 por la ruta: con ?mayusculas=1 cambian solo las abiertas; las etiquetas, el identificador,
+    la nota y el encuestador quedan; sin el parámetro el archivo es el de siempre; el encuestador sigue sin entrar."""
+    import csv
+    import io
+
+    from invoke import api
+    from invoke.enrutador import Peticion
+    from invoke.servicios import exportacion
+
+    monkeypatch.setenv("INVOKE_AUTH_DEV", "1")
+    adm = esc.usuario("Adm", roles=("administrador",))
+    enc = esc.usuario("Enc", roles=("encuestador",))
+    e = esc.estudio(_cuestionario_c92(), modo_discado="preview")
+    _completa_c92(esc, e, {"SEXO": "3", "SEXO.otro": "señora", "NOTA": 4, "NOM": "José Muñoz"})
+
+    def pedir(u, query):
+        r = api.despachar(Peticion("GET", f"/api/estudios/{e['id']}/exportar", query, b"", {"X-Dev-Uid": u.uid}))
+        return r.estado, r.cuerpo
+
+    st, cuerpo = pedir(adm, {"formato": "csv", "mayusculas": "1"})
+    assert st == 200
+    fila = next(csv.DictReader(io.StringIO(cuerpo.decode("utf-8-sig"))))
+    assert (fila["NOM"], fila["SEXO.otro"], fila["SEXO"]) == ("JOSE MUÑOZ", "SEÑORA", "3")
+    assert (fila["identificador"], fila["encuestador_cierre"]) == ("Muñoz-1", "José Pérez")
+    assert fila["notas"].endswith("volver a llamar a José")
+    st, sin = pedir(adm, {"formato": "csv"})
+    assert st == 200 and sin == exportacion.exportar(cur, e["id"], "csv")[0]
+    assert next(csv.DictReader(io.StringIO(sin.decode("utf-8-sig"))))["NOM"] == "José Muñoz"
+    hojas = _hojas(pedir(adm, {"formato": "xlsx", "mayusculas": "1"})[1])
+    assert hojas["diccionario"] == _hojas(pedir(adm, {"formato": "xlsx"})[1])["diccionario"]
+    assert ["SEXO", "Sexo", "3", "Otro, José"] in hojas["diccionario"]
+    assert pedir(enc, {"formato": "csv", "mayusculas": "1"})[0] == 403
+
 
 # ─────────────────────────── C93 suplentes ───────────────────────────
 

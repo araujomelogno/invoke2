@@ -7,6 +7,7 @@ import io
 import os
 import re
 import tempfile
+import unicodedata
 from functools import cached_property
 from typing import Any
 
@@ -24,6 +25,32 @@ COLUMNAS_FIJAS = ["caso_id", "identificador", "origen", "caso_origen", "estrato"
 # texto libre que escribe el encuestador: la pantalla de exportación lo advierte.
 AVISO_NOTAS = ("La exportación incluye las notas del caso (columna «notas»): son texto libre de los encuestadores "
                "y pueden tener datos personales. Revisalas antes de compartir el archivo.")
+
+# C92, R92.4: solo las marcas del bloque «Combining Diacritical Marks» (tilde, diéresis, cedilla, …). No se quitan
+# todas las de categoría Mn: romperían otros alfabetos.
+_MARCAS = re.compile("[\u0300-\u036f]")
+
+
+def mayuscula_sin_tildes(texto: str) -> str:
+    """C92, R92.4: mayúscula, sin tildes ni diéresis, pero con Ñ. «José Muñoz» → «JOSE MUÑOZ».
+
+    Primero NFC, para que una ñ escrita como n + tilde combinante (U+0303, la que manda un teclado Mac) se junte
+    en una sola letra; después la mayúscula; la Ñ se aparta y del resto se quitan las marcas combinantes. No se
+    translitera nada: «Øresund» → «ØRESUND», «¿qué? €» → «¿QUE? €». No es lo de `propiedades.normalizar`
+    (NFKD + ASCII), que convierte la Ñ en N y borra lo que no es ASCII."""
+    partes = unicodedata.normalize("NFC", texto).upper().split("Ñ")
+    return unicodedata.normalize("NFC", "Ñ".join(_MARCAS.sub("", unicodedata.normalize("NFD", x)) for x in partes))
+
+
+def abiertas_en_mayuscula(filas: list[dict], meta: dict[str, dict]) -> None:
+    """C92, R92.2 y R92.3: pasa a mayúscula solo las columnas abiertas (las marcadas `abierta` en la meta) de las
+    filas que van al archivo. Etiquetas, nombres de variable, códigos y propiedades del caso no se tocan; el valor
+    que no es texto (vacío, número) queda como está."""
+    abiertas = [v for v, m in meta.items() if m.get("abierta")]
+    for f in filas:
+        for v in abiertas:
+            if isinstance(f.get(v), str):
+                f[v] = mayuscula_sin_tildes(f[v])
 
 
 def _columnas_pregunta(definicion: dict, q: dict, filas_vistas: dict[str, list[str]]) -> list[tuple[str, dict]]:
@@ -46,7 +73,10 @@ def _columnas_pregunta(definicion: dict, q: dict, filas_vistas: dict[str, list[s
                     out.append((f"{v}_{o['codigo']}", {"texto": f"{rotulo} — {f['texto']} — {o['texto']}", "etiquetas": {"0": "No", "1": "Sí"},
                                                        "multiple_de": v, "codigo": o["codigo"]}))
             else:
-                out.append((v, {"texto": f"{rotulo} — {f['texto']}", "etiquetas": etiquetas if q.get("tipo_celda", "simple") == "simple" else {}}))
+                m = {"texto": f"{rotulo} — {f['texto']}", "etiquetas": etiquetas if q.get("tipo_celda", "simple") == "simple" else {}}
+                if q.get("tipo_celda") == "texto":  # C92: la celda de texto libre es abierta
+                    m["abierta"] = True
+                out.append((v, m))
     elif tipo == "suma":
         out += [(f"{qid}.{f['codigo']}", {"texto": f"{rotulo} — {f['texto']}", "etiquetas": {}}) for f in filas]
     elif tipo == "tabla":                           # C49, R49.2: T.3.edad, y T.3.columna_k si es múltiple
@@ -59,9 +89,12 @@ def _columnas_pregunta(definicion: dict, q: dict, filas_vistas: dict[str, list[s
                         out.append((f"{v}_{o['codigo']}", {"texto": f"{texto} — {o['texto']}", "etiquetas": {"0": "No", "1": "Sí"},
                                                            "multiple_de": v, "codigo": o["codigo"]}))
                 else:
-                    out.append((v, {"texto": texto, "etiquetas": {o["codigo"]: o["texto"] for o in c.get("opciones", [])}}))
+                    m = {"texto": texto, "etiquetas": {o["codigo"]: o["texto"] for o in c.get("opciones", [])}}
+                    if c["tipo"] == "texto":        # C92: la columna de texto libre es abierta
+                        m["abierta"] = True
+                    out.append((v, m))
                 if any(o.get("otro") for o in c.get("opciones", [])):
-                    out.append((f"{v}.otro", {"texto": f"{texto} — otro (especificar)", "etiquetas": {}}))
+                    out.append((f"{v}.otro", {"texto": f"{texto} — otro (especificar)", "etiquetas": {}, "abierta": True}))
     elif tipo == "multiple":
         for o in opciones:
             out.append((f"{qid}_{o['codigo']}", {"texto": f"{rotulo} — {o['texto']}", "etiquetas": {"0": "No", "1": "Sí"},
@@ -71,9 +104,11 @@ def _columnas_pregunta(definicion: dict, q: dict, filas_vistas: dict[str, list[s
         out += [(f"{qid}_{i}", {"texto": f"{rotulo} — posición {i}", "etiquetas": etiquetas, "posicion_de": qid, "posicion": i})
                 for i in range(1, k + 1)]
     else:
-        out.append((qid, {"texto": rotulo, "etiquetas": etiquetas}))
+        # C92: «abierta» es la pregunta de texto libre (tipo texto, el tipo «abierta» no existe); fecha, hora,
+        # código y fórmula no lo son.
+        out.append((qid, {"texto": rotulo, "etiquetas": etiquetas, **({"abierta": True} if tipo == "texto" else {})}))
     if tipo != "tabla" and any(o.get("otro") for o in opciones):
-        out.append((f"{qid}.otro", {"texto": f"{rotulo} — otro (especificar)", "etiquetas": {}}))
+        out.append((f"{qid}.otro", {"texto": f"{rotulo} — otro (especificar)", "etiquetas": {}, "abierta": True}))
     if q.get("precargar") and tipo in PRECARGABLES:
         # C85, R85.1: al lado de la pregunta, si la respuesta final difiere de la precarga. En el .sav el
         # «no se vio» es valor perdido declarado: la media de la columna es la tasa de corrección.
@@ -472,10 +507,15 @@ TIPOS = {
 }
 
 
-def exportar(cur, estudio_id: int, formato: str, solo_completas: bool = True, con_avisos: bool = False) -> tuple[bytes, str, str]:
+def exportar(cur, estudio_id: int, formato: str, solo_completas: bool = True, con_avisos: bool = False, *,
+             mayusculas: bool = False) -> tuple[bytes, str, str]:
+    """El archivo de respuestas del estudio. Con `mayusculas` (C92, R92.1: opción de cada exportación, no del
+    estudio) las abiertas salen en mayúscula sin tildes y con Ñ; solo cambia el archivo, nunca el dato."""
     if formato not in TIPOS:
         raise ErrorHttp(400, "formato: csv, xlsx o sav")
     columnas, filas, meta = datos(cur, estudio_id, solo_completas, con_avisos)
+    if mayusculas:
+        abiertas_en_mayuscula(filas, meta)
     codigo = db.uno(cur, "SELECT codigo FROM invoke.estudio WHERE id = %s", (estudio_id,))["codigo"]
     contenido = {"csv": lambda: a_csv(columnas, filas), "xlsx": lambda: a_xlsx(columnas, filas, meta),
                  "sav": lambda: a_sav(columnas, filas, meta)}[formato]()

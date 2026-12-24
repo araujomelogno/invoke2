@@ -303,6 +303,8 @@ GUIAS: tuple[Guia, ...] = (
         Web("motor.js", "if (q.oculta) continue;"),
         Web("editor_modelo.js", "export function ocultasReferenciadas"),
         Web("avance.js", "export function debeAvanzar"),
+        Web("admin.js", "x-mayusculas"),
+        Web("exportar-reglas.js", "export function rutaExportar"),
         Validada("invoke.evento", "evento_tipo_check"),
         AMano("el tope bajado de 200 a 30 en Administración → Telefonía → Llamadas simultáneas, con todo ya desplegado"),
     )),

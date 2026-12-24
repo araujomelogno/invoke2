@@ -13,6 +13,7 @@ import { operandos } from '../../web/js/condiciones.js';
 import { variablesDelCuestionario } from '../../web/js/referencias.js';
 import { referenciable } from '../../web/js/estructura.js';
 import { CAMPOS_ENUNCIADO, TIPOS_PREGUNTA, anterioresReferenciables, camposDe, origenesPosibles } from '../../web/js/editor_modelo.js';
+import { NOTA_MAYUSCULAS, TEXTO_MAYUSCULAS, rutaExportar } from '../../web/js/exportar-reglas.js';
 
 // ─────────────────────────── C90 ───────────────────────────
 
@@ -217,4 +218,30 @@ test('R98.8: en el simulador una oculta no suma a la duración ni corta la racha
   assert.ok(a.fatiga.abiertas.length);
   assert.deepEqual(a.entrevistas.map((/** @type {any} */ e) => e.duracion), b.entrevistas.map((/** @type {any} */ e) => e.duracion));
   assert.ok(a.entrevistas.every((/** @type {any} */ e) => !('H' in e.respuestas)));
+});
+
+// ─────────────────────────── C92 ───────────────────────────
+
+test('R92.1: sin la casilla, la ruta y el nombre son los de siempre', () => {
+  assert.deepEqual(rutaExportar(7, 'EST1', { formato: 'sav' }), { ruta: '/api/estudios/7/exportar?formato=sav', nombre: 'EST1.sav' });
+  assert.deepEqual(rutaExportar(7, 'EST1', { formato: 'csv', todas: true }),
+    { ruta: '/api/estudios/7/exportar?formato=csv&todas=1', nombre: 'EST1.csv' });
+});
+
+test('R92.1: la casilla de mayúsculas va en cada exportación como &mayusculas=1', () => {
+  assert.deepEqual(rutaExportar(7, 'EST1', { formato: 'xlsx', todas: true, mayusculas: true }),
+    { ruta: '/api/estudios/7/exportar?formato=xlsx&todas=1&mayusculas=1', nombre: 'EST1.xlsx' });
+  assert.equal(rutaExportar(7, 'EST1', { formato: 'csv', mayusculas: false }).ruta, '/api/estudios/7/exportar?formato=csv');
+  // C96 comparte la función: con intervenciones baja un .zip.
+  assert.deepEqual(rutaExportar(7, 'EST1', { formato: 'csv', mayusculas: true, intervenciones: true }),
+    { ruta: '/api/estudios/7/exportar?formato=csv&mayusculas=1&intervenciones=1', nombre: 'EST1.zip' });
+});
+
+test('R92.2 a R92.4: el diálogo dice que la Ñ se conserva y que el dato no cambia', () => {
+  assert.match(TEXTO_MAYUSCULAS, /Ñ se conserva/);
+  assert.match(NOTA_MAYUSCULAS, /el dato guardado no se toca/);
+  assert.match(NOTA_MAYUSCULAS, /JOSE MUÑOZ/);
+  const admin = readFileSync(new URL('../../web/js/admin.js', import.meta.url), 'utf8');
+  assert.match(admin, /id="x-mayusculas"/);
+  assert.match(admin, /mayusculas: \$\('#x-mayusculas'\)\.checked/);
 });
