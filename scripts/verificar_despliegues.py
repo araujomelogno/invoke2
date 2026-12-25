@@ -326,6 +326,17 @@ GUIAS: tuple[Guia, ...] = (
     Guia("DESPLIEGUE - pasar el tronco de Twilio al de Antel.md", (
         AMano("no cambia ninguna versión, solo configuración: los «Comprobá» de B4 (tronco), B5 (identificador), C2 (plantillas) y E1 (firewall)"),
     )),
+    Guia("DESPLIEGUE - C101 respuestas fuera del recorrido.md", (
+        _migraciones("0046"),
+        Ruta("/api/estudios/1/fuera-de-recorrido"),
+        Ruta("/api/estudios/1/fuera-de-recorrido/limpiar", "POST"),
+        Ruta("/api/estudios/1/fuera-de-recorrido/pedido", "POST"),
+        Web("motor.js", "fueraDeRecorrido(respuestas, visitadas)"),
+        Web("estacion-reglas.js", "export function textoFueraDeRecorrido"),
+        Web("admin.js", "fuera-recorrido"),
+        Web("fuera-recorrido-reglas.js", "export function textoConfirmacion"),
+        Validada("invoke.evento", "evento_tipo_check"),
+    )),
 )
 
 

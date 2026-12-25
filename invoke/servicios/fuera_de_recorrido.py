@@ -6,16 +6,24 @@
   parcial (supervision.promover_parcial).
 - `cuotas_llenas` evalúa las cuotas de entrevista con las respuestas del recorrido actual (R101.3): lo que quedó fuera
   se manda como null y la base (invoke.evaluar_cuotas, 0019) lo saca con jsonb_strip_nulls, sin migración.
+- `informe`, `excel`, `limpiar` y `pedir` son R101.5: el informe de los casos ya tomados (no completos con respuestas
+  fuera del recorrido y completas inconsistentes), su Excel, la limpieza de los no completos (solo la administración)
+  y el pedido en segundo plano cuando el informe no entra en el presupuesto de la API.
 """
 from __future__ import annotations
 
+import hashlib
+import json
 import logging
+import time
+from collections.abc import Callable
 from typing import Any, NamedTuple
 
 from .. import db
 from ..dominio import fuera_de_recorrido as dominio
-from ..dominio.cuestionario import Motor
+from ..dominio.cuestionario import COMPLETA, Motor
 from ..dominio.expresiones import ErrorExpresion
+from ..enrutador import ErrorHttp, Usuario
 from . import muestra
 
 log = logging.getLogger("invoke.fuera_de_recorrido")
@@ -130,3 +138,250 @@ def cuotas_llenas(cur, caso_id: int, extra: dict[str, Any] | None = None) -> lis
     if not afuera:
         return llenas
     return cuotas.evaluar(cur, caso_id, {**extra, **{k: None for k in afuera}})
+
+
+# ─────────────────────────── R101.5: el informe de los casos ya tomados ───────────────────────────
+
+# Hosting corta una petición a los 60 s y Functions corre con una CPU compartida: el informe sincrónico tiene 40 s.
+# Si no le alcanzan, la API lo manda al trabajo `descargas` (pedir), que lo arma sin límite.
+PRESUPUESTO_S = 40.0
+TIPO_XLSX = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+NOTA_EN_CURSO = "entrevista en curso: se limpia cuando termine (R101.4)"
+NOTA_OTRA_VERSION = "tiene respuestas de otra versión del cuestionario: no se limpia"
+
+
+class SegundoPlano(Exception):
+    """El informe no entra en el presupuesto de la API: va a la cola de descargas."""
+
+
+def casos_candidatos(cur, estudio_id: int, cuestionario_id: int, caso_ids: list[int] | None = None) -> dict[int, bool]:
+    """El prefiltro del informe, en SQL: {caso: tiene respuestas de otra versión}. Solo puede tener respuestas fuera del
+    recorrido un caso en que alguna variable cambió (el puesto guarda solo lo que cambió, así que tiene más de una
+    fila; un descarte de C52 también deja dos: el valor y el nulo) o que se contestó con otra versión del
+    cuestionario. No ve una propiedad de la guía editada después de la entrevista (limitación conocida)."""
+    filtro = "AND r.caso_id = ANY(%s)" if caso_ids is not None else ""
+    params: tuple = (cuestionario_id, estudio_id) + ((list(caso_ids),) if caso_ids is not None else ()) + (cuestionario_id,)
+    return {f["caso_id"]: f["otra_version"] for f in db.todos(cur, f"""
+        SELECT r.caso_id, bool_or(r.cuestionario_id <> %s) AS otra_version
+        FROM invoke.respuesta r JOIN invoke.caso c ON c.id = r.caso_id
+        WHERE c.estudio_id = %s {filtro}
+        GROUP BY r.caso_id
+        HAVING count(*) > count(DISTINCT r.variable) OR bool_or(r.cuestionario_id <> %s)""", params)}
+
+
+def _huella(filas: list[dict]) -> str:
+    """Lo que la administración confirma al limpiar: cada caso, variable y valor que se va a descartar."""
+    lista = sorted([f["caso_id"], v["variable"], json.dumps(v["valor"], sort_keys=True, ensure_ascii=False, default=str)]
+                   for f in filas if f["limpiable"] for v in f["variables"])
+    return hashlib.sha256(json.dumps(lista, ensure_ascii=False).encode("utf-8")).hexdigest()[:16]
+
+
+def _analizar(cur, estudio_id: int, *, presupuesto_s: float | None, reloj: Callable[[], float],
+              caso_ids: list[int] | None = None, contextos: dict[int, Contexto] | None = None) -> dict:
+    t0 = reloj()
+    e = db.uno(cur, """SELECT id, codigo, nombre, modo_discado, version_diccionario, zona_horaria
+                       FROM invoke.estudio WHERE id = %s""", (estudio_id,))
+    if not e:
+        raise ErrorHttp(404, "estudio inexistente")
+    q = db.uno(cur, "SELECT id, version, definicion FROM invoke.cuestionario_vigente WHERE estudio_id = %s", (estudio_id,))
+    if not q:
+        raise ErrorHttp(409, "el estudio no tiene cuestionario publicado")
+    definicion = q["definicion"]
+    conservar = definicion.get("fuera_de_recorrido", "descartar") == "conservar"
+    disposiciones = {f["codigo"]: f for f in db.todos(cur, """
+        SELECT codigo, etiqueta, efecto_caso FROM invoke.disposicion_encuesta WHERE version_diccionario = %s""",
+        (e["version_diccionario"],))}
+    candidatos = casos_candidatos(cur, estudio_id, q["id"], caso_ids)
+    ids = sorted(candidatos)
+    casos = {c["id"]: c for c in db.todos(cur, """SELECT id, identificador, estrato, area FROM invoke.caso
+                                                  WHERE id = ANY(%s)""", (ids,))} if ids else {}
+    respuestas: dict[int, dict[str, Any]] = {}
+    anteriores: dict[int, dict[str, Any]] = {}
+    estado: dict[int, dict] = {}
+    rotaciones: dict[int, int] = {}
+    if ids:
+        for f in db.todos(cur, "SELECT caso_id, variable, valor FROM invoke.respuesta_vigente WHERE caso_id = ANY(%s)", (ids,)):
+            respuestas.setdefault(f["caso_id"], {})[f["variable"]] = f["valor"]
+        # Lo que C52 (o un descarte anterior) dejó en nulo, con su valor anterior: las respuestas con que se tomó.
+        for f in db.todos(cur, """SELECT DISTINCT ON (caso_id, datos ->> 'variable') caso_id, datos ->> 'variable' AS variable,
+                                         datos -> 'valor_anterior' AS valor
+                                  FROM invoke.evento WHERE tipo = 'respuesta_descartada' AND caso_id = ANY(%s)
+                                  ORDER BY caso_id, datos ->> 'variable', id DESC""", (ids,)):
+            anteriores.setdefault(f["caso_id"], {})[f["variable"]] = f["valor"]
+        # Regla 2: la disposición y «en curso» salen de los hechos, no de caso_estado. En curso: una entrevista
+        # empezada después de la última disposición de encuesta (o sin ninguna).
+        for f in db.todos(cur, """
+                SELECT x.caso_id, x.ini, x.disp, (d.datos ->> 'codigo')::int AS codigo
+                FROM (SELECT caso_id, max(id) FILTER (WHERE tipo = 'encuesta_iniciada') AS ini,
+                             max(id) FILTER (WHERE tipo = 'disposicion_encuesta') AS disp
+                      FROM invoke.evento WHERE caso_id = ANY(%s) AND tipo IN ('encuesta_iniciada', 'disposicion_encuesta')
+                      GROUP BY caso_id) x
+                LEFT JOIN invoke.evento d ON d.id = x.disp""", (ids,)):
+            estado[f["caso_id"]] = f
+        for f in db.todos(cur, """SELECT DISTINCT ON (caso_id) caso_id, (datos ->> 'rotacion')::int AS rotacion
+                                  FROM invoke.evento
+                                  WHERE tipo = 'encuesta_iniciada' AND caso_id = ANY(%s) AND datos ? 'rotacion'
+                                  ORDER BY caso_id, id""", (ids,)):
+            rotaciones[f["caso_id"]] = f["rotacion"]
+    props = muestra.propiedades_de_casos(cur, ids)
+    no_completos: list[dict] = []
+    inconsistentes: list[dict] = []
+    sin_revisar: list[dict] = []
+    for caso_id in ids:
+        if presupuesto_s is not None and reloj() - t0 > presupuesto_s:
+            raise SegundoPlano(f"el informe pasó los {presupuesto_s:.0f} s")
+        c = casos[caso_id]
+        vig = respuestas.get(caso_id, {})
+        st = estado.get(caso_id) or {"ini": None, "disp": None, "codigo": None}
+        codigo = st["codigo"]
+        try:
+            guia, textos = muestra.guia_del_caso(props.get(caso_id, []), c)
+            m = Motor(definicion, guia, caso_id, textos, rotacion=rotaciones.get(caso_id))
+            if codigo == COMPLETA:
+                viejas = {**vig, **{k: v for k, v in anteriores.get(caso_id, {}).items() if vig.get(k) is None}}
+                for x in dominio.completas_inconsistentes(m, viejas, vig):
+                    inconsistentes.append({"caso_id": caso_id, "identificador": c["identificador"], **x})
+                continue
+            disp = disposiciones.get(codigo) or {}
+            regla = dominio.regla_de(codigo, disp.get("efecto_caso"))
+            variables = dominio.descartables(m, vig, regla=regla) if any(v is not None for v in vig.values()) else []
+        except ErrorExpresion as ex:
+            sin_revisar.append({"caso_id": caso_id, "identificador": c["identificador"], "error": str(ex)})
+            continue
+        if not variables:
+            continue
+        en_curso = st["ini"] is not None and (st["disp"] is None or st["ini"] > st["disp"])
+        nota = NOTA_EN_CURSO if en_curso else NOTA_OTRA_VERSION if candidatos[caso_id] else None
+        fila = {"caso_id": caso_id, "identificador": c["identificador"], "disposicion": codigo,
+                "etiqueta": disp.get("etiqueta"), "regla": regla, "variables": [{"variable": x, "valor": vig[x]} for x in variables],
+                "limpiable": not conservar and nota is None, "nota": nota}
+        no_completos.append(fila)
+        if contextos is not None and fila["limpiable"]:
+            contextos[caso_id] = Contexto(q["id"], definicion, m, vig)
+    limpiables = [f for f in no_completos if f["limpiable"]]
+    totales = {"casos": len(limpiables), "variables": sum(len(f["variables"]) for f in limpiables)}
+    return {
+        "estudio": {k: e[k] for k in ("id", "codigo", "nombre", "modo_discado", "zona_horaria")},
+        "cuestionario_version": q["version"],
+        "generado_en": db.uno(cur, "SELECT clock_timestamp() AS t")["t"],
+        "conservar": conservar,
+        "puede_limpiar": not conservar and totales["casos"] > 0,
+        "revisados": len(ids),
+        "no_completos": no_completos,
+        "completas_inconsistentes": inconsistentes,
+        "sin_revisar": sin_revisar,
+        "totales": totales,
+        "huella": _huella(no_completos),
+    }
+
+
+def informe(cur, estudio_id: int, *, presupuesto_s: float | None = PRESUPUESTO_S,
+            reloj: Callable[[], float] = time.monotonic) -> dict:
+    """R101.5: «Respuestas fuera del recorrido» de un estudio, con el motor nuevo.
+
+    - No completos (cualquier disposición que no es Completa): las variables que el descarte de R101.4 sacaría con
+      la regla de su disposición, con sus valores. Se pueden limpiar, salvo con `conservar`, en una entrevista en curso
+      o si el caso tiene respuestas de otra versión del cuestionario (el motor de la vigente no sabe su recorrido).
+    - Completas inconsistentes: la pantalla de más y la respuesta salteada que la habilitó. Solo se señalan.
+
+    Pasa el prefiltro de SQL (casos_candidatos) y recorre solo esos casos. Con `presupuesto_s` (la API), si se pasa
+    tira SegundoPlano; sin él (el trabajo descargas), no corta."""
+    return _analizar(cur, estudio_id, presupuesto_s=presupuesto_s, reloj=reloj)
+
+
+def _texto(v: Any) -> Any:
+    if v is None or isinstance(v, (str, int, float, bool)):
+        return v
+    if isinstance(v, list) and all(isinstance(x, (str, int, float)) for x in v):
+        return ",".join(map(str, v))
+    return json.dumps(v, ensure_ascii=False)
+
+
+def a_xlsx(d: dict) -> tuple[bytes, str]:
+    """El informe como libro de Excel: Ficha, No completas (una fila por variable) y Completas inconsistentes (una fila
+    por respuesta que habilitó una pantalla de más)."""
+    from .tablero_excel import _Libro
+
+    est = d["estudio"]
+    libro = _Libro(est["zona_horaria"])
+    notas = [f"Versión del cuestionario: {d['cuestionario_version']}",
+             f"Casos revisados (con alguna respuesta cambiada o de otra versión): {d['revisados']}",
+             f"Se pueden limpiar: {d['totales']['casos']} casos, {d['totales']['variables']} respuestas",
+             "Las completas inconsistentes solo se señalan: no se pueden corregir sin volver a preguntar."]
+    if d["conservar"]:
+        notas.append("El cuestionario conserva las respuestas fuera del recorrido (marcadas en la exportación): no se limpia.")
+    notas += [f"Caso {x['identificador']} sin revisar: {x['error']}" for x in d["sin_revisar"]]
+    libro.ficha("Respuestas fuera del recorrido", est, "Casos ya tomados", d["generado_en"], notas)
+    libro.hoja("No completas", ["Caso", "Identificador", "Disposición", "Variable", "Valor", "Se limpia", "Nota"],
+               [[f["caso_id"], f["identificador"], f"{f['disposicion']} {f['etiqueta'] or ''}".strip() if f["disposicion"] is not None else "",
+                 v["variable"], _texto(v["valor"]), "sí" if f["limpiable"] else "no", f["nota"] or ""]
+                for f in d["no_completos"] for v in f["variables"]])
+    libro.hoja("Completas inconsistentes", ["Caso", "Identificador", "Pantalla de más", "Respuesta que la habilitó", "Valor"],
+               [[f["caso_id"], f["identificador"], f["pantalla"], h["variable"], _texto(h["valor"])]
+                for f in d["completas_inconsistentes"] for h in (f["habilitada_por"] or [{"variable": "", "valor": None}])])
+    return libro.bytes(), f"{est['codigo']}-fuera-de-recorrido.xlsx"
+
+
+def casos_del_informe(d: dict) -> int:
+    """Cuántos casos nombra el informe (no completos y completas inconsistentes)."""
+    return len({f["caso_id"] for f in d["no_completos"]} | {f["caso_id"] for f in d["completas_inconsistentes"]})
+
+
+def excel(cur, estudio_id: int, *, presupuesto_s: float | None = PRESUPUESTO_S) -> tuple[bytes, str, int]:
+    """(contenido, nombre, casos): el Excel del informe. El trabajo descargas lo llama sin presupuesto."""
+    d = informe(cur, estudio_id, presupuesto_s=presupuesto_s)
+    contenido, nombre = a_xlsx(d)
+    return contenido, nombre, casos_del_informe(d)
+
+
+def pedir(cur, u: Usuario, estudio_id: int) -> dict:
+    """El informe en segundo plano: lo encola la base (pedir_informe_fuera_de_recorrido) y lo arma el trabajo
+    descargas; aparece en «Mis descargas» de quien lo pidió."""
+    from . import descargas
+
+    if not db.uno(cur, "SELECT 1 AS x FROM invoke.estudio WHERE id = %s", (estudio_id,)):
+        raise ErrorHttp(404, "estudio inexistente")
+    did = db.uno(cur, "SELECT invoke.pedir_informe_fuera_de_recorrido(%s, %s) AS id", (estudio_id, u.uid))["id"]
+    return descargas.de(cur, u, did)
+
+
+def _entero(v: Any, nombre: str) -> int:
+    try:
+        return int(v)
+    except (TypeError, ValueError):
+        raise ErrorHttp(400, f"falta {nombre}") from None
+
+
+def limpiar(cur, u: Usuario, estudio_id: int, esperado: dict, *, presupuesto_s: float | None = PRESUPUESTO_S,
+            reloj: Callable[[], float] = time.monotonic) -> dict:
+    """R101.5: limpia los no completos del informe con el descarte de R101.4 (la regla de su disposición), con su nulo
+    y su evento `respuesta_descartada` (autor, origen «limpieza» y el id de la limpieza). Antes deja el hecho de estudio
+    `limpieza_fuera_de_recorrido` con quién la hizo; la base exige que sea un administrador (0046).
+
+    `esperado` es lo que se confirmó: {huella, casos, variables, caso_ids}. Se rehace el informe de esos casos dentro
+    de la transacción y, si cambió algo (otra respuesta, un caso que se retomó), 409: hay que revisarlo de nuevo."""
+    if not u.tiene("administrador"):
+        raise ErrorHttp(403, "solo la administración limpia las respuestas fuera del recorrido")
+    ids = esperado.get("caso_ids")
+    if not isinstance(ids, list) or not ids:
+        raise ErrorHttp(400, "falta la lista de casos del informe")
+    ids = sorted({_entero(x, "el caso") for x in ids})
+    casos, variables = _entero(esperado.get("casos"), "el total de casos"), _entero(esperado.get("variables"), "el total de variables")
+    contextos: dict[int, Contexto] = {}
+    try:
+        d = _analizar(cur, estudio_id, presupuesto_s=presupuesto_s, reloj=reloj, caso_ids=ids, contextos=contextos)
+    except SegundoPlano:
+        raise ErrorHttp(409, "son demasiados casos para limpiarlos de una vez desde acá") from None
+    if d["conservar"]:
+        raise ErrorHttp(409, "el cuestionario conserva las respuestas fuera del recorrido: no se limpia")
+    if (d["huella"], d["totales"]["casos"], d["totales"]["variables"]) != (esperado.get("huella"), casos, variables) \
+            or sorted(contextos) != ids:
+        raise ErrorHttp(409, "los casos cambiaron desde el informe: revisalos de nuevo antes de limpiar")
+    ev = db.evento(cur, "limpieza_fuera_de_recorrido", estudio_id=estudio_id, autor=u.uid,
+                   datos={"casos": casos, "variables": variables, "caso_ids": ids, "huella": d["huella"]})
+    descartadas = 0
+    for f in d["no_completos"]:
+        if f["limpiable"]:
+            descartadas += len(descartar(cur, f["caso_id"], regla=f["regla"], autor=u.uid, ctx=contextos[f["caso_id"]],
+                                         datos_extra={"origen": "limpieza", "limpieza_evento": ev}))
+    return {"evento": ev, "casos": casos, "variables": descartadas}

@@ -11,7 +11,7 @@ from . import db
 from .auth import autenticar
 from .config import config
 from .enrutador import Enrutador, ErrorHttp, Peticion, Respuesta
-from .servicios import (agendas, cuestionarios, cuotas, descargas, desde_word, detalle_llamadas, diccionario, documento, estacion, estudios, exportacion, grabaciones, inactividad, libreria, lista_negra,
+from .servicios import (agendas, cuestionarios, cuotas, descargas, desde_word, detalle_llamadas, diccionario, documento, estacion, estudios, exportacion, fuera_de_recorrido, grabaciones, inactividad, libreria, lista_negra,
                         mis_numeros, muestra, observabilidad, parametros, plantilla_documento, propiedades, pruebas, reclasificar, simulacion,
                         reportes, sesiones, supervision, tablero, tablero_excel, telefonia, usuarios)
 
@@ -623,6 +623,37 @@ def exportar(p):
             mayusculas=p.query.get("mayusculas") == "1",       # C92, R92.1
             intervenciones=p.query.get("intervenciones") == "1")   # C96, R96.1: un .zip con el archivo adicional
     return Respuesta(200, contenido, tipo, {"Content-Disposition": f'attachment; filename="{nombre}"'})
+
+
+# C101, R101.5: el informe de respuestas fuera del recorrido de los casos ya tomados. Lo ven quienes exportan; si no
+# entra en el presupuesto, responde 202 y la pantalla lo pide en segundo plano (…/pedido). Limpia solo la
+# administración (y la base lo vuelve a exigir, 0046).
+@app.ruta("GET", "/api/estudios/{id}/fuera-de-recorrido", "administrador", "investigador")
+def fuera_de_recorrido_informe(p):
+    formato = p.query.get("formato", "json")
+    if formato not in ("json", "xlsx"):
+        raise ErrorHttp(400, "formato: json o xlsx")
+    try:
+        with db.transaccion() as cur:
+            d = fuera_de_recorrido.informe(cur, p.entero("id"))
+    except fuera_de_recorrido.SegundoPlano:
+        return Respuesta.json({"segundo_plano": True,
+                               "mensaje": "El informe tarda más de un minuto: se arma en segundo plano y te avisamos al terminar."}, 202)
+    return _xlsx(fuera_de_recorrido.a_xlsx(d)) if formato == "xlsx" else d
+
+
+@app.ruta("POST", "/api/estudios/{id}/fuera-de-recorrido/pedido", "administrador", "investigador")
+def fuera_de_recorrido_pedido(p):
+    with db.transaccion() as cur:
+        r = fuera_de_recorrido.pedir(cur, p.usuario, p.entero("id"))
+    descargas.lanzar_trabajo()          # después del commit: el trabajo tiene que ver el pedido
+    return r
+
+
+@app.ruta("POST", "/api/estudios/{id}/fuera-de-recorrido/limpiar", *ADMIN)
+def fuera_de_recorrido_limpiar(p):
+    with db.transaccion() as cur:
+        return fuera_de_recorrido.limpiar(cur, p.usuario, p.entero("id"), p.json() or {})
 
 
 # ───────────────────────────── tablero de operativos ─────────────────────────────

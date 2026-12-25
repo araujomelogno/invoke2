@@ -5,6 +5,8 @@ corre acá contra cuestionario.py y en tests/js/c101.test.mjs contra motor.js, c
 
 Paso del servidor (R101.1 en _validar_fin, R101.3 y R101.4): validación, cuotas y descarte en cualquier final
 (invoke/dominio/fuera_de_recorrido.py e invoke/servicios/fuera_de_recorrido.py), con Postgres.
+
+Paso del informe (R101.5): el informe de los casos ya tomados, su Excel, el segundo plano, la limpieza y la 0046.
 """
 import copy
 import json
@@ -813,3 +815,461 @@ def test_r101_2_link_de_prueba_vuelve_a_la_rama(cur, esc, monkeypatch):
 def db_respuestas(cur, clave):
     from invoke import db
     return db.uno(cur, "SELECT respuestas FROM invoke.entrevista_prueba WHERE clave = %s::uuid", (clave,))["respuestas"]
+
+
+# ───────────────── R101.5: el informe de los casos ya tomados y la limpieza (paso del informe) ─────────────────
+
+def test_r101_5_completa_inconsistente_en_el_dominio():
+    """La prueba del pedido: una completa tomada con C52 visitó S_GRILLA porque P_APP = 1 (salteada) la habilitaba.
+    C52 dejó P_APP en nulo; con su valor anterior, el recorrido de entonces visita S_GRILLA y el actual no."""
+    from invoke.dominio.fuera_de_recorrido import completas_inconsistentes, recorrido_historico
+
+    m = Motor(SATISFACCION, {}, 1)
+    viejas = {**SALTEADA, "CANALES": ["1"], "G.a": "1", "G.b": "2"}
+    assert "S_GRILLA" in recorrido_historico(m, viejas)["visitadas"]
+    assert completas_inconsistentes(m, viejas) == [{"pantalla": "S_GRILLA", "habilitada_por": [{"variable": "P_APP", "valor": "1"}]}]
+    assert completas_inconsistentes(m, {**viejas, "P_WEB": "1"}) == [], "con P_WEB = 1, S_APP está en el camino"
+    vigentes = {**viejas, "P_APP": None}
+    assert completas_inconsistentes(m, viejas, vigentes)[0]["pantalla"] == "S_GRILLA", "la grilla quedó contestada"
+    # Una completa tomada con C101: S_GRILLA no se mostró (no hay grilla) y R101.4 descartó P_APP al cerrar.
+    despues = {k: v for k, v in vigentes.items() if not k.startswith("G.")}
+    assert completas_inconsistentes(m, {**despues, "P_APP": "1"}, despues) == []
+
+
+def test_r101_5_el_prefiltro_no_pierde_casos():
+    """El prefiltro de SQL deja afuera los casos en que ninguna variable cambió. Se apoya en esto: una entrevista que
+    contestó cada pantalla una sola vez, siguiendo el flujo, no tiene nada fuera del recorrido. Con entrevistas al
+    azar sobre la batería C101 (sin volver atrás) nunca hay nada fuera; las que cambian una respuesta con salto, sí,
+    y además tienen dos filas en esa variable."""
+    import random
+
+    from invoke.dominio.fuera_de_recorrido import fuera
+
+    azar = random.Random(101)
+    for nombre in ("satisfaccion_grilla", "vueltas"):
+        d = DEFS[nombre]
+        for semilla in range(40):
+            m = Motor(d, {}, semilla)
+            r: dict = {}
+            paso, vistas = m.primera(r), set()
+            while paso.pantalla is not None and paso.pantalla not in vistas:
+                pid = paso.pantalla
+                vistas.add(pid)
+                for q in m.preguntas(pid, m.en_recorrido(pid, r)):
+                    if q["tipo"] in ("simple", "multiple") and q.get("opciones"):
+                        cod = azar.choice(q["opciones"])["codigo"]
+                        r[q["id"]] = [cod] if q["tipo"] == "multiple" else cod
+                    elif q["tipo"] == "numero":
+                        r[q["id"]] = azar.randint(18, 80)
+                paso = m.siguiente(pid, m.calcular_formulas(pid, m.en_recorrido(pid, r)))
+            assert fuera(m, r) == [], (nombre, semilla, r)
+    m = Motor(SATISFACCION, {}, 1)
+    assert fuera(m, SALTEADA) == ["P_APP"]      # P_WEB pasó de 1 a 3: dos filas, entra al prefiltro
+
+
+def _sin_descarte(monkeypatch):
+    """Los casos de antes de C101: al cerrar no se descartaba nada salvo en Completa (lo emula quien llama)."""
+    from invoke.servicios import fuera_de_recorrido as fdr
+
+    monkeypatch.setattr(fdr, "descartar", lambda *a, **k: [])
+    monkeypatch.setattr(fdr, "descartar_sin_frenar", lambda *a, **k: [])
+
+
+def _tomados_antes(esc, monkeypatch, e):
+    """Tres casos de _diez cerrados antes de C101, con la vuelta atrás del ejemplo: una Interrumpida (7), una
+    Rechazada (4) y una Completa que dejó S10 fuera del recorrido pero no visitó nada de más (S10 no es una pantalla
+    de más: con P3 = 9 tampoco se mostraba antes). Devuelve (interrumpida, rechazada, completa)."""
+    from invoke.servicios import estacion
+    from tests.test_c24_c33 import COMPLETA, _d
+
+    primera = [{f"P{i}": "1"} for i in (1, 2, 3, 4, 5, 6, 7, 9, 10)]
+    with monkeypatch.context() as mp:
+        _sin_descarte(mp)
+        _, c7, _ = _interrumpida_del_ejemplo(esc, e)
+        b, c4, ll4 = _entrevista(esc, e, "Beto")
+        _guardar(esc, b, c4, ll4, *primera, {"P3": "9"})
+        estacion.finalizar(esc.cur, b, _d(c4, ll4, disposicion_telefono=4, disposicion_encuesta=4))
+        k, c3, ll3 = _entrevista(esc, e, "Caro")
+        _guardar(esc, k, c3, ll3, *primera, {"P3": "9"}, {"P8": "1"})
+        estacion.terminar_encuesta(esc.cur, k, _d(c3, ll3, codigo=COMPLETA))
+    return c7, c4, c3
+
+
+def _admin(esc):
+    return esc.usuario("Adm", ("administrador",))
+
+
+def _esperado(d):
+    return {"huella": d["huella"], "casos": d["totales"]["casos"], "variables": d["totales"]["variables"],
+            "caso_ids": [f["caso_id"] for f in d["no_completos"] if f["limpiable"]]}
+
+
+@pytest.mark.usefixtures("dsn_base")
+def test_r101_5_informe_lista_no_completas_con_disposicion_variables_y_valores(cur, esc, monkeypatch):
+    """Casos tomados antes del cambio (se guarda dos veces para reproducir la vuelta atrás): la Interrumpida lista lo
+    salteado del tramo (S4 a S6, regla de tramo) y la Rechazada todo lo de fuera (S10 también, regla de cierre). La
+    Completa con todas sus pantallas en el camino no aparece."""
+    from invoke.servicios import fuera_de_recorrido as fdr
+
+    e = esc.estudio(cuestionario=_diez(), modo_discado="preview")
+    c7, c4, _ = _tomados_antes(esc, monkeypatch, e)
+    d = fdr.informe(cur, e["id"])
+    filas = {f["caso_id"]: f for f in d["no_completos"]}
+    assert set(filas) == {c7["id"], c4["id"]}
+    assert (filas[c7["id"]]["disposicion"], filas[c7["id"]]["regla"]) == (7, "tramo")
+    assert filas[c7["id"]]["variables"] == [{"variable": f"P{i}", "valor": "1"} for i in (4, 5, 6)]
+    assert (filas[c4["id"]]["disposicion"], filas[c4["id"]]["regla"]) == (4, "cierre")
+    assert [v["variable"] for v in filas[c4["id"]]["variables"]] == ["P10", "P4", "P5", "P6"]
+    assert filas[c4["id"]]["etiqueta"] and all(f["limpiable"] and f["nota"] is None for f in filas.values())
+    assert d["completas_inconsistentes"] == [] and d["revisados"] == 3
+    assert d["totales"] == {"casos": 2, "variables": 7} and d["puede_limpiar"] and not d["conservar"]
+
+
+@pytest.mark.usefixtures("dsn_base")
+def test_r101_5_completa_inconsistente_muestra_la_pantalla_de_mas_y_la_respuesta_que_la_habilito(cur, esc, monkeypatch):
+    """La prueba del pedido en la base: la completa se tomó con el motor viejo (mostró S_GRILLA por P_APP = 1, que
+    quedó salteada) y C52 dejó P_APP en nulo. El informe la señala con S_GRILLA y P_APP = 1, y no la ofrece limpiar."""
+    from invoke import db
+    from invoke.servicios import estacion
+    from invoke.servicios import fuera_de_recorrido as fdr
+    from tests.test_c24_c33 import COMPLETA, _d
+
+    e = esc.estudio(cuestionario=SATISFACCION, modo_discado="preview")
+    a, c, ll = _entrevista(esc, e)
+    _guardar(esc, a, c, ll, CON_APP, {"P_WEB": "3"}, {"CANALES": ["1"]}, {"G.a": "1", "G.b": "2"})
+    with monkeypatch.context() as mp:
+        _sin_descarte(mp)
+        estacion.terminar_encuesta(cur, a, _d(c, ll, codigo=COMPLETA))
+    # Lo que hacía C52 al aceptarla con el motor viejo: P_APP fuera de su recorrido, en nulo con su evento.
+    q = db.uno(cur, "SELECT id FROM invoke.cuestionario_vigente WHERE estudio_id = %s", (e["id"],))["id"]
+    cur.execute("INSERT INTO invoke.respuesta (caso_id, cuestionario_id, participante_id, llamada_id, variable, valor) "
+                "VALUES (%s, %s, %s, %s, 'P_APP', NULL)", (c["id"], q, a.participante_id, ll))
+    db.evento(cur, "respuesta_descartada", caso_id=c["id"], participante_id=a.participante_id, llamada_id=ll,
+              datos={"variable": "P_APP", "valor_anterior": "1"})
+    d = fdr.informe(cur, e["id"])
+    assert d["no_completos"] == [] and d["totales"] == {"casos": 0, "variables": 0} and not d["puede_limpiar"]
+    assert d["completas_inconsistentes"] == [{"caso_id": c["id"], "identificador": c["identificador"], "pantalla": "S_GRILLA",
+                                              "habilitada_por": [{"variable": "P_APP", "valor": "1"}]}]
+
+
+@pytest.mark.usefixtures("dsn_base")
+def test_r101_5_solo_un_administrador_puede_limpiar(cur, esc, monkeypatch):
+    """Por la ruta, el investigador y el supervisor reciben 403 (el investigador sí ve el informe). En la base, un
+    INSERT directo del hecho con un autor que no es administrador lo rechaza el disparador de 0046, igual que uno
+    sin estudio o con caso."""
+    import psycopg
+
+    from invoke import db
+    from tests.test_api import pedir
+
+    monkeypatch.setenv("INVOKE_AUTH_DEV", "1")
+    e = esc.estudio(cuestionario=_diez(), modo_discado="preview")
+    _tomados_antes(esc, monkeypatch, e)
+    inv, sup, adm = esc.usuario("Inv", ("investigador",)), esc.usuario("Sup", ("supervisor",)), _admin(esc)
+    st, d = pedir("GET", f"/api/estudios/{e['id']}/fuera-de-recorrido", inv.uid)
+    assert st == 200 and d["totales"]["casos"] == 2
+    assert pedir("GET", f"/api/estudios/{e['id']}/fuera-de-recorrido", sup.uid)[0] == 403
+    for u in (inv, sup):
+        assert pedir("POST", f"/api/estudios/{e['id']}/fuera-de-recorrido/limpiar", u.uid, _esperado(d))[0] == 403
+    for autor, estudio, caso in ((inv.uid, e["id"], None), (adm.uid, None, None), (adm.uid, e["id"], d["no_completos"][0]["caso_id"])):
+        with pytest.raises(psycopg.Error), cur.connection.transaction():
+            db.evento(cur, "limpieza_fuera_de_recorrido", estudio_id=estudio, caso_id=caso, autor=autor, datos={})
+    db.evento(cur, "limpieza_fuera_de_recorrido", estudio_id=e["id"], autor=adm.uid, datos={})
+
+
+@pytest.mark.usefixtures("dsn_base")
+def test_r101_5_la_limpieza_se_confirma_con_el_total_de_casos_y_variables(cur, esc, monkeypatch):
+    """Lo que se limpia es lo que se confirmó: con otra huella, otros totales o un caso que cambió desde el informe,
+    409 y no se escribe nada."""
+    from invoke.servicios import fuera_de_recorrido as fdr
+
+    e = esc.estudio(cuestionario=_diez(), modo_discado="preview")
+    c7, _, _ = _tomados_antes(esc, monkeypatch, e)
+    adm = _admin(esc)
+    d = fdr.informe(cur, e["id"])
+    for cambio in ({"huella": "0" * 16}, {"casos": 1}, {"variables": 6}):
+        _error(lambda: fdr.limpiar(cur, adm, e["id"], {**_esperado(d), **cambio}), 409)
+    _error(lambda: fdr.limpiar(cur, adm, e["id"], {**_esperado(d), "caso_ids": []}), 400)
+    # Un caso que se retomó después del informe está en curso: ya no se limpia.
+    _retomar(esc, c7)
+    dani = esc.usuario("Dani")
+    esc.sesion(dani, e)
+    _entrevista(esc, e, u=dani, caso=c7)
+    assert "cambiaron" in _error(lambda: fdr.limpiar(cur, adm, e["id"], _esperado(d)), 409)
+    assert not [x for x in _descartes(cur, c7["id"])]
+
+
+@pytest.mark.usefixtures("dsn_base")
+def test_r101_5_limpiar_deja_nulo_respuesta_descartada_y_el_evento_de_estudio_con_quien_la_hizo(cur, esc, monkeypatch):
+    from invoke import db
+    from tests.test_api import pedir
+
+    monkeypatch.setenv("INVOKE_AUTH_DEV", "1")
+    e = esc.estudio(cuestionario=_diez(), modo_discado="preview")
+    c7, c4, _ = _tomados_antes(esc, monkeypatch, e)
+    adm = _admin(esc)
+    st, d = pedir("GET", f"/api/estudios/{e['id']}/fuera-de-recorrido", adm.uid)
+    st, r = pedir("POST", f"/api/estudios/{e['id']}/fuera-de-recorrido/limpiar", adm.uid, _esperado(d))
+    assert st == 200, r
+    assert (r["casos"], r["variables"]) == (2, 7)
+    ev = db.uno(cur, "SELECT * FROM invoke.evento WHERE id = %s", (r["evento"],))
+    assert (ev["tipo"], ev["estudio_id"], ev["caso_id"], ev["autor"]) == ("limpieza_fuera_de_recorrido", e["id"], None, adm.uid)
+    assert ev["datos"]["casos"] == 2 and ev["datos"]["variables"] == 7 and sorted(ev["datos"]["caso_ids"]) == sorted([c7["id"], c4["id"]])
+    assert ev["datos"]["huella"] == d["huella"]
+    for c, vars_ in ((c7, ["P4", "P5", "P6"]), (c4, ["P10", "P4", "P5", "P6"])):
+        des = _descartes(cur, c["id"])
+        assert [x["datos"]["variable"] for x in des] == vars_
+        assert all(x["autor"] == adm.uid and x["participante_id"] is None and x["datos"]["origen"] == "limpieza"
+                   and x["datos"]["limpieza_evento"] == r["evento"] and x["datos"]["valor_anterior"] == "1" for x in des)
+        assert all(_vigentes(cur, c["id"])[v] is None for v in vars_)
+
+
+@pytest.mark.usefixtures("dsn_base")
+def test_r101_5_limpiar_una_interrumpida_conserva_lo_posterior_al_corte(cur, esc, monkeypatch):
+    """El ejemplo de R101.4 en un caso ya tomado: la limpieza descarta S4 a S6 y conserva S9 y S10 para cuando se
+    retome."""
+    from invoke.servicios import fuera_de_recorrido as fdr
+
+    e = esc.estudio(cuestionario=_diez(), modo_discado="preview")
+    c7, c4, _ = _tomados_antes(esc, monkeypatch, e)
+    d = fdr.informe(cur, e["id"])
+    fdr.limpiar(cur, _admin(esc), e["id"], _esperado(d))
+    v = _vigentes(cur, c7["id"])
+    assert [v[f"P{i}"] for i in (4, 5, 6)] == [None] * 3 and v["P9"] == v["P10"] == "1"
+    assert {x["datos"]["regla"] for x in _descartes(cur, c7["id"])} == {"tramo"}
+    assert _vigentes(cur, c4["id"])["P10"] is None
+
+
+@pytest.mark.usefixtures("dsn_base")
+def test_r101_5_limpiar_no_toca_completas_ni_casos_en_curso_ni_otra_version(cur, esc, monkeypatch):
+    """Las completas no se limpian (solo se señalan); una entrevista en curso, tampoco (la limpia R101.4 al
+    terminar); y un caso con respuestas de otra versión del cuestionario se informa sin ofrecerlo."""
+    from invoke import db
+    from invoke.servicios import fuera_de_recorrido as fdr
+
+    d0 = _diez()
+    e = esc.estudio(cuestionario=d0, modo_discado="preview")
+    c7, c4, c3 = _tomados_antes(esc, monkeypatch, e)
+    # En curso: se guardó la vuelta atrás y la entrevista sigue.
+    a, cc, ll = _entrevista(esc, e, "Eva")
+    _guardar(esc, a, cc, ll, *[{f"P{i}": "1"} for i in (1, 2, 3, 4, 5, 6, 7, 9, 10)], {"P3": "9"})
+    # Otra versión: se publica la 2; los casos de antes quedan con respuestas de la 1.
+    q2 = db.uno(cur, """INSERT INTO invoke.cuestionario (estudio_id, version, definicion, publicado_en)
+                        VALUES (%s, 2, %s, now()) RETURNING id""", (e["id"], db.Jsonb(d0)))["id"]
+    assert db.uno(cur, "SELECT id FROM invoke.cuestionario_vigente WHERE estudio_id = %s", (e["id"],))["id"] == q2
+    d = fdr.informe(cur, e["id"])
+    filas = {f["caso_id"]: f for f in d["no_completos"]}
+    assert c3["id"] not in filas
+    assert filas[cc["id"]]["limpiable"] is False and filas[cc["id"]]["nota"] == fdr.NOTA_EN_CURSO
+    assert filas[c7["id"]]["nota"] == filas[c4["id"]]["nota"] == fdr.NOTA_OTRA_VERSION
+    assert d["totales"] == {"casos": 0, "variables": 0} and not d["puede_limpiar"]
+    _error(lambda: fdr.limpiar(cur, _admin(esc), e["id"], {**_esperado(d), "caso_ids": [cc["id"]]}), 409)
+    assert not _descartes(cur, cc["id"]) and not _descartes(cur, c3["id"])
+
+
+@pytest.mark.usefixtures("dsn_base")
+def test_r101_5_limpiar_dos_veces_no_encuentra_nada(cur, esc, monkeypatch):
+    """Después de limpiar, el informe ya no lista esos casos y la exportación con los no completos no trae la rama
+    abandonada."""
+    from invoke.servicios import exportacion
+    from invoke.servicios import fuera_de_recorrido as fdr
+
+    e = esc.estudio(cuestionario=_diez(), modo_discado="preview")
+    _, c4, _ = _tomados_antes(esc, monkeypatch, e)
+    adm = _admin(esc)
+    fdr.limpiar(cur, adm, e["id"], _esperado(fdr.informe(cur, e["id"])))
+    d = fdr.informe(cur, e["id"])
+    assert d["no_completos"] == [] and d["totales"] == {"casos": 0, "variables": 0}
+    _error(lambda: fdr.limpiar(cur, adm, e["id"], {**_esperado(d), "caso_ids": [c4["id"]]}), 409)
+    _, filas, _ = exportacion.datos(cur, e["id"], solo_completas=False)
+    fila = next(f for f in filas if f["caso_id"] == c4["id"])
+    assert fila["P4"] is None and fila["P10"] is None and fila["P3"] == "9"
+
+
+@pytest.mark.usefixtures("dsn_base")
+def test_r101_5_el_informe_se_descarga_en_excel(cur, esc, monkeypatch):
+    import io
+
+    from openpyxl import load_workbook
+
+    from invoke.servicios import fuera_de_recorrido as fdr
+    from tests.test_api import pedir
+
+    monkeypatch.setenv("INVOKE_AUTH_DEV", "1")
+    e = esc.estudio(cuestionario=_diez(), modo_discado="preview")
+    _tomados_antes(esc, monkeypatch, e)
+    inv = esc.usuario("Inv", ("investigador",))
+    from invoke import api
+    from invoke.enrutador import Peticion
+    r = api.despachar(Peticion("GET", f"/api/estudios/{e['id']}/fuera-de-recorrido", {"formato": "xlsx"}, b"", {"X-Dev-Uid": inv.uid}))
+    assert r.estado == 200 and r.tipo == fdr.TIPO_XLSX
+    assert f'filename="{e["codigo"]}-fuera-de-recorrido.xlsx"' in r.cabeceras["Content-Disposition"]
+    libro = load_workbook(io.BytesIO(r.cuerpo))
+    assert libro.sheetnames == ["Ficha", "No completas", "Completas inconsistentes"]
+    filas = list(libro["No completas"].iter_rows(values_only=True))
+    assert filas[0] == ("Caso", "Identificador", "Disposición", "Variable", "Valor", "Se limpia", "Nota")
+    d = fdr.informe(cur, e["id"])
+    assert len(filas) - 1 == sum(len(f["variables"]) for f in d["no_completos"]) == 7
+    assert {(f[0], f[3]) for f in filas[1:]} == {(x["caso_id"], v["variable"]) for x in d["no_completos"] for v in x["variables"]}
+    assert all(f[5] == "sí" for f in filas[1:]) and str(filas[1][2]).startswith(("4", "7"))
+    assert pedir("GET", f"/api/estudios/{e['id']}/fuera-de-recorrido", inv.uid, query={"formato": "csv"})[0] == 400
+
+
+@pytest.mark.usefixtures("dsn_base")
+def test_r101_5_conservar_muestra_el_informe_y_no_ofrece_limpiar(cur, esc, monkeypatch):
+    """Con conservar, R101.4 no descarta: el informe lista los no completos (lo que la exportación marca) pero no
+    ofrece limpiar, y la limpieza da 409."""
+    from invoke.servicios import fuera_de_recorrido as fdr
+
+    d0 = _diez()
+    d0["fuera_de_recorrido"] = "conservar"
+    e = esc.estudio(cuestionario=d0, modo_discado="preview")
+    _, c, _ = _interrumpida_del_ejemplo(esc, e)
+    d = fdr.informe(cur, e["id"])
+    assert d["conservar"] and not d["puede_limpiar"] and d["totales"] == {"casos": 0, "variables": 0}
+    (fila,) = d["no_completos"]
+    assert fila["caso_id"] == c["id"] and [v["variable"] for v in fila["variables"]] == ["P4", "P5", "P6"]
+    assert fila["limpiable"] is False
+    assert "conserva" in _error(lambda: fdr.limpiar(cur, _admin(esc), e["id"], {**_esperado(d), "caso_ids": [c["id"]]}), 409)
+
+
+@pytest.mark.usefixtures("dsn_base")
+def test_r101_5_si_pasa_el_presupuesto_se_arma_en_segundo_plano_y_avisa(cur, esc, monkeypatch):
+    """Con un reloj que pasa el presupuesto, la API responde 202; el pedido va a la cola de descargas (lanza el
+    trabajo), aparece en «Mis descargas» y el trabajo deja el Excel, sin presupuesto. Quien lo pidió lo baja."""
+    import io
+    import itertools
+
+    from openpyxl import load_workbook
+
+    from invoke import db
+    from invoke.servicios import descargas
+    from invoke.servicios import fuera_de_recorrido as fdr
+    from services.descargas import main as trabajo
+    from tests.test_api import pedir
+
+    monkeypatch.setenv("INVOKE_AUTH_DEV", "1")
+    e = esc.estudio(cuestionario=_diez(), modo_discado="preview")
+    _tomados_antes(esc, monkeypatch, e)
+    inv = esc.usuario("Inv", ("investigador",))
+    reloj = itertools.count(0, 30)          # cada lectura, 30 s más: el segundo caso ya pasa los 40
+    original = fdr.informe
+    monkeypatch.setattr(fdr, "informe", lambda cur, eid, **kw: original(cur, eid, reloj=lambda: next(reloj), **kw))
+    lanzados = []
+    monkeypatch.setattr(descargas, "lanzar_trabajo", lambda: lanzados.append(1) or True)
+    st, r = pedir("GET", f"/api/estudios/{e['id']}/fuera-de-recorrido", inv.uid)
+    assert st == 202 and r["segundo_plano"] is True and "segundo plano" in r["mensaje"]
+    st, p = pedir("POST", f"/api/estudios/{e['id']}/fuera-de-recorrido/pedido", inv.uid)
+    assert st == 200 and (p["tipo"], p["formato"], p["estado"]) == ("fuera_de_recorrido", "xlsx", "en_cola") and lanzados
+    ev = db.uno(cur, "SELECT * FROM invoke.evento WHERE tipo = 'descarga_pedida' ORDER BY id DESC LIMIT 1")
+    assert (ev["autor"], ev["estudio_id"], ev["datos"]["tipo"]) == (inv.uid, e["id"], "fuera_de_recorrido")
+    st, mias = pedir("GET", "/api/supervision/descargas", inv.uid)
+    assert [x["id"] for x in mias] == [p["id"]]
+    # Un supervisor no puede pedirlo (la ruta y la base).
+    sup = esc.usuario("Sup", ("supervisor",))
+    assert pedir("POST", f"/api/estudios/{e['id']}/fuera-de-recorrido/pedido", sup.uid)[0] == 403
+
+    class Destino:
+        bucket = "b"
+        guardado: dict = {}
+
+        def escribir(self, objeto, tipo="application/zip"):
+            import contextlib
+
+            @contextlib.contextmanager
+            def _w():
+                buf = io.BytesIO()
+                yield buf
+                Destino.guardado[objeto] = (buf.getvalue(), tipo)
+            return _w()
+
+    d = trabajo.tomar()
+    assert d["id"] == p["id"]
+    trabajo.procesar(d, lector=None, destino=Destino())
+    fila = db.uno(cur, "SELECT * FROM invoke.descarga WHERE id = %s", (p["id"],))
+    assert fila["estado"] == "lista", fila["error"]
+    assert fila["partes"][0]["grabaciones"] == 2 and fila["partes"][0]["nombre"] == f"{e['codigo']}-fuera-de-recorrido.xlsx"
+    (objeto, (contenido, tipo)), = Destino.guardado.items()
+    assert objeto.endswith(".xlsx") and tipo == fdr.TIPO_XLSX
+    assert load_workbook(io.BytesIO(contenido)).sheetnames == ["Ficha", "No completas", "Completas inconsistentes"]
+    assert db.uno(cur, "SELECT invoke.enlace_descarga(%s, %s, 1) AS v", (p["id"], inv.uid))["v"] is not None
+
+
+@pytest.mark.usefixtures("dsn_base")
+def test_r101_5_cinco_mil_casos_en_menos_de_un_minuto(cur, esc):
+    """R101.5: 5.000 casos en la base, 500 con una respuesta cambiada (P3 de 1 a 9, como el ejemplo), con el
+    cuestionario de diez pantallas: el informe entero (prefiltro y motor) tarda menos de un minuto, y lo deja en el
+    presupuesto de la API. Aparte, el costo por caso con el cuestionario de 150 preguntas y vueltas, por los 500 casos
+    que pasan el prefiltro, también entra en el presupuesto."""
+    from invoke import db
+    from invoke.dominio.fuera_de_recorrido import CIERRE, descartables
+    from invoke.servicios import fuera_de_recorrido as fdr
+
+    e = esc.estudio(cuestionario=_diez(), modo_discado="preview")
+    q = db.uno(cur, "SELECT id FROM invoke.cuestionario_vigente WHERE estudio_id = %s", (e["id"],))["id"]
+    cur.execute("""INSERT INTO invoke.caso (estudio_id, guia_id, propiedades)
+                   SELECT %s, %s, '{}'::jsonb FROM generate_series(1, 5000)""", (e["id"], e["guia_id"]))
+    ids = [f["id"] for f in db.todos(cur, "SELECT id FROM invoke.caso WHERE estudio_id = %s ORDER BY id", (e["id"],))]
+    cur.execute("""INSERT INTO invoke.respuesta (caso_id, cuestionario_id, variable, valor)
+                   SELECT c, %s, 'P' || i, '"1"'::jsonb FROM unnest(%s::bigint[]) c, generate_series(1, 10) i
+                   WHERE i <> 8""", (q, ids))
+    cur.execute("""INSERT INTO invoke.respuesta (caso_id, cuestionario_id, variable, valor)
+                   SELECT c, %s, 'P3', '"9"'::jsonb FROM unnest(%s::bigint[]) c""", (q, ids[::10]))
+    t = time.perf_counter()
+    d = fdr.informe(cur, e["id"])
+    s = time.perf_counter() - t
+    print(f"informe de 5.000 casos (500 cambiados): {s:.2f} s")
+    assert d["revisados"] == 500 and len(d["no_completos"]) == 500 and d["totales"]["variables"] == 500 * 3
+    assert s < 60 and s < fdr.PRESUPUESTO_S
+    d150, r150 = _definicion_150()
+    m = Motor(d150, {}, 1)
+    t = time.perf_counter()
+    for _ in range(20):
+        descartables(m, r150, regla=CIERRE)
+    por_caso = (time.perf_counter() - t) / 20
+    print(f"150 preguntas con vueltas: {por_caso * 1000:.1f} ms por caso, {por_caso * 500:.1f} s para 500 casos")
+    assert por_caso * 500 < fdr.PRESUPUESTO_S
+
+
+def test_0046_un_tipo_de_evento_nuevo_sin_perder_ninguno_y_es_corta():
+    """La 0046: los candados primero (evento esperando, descarga con NOWAIT), sin VALIDATE, un solo GRANT (el del
+    pedido en segundo plano) y el CHECK de los tipos al final, NOT VALID, con la lista de 0043 más el tipo nuevo."""
+    from tests.test_c91_c99 import _sentencias
+
+    ruta = RAIZ / "db" / "migrations" / "0046_limpieza_fuera_de_recorrido.sql"
+    sentencias, bloques = _sentencias(ruta)
+    assert sentencias[0] == "SET LOCAL lock_timeout = '5s'" and sentencias[1] == "DO_CANDADOS" and len(bloques) == 1
+    locks = re.findall(r"LOCK TABLE ([^;]*?) IN ([A-Z ]+?) MODE( NOWAIT)?;", bloques[0])
+    assert locks == [("invoke.evento", "ACCESS EXCLUSIVE", ""), ("invoke.descarga", "ACCESS EXCLUSIVE", " NOWAIT")]
+    assert sentencias[-2] == "ALTER TABLE invoke.evento DROP CONSTRAINT evento_tipo_check"
+    assert sentencias[-1].startswith("ALTER TABLE invoke.evento ADD CONSTRAINT evento_tipo_check") and sentencias[-1].endswith("NOT VALID")
+    texto = "\n".join(sentencias)
+    assert not re.search(r"\bVALIDATE\b", texto)
+    assert re.findall(r"GRANT [^\n]*", texto) == ["GRANT EXECUTE ON FUNCTION invoke.pedir_informe_fuera_de_recorrido(bigint, text) TO invoke_app"]
+    tipos = lambda sql: set(re.findall(r"'([a-z_]+)'", re.search(r"ADD CONSTRAINT evento_tipo_check CHECK \(tipo IN \((.*?)\)\) NOT VALID", sql, re.S).group(1)))
+    previa = tipos((RAIZ / "db" / "migrations" / "0043_columnas_y_tipos_de_evento.sql").read_text())
+    assert tipos(ruta.read_text()) == previa | {"limpieza_fuera_de_recorrido"}
+
+
+@pytest.mark.usefixtures("dsn_base")
+def test_0046_el_check_queda_not_valid_y_validarlo_no_encuentra_nada_viejo(cur, esc):
+    """En la base: el tipo nuevo está, el CHECK queda NOT VALID (el VALIDATE es un paso aparte de la guía) y validarlo
+    pasa sobre lo que ya hay. Un tipo inventado sigue rechazado."""
+    import psycopg
+
+    from invoke import db
+    from tests.test_c91_c99 import _tipos_del_check
+
+    tipos, validada = _tipos_del_check(cur)
+    assert "limpieza_fuera_de_recorrido" in tipos and validada is False
+    e = esc.estudio()
+    with pytest.raises(psycopg.errors.CheckViolation), cur.connection.transaction():
+        db.evento(cur, "limpieza_inventada", estudio_id=e["id"], autor="sistema")
+    cur.execute("RESET ROLE")
+    try:
+        with cur.connection.transaction():
+            cur.execute("ALTER TABLE invoke.evento VALIDATE CONSTRAINT evento_tipo_check")
+            assert _tipos_del_check(cur)[1] is True
+            raise psycopg.Rollback()
+    finally:
+        cur.execute("SET ROLE invoke_app")

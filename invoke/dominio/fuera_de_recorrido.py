@@ -1,4 +1,5 @@
-"""C101 (R101.4): qué respuestas se descartan al terminar una entrevista. Lógica pura, sin SQL.
+"""C101 (R101.4 y R101.5): qué respuestas se descartan al terminar una entrevista y el diagnóstico de los casos ya
+tomados. Lógica pura, sin SQL.
 
 Dos reglas, según la disposición con que termina:
 
@@ -66,3 +67,55 @@ def descartables(m: Motor, r: Mapping[str, Any], *, regla: str) -> list[str]:
 
     corte = posicion(v["visitadas"][-1])
     return [x for x in afuera if (p := m.pantalla_de(x)) is not None and posicion(p) < corte]
+
+
+# ── R101.5: el diagnóstico de los casos ya tomados ──
+
+def recorrido_historico(m: Motor, r: Mapping[str, Any]) -> dict[str, Any]:
+    """El recorrido de antes de C101 (C52): cada pantalla decidía con todas las respuestas guardadas. Solo para el
+    diagnóstico de R101.5 (qué completas visitaron una pantalla por una respuesta salteada); no es la semántica de
+    ningún motor y no va en motor.js ni en la batería compartida. Sin corte por validación, como el camino de las
+    cuotas y del descarte: se comparan dos caminos sobre los mismos datos."""
+    r = dict(r)
+    visitadas: list[str] = []
+    paso = m._desde(m.secuencia_de(r), 0, r)
+    while paso.pantalla is not None and paso.pantalla not in visitadas:
+        pid = paso.pantalla
+        visitadas.append(pid)
+        r = m.calcular_formulas(pid, r)
+        paso = m.siguiente(pid, r)
+    return {"visitadas": visitadas, "fin": paso.fin}
+
+
+def completas_inconsistentes(m: Motor, viejas: Mapping[str, Any], vigentes: Mapping[str, Any] | None = None) -> list[dict[str, Any]]:
+    """R101.5: las pantallas que una completa visitó solo porque una respuesta salteada las habilitó, cada una con
+    las respuestas que la habilitaron.
+
+    `viejas` son las respuestas con que se tomó: las vigentes más el valor anterior de lo que C52 descartó al
+    aceptarla. Se comparan el recorrido de entonces (`recorrido_historico`) y el actual (`Motor.recorrer` sin corte)
+    sobre esos mismos datos: lo que el de entonces visita y el actual no es «de más». La respuesta que habilitó cada
+    pantalla se busca por ablación entre las que quedan fuera del recorrido actual (sin las de las propias pantallas
+    de más): sin ella, el recorrido de entonces ya no visita la pantalla. Si ninguna sola alcanza (la habilitaron
+    entre varias), se nombran todas.
+
+    Con `vigentes` (las respuestas como quedaron), una pantalla de más cuenta solo si tiene alguna respuesta vigente:
+    es la prueba de que el encuestador la vio. Una completa tomada después de C101 que dejó una respuesta habilitadora
+    fuera del recorrido no visitó esa pantalla (R101.4 la descartó al cerrar) y no se señala."""
+    viejo = recorrido_historico(m, viejas)["visitadas"]
+    actual = set(m.recorrer(viejas, validar=False)["visitadas"])
+    de_mas = [p for p in viejo if p not in actual]
+    if vigentes is not None:
+        def contestada(pid: str) -> bool:
+            propias = m.variables_de(pid, viejas)
+            return any(v is not None and any(k == x or k.startswith(x + ".") for x in propias) for k, v in vigentes.items())
+        de_mas = [p for p in de_mas if contestada(p)]
+    if not de_mas:
+        return []
+    sobrantes = set(de_mas)
+    candidatas = [x for x in m.fuera_de_recorrido(viejas, list(actual)) if m.pantalla_de(x) not in sobrantes]
+    sin = {x: set(recorrido_historico(m, {k: v for k, v in viejas.items() if k != x})["visitadas"]) for x in candidatas}
+    out = []
+    for p in de_mas:
+        habilitada = [x for x in candidatas if p not in sin[x]] or candidatas
+        out.append({"pantalla": p, "habilitada_por": [{"variable": x, "valor": viejas[x]} for x in habilitada]})
+    return out

@@ -108,7 +108,8 @@ def test_base_tres_tipos_de_evento_nuevos_sin_perder_ninguno(cur, esc):
     tipos, validada = _tipos_del_check(cur)
     previa = (RAIZ / "db" / "migrations" / "0036_lista_negra_reportada.sql").read_text()
     lista_0036 = re.search(r"ADD CONSTRAINT evento_tipo_check CHECK \(tipo IN \((.*?)\)\);", previa, re.S).group(1)
-    assert tipos == set(re.findall(r"'([a-z_]+)'", lista_0036)) | TIPOS_NUEVOS
+    # Inclusión, no igualdad: una migración posterior (0046, C101) suma tipos sin sacar ninguno.
+    assert tipos >= set(re.findall(r"'([a-z_]+)'", lista_0036)) | TIPOS_NUEVOS
     assert validada is False, "NOT VALID: el VALIDATE CONSTRAINT es un paso aparte de la guía"
     e = esc.estudio()
     _rechaza(cur, "INSERT INTO invoke.evento (tipo, estudio_id, autor) VALUES ('inactividad_inventada', %s, 'sistema')", (e["id"],))

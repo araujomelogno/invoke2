@@ -174,3 +174,53 @@ test('R101.2 y P1: la navegación del puesto con sus ayudantes (previasDe, queCu
   assert.equal(avisos.at(-1), 0, 'volver a la rama original no avisa');
   assert.deepEqual(paraGuardar(almacen).P_APP, '1');
 });
+
+// ───────────────── R101.5: la tarjeta «Respuestas fuera del recorrido» (paso del informe) ─────────────────
+
+import { cuerpoLimpiar, estadoPedido, puedeLimpiar, rutaInforme, textoBotonLimpiar, textoConfirmacion, textoValor } from '../../web/js/fuera-recorrido-reglas.js';
+
+test('R101.5 solo la administración limpia, nunca con conservar ni sin nada para limpiar', () => {
+  const d = { conservar: false, totales: { casos: 2, variables: 7 } };
+  assert.equal(puedeLimpiar(true, d), true);
+  assert.equal(puedeLimpiar(false, d), false, 'el investigador ve el informe pero no limpia');
+  assert.equal(puedeLimpiar(true, { ...d, conservar: true }), false);
+  assert.equal(puedeLimpiar(true, { ...d, totales: { casos: 0, variables: 0 } }), false);
+});
+
+test('R101.5 la limpieza se confirma con el total de casos y variables', () => {
+  assert.match(textoConfirmacion({ casos: 12, variables: 31 }), /^Se van a limpiar 12 casos y 31 respuestas fuera del recorrido\. Cada una queda/);
+  assert.match(textoConfirmacion({ casos: 1, variables: 1 }), /^Se van a limpiar 1 caso y 1 respuesta fuera del recorrido\. Queda en blanco/);
+  assert.match(textoConfirmacion({ casos: 2, variables: 7 }), /Las completas y las entrevistas en curso no se tocan\.$/);
+  assert.equal(textoBotonLimpiar({ casos: 1 }), 'Limpiar 1 caso');
+  assert.equal(textoBotonLimpiar({ casos: 12 }), 'Limpiar 12 casos');
+});
+
+test('R101.5 la ruta del informe y el nombre del Excel', () => {
+  assert.deepEqual(rutaInforme(7, 'ABC-1'), { ruta: '/api/estudios/7/fuera-de-recorrido?formato=json', nombre: 'ABC-1-fuera-de-recorrido.xlsx' });
+  assert.equal(rutaInforme(7, 'ABC-1', 'xlsx').ruta, '/api/estudios/7/fuera-de-recorrido?formato=xlsx');
+});
+
+test('R101.5 lo que se manda al limpiar es lo confirmado: huella, totales y solo los casos que se limpian', () => {
+  const d = { huella: 'abc', totales: { casos: 1, variables: 3 },
+    no_completos: [{ caso_id: 4, limpiable: true }, { caso_id: 9, limpiable: false }] };
+  assert.deepEqual(cuerpoLimpiar(d), { huella: 'abc', casos: 1, variables: 3, caso_ids: [4] });
+});
+
+test('R101.5 los valores de la tabla y el pedido en segundo plano', () => {
+  assert.equal(textoValor(['1', '3']), '1,3');
+  assert.equal(textoValor(null), '');
+  assert.equal(textoValor(7), '7');
+  assert.equal(textoValor({ a: 1 }), '{"a":1}');
+  assert.deepEqual(estadoPedido([{ id: 3, estado: 'armando' }], 3), { listo: false, fallo: null });
+  assert.deepEqual(estadoPedido([{ id: 3, estado: 'lista' }], 3), { listo: true, fallo: null });
+  assert.deepEqual(estadoPedido([{ id: 3, estado: 'fallo', error: 'x' }], 3), { listo: false, fallo: 'x' });
+  assert.equal(estadoPedido([], 3).fallo, 'el pedido ya no está en tu lista');
+});
+
+test('R101.5 la tarjeta está en Administración → Exportar y limpia solo con puedeLimpiar', () => {
+  const admin = readFileSync(new URL('web/js/admin.js', raiz), 'utf8');
+  assert.match(admin, /id="fuera-recorrido"/);
+  assert.match(admin, /puedeLimpiar\(ADMIN, d\)/);
+  assert.match(admin, /fuera-de-recorrido\/limpiar`, cuerpoLimpiar\(d\)/);
+  assert.match(admin, /fuera-de-recorrido\/pedido`/);
+});
