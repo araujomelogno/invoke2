@@ -111,6 +111,7 @@ export function partir(pid) {
  * @typedef {{pantalla?: string|null, fin?: number|null}} Resultado
  * @typedef {Record<string, any>} Respuestas
  * @typedef {{bloque: string, codigo: string, texto: string, n: number, de: number}} Vuelta
+ * @typedef {{visitadas: string[], fin: number|null, errores: Record<string, Record<string, string>>, respuestas: Respuestas}} Recorrido
  */
 
 export class Motor {
@@ -135,6 +136,8 @@ export class Motor {
     /** @type {Record<string, any>} */ this.preguntasPorId = {};
     /** @type {Record<string, any>} */ this.bloqueDePregunta = {};
     /** @type {Record<string, Set<string>>} */ this.varsBloque = {};
+    // C101: la pantalla de cada pregunta, para repartir las respuestas por pantalla (pantallaDe).
+    /** @type {Record<string, string>} */ this.pantallaDePregunta = {};
     const bloques = definicion.bloques.slice();
     // C42, R42.1: cada grupo de bloques se baraja entre las posiciones que ocupa.
     /** @type {Record<string, number>} */ const indice = {};
@@ -167,6 +170,7 @@ export class Motor {
           this.preguntasPorId[q.id] = q;
           this.bloqueDePregunta[q.id] = b;
           this.varsBloque[b.id].add(q.id);
+          this.pantallaDePregunta[q.id] = p.id;
         }
       }
     }
@@ -410,8 +414,15 @@ export class Motor {
     return out;
   }
 
-  /** @param {Respuestas} [r] @returns {Resultado} */
-  primera(r = {}) { return this.desde(this.secuenciaDe(r), 0, r); }
+  /**
+   * La primera pantalla. C101 (R101.1): antes de la primera pantalla no hay recorrido, así que solo cuenta lo
+   * que no es del cuestionario; una respuesta guardada (de una pasada anterior) no la decide.
+   * @param {Respuestas} [respuestas] @returns {Resultado}
+   */
+  primera(respuestas = {}) {
+    const r = this.repartir(respuestas)[0];
+    return this.desde(this.secuenciaDe(r), 0, r);
+  }
 
   /** @param {string[]} seq @param {number} i @param {Respuestas} r @returns {Resultado} */
   desde(seq, i, r) {
@@ -682,25 +693,123 @@ export class Motor {
     return this.desde(seq, this.despues(seq, destino), r);
   }
 
-  /** @param {Respuestas} respuestas */
-  recorrer(respuestas) {
-    let r = { ...respuestas };
+  // ── el recorrido actual (C101), gemelo de cuestionario.py ──
+
+  /**
+   * La pantalla que guarda una variable, con su vuelta: «P6[3].otro» → «S6[3]», «G.a» → «S_GRILLA». null si no
+   * es del cuestionario (lo «libre»: claves del puesto, etc.).
+   * @param {string} variable @returns {string|null}
+   */
+  pantallaDe(variable) {
+    const [base, cod] = partir(variable.split('.')[0]);
+    const pid = Object.hasOwn(this.pantallaDePregunta, base) ? this.pantallaDePregunta[base] : null;
+    if (pid === null) return null;
+    return cod === null ? pid : `${pid}[${cod}]`;
+  }
+
+  /** [libres, porPantalla]. Lo libre no es del cuestionario y cuenta siempre. @param {Respuestas} respuestas @returns {[Respuestas, Record<string, Respuestas>]} */
+  repartir(respuestas) {
+    /** @type {Respuestas} */ const libres = {};
+    /** @type {Record<string, Respuestas>} */ const por = {};
+    for (const [k, v] of Object.entries(respuestas)) {
+      const pid = this.pantallaDe(k);
+      if (pid === null) libres[k] = v;
+      else (por[pid] ??= {})[k] = v;
+    }
+    return [libres, por];
+  }
+
+  /** Solo las respuestas que guarda la pantalla pid (todas sus preguntas, visibles o no). @param {string} pid @param {Respuestas} respuestas @returns {Respuestas} */
+  dePantalla(pid, respuestas) {
+    /** @type {Respuestas} */ const out = {};
+    for (const [k, v] of Object.entries(respuestas)) if (this.pantallaDe(k) === pid) out[k] = v;
+    return out;
+  }
+
+  /**
+   * El núcleo de recorrer y enRecorrido: el recorrido se arma a medida que se camina (cada pantalla ve lo libre,
+   * lo de las pantallas visitadas antes y lo suyo). Con `hasta`, se detiene al llegar a esa pantalla, sin sumar lo suyo.
+   * @param {Respuestas} respuestas @param {{validar?: boolean, hasta?: string|null}} [opciones]
+   * @returns {Recorrido & {llego: boolean}}
+   */
+  caminar(respuestas, { validar = true, hasta = null } = {}) {
+    const [libres, por] = this.repartir(respuestas);
+    let r = { ...libres };
     /** @type {string[]} */ const visitadas = [];
     /** @type {Record<string, Record<string,string>>} */ const errores = {};
-    let paso = this.primera(r);
+    let paso = this.desde(this.secuenciaDe(r), 0, r);
     while (paso.pantalla) {
       const pid = paso.pantalla;
+      if (pid === hasta) return { visitadas, fin: null, errores, respuestas: r, llego: true };
       if (visitadas.includes(pid)) {
         errores[pid] = { '*': 'el flujo vuelve a una pantalla ya visitada (ciclo)' };
-        return { visitadas, fin: null, errores };
+        return { visitadas, fin: null, errores, respuestas: r, llego: false };
       }
       visitadas.push(pid);
+      Object.assign(r, por[pid] ?? {});
       r = this.calcularFormulas(pid, r);
-      const e = this.validarPantalla(pid, r);
-      if (Object.keys(e).length) { errores[pid] = e; return { visitadas, fin: null, errores }; }
+      if (validar) {
+        const e = this.validarPantalla(pid, r);
+        if (Object.keys(e).length) { errores[pid] = e; return { visitadas, fin: null, errores, respuestas: r, llego: false }; }
+      }
       paso = this.siguiente(pid, r);
     }
-    return { visitadas, fin: paso.fin ?? null, errores, respuestas: r };
+    return { visitadas, fin: paso.fin ?? null, errores, respuestas: r, llego: hasta === null };
+  }
+
+  /**
+   * Rehace una entrevista desde el principio con sus respuestas guardadas (gemelo de Motor.recorrer). C101:
+   * `respuestas` viene siempre y son las del recorrido; sin `validar` no corta por errores.
+   * @param {Respuestas} respuestas @param {{validar?: boolean}} [opciones] @returns {Recorrido}
+   */
+  recorrer(respuestas, { validar = true } = {}) {
+    const { llego: _, ...res } = this.caminar(respuestas, { validar });
+    return res;
+  }
+
+  /**
+   * C101 (R101.1, R101.2): lo que cuenta estando en la pantalla pid: lo libre, lo del camino hasta pid (sin cortar
+   * por errores) y lo de pid. Es lo que se les pasa a siguiente, preguntas, validarPantalla y los textos; las
+   * escrituras siguen yendo al almacén completo. Con pid null, solo lo libre.
+   * @param {string|null} pid @param {Respuestas} respuestas @returns {Respuestas}
+   */
+  enRecorrido(pid, respuestas) {
+    if (pid === null) return this.repartir(respuestas)[0];
+    const res = this.caminar(respuestas, { validar: false, hasta: pid });
+    if (!res.llego) console.warn(`C101: el recorrido no llega a ${pid}`);
+    return { ...res.respuestas, ...this.dePantalla(pid, respuestas) };
+  }
+
+  /**
+   * Las variables que guarda una pantalla (todas sus preguntas, visibles o no), con su vuelta. Un enunciado no
+   * guarda nada (C91). Gemelo de variables_de.
+   * @param {string} pid @param {Respuestas} r @returns {string[]}
+   */
+  variablesDe(pid, r) {
+    const it = this.iteracion(pid, r);
+    return this.pantalla(pid).preguntas.filter((/** @type {any} */ q) => !esEnunciado(q)).map((/** @type {any} */ q) => this.instancia(q, it).id);
+  }
+
+  /**
+   * C52, R52.2: las variables respondidas que son de una pantalla que no está en `visitadas`. Lo que no es del
+   * cuestionario no se toca; tampoco un enunciado (C91) ni una oculta (C98). Gemelo de fuera_de_recorrido.
+   * @param {Respuestas} respuestas @param {string[]} visitadas @returns {string[]}
+   */
+  fueraDeRecorrido(respuestas, visitadas) {
+    const propias = new Set(visitadas.flatMap((pid) => this.variablesDe(pid, respuestas)));
+    /** @type {string[]} */ const out = [];
+    for (const [k, v] of Object.entries(respuestas)) {
+      if (v === null || v === undefined) continue;
+      const [base] = partir(k);
+      const raiz = k.split('.')[0];
+      const qid = base.split('.')[0];
+      const q = Object.hasOwn(this.preguntasPorId, qid) ? this.preguntasPorId[qid] : null;
+      if (q === null || esEnunciado(q)) continue;
+      if (q.oculta) continue;
+      if (propias.has(raiz) || [...propias].some((x) => k === x || k.startsWith(`${x}.`))) continue;
+      out.push(k);
+    }
+    return out.sort();
   }
 
   /** Lo que el puesto muestra de una pantalla, en datos (batería compartida). @param {string} pid @param {Respuestas} r */

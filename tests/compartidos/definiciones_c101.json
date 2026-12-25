@@ -1,0 +1,678 @@
+{
+ "lee": {
+  "formato": 1,
+  "id": "c101_lee",
+  "nombre": "C101: cada cosa que lee el recorrido",
+  "bloques": [
+   {
+    "id": "B0",
+    "pantallas": [
+     {
+      "id": "S_0",
+      "texto": "Bienvenida de vuelta",
+      "mostrar_si": {
+       "op": "==",
+       "args": [
+        {
+         "var": "A"
+        },
+        "3"
+       ]
+      },
+      "preguntas": []
+     },
+     {
+      "id": "S_F",
+      "preguntas": [
+       {
+        "id": "F",
+        "tipo": "simple",
+        "texto": "¿Sigue a la rama A?",
+        "opciones": [
+         {
+          "codigo": "1",
+          "texto": "Sí"
+         },
+         {
+          "codigo": "2",
+          "texto": "No",
+          "ir_a": "S_B"
+         }
+        ]
+       }
+      ]
+     },
+     {
+      "id": "S_A",
+      "texto": "Rama A",
+      "preguntas": [
+       {
+        "id": "A",
+        "tipo": "simple",
+        "texto": "¿A?",
+        "opciones": [
+         {
+          "codigo": "1",
+          "texto": "Alfa"
+         },
+         {
+          "codigo": "2",
+          "texto": "Beta"
+         },
+         {
+          "codigo": "3",
+          "texto": "Gama"
+         }
+        ],
+        "obligatoria": false
+       },
+       {
+        "id": "B",
+        "tipo": "simple",
+        "texto": "¿B?",
+        "opciones": [
+         {
+          "codigo": "1",
+          "texto": "Sí"
+         },
+         {
+          "codigo": "2",
+          "texto": "No"
+         }
+        ],
+        "obligatoria": false
+       },
+       {
+        "id": "C",
+        "tipo": "simple",
+        "texto": "¿C?",
+        "opciones": [
+         {
+          "codigo": "1",
+          "texto": "Sí"
+         },
+         {
+          "codigo": "2",
+          "texto": "No"
+         }
+        ],
+        "obligatoria": false
+       },
+       {
+        "id": "D",
+        "tipo": "simple",
+        "texto": "¿D?",
+        "opciones": [
+         {
+          "codigo": "1",
+          "texto": "Sí"
+         },
+         {
+          "codigo": "2",
+          "texto": "No"
+         }
+        ],
+        "obligatoria": false
+       },
+       {
+        "id": "E",
+        "tipo": "simple",
+        "texto": "¿E?",
+        "opciones": [
+         {
+          "codigo": "1",
+          "texto": "Sí"
+         },
+         {
+          "codigo": "2",
+          "texto": "No"
+         }
+        ],
+        "obligatoria": false
+       },
+       {
+        "id": "K",
+        "tipo": "simple",
+        "texto": "¿K?",
+        "opciones": [
+         {
+          "codigo": "1",
+          "texto": "Sí"
+         },
+         {
+          "codigo": "2",
+          "texto": "No"
+         }
+        ],
+        "obligatoria": false
+       },
+       {
+        "id": "V",
+        "tipo": "simple",
+        "texto": "¿V?",
+        "opciones": [
+         {
+          "codigo": "1",
+          "texto": "Sí"
+         },
+         {
+          "codigo": "2",
+          "texto": "No"
+         }
+        ],
+        "obligatoria": false
+       },
+       {
+        "id": "W",
+        "tipo": "simple",
+        "texto": "¿W?",
+        "opciones": [
+         {
+          "codigo": "1",
+          "texto": "Sí"
+         },
+         {
+          "codigo": "2",
+          "texto": "No"
+         }
+        ],
+        "obligatoria": false
+       },
+       {
+        "id": "IR",
+        "tipo": "simple",
+        "texto": "¿IR?",
+        "opciones": [
+         {
+          "codigo": "1",
+          "texto": "Sí"
+         },
+         {
+          "codigo": "2",
+          "texto": "No"
+         }
+        ],
+        "obligatoria": false
+       },
+       {
+        "id": "M",
+        "tipo": "multiple",
+        "texto": "¿Colores?",
+        "obligatoria": false,
+        "opciones": [
+         {
+          "codigo": "1",
+          "texto": "Rojo"
+         },
+         {
+          "codigo": "2",
+          "texto": "Verde"
+         },
+         {
+          "codigo": "3",
+          "texto": "Azul"
+         }
+        ]
+       },
+       {
+        "id": "DEP",
+        "tipo": "simple",
+        "texto": "¿DEP?",
+        "opciones": [
+         {
+          "codigo": "1",
+          "texto": "Norte"
+         },
+         {
+          "codigo": "2",
+          "texto": "Sur"
+         }
+        ],
+        "obligatoria": false
+       },
+       {
+        "id": "N",
+        "tipo": "numero",
+        "texto": "¿Cuántos?",
+        "minimo": 0,
+        "maximo": 5,
+        "obligatoria": false
+       },
+       {
+        "id": "TX",
+        "tipo": "texto",
+        "texto": "¿TX?",
+        "obligatoria": false
+       },
+       {
+        "id": "PR",
+        "tipo": "texto",
+        "texto": "¿PR?",
+        "obligatoria": false
+       },
+       {
+        "id": "H",
+        "tipo": "texto",
+        "texto": "¿H?",
+        "obligatoria": false,
+        "oculta": true
+       }
+      ]
+     }
+    ]
+   },
+   {
+    "id": "B1",
+    "pantallas": [
+     {
+      "id": "S_B",
+      "texto": "Hola {TX}, elegiste {A.texto}",
+      "preguntas": [
+       {
+        "id": "QB",
+        "tipo": "simple",
+        "texto": "¿QB?",
+        "opciones": [
+         {
+          "codigo": "1",
+          "texto": "Uno"
+         },
+         {
+          "codigo": "2",
+          "texto": "Dos",
+          "mostrar_si": {
+           "op": "==",
+           "args": [
+            {
+             "var": "E"
+            },
+            "1"
+           ]
+          }
+         }
+        ],
+        "obligatoria": false
+       },
+       {
+        "id": "QD",
+        "tipo": "texto",
+        "texto": "¿QD?",
+        "obligatoria": false,
+        "mostrar_si": {
+         "op": "==",
+         "args": [
+          {
+           "var": "D"
+          },
+          "1"
+         ]
+        }
+       },
+       {
+        "id": "QK",
+        "tipo": "formula",
+        "expresion": {
+         "op": "==",
+         "args": [
+          {
+           "var": "K"
+          },
+          "1"
+         ]
+        }
+       }
+      ],
+      "validaciones": [
+       {
+        "si": {
+         "op": "==",
+         "args": [
+          {
+           "var": "V"
+          },
+          "1"
+         ]
+        },
+        "error": "V no puede valer 1"
+       },
+       {
+        "si": {
+         "op": "==",
+         "args": [
+          {
+           "var": "W"
+          },
+          "1"
+         ]
+        },
+        "error": "W vale 1: confirmá",
+        "tipo": "aviso"
+       }
+      ]
+     },
+     {
+      "id": "S_C",
+      "preguntas": [
+       {
+        "id": "QC",
+        "tipo": "texto",
+        "texto": "¿QC?",
+        "obligatoria": false
+       }
+      ],
+      "mostrar_si": {
+       "op": "==",
+       "args": [
+        {
+         "var": "C"
+        },
+        "1"
+       ]
+      }
+     },
+     {
+      "id": "S_IR",
+      "mostrar_si": {
+       "op": "==",
+       "args": [
+        {
+         "var": "IR"
+        },
+        "1"
+       ]
+      },
+      "preguntas": [
+       {
+        "id": "IRQ",
+        "tipo": "simple",
+        "texto": "¿IRQ?",
+        "opciones": [
+         {
+          "codigo": "1",
+          "texto": "Saltar",
+          "ir_a": "S_FIN"
+         },
+         {
+          "codigo": "2",
+          "texto": "Seguir"
+         }
+        ],
+        "obligatoria": false
+       }
+      ]
+     },
+     {
+      "id": "S_LISTAS",
+      "texto": "Listas",
+      "preguntas": [
+       {
+        "id": "OD",
+        "tipo": "simple",
+        "texto": "¿OD?",
+        "opciones": [
+         {
+          "codigo": "9",
+          "texto": "Ninguno"
+         }
+        ],
+        "obligatoria": false,
+        "opciones_desde": {
+         "pregunta": "M"
+        }
+       },
+       {
+        "id": "FD",
+        "tipo": "grilla",
+        "texto": "¿Cada color?",
+        "obligatoria": false,
+        "opciones": [
+         {
+          "codigo": "1",
+          "texto": "Sí"
+         },
+         {
+          "codigo": "2",
+          "texto": "No"
+         }
+        ],
+        "filas_desde": {
+         "pregunta": "M"
+        }
+       }
+      ]
+     },
+     {
+      "id": "S_CASC",
+      "texto": "Ciudades",
+      "preguntas": [
+       {
+        "id": "CIU",
+        "tipo": "simple",
+        "texto": "¿CIU?",
+        "opciones": [
+         {
+          "codigo": "11",
+          "texto": "Ciudad del norte",
+          "padre": "1"
+         },
+         {
+          "codigo": "21",
+          "texto": "Ciudad del sur",
+          "padre": "2"
+         }
+        ],
+        "obligatoria": false,
+        "cascada_de": "DEP"
+       }
+      ]
+     }
+    ]
+   },
+   {
+    "id": "BR",
+    "repetir": {
+     "por": "M"
+    },
+    "pantallas": [
+     {
+      "id": "S_R",
+      "preguntas": [
+       {
+        "id": "RQ",
+        "tipo": "texto",
+        "texto": "¿Qué tal el {iter.texto}?",
+        "obligatoria": false
+       }
+      ]
+     }
+    ]
+   },
+   {
+    "id": "BV",
+    "repetir": {
+     "veces": {
+      "var": "N"
+     }
+    },
+    "pantallas": [
+     {
+      "id": "S_V",
+      "preguntas": [
+       {
+        "id": "VQ",
+        "tipo": "texto",
+        "texto": "Persona {iter.codigo}",
+        "obligatoria": false
+       }
+      ]
+     }
+    ]
+   },
+   {
+    "id": "B2",
+    "pantallas": [
+     {
+      "id": "S_PRE",
+      "preguntas": [
+       {
+        "id": "PRQ",
+        "tipo": "texto",
+        "texto": "¿PRQ?",
+        "obligatoria": false,
+        "precargar": {
+         "pregunta": "PR"
+        }
+       }
+      ]
+     },
+     {
+      "id": "S_SIG",
+      "texto": "Casi terminamos",
+      "preguntas": [],
+      "siguiente": [
+       {
+        "si": {
+         "op": "==",
+         "args": [
+          {
+           "var": "B"
+          },
+          "1"
+         ]
+        },
+        "fin": 20
+       }
+      ]
+     },
+     {
+      "id": "S_FIN",
+      "texto": "Gracias",
+      "preguntas": []
+     }
+    ]
+   }
+  ]
+ },
+ "vueltas": {
+  "formato": 1,
+  "id": "c101_vueltas",
+  "nombre": "C101: una vuelta desmarcada",
+  "bloques": [
+   {
+    "id": "B1",
+    "pantallas": [
+     {
+      "id": "S_M",
+      "preguntas": [
+       {
+        "id": "MM",
+        "tipo": "multiple",
+        "texto": "¿Qué marcas?",
+        "opciones": [
+         {
+          "codigo": "1",
+          "texto": "Marca A"
+         },
+         {
+          "codigo": "2",
+          "texto": "Marca B"
+         },
+         {
+          "codigo": "3",
+          "texto": "Marca C"
+         }
+        ]
+       }
+      ]
+     }
+    ]
+   },
+   {
+    "id": "BR",
+    "repetir": {
+     "por": "MM"
+    },
+    "pantallas": [
+     {
+      "id": "S_R",
+      "preguntas": [
+       {
+        "id": "RV",
+        "tipo": "simple",
+        "texto": "¿Le gusta {iter.texto}?",
+        "opciones": [
+         {
+          "codigo": "1",
+          "texto": "Sí"
+         },
+         {
+          "codigo": "2",
+          "texto": "No"
+         }
+        ]
+       }
+      ]
+     }
+    ]
+   },
+   {
+    "id": "B2",
+    "pantallas": [
+     {
+      "id": "S_POST",
+      "mostrar_si": {
+       "op": "==",
+       "args": [
+        {
+         "var": "RV[3]"
+        },
+        "1"
+       ]
+      },
+      "preguntas": [
+       {
+        "id": "PC",
+        "tipo": "texto",
+        "texto": "¿Por qué la C?"
+       }
+      ]
+     },
+     {
+      "id": "S_CUENTA",
+      "texto": "A la C: {RV[3].texto}",
+      "preguntas": [
+       {
+        "id": "GUSTA_C",
+        "tipo": "formula",
+        "expresion": {
+         "op": "==",
+         "args": [
+          {
+           "var": "RV[3]"
+          },
+          "1"
+         ]
+        }
+       },
+       {
+        "id": "OK",
+        "tipo": "simple",
+        "texto": "¿Seguimos?",
+        "opciones": [
+         {
+          "codigo": "1",
+          "texto": "Sí"
+         },
+         {
+          "codigo": "2",
+          "texto": "No"
+         }
+        ]
+       }
+      ]
+     }
+    ]
+   }
+  ]
+ }
+}

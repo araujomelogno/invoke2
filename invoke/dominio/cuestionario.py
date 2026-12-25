@@ -933,6 +933,8 @@ class Motor:
         self._preguntas: dict[str, dict] = {}
         self._bloque_de_pregunta: dict[str, dict] = {}
         self._vars_bloque: dict[str, set[str]] = {}
+        # C101: la pantalla de cada pregunta, para repartir las respuestas por pantalla (pantalla_de).
+        self._pantalla_de_pregunta: dict[str, str] = {}
         bloques = list(self.definicion["bloques"])
         # C42, R42.1: cada grupo de bloques se baraja entre las posiciones que ocupa.
         indice = {b["id"]: i for i, b in enumerate(bloques)}
@@ -961,6 +963,7 @@ class Motor:
                 for q in p["preguntas"]:
                     self._preguntas[q["id"]] = q
                     self._bloque_de_pregunta[q["id"]] = b
+                    self._pantalla_de_pregunta[q["id"]] = p["id"]
                     self._vars_bloque[b["id"]].add(q["id"])
         self.rama = self._elegir_rama()
 
@@ -1196,7 +1199,9 @@ class Motor:
         return out
 
     def primera(self, respuestas: Mapping[str, Any] | None = None) -> Resultado:
-        r = respuestas or {}
+        """La primera pantalla. C101 (R101.1): antes de la primera pantalla no hay recorrido, así que solo
+        cuenta lo que no es del cuestionario; una respuesta guardada (de una pasada anterior) no la decide."""
+        r = self._repartir(respuestas or {})[0]
         return self._desde(self.secuencia_de(r), 0, r)
 
     def _desde(self, seq: list[str], i: int, respuestas: Mapping[str, Any]) -> Resultado:
@@ -1500,30 +1505,87 @@ class Motor:
         seq = self.secuencia_de(respuestas)
         return self._desde(seq, self._despues(seq, destino), respuestas)
 
-    def recorrer(self, respuestas: Mapping[str, Any]) -> dict[str, Any]:
-        """Valida una entrevista entera desde el principio con sus respuestas finales.
+    # ── el recorrido actual (C101) ──
 
-        Devuelve {"visitadas": [...], "fin": código | None, "errores": {pantalla: {...}}}.
-        Lo usa el servidor antes de aceptar una completa: el navegador ya validó,
-        pero el servidor no confía en eso. Los avisos (C36) no frenan el recorrido.
-        """
-        r = dict(respuestas)
+    def pantalla_de(self, variable: str) -> str | None:
+        """C101: la pantalla que guarda una variable, con su vuelta: «P6[3].otro» → «S6[3]», «G.a» → «S_GRILLA»,
+        «T.1.edad» → la pantalla de T. None si no es del cuestionario (lo «libre»: claves del puesto, etc.)."""
+        base, cod = partir(variable.split(".", 1)[0])
+        pid = self._pantalla_de_pregunta.get(base)
+        if pid is None:
+            return None
+        return pid if cod is None else f"{pid}[{cod}]"
+
+    def _repartir(self, respuestas: Mapping[str, Any]) -> tuple[dict[str, Any], dict[str, dict[str, Any]]]:
+        """C101: (libres, por_pantalla). Lo libre no es del cuestionario y cuenta siempre."""
+        libres: dict[str, Any] = {}
+        por: dict[str, dict[str, Any]] = {}
+        for k, v in respuestas.items():
+            pid = self.pantalla_de(k)
+            if pid is None:
+                libres[k] = v
+            else:
+                por.setdefault(pid, {})[k] = v
+        return libres, por
+
+    def de_pantalla(self, pid: str, respuestas: Mapping[str, Any]) -> dict[str, Any]:
+        """C101: solo las respuestas que guarda la pantalla pid (todas sus preguntas, visibles o no)."""
+        return {k: v for k, v in respuestas.items() if self.pantalla_de(k) == pid}
+
+    def _caminar(self, respuestas: Mapping[str, Any], *, validar: bool = True, hasta: str | None = None) -> dict[str, Any]:
+        """El núcleo de recorrer y en_recorrido. El recorrido se arma a medida que se camina: cada pantalla
+        ve lo libre, lo de las pantallas visitadas antes y lo suyo; una respuesta guardada de una pantalla
+        que no está en el camino vale como no contestada (R101.1). Con `hasta`, se detiene al llegar a esa
+        pantalla, sin sumar lo suyo."""
+        libres, por = self._repartir(respuestas)
+        r = dict(libres)
         visitadas: list[str] = []
         errores: dict[str, dict[str, str]] = {}
-        paso = self.primera(r)
+        paso = self._desde(self.secuencia_de(r), 0, r)
         while paso.pantalla is not None:
             pid = paso.pantalla
+            if pid == hasta:
+                return {"visitadas": visitadas, "fin": None, "errores": errores, "respuestas": r, "llego": True}
             if pid in visitadas:
                 errores[pid] = {"*": "el flujo vuelve a una pantalla ya visitada (ciclo)"}
-                return {"visitadas": visitadas, "fin": None, "errores": errores}
+                return {"visitadas": visitadas, "fin": None, "errores": errores, "respuestas": r, "llego": False}
             visitadas.append(pid)
+            r.update(por.get(pid, {}))
             r = self.calcular_formulas(pid, r)
-            e = self.validar_pantalla(pid, r)
-            if e:
-                errores[pid] = e
-                return {"visitadas": visitadas, "fin": None, "errores": errores}
+            if validar:
+                e = self.validar_pantalla(pid, r)
+                if e:
+                    errores[pid] = e
+                    return {"visitadas": visitadas, "fin": None, "errores": errores, "respuestas": r, "llego": False}
             paso = self.siguiente(pid, r)
-        return {"visitadas": visitadas, "fin": paso.fin, "errores": errores, "respuestas": r}
+        return {"visitadas": visitadas, "fin": paso.fin, "errores": errores, "respuestas": r, "llego": hasta is None}
+
+    def recorrer(self, respuestas: Mapping[str, Any], *, validar: bool = True) -> dict[str, Any]:
+        """Rehace una entrevista desde el principio con sus respuestas guardadas.
+
+        Devuelve {"visitadas": [...], "fin": código | None, "errores": {pantalla: {...}}, "respuestas": {...}}.
+        Lo usa el servidor antes de aceptar una completa: el navegador ya validó, pero el servidor no confía
+        en eso. Los avisos (C36) no frenan el recorrido.
+
+        C101 (R101.1): cada pantalla decide solo con lo de las pantallas visitadas antes y lo suyo (_caminar).
+        `respuestas` viene siempre y son las del recorrido, con las fórmulas recalculadas: no trae lo que
+        quedó fuera (para eso, fuera_de_recorrido con las respuestas guardadas). Con `validar` (lo de
+        siempre) corta en el primer error, con esa pantalla incluida en `visitadas`; sin `validar` no corta
+        por errores y en una pantalla sin contestar sigue el flujo por omisión (cuotas y descarte)."""
+        res = self._caminar(respuestas, validar=validar)
+        res.pop("llego")
+        return res
+
+    def en_recorrido(self, pid: str | None, respuestas: Mapping[str, Any]) -> dict[str, Any]:
+        """C101 (R101.1, R101.2): lo que cuenta estando en la pantalla pid: lo libre, lo de las pantallas del
+        camino hasta pid (sin cortar por errores) y lo de pid. Es lo que el puesto, el link de prueba y la
+        vista previa les pasan a siguiente, preguntas, validar_pantalla y los textos; las escrituras siguen
+        yendo al almacén completo. Con pid None, solo lo libre. Si el camino no llega a pid (un estado que
+        no debería darse), devuelve lo caminado más lo de pid."""
+        if pid is None:
+            return self._repartir(respuestas)[0]
+        res = self._caminar(respuestas, validar=False, hasta=pid)
+        return {**res["respuestas"], **self.de_pantalla(pid, respuestas)}
 
     # ── si se corrigió una precarga (C85) ──
 
@@ -1538,7 +1600,9 @@ class Motor:
         caso, que no cambia después de cargada la muestra. `recorrido` es el de `recorrer(respuestas)`,
         si ya se calculó."""
         res = recorrido if recorrido is not None else self.recorrer(respuestas)
-        r = dict(respuestas)
+        # C101: la precarga y la visibilidad se evalúan con las respuestas del recorrido; `respuestas` (todas
+        # las guardadas) sigue diciendo si la variable se guardó y con qué valor quedó.
+        r = dict(res["respuestas"] if "respuestas" in res else self.recorrer(respuestas)["respuestas"])
         out: dict[str, int | None] = {}
         for pid in res["visitadas"]:
             r = self.calcular_formulas(pid, r)

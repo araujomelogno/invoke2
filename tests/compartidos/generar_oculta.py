@@ -5,8 +5,8 @@ Dos secciones:
 * `motor`: una definición con preguntas ocultas en cada situación (con un salto en una opción, obligatoria,
   con validación de tipo, una fórmula, sola en una pantalla con y sin texto, dinámica, en una pantalla que se
   aleatoriza y en un bloque que se repite). Cada caso lleva su recorrido y lo que el puesto muestra de cada
-  pantalla visitada, igual que motor_c34_c53.json. `fuera_de_recorrido` lo compara solo Python (C52 vive
-  en el servidor).
+  pantalla visitada, igual que motor_c34_c53.json. `fuera_de_recorrido` lo comparan los dos motores (desde
+  C101 el navegador también lo calcula: fueraDeRecorrido).
 * `referencias`: una definición por cada lugar que puede usar una pregunta (R98.4) con una de ellas oculta,
   y los usos que tienen que salir, normalizados ({pregunta, fuente, desde}). Corren contra
   ocultas_referenciadas (cuestionario.py) y ocultasReferenciadas (web/js/editor_modelo.js).
@@ -100,12 +100,14 @@ ENTRADAS = [
 def _caso(e):
     m = Motor(MOTOR, {}, e["semilla"])
     res = m.recorrer(e["respuestas"])
-    r = res.get("respuestas", e["respuestas"])
+    # C101: `respuestas` del recorrido viene siempre y no trae lo que quedó fuera; lo de afuera se calcula
+    # sobre las respuestas guardadas.
+    r = res["respuestas"]
     pantallas = [m.describir_pantalla(pid, r) for pid in res["visitadas"]]
     avisos = {pid: m.avisos(pid, r) for pid in res["visitadas"] if m.avisos(pid, r)}
     return {**e, "esperado": {**res, "secuencia": m.secuencia, "secuencia_de": m.secuencia_de(r), "pantallas": pantallas,
                               "avisos": avisos, "rama": m.rama,
-                              "fuera_de_recorrido": m.fuera_de_recorrido(r, res["visitadas"])}}
+                              "fuera_de_recorrido": m.fuera_de_recorrido(e["respuestas"], res["visitadas"])}}
 
 
 # ───────────────────────── referencias (R98.4) ─────────────────────────

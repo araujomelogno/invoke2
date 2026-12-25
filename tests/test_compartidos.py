@@ -99,12 +99,12 @@ def test_motor_c34_c53(caso):
     """La batería que corre también en tests/js/compartidos.test.mjs: si Python cambia sin regenerarla, falla."""
     m = Motor(DEFS2[caso["def"]], C2["guia"], caso["semilla"], C2["guia_textos"], rotacion=caso.get("rotacion"))
     res = m.recorrer(caso["respuestas"])
-    r = res.get("respuestas", caso["respuestas"])
+    r = res["respuestas"]
     esp = caso["esperado"]
     assert (res["visitadas"], res["fin"], res["errores"]) == (esp["visitadas"], esp["fin"], esp["errores"])
     assert [m.describir_pantalla(pid, r) for pid in res["visitadas"]] == esp["pantallas"]
     assert m.secuencia_de(r) == esp["secuencia_de"] and m.rama == esp["rama"]
-    assert m.fuera_de_recorrido(r, res["visitadas"]) == esp["fuera_de_recorrido"]
+    assert m.fuera_de_recorrido(caso["respuestas"], res["visitadas"]) == esp["fuera_de_recorrido"]
 
 
 def test_definiciones_de_la_bateria_c34_c53_validas():
@@ -298,13 +298,13 @@ def test_oculta(caso):
     """La misma batería corre en tests/js/compartidos.test.mjs: no se muestra y no corre nada suyo."""
     m = Motor(OCULTA["definicion"], {}, caso["semilla"])
     res = m.recorrer(caso["respuestas"])
-    r = res.get("respuestas", caso["respuestas"])
+    r = res["respuestas"]
     esp = caso["esperado"]
     assert (res["visitadas"], res["fin"], res["errores"]) == (esp["visitadas"], esp["fin"], esp["errores"])
-    assert res.get("respuestas") == esp.get("respuestas")
+    assert res["respuestas"] == esp["respuestas"]
     assert [m.describir_pantalla(pid, r) for pid in res["visitadas"]] == esp["pantallas"]
     assert m.secuencia_de(r) == esp["secuencia_de"]
-    assert m.fuera_de_recorrido(r, res["visitadas"]) == esp["fuera_de_recorrido"]
+    assert m.fuera_de_recorrido(caso["respuestas"], res["visitadas"]) == esp["fuera_de_recorrido"]
 
 
 @pytest.mark.parametrize("caso", OCULTA["referencias"], ids=lambda c: c["nombre"])
