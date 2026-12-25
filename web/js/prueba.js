@@ -4,7 +4,9 @@
 // cada pantalla con el motor gemelo y guarda aparte, nunca como un caso. No pide nombre ni correo (R59.6).
 import { Motor } from './motor.js';
 import { escapar as esc } from './formato.js';
-import { htmlPregunta, htmlResultados, leerPregunta, limpiarCascadas, precargar, rico, rotuloVuelta, conTotales, pintarTotales } from './preguntas.js';
+import { htmlPregunta, htmlResultados, leerPregunta, limpiarCascadas, precargar, rico, rotuloVuelta, conTotales, pintarTotales,
+  alAlmacen, fueraDelCamino, nuevasFuera, previasDe, queCuenta } from './preguntas.js';
+import { textoFueraDeRecorrido } from './estacion-reglas.js';
 import { htmlSelectorGuia } from './guia-simulada.js';
 import { MAX_COMENTARIO, MOTIVOS, cabecera, llaveEntrevista, motivoDe, preguntasComentables, tokenDeHash } from './prueba-reglas.js';
 import { debeAvanzar, vigilarFlechas } from './avance.js';
@@ -31,8 +33,15 @@ async function pedir(accion, cuerpo = {}) {
   return datos;
 }
 
-/** @type {{info: any, e: any, m: any, r: Record<string, any>, avisos: Set<number>}} */
-const S = { info: null, e: null, m: null, r: {}, avisos: new Set() };
+/**
+ * `r` es el almacén: todo lo contestado, también lo de una rama abandonada (C101, R101.2). `previas`, lo que aportan
+ * las pantallas anteriores del recorrido actual; `fueraAntes` y `avisoFuera`, el aviso de P1.
+ * @type {{info: any, e: any, m: any, r: Record<string, any>, avisos: Set<number>, previas: Record<string, any>, fueraAntes: string[], avisoFuera: number}}
+ */
+const S = { info: null, e: null, m: null, r: {}, avisos: new Set(), previas: {}, fueraAntes: [], avisoFuera: 0 };
+
+/** C101 (R101.1): lo que cuenta en la pantalla: las anteriores del recorrido, lo libre y lo propio; nunca el almacén entero. */
+const ef = () => queCuenta(S.m, S.previas, S.e.pantalla, S.r);
 
 const guardarClave = (/** @type {string|null} */ clave) => {
   try { if (clave) sessionStorage.setItem(llaveEntrevista(token), clave); else sessionStorage.removeItem(llaveEntrevista(token)); } catch { /* sin almacenamiento: no se retoma */ }
@@ -107,13 +116,21 @@ function mostrar(e) {
   if (e.estado !== 'en_curso' || !e.pantalla) { final(); return; }
   S.m = new Motor(e.definicion, e.guia, e.semilla, e.textos);
   const m = S.m, pid = e.pantalla;
-  S.r = precargar(m, m.preguntas(pid, e.respuestas), e.respuestas);
-  const it = m.iteracion(pid, S.r);
+  // C101 (R101.1, R101.2): la lógica lee solo el recorrido actual; lo de una rama abandonada queda en el almacén.
+  S.r = { ...e.respuestas };
+  S.previas = previasDe(m, pid, S.r);
+  const cargada = ef();
+  alAlmacen(m, pid, precargar(m, m.preguntas(pid, cargada), cargada), S.r);
+  S.fueraAntes = fueraDelCamino(m, S.r);
+  const cuenta = ef();
+  const fuera = textoFueraDeRecorrido(S.avisoFuera);
+  S.avisoFuera = 0;
+  const it = m.iteracion(pid, cuenta);
   const p = m.pantalla(pid);
   const vuelta = rotuloVuelta(it);
-  pagina(`${vuelta ? `<div class="vuelta">${esc(vuelta)}</div>` : ''}
-    ${p.texto ? `<div class="speech">${rico(m, p.texto, S.r, it)}</div>` : ''}${p.ayuda ? `<div class="ayuda">${rico(m, p.ayuda, S.r, it)}</div>` : ''}
-    <div id="pr-preguntas">${m.preguntas(pid, S.r).map((/** @type {any} */ q) => htmlPregunta(m, q, S.r)).join('')}</div>
+  pagina(`${fuera ? `<p class="small muted" id="pr-fuera-recorrido">${esc(fuera)}</p>` : ''}${vuelta ? `<div class="vuelta">${esc(vuelta)}</div>` : ''}
+    ${p.texto ? `<div class="speech">${rico(m, p.texto, cuenta, it)}</div>` : ''}${p.ayuda ? `<div class="ayuda">${rico(m, p.ayuda, cuenta, it)}</div>` : ''}
+    <div id="pr-preguntas">${m.preguntas(pid, cuenta).map((/** @type {any} */ q) => htmlPregunta(m, q, cuenta)).join('')}</div>
     <div id="pr-err"></div><div class="row between mt"><button class="btn btn-outline btn-sm" id="pr-atras" ${e.recorrido?.length ? '' : 'disabled'}>Atrás</button>
     <button class="btn btn-orange" id="pr-sig">Siguiente</button></div>
     ${htmlComentar(p.preguntas.some((/** @type {any} */ q) => q.tipo !== 'formula' && !q.oculta))}`);
@@ -140,7 +157,7 @@ function htmlComentar(hay) {
 function refrescarComentables() {
   const sel = /** @type {HTMLSelectElement|null} */ (document.getElementById('pr-com-q'));
   if (!sel || !S.m || !S.e?.pantalla) return;
-  const qs = preguntasComentables(S.m.preguntas(S.e.pantalla, S.r));
+  const qs = preguntasComentables(S.m.preguntas(S.e.pantalla, ef()));
   const antes = sel.value;
   sel.innerHTML = qs.map((q) => `<option value="${esc(q.id)}">${esc(q.id)}${q.texto ? ` · ${esc(q.texto)}` : ''}</option>`).join('');
   if (qs.some((q) => q.id === antes)) sel.value = antes;
@@ -194,17 +211,22 @@ function enlazar() {
     valor: (n) => /** @type {HTMLInputElement|null} */ (zona.querySelector(`[name="${CSS.escape(n)}"]`))?.value ?? null,
   };
   const leerTodo = () => {
-    for (const q of m.preguntas(pid, S.r)) Object.assign(S.r, leerPregunta(m, q, S.r, lector));
-    S.r = m.calcularFormulas(pid, S.r);
+    const cuenta = ef();
+    for (const q of m.preguntas(pid, cuenta)) {
+      const leidas = leerPregunta(m, q, cuenta, lector);
+      Object.assign(S.r, leidas);
+      Object.assign(cuenta, leidas);
+    }
+    alAlmacen(m, pid, m.calcularFormulas(pid, cuenta), S.r);
   };
   const enlazarBuscadores = () => {
     $$('input[data-buscar]', zona).forEach((b) => {
       const qid = b.dataset.buscar ?? '';
-      const q = m.preguntas(pid, S.r).find((/** @type {any} */ x) => x.id === qid);
-      b.oninput = () => { $(`[data-resultados="${CSS.escape(qid)}"]`, zona).innerHTML = htmlResultados(m.opciones(q, S.r), /** @type {HTMLInputElement} */ (b).value, qid); };
+      const q = m.preguntas(pid, ef()).find((/** @type {any} */ x) => x.id === qid);
+      b.oninput = () => { $(`[data-resultados="${CSS.escape(qid)}"]`, zona).innerHTML = htmlResultados(m.opciones(q, ef()), /** @type {HTMLInputElement} */ (b).value, qid); };
     });
   };
-  const repintar = () => { zona.innerHTML = m.preguntas(pid, S.r).map((/** @type {any} */ q) => htmlPregunta(m, q, S.r)).join(''); enlazarBuscadores(); refrescarComentables(); };
+  const repintar = () => { const c = ef(); zona.innerHTML = m.preguntas(pid, c).map((/** @type {any} */ q) => htmlPregunta(m, q, c)).join(''); enlazarBuscadores(); refrescarComentables(); };
   enlazarBuscadores();
   zona.onclick = (ev) => {
     const b = /** @type {HTMLElement|null} */ (/** @type {HTMLElement} */ (ev.target).closest('[data-elegir]'));
@@ -214,27 +236,30 @@ function enlazar() {
     leerTodo();
     // C95: con avance automático, elegir pasa al instante (sig.click(): mismo camino que Siguiente, y con
     // el botón deshabilitado mientras viaja la pantalla no hay doble avance).
-    if (debeAvanzar(m, pid, S.r, b.dataset.elegir ?? '')) { sig.click(); return; }
+    if (debeAvanzar(m, pid, ef(), b.dataset.elegir ?? '')) { sig.click(); return; }
     repintar();
   };
   const porFlecha = vigilarFlechas(zona);
   zona.oninput = (ev) => {
     const t = /** @type {HTMLInputElement} */ (ev.target);
-    const q = m.preguntas(pid, S.r).find((/** @type {any} */ x) => conTotales(x) && t.name?.startsWith(x.id + '.'));
+    const q = m.preguntas(pid, ef()).find((/** @type {any} */ x) => conTotales(x) && t.name?.startsWith(x.id + '.'));
     if (!q) return;
     leerTodo();
-    pintarTotales(zona, m, q, S.r);
+    pintarTotales(zona, m, q, ef());
   };
   zona.onchange = (ev) => {
     const t = /** @type {HTMLInputElement} */ (ev.target);
     if (t.dataset?.buscar) return;
-    const firma = () => m.preguntas(pid, S.r).map((/** @type {any} */ q) => `${q.id}:${m.opciones(q, S.r).length}`).join();
+    const firma = () => { const c = ef(); return m.preguntas(pid, c).map((/** @type {any} */ q) => `${q.id}:${m.opciones(q, c).length}`).join(); };
     const antes = firma();
     leerTodo();
-    if (!porFlecha() && debeAvanzar(m, pid, S.r, t.name)) { sig.click(); return; }
-    const it = m.iteracion(pid, S.r);
+    if (!porFlecha() && debeAvanzar(m, pid, ef(), t.name)) { sig.click(); return; }
+    const cuenta = ef();
+    const it = m.iteracion(pid, cuenta);
     const cascadas = m.pantalla(pid).preguntas.filter((/** @type {any} */ q) => q.cascada_de).map((/** @type {any} */ q) => m.instancia(q, it));
-    if (antes !== firma() || limpiarCascadas(m, cascadas, S.r).length) repintar();
+    const limpias = limpiarCascadas(m, cascadas, cuenta);
+    for (const k of limpias) S.r[k] = null;
+    if (antes !== firma() || limpias.length) repintar();
   };
   $('#pr-atras').onclick = async () => {
     try { mostrar(await pedir('atras', { entrevista: S.e.entrevista })); } catch (x) { fallo(x); }
@@ -244,7 +269,8 @@ function enlazar() {
     leerTodo();
     $$('[data-err]', zona).forEach((x) => { x.textContent = ''; });
     $('#pr-err').innerHTML = '';
-    const err = m.validarPantalla(pid, S.r);
+    const cuenta = ef();
+    const err = m.validarPantalla(pid, cuenta);
     const pintarErrores = (/** @type {Record<string, string>} */ errores) => {
       for (const [k, v] of Object.entries(errores)) {
         const x = zona.querySelector(`[data-err="${CSS.escape(k)}"]`);
@@ -254,7 +280,7 @@ function enlazar() {
     };
     if (Object.keys(err).length) { pintarErrores(err); return; }
     // C36: un aviso se confirma y se sigue; en la prueba no deja ningún hecho.
-    const aviso = m.avisos(pid, S.r).find((/** @type {any} */ a) => !S.avisos.has(a.indice));
+    const aviso = m.avisos(pid, cuenta).find((/** @type {any} */ a) => !S.avisos.has(a.indice));
     if (aviso) {
       $('#pr-err').innerHTML = `<div class="alert alert-warn mt">${esc(aviso.error)} <button class="btn btn-outline btn-sm" id="pr-confirmar">Confirmar y seguir</button></div>`;
       $('#pr-confirmar').onclick = () => { S.avisos.add(aviso.indice); sig.click(); };
@@ -262,9 +288,13 @@ function enlazar() {
     }
     sig.disabled = true;
     try {
+      // El servidor toma solo lo de esta pantalla y lo suma a su almacén (pruebas.pantalla).
       const respuestas = Object.fromEntries(Object.entries(S.r).filter(([k, v]) => v !== undefined && !k.startsWith('__')));
+      // C101 (P1): la pantalla que sigue dice si el cambio dejó respuestas fuera del recorrido.
+      S.avisoFuera = nuevasFuera(S.fueraAntes, fueraDelCamino(m, S.r));
       mostrar(await pedir('pantalla', { entrevista: S.e.entrevista, pantalla: pid, respuestas }));
     } catch (x) {
+      S.avisoFuera = 0;
       sig.disabled = false;
       const errores = /** @type {any} */ (x).detalle?.errores;
       if (errores) pintarErrores(errores); else fallo(x);

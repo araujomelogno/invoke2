@@ -211,3 +211,15 @@ export function efectoInactividad(datos) {
   if (datos.motivo === MOTIVO_INACTIVIDAD) return 'pausa_automatica';
   return 'fin';
 }
+
+/**
+ * C101 (P1): la línea discreta que el puesto (y la vista previa y el link de prueba) muestran cuando un cambio deja
+ * respuestas fuera del recorrido. No frena el avance. Vacía si no quedó ninguna.
+ * @param {number} n cuántas quedaron afuera con el cambio
+ */
+export function textoFueraDeRecorrido(n) {
+  if (!(n > 0)) return '';
+  return n === 1
+    ? 'Este cambio deja 1 respuesta fuera del recorrido. Si volvés a la opción anterior, se recupera.'
+    : `Este cambio deja ${n} respuestas fuera del recorrido. Si volvés a la opción anterior, se recuperan.`;
+}

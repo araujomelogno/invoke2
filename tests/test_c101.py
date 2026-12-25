@@ -9,6 +9,7 @@ Paso del servidor (R101.1 en _validar_fin, R101.3 y R101.4): validación, cuotas
 import copy
 import json
 import pathlib
+import re
 import statistics
 import time
 
@@ -750,3 +751,65 @@ def test_parciales_no_cuenta_nulos_de_descarte(cur, esc):
     fila = next(f for f in supervision.parciales(cur, e["id"]) if f["caso_id"] == c["id"])
     # P1, P2, P3, P7, P9 y P10: los tres nulos del descarte (P4 a P6) no cuentan.
     assert fila["respuestas"] == 6
+
+
+# ───────────────────────── R101.2: el link de prueba (paso del puesto) ─────────────────────────
+
+@pytest.mark.usefixtures("dsn_base")
+def test_r101_2_link_de_prueba_vuelve_a_la_rama(cur, esc, monkeypatch):
+    """R101.1 y R101.2 en el link de prueba (pruebas.pantalla): P_WEB = 1, P_APP = 1, Atrás, Atrás, P_WEB = 3,
+    Atrás, P_WEB = 1. Lo de la rama abandonada se guarda en la entrevista, no cuenta para el salto (S_GRILLA pide
+    «P_APP = 1» y no se visita) y la pantalla de P_APP vuelve con 1. El navegador manda su almacén entero, como
+    prueba.js: el servidor toma solo lo de la pantalla."""
+    from invoke.servicios import cuestionarios
+    from tests.test_c54_c59 import _crear_link, _publico
+
+    monkeypatch.setenv("INVOKE_AUTH_DEV", "1")
+    u = esc.usuario("Inv", roles=("investigador",))
+    e = esc.estudio()
+    # Sin propiedades de guía: el link no se crea si el catálogo no tiene las que el cuestionario cita.
+    sin_guia = re.sub(r"\{guia\.\w+\}", "X", json.dumps(SATISFACCION, ensure_ascii=False))
+    b = cuestionarios.guardar(cur, e["id"], json.loads(sin_guia), u.uid)
+    token = _crear_link(u, b["id"])["token"]
+    estado, s = _publico("/api/prueba/empezar", {"token": token, "guia": {}})
+    assert estado == 200 and s["pantalla"] == "S_FILTRO", s
+    almacen = {}
+
+    def responder(pantalla, r):
+        almacen.update(r)
+        estado, x = _publico("/api/prueba/pantalla", {"token": token, "entrevista": s["entrevista"], "pantalla": pantalla,
+                                                      "respuestas": dict(almacen)})
+        assert estado == 200, x
+        return x
+
+    def atras():
+        estado, x = _publico("/api/prueba/atras", {"token": token, "entrevista": s["entrevista"]})
+        assert estado == 200, x
+        return x
+
+    assert responder("S_FILTRO", {"F1": "1", "EDAD": 40})["pantalla"] == "S_SUC"
+    assert responder("S_SUC", {"P_SUC": "2"})["pantalla"] == "S_WEB"
+    assert responder("S_WEB", {"P_WEB": "1"})["pantalla"] == "S_APP"
+    assert responder("S_APP", {"P_APP": "1"})["pantalla"] == "S_CANALES"
+    assert atras()["pantalla"] == "S_APP"
+    assert atras()["pantalla"] == "S_WEB"
+    x = responder("S_WEB", {"P_WEB": "3"})
+    assert x["pantalla"] == "S_CANALES" and x["respuestas"]["P_APP"] == "1", "se guarda y no cuenta"
+    # S_GRILLA («P_APP = 1») no se visita: P_APP quedó fuera del recorrido.
+    assert responder("S_CANALES", {"CANALES": ["2"]})["pantalla"] == "S_CIERRE"
+    assert atras()["pantalla"] == "S_CANALES"
+    assert atras()["pantalla"] == "S_WEB"
+    x = responder("S_WEB", {"P_WEB": "1"})
+    assert x["pantalla"] == "S_APP" and x["respuestas"]["P_APP"] == "1"
+    m = Motor(x["definicion"], x["guia"], x["semilla"], x["textos"])
+    assert m.en_recorrido("S_APP", x["respuestas"])["P_APP"] == "1"
+    # Lo que el navegador manda de otra pantalla no pisa el almacén.
+    estado, _ = _publico("/api/prueba/pantalla", {"token": token, "entrevista": s["entrevista"], "pantalla": "S_APP",
+                                                 "respuestas": {"P_APP": "2", "P_SUC": "1"}})
+    assert estado == 200
+    assert db_respuestas(cur, s["entrevista"]) == {**x["respuestas"], "P_APP": "2"}
+
+
+def db_respuestas(cur, clave):
+    from invoke import db
+    return db.uno(cur, "SELECT respuestas FROM invoke.entrevista_prueba WHERE clave = %s::uuid", (clave,))["respuestas"]

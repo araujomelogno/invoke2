@@ -275,6 +275,70 @@ export function precargar(m, preguntas, r) {
   return res;
 }
 
+// ── C101 (R101.1, R101.2): la lógica de una pantalla lee solo el recorrido actual ──
+// El puesto, el link de prueba y la vista previa del editor guardan todo en un almacén (lo de una rama
+// abandonada no se borra: vuelve si se vuelve a esa rama), pero lo que se les pasa a preguntas, siguiente,
+// validarPantalla, avisos, textos y fórmulas es «lo que cuenta»: lo de las pantallas anteriores del
+// recorrido actual (previasDe, una vez por pantalla), lo libre y lo propio de la pantalla (queCuenta, en cada
+// momento). Las escrituras siguen yendo al almacén (alAlmacen).
+
+/**
+ * Lo que las pantallas anteriores del recorrido actual aportan a pid (con sus fórmulas recalculadas), sin lo libre
+ * ni lo de pid, que queCuenta lee del almacén en cada momento.
+ * @param {any} m @param {string} pid @param {Record<string, any>} almacen @returns {Record<string, any>}
+ */
+export function previasDe(m, pid, almacen) {
+  /** @type {Record<string, any>} */ const out = {};
+  for (const [k, v] of Object.entries(m.enRecorrido(pid, almacen))) {
+    const p = m.pantallaDe(k);
+    if (p !== null && p !== pid) out[k] = v;
+  }
+  return out;
+}
+
+/**
+ * Lo que cuenta estando en pid: las previas, lo libre y lo propio de pid tal como está ahora en el almacén. Es
+ * m.enRecorrido(pid, almacen) sin volver a caminar desde la primera pantalla en cada clic.
+ * @param {any} m @param {Record<string, any>} previas @param {string} pid @param {Record<string, any>} almacen
+ * @returns {Record<string, any>}
+ */
+export function queCuenta(m, previas, pid, almacen) {
+  /** @type {Record<string, any>} */ const out = { ...previas };
+  for (const [k, v] of Object.entries(almacen)) {
+    const p = m.pantallaDe(k);
+    if (p === null || p === pid) out[k] = v;
+  }
+  return out;
+}
+
+/**
+ * Vuelca al almacén lo que se calculó sobre «lo que cuenta» de pid (fórmulas, precargas, cascadas limpiadas y sus
+ * marcas libres). Lo de otras pantallas no se toca: en `cuenta` está recalculado, no contestado acá.
+ * @param {any} m @param {string} pid @param {Record<string, any>} cuenta @param {Record<string, any>} almacen
+ */
+export function alAlmacen(m, pid, cuenta, almacen) {
+  for (const [k, v] of Object.entries(cuenta)) {
+    const p = m.pantallaDe(k);
+    if (p === null || p === pid) almacen[k] = v;
+  }
+  return almacen;
+}
+
+/**
+ * C101 (P1): las respuestas del almacén que el camino actual (desde la primera pantalla, sin cortar por errores)
+ * deja afuera. Nunca frena: con un error del motor no avisa.
+ * @param {any} m @param {Record<string, any>} almacen @returns {string[]}
+ */
+export function fueraDelCamino(m, almacen) {
+  try { return m.fueraDeRecorrido(almacen, m.recorrer(almacen, { validar: false }).visitadas); } catch { return []; }
+}
+
+/** Cuántas respuestas quedaron afuera con el cambio (las que no estaban afuera antes). @param {string[]} antes @param {string[]} despues */
+export function nuevasFuera(antes, despues) {
+  const a = new Set(antes);
+  return despues.filter((k) => !a.has(k)).length;
+}
+
 /** Las respuestas sin las marcas internas del puesto. @param {Record<string, any>} r */
 export function paraGuardar(r) {
   return Object.fromEntries(Object.entries(r).filter(([k, v]) => v !== undefined && !k.startsWith('__')));

@@ -84,3 +84,93 @@ test('R101.1: enRecorrido sin pantalla devuelve solo lo libre; dePantalla solo l
   assert.equal(m.pantallaDe('__nota'), null);
   assert.equal(m.pantallaDe('CANALES.otro'), 'S_CANALES');
 });
+
+// ───────────── Paso del puesto: el puesto, el link de prueba y la vista previa del editor (R101.2, P1) ─────────────
+
+import { alAlmacen, fueraDelCamino, nuevasFuera, paraGuardar, previasDe, queCuenta } from '../../web/js/preguntas.js';
+import { textoFueraDeRecorrido } from '../../web/js/estacion-reglas.js';
+
+const codigo = (f) => readFileSync(new URL(`web/js/${f}`, raiz), 'utf8');
+// Lo que lee la lógica del motor. Recibir el almacén entero (S.respuestas en el puesto, S.r en el link, pr.r en la
+// vista previa) reabriría el hueco 2 en esa superficie. Se admiten primera (filtra adentro), enRecorrido,
+// paraGuardar y los ayudantes de C101 (previasDe, queCuenta, alAlmacen, fueraDelCamino).
+const LOGICA = ['siguiente', 'validarPantalla', 'avisos', 'preguntas', 'iteracion', 'secuenciaDe', 'opciones', 'calcularFormulas',
+  'htmlPregunta', 'rico', 'debeAvanzar', 'pintarTotales', 'leerPregunta', 'limpiarCascadas', 'precargar', 'texto'];
+const ALMACEN = { 'estacion.js': 'S\\.respuestas', 'prueba.js': 'S\\.r', 'editor.js': 'pr\\.r' };
+
+for (const [f, almacen] of Object.entries(ALMACEN)) {
+  test(`R101.1: ${f} no le pasa el almacén entero a la lógica del motor`, () => {
+    const s = codigo(f);
+    for (const fn of LOGICA) {
+      // La llamada, con un nivel de paréntesis adentro, que nombra el almacén como argumento.
+      const re = new RegExp(`\\b${fn}\\((?:[^()]|\\([^()]*\\))*\\b${almacen}\\b(?![.\\[])`);
+      assert.doesNotMatch(s, re, `${f}: ${fn}(…) recibe el almacén`);
+    }
+    assert.match(s, /previasDe\(/, `${f} calcula las previas de la pantalla`);
+    assert.match(s, /queCuenta\(/, `${f} arma lo que cuenta`);
+    assert.match(s, /alAlmacen\(/, `${f} vuelca al almacén lo que calcula la pantalla`);
+    assert.match(s, /textoFueraDeRecorrido\(/, `${f} muestra el aviso de P1`);
+  });
+}
+
+test('R101.2: el puesto sigue guardando el almacén entero, también lo de afuera', () => {
+  const s = codigo('estacion.js');
+  assert.match(s, /const visibles = paraGuardar\(S\.respuestas\);/);
+  assert.match(s, /respuestas: paraGuardar\(S\.respuestas\), llamada_id: S\.llamada/);
+  assert.match(s, /const ef = \(\) => queCuenta\(S\.motor, S\.previas, S\.pantalla, S\.respuestas\);/);
+  assert.match(s, /S\.motor\.siguiente\(S\.pantalla, cuenta\)/);
+  // El link de prueba manda su almacén entero; el servidor toma solo lo de la pantalla (pruebas.pantalla).
+  assert.match(codigo('prueba.js'), /const respuestas = Object\.fromEntries\(Object\.entries\(S\.r\)/);
+});
+
+test('P1: el texto del aviso al encuestador', () => {
+  assert.equal(textoFueraDeRecorrido(4), 'Este cambio deja 4 respuestas fuera del recorrido. Si volvés a la opción anterior, se recuperan.');
+  assert.equal(textoFueraDeRecorrido(1), 'Este cambio deja 1 respuesta fuera del recorrido. Si volvés a la opción anterior, se recupera.');
+  assert.equal(textoFueraDeRecorrido(0), '');
+  assert.equal(nuevasFuera(['P_APP'], ['G.a', 'P_APP']), 1);
+  assert.equal(nuevasFuera(['P_APP'], []), 0);
+});
+
+test('R101.2 y P1: la navegación del puesto con sus ayudantes (previasDe, queCuenta, alAlmacen, fueraDelCamino)', () => {
+  // Lo mismo que hace estacion.js: al entrar a una pantalla, previas y lo que el camino deja afuera; al avanzar,
+  // leer en el almacén, decidir con lo que cuenta y contar lo que el cambio dejó afuera.
+  const m = new Motor(defs.satisfaccion_grilla, {}, 11);
+  const almacen = { F1: '1', EDAD: 40, P_SUC: '2', __nota: 'libre' };
+  /** @type {string[]} */ const pila = [];
+  let pid = 'S_WEB', previas = previasDe(m, pid, almacen), fueraAntes = fueraDelCamino(m, almacen);
+  /** @type {number[]} */ const avisos = [];
+  const entrar = (/** @type {string} */ p) => { pid = p; previas = previasDe(m, pid, almacen); fueraAntes = fueraDelCamino(m, almacen); };
+  const responder = (/** @type {Record<string, any>} */ r) => {
+    Object.assign(almacen, r);
+    const cuenta = queCuenta(m, previas, pid, almacen);
+    assert.deepEqual(cuenta, m.enRecorrido(pid, almacen), 'queCuenta es enRecorrido sin volver a caminar');
+    alAlmacen(m, pid, m.calcularFormulas(pid, cuenta), almacen);
+    const sig = m.siguiente(pid, cuenta);
+    avisos.push(nuevasFuera(fueraAntes, fueraDelCamino(m, almacen)));
+    pila.push(pid);
+    entrar(/** @type {string} */ (sig.pantalla));
+  };
+  const atras = () => entrar(/** @type {string} */ (pila.pop()));
+  responder({ P_WEB: '1' });
+  assert.equal(pid, 'S_APP');
+  responder({ P_APP: '1' });
+  assert.equal(pid, 'S_CANALES');
+  atras(); atras();
+  responder({ P_WEB: '3' });
+  assert.equal(pid, 'S_CANALES');
+  assert.equal(almacen.P_APP, '1', 'lo de afuera sigue en el almacén');
+  assert.equal(queCuenta(m, previas, pid, almacen).P_APP, undefined, 'y no cuenta');
+  assert.deepEqual(avisos, [0, 0, 1], 'P1: el cambio a «No la usa» deja P_APP afuera');
+  responder({ CANALES: ['2'] });
+  assert.equal(pid, 'S_CIERRE', 'S_GRILLA pide P_APP = 1 y no se visita');
+  assert.equal(almacen.N_CANALES, 1, 'la fórmula de S_CANALES se vuelca al almacén');
+  atras(); atras();
+  responder({ P_WEB: '1' });
+  assert.equal(pid, 'S_APP');
+  const cuenta = queCuenta(m, previas, pid, almacen);
+  assert.equal(cuenta.P_APP, '1');
+  assert.equal(cuenta.__nota, 'libre', 'lo libre cuenta siempre');
+  assert.match(m.preguntas(pid, cuenta).map((q) => htmlPregunta(m, q, cuenta)).join(''), /value="1"[^>]*checked/);
+  assert.equal(avisos.at(-1), 0, 'volver a la rama original no avisa');
+  assert.deepEqual(paraGuardar(almacen).P_APP, '1');
+});

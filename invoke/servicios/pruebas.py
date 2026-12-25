@@ -362,14 +362,13 @@ def retomar(cur, datos: dict) -> dict:
     return _estado(l, _entrevista(cur, l, datos.get("entrevista")))
 
 
-def _de_la_pantalla(m: Motor, pid: str, r: dict, respuestas: dict) -> dict:
-    """Solo las respuestas de las preguntas de esta pantalla (con sus filas y columnas)."""
-    propias = m.variables_de(pid, r)
-    return {k: v for k, v in respuestas.items() if any(k == x or k.startswith(x + ".") for x in propias)}
-
-
 def pantalla(cur, datos: dict) -> dict:
-    """R59.4: las respuestas de una pantalla, validadas con el motor Python como en el puesto."""
+    """R59.4: las respuestas de una pantalla, validadas con el motor Python como en el puesto.
+
+    C101 (R101.1, R101.2): `respuestas` de la entrevista es el almacén: guarda todo, también lo de una rama
+    abandonada, para que reaparezca si se vuelve a ella. Del cliente se toma solo lo de esta pantalla
+    (Motor.de_pantalla); la validación, las fórmulas y el salto leen solo el recorrido actual (Motor.en_recorrido).
+    """
     l = _link(cur, datos.get("token"))
     cur.execute("SELECT invoke.abandonar_entrevistas_prueba(%s)", (l["id"],))
     e = _entrevista(cur, l, datos.get("entrevista"), bloquear=True)
@@ -383,12 +382,13 @@ def pantalla(cur, datos: dict) -> dict:
         raise ErrorHttp(400, "respuestas: un objeto variable → valor")
     try:
         m = _motor(l, e)
-        r = {**e["respuestas"], **_de_la_pantalla(m, pid, e["respuestas"], respuestas)}
-        r = m.calcular_formulas(pid, r)
-        errores = m.validar_pantalla(pid, r)
+        almacen = {**e["respuestas"], **m.de_pantalla(pid, respuestas)}
+        cuenta = m.calcular_formulas(pid, m.en_recorrido(pid, almacen))
+        errores = m.validar_pantalla(pid, cuenta)
         if errores:
             raise ErrorHttp(422, "la pantalla tiene errores: " + "; ".join(f"{k}: {v}" for k, v in errores.items()), {"errores": errores})
-        sig = m.siguiente(pid, r)
+        sig = m.siguiente(pid, cuenta)
+        r = {**almacen, **m.de_pantalla(pid, cuenta)}
     except ErrorExpresion as ex:
         raise ErrorHttp(422, f"el cuestionario tiene una expresión inválida: {ex}") from ex
     recorrido = [*e["recorrido"], pid]
