@@ -2,6 +2,9 @@
 
 Paso del motor (R101.1 y R101.2 en los dos motores): la batería compartida tests/compartidos/fuera_de_recorrido.json
 corre acá contra cuestionario.py y en tests/js/c101.test.mjs contra motor.js, con la misma salida.
+
+Paso del servidor (R101.1 en _validar_fin, R101.3 y R101.4): validación, cuotas y descarte en cualquier final
+(invoke/dominio/fuera_de_recorrido.py e invoke/servicios/fuera_de_recorrido.py), con Postgres.
 """
 import copy
 import json
@@ -264,3 +267,486 @@ def test_r101_1_recorrido_de_150_preguntas_con_vueltas_en_menos_de_100_ms():
     print("tiempos del recorrido (s):", {k: round(v, 4) for k, v in tiempos.items()},
           "preguntas:", preguntas, "pantallas visitadas:", len(res["visitadas"]))
     assert max(tiempos.values()) < 0.100, tiempos
+
+
+# ───────────────── servidor: validación, cuotas y descarte en cualquier final (R101.1, R101.3, R101.4) ─────────────────
+# Lo que sigue necesita Postgres (INVOKE_TEST_DSN); sin él, pytest lo saltea como al resto.
+
+def _diez():
+    """Diez pantallas lineales, todas obligatorias. P3 = 9 salta a S7; S8 solo se muestra con P3 = 9 y S10 solo sin
+    él. Es el ejemplo de la interrumpida de R101.4: se llega a S10 con P3 = 1 (S8 no aparece), se vuelve a S3, se
+    elige 9 (salta a S7) y se corta en S8, que no se llegó a contestar."""
+    pantallas = []
+    for i in range(1, 11):
+        ops = [{"codigo": "1", "texto": "Uno"}, {"codigo": "2", "texto": "Dos"}]
+        if i == 3:
+            ops.append({"codigo": "9", "texto": "Nueve", "ir_a": "S7"})
+        p = {"id": f"S{i}", "preguntas": [{"id": f"P{i}", "tipo": "simple", "texto": f"¿P{i}?", "opciones": ops}]}
+        if i == 8:
+            p["mostrar_si"] = {"op": "==", "args": [{"var": "P3"}, "9"]}
+        if i == 10:
+            p["mostrar_si"] = {"op": "!=", "args": [{"var": "P3"}, "9"]}
+        pantallas.append(p)
+    return {"formato": 1, "id": "diez", "nombre": "Diez pantallas", "bloques": [{"id": "B", "pantallas": pantallas}]}
+
+
+# Lo guardado en el ejemplo: la primera pasada hasta S10 (sin S8) y después P3 = 9.
+EJEMPLO = {**{f"P{i}": "1" for i in (1, 2, 4, 5, 6, 7, 9, 10)}, "P3": "9"}
+SATISFACCION = DEFS["satisfaccion_grilla"]
+# P_WEB = 1, P_APP = 1 y después P_WEB = 3: P_APP queda de la rama abandonada (lo que manda paraGuardar).
+SALTEADA = {"F1": "1", "EDAD": 30, "P_SUC": "1", "P_WEB": "3", "P_APP": "1"}
+CON_APP = {**SALTEADA, "P_WEB": "1", "P_APP": "1"}
+USA_LA_APP = {"op": "==", "args": [{"var": "P_APP"}, "1"]}
+
+
+def test_r101_4_reglas_de_cada_disposicion():
+    from invoke.dominio.fuera_de_recorrido import CIERRE, TRAMO, regla_de
+
+    assert [regla_de(c, e) for c, e in ((7, "cerrar"), (5, "agendar"), (None, None), (16, "reabrir"), (15, "reabrir"))] == [TRAMO] * 5
+    assert [regla_de(c, e) for c, e in ((3, "cerrar"), (4, "cerrar"), (6, "cerrar"), (20, "cerrar"), (8, "cerrar"))] == [CIERRE] * 5
+
+
+def test_r101_4_tramo_y_cierre_en_el_dominio():
+    """El ejemplo de la especificación con la lógica pura: la regla de tramo descarta S4 a S6 y conserva lo posterior al
+    corte (S8), también S10, que hoy está fuera del camino; la de cierre lo descarta. Si el recorrido que valida llega
+    al fin, no hay corte y las dos dan lo mismo."""
+    from invoke.dominio.fuera_de_recorrido import CIERRE, TRAMO, descartables
+
+    m = Motor(_diez(), {}, 1)
+    assert m.recorrer(EJEMPLO)["visitadas"][-1] == "S8"
+    assert descartables(m, EJEMPLO, regla=TRAMO) == ["P4", "P5", "P6"]
+    assert descartables(m, EJEMPLO, regla=CIERRE) == ["P10", "P4", "P5", "P6"]
+    completo = {**EJEMPLO, "P8": "1"}
+    assert descartables(m, completo, regla=TRAMO) == descartables(m, completo, regla=CIERRE) == ["P10", "P4", "P5", "P6"]
+    # Una vuelta que dejó de existir va en su lugar: antes del corte se descarta, después se conserva.
+    v = Motor(DEFS["vueltas"], {}, 1)
+    assert descartables(v, {"MM": ["1"], "RV[1]": "2", "RV[3]": "1"}, regla=TRAMO) == ["RV[3]"]
+
+
+def test_r101_1_descarte_del_servidor_150_preguntas_en_menos_de_100_ms():
+    """R101.1: lo que el servidor calcula al cerrar (el descarte con cada regla y el filtro de las cuotas) sobre el
+    cuestionario de 150 preguntas con vueltas, mediana de 7 corridas, menos de 100 ms cada uno."""
+    from invoke.dominio.fuera_de_recorrido import CIERRE, TRAMO, descartables, fuera
+
+    d, r = _definicion_150()
+    m = Motor(d, {}, 1)
+    cortado = {k: v for k, v in r.items() if k != "P120"}
+
+    def mediana(fn):
+        tiempos = []
+        for _ in range(7):
+            t = time.perf_counter()
+            fn()
+            tiempos.append(time.perf_counter() - t)
+        return statistics.median(tiempos)
+
+    assert descartables(m, r, regla=CIERRE) == ["VQ0[9]"]       # P200 no es del cuestionario: no se toca
+    tiempos = {"cierre": mediana(lambda: descartables(m, r, regla=CIERRE)),
+               "tramo cortado": mediana(lambda: descartables(m, cortado, regla=TRAMO)),
+               "cuotas": mediana(lambda: fuera(m, r))}
+    print("tiempos del descarte en el servidor (s):", {k: round(v, 4) for k, v in tiempos.items()})
+    assert max(tiempos.values()) < 0.100, tiempos
+
+
+def _entrevista(esc, e, nombre="Ana", u=None, caso=None):
+    """Un caso en mano con la llamada conectada, calificada como Contesta y la encuesta aceptada."""
+    from invoke.servicios import estacion
+    from tests.test_c24_c33 import CONTESTA, _caso_en_mano, _d, _llamada
+
+    a = u or esc.usuario(nombre)
+    if caso is None:
+        c = _caso_en_mano(esc, a, e)
+    else:
+        from invoke import db
+        c = caso
+        db.evento(esc.cur, "caso_asignado", caso_id=c["id"], participante_id=a.participante_id)
+    ll = _llamada(esc, a, c)
+    estacion.calificar_llamada(esc.cur, a, _d(c, ll, codigo=CONTESTA))
+    estacion.calificar_encuesta(esc.cur, a, _d(c, ll, salida="acepta"))
+    return a, c, ll
+
+
+def _guardar(esc, a, c, ll, *pasos):
+    """Cada paso es un avance del puesto: lo que guarda (el almacén entero, como paraGuardar)."""
+    from invoke.servicios import estacion
+
+    almacen = {}
+    for p in pasos:
+        almacen.update(p)
+        estacion.guardar_respuestas(esc.cur, a, c["id"], dict(almacen), ll)
+
+
+def _descartes(cur, caso_id):
+    from invoke import db
+
+    return db.todos(cur, """SELECT datos, participante_id, autor FROM invoke.evento WHERE tipo = 'respuesta_descartada'
+                            AND caso_id = %s ORDER BY id""", (caso_id,))
+
+
+def _vigentes(cur, caso_id):
+    from invoke.servicios import estacion
+
+    return estacion.respuestas_vigentes(cur, caso_id)
+
+
+def _ultima(cur, caso_id):
+    from invoke import db
+
+    return db.uno(cur, "SELECT codigo FROM invoke.caso_ultima_disp_enc WHERE caso_id = %s", (caso_id,))["codigo"]
+
+
+def _error(fn, estado):
+    from invoke.enrutador import ErrorHttp
+
+    with pytest.raises(ErrorHttp) as e:
+        fn()
+    assert e.value.estado == estado, e.value.mensaje
+    return e.value.mensaje
+
+
+def _interrumpida_del_ejemplo(esc, e, a=None):
+    """El ejemplo de R101.4 en el puesto: se llega a S10, se vuelve a S3, se elige 9 y se corta en S8."""
+    from invoke import db
+    from invoke.servicios import estacion
+    from tests.test_c24_c33 import _d
+
+    a, c, ll = _entrevista(esc, e, u=a)
+    primera = [{f"P{i}": "1"} for i in (1, 2, 3, 4, 5, 6, 7, 9, 10)]
+    _guardar(esc, a, c, ll, *primera, {"P3": "9"}, {})
+    estacion.interrumpir(esc.cur, a, _d(c, ll, motivo_frecuente="corto"))
+    db.evento(esc.cur, "llamada_finalizada", caso_id=c["id"], llamada_id=ll, participante_id=a.participante_id,
+              datos={"causa": 16})
+    return a, c, ll
+
+
+@pytest.mark.usefixtures("dsn_base")
+def test_r101_1_validar_fin_no_rechaza_por_respuesta_fuera_del_recorrido(cur, esc):
+    """Con P_WEB = 3, P_APP = 1 vieja y la grilla sin contestar, antes el servidor visitaba S_GRILLA y rechazaba la
+    completa con un 422. Ahora la acepta y descarta P_APP."""
+    from invoke.servicios import estacion
+    from tests.test_c24_c33 import COMPLETA, _d
+
+    e = esc.estudio(cuestionario=SATISFACCION, modo_discado="preview")
+    a, c, ll = _entrevista(esc, e)
+    _guardar(esc, a, c, ll, CON_APP, {"P_WEB": "3"}, {"CANALES": ["1"]})
+    estacion.terminar_encuesta(cur, a, _d(c, ll, codigo=COMPLETA))
+    assert _ultima(cur, c["id"]) == COMPLETA
+    assert _vigentes(cur, c["id"])["P_APP"] is None
+    assert [(x["datos"]["variable"], x["datos"]["valor_anterior"], x["datos"]["regla"]) for x in _descartes(cur, c["id"])] == [
+        ("P_APP", "1", "cierre")]
+
+
+@pytest.mark.usefixtures("dsn_base")
+def test_r101_1_validar_fin_no_acepta_por_respuesta_fuera_del_recorrido(cur, esc):
+    """Un final (8) que solo se alcanza leyendo una respuesta salteada (P_APP) no se acepta: el flujo del recorrido
+    actual termina en Completa."""
+    from invoke.servicios import estacion
+    from tests.test_c24_c33 import COMPLETA, _d
+
+    d = copy.deepcopy(SATISFACCION)
+    canales = next(p for b in d["bloques"] for p in b["pantallas"] if p["id"] == "S_CANALES")
+    canales["siguiente"] = [{"si": USA_LA_APP, "fin": 8}]
+    e = esc.estudio(cuestionario=d, modo_discado="preview")
+    a, c, ll = _entrevista(esc, e)
+    _guardar(esc, a, c, ll, CON_APP, {"P_WEB": "3"}, {"CANALES": ["1"]})
+    msj = _error(lambda: estacion.terminar_encuesta(cur, a, _d(c, ll, codigo=8, motivo="no cumple")), 422)
+    assert "termina con la disposición 3, no con 8" in msj
+    estacion.terminar_encuesta(cur, a, _d(c, ll, codigo=COMPLETA))
+    assert _ultima(cur, c["id"]) == COMPLETA
+
+
+def _con_cuota(esc, cuestionario=SATISFACCION, objetivo=0, condicion=USA_LA_APP):
+    from invoke.servicios import cuotas
+
+    e = esc.estudio(cuestionario=cuestionario, modo_discado="preview")
+    q = cuotas.crear(esc.cur, e["id"], {"nombre": "usa la app", "objetivo": objetivo, "condicion": condicion})
+    return e, q
+
+
+@pytest.mark.usefixtures("dsn_base")
+def test_r101_3_cuota_llena_con_respuesta_salteada_no_saca_fuera_de_cuota(cur, esc):
+    """Cuota llena «usa la app = 1»; P_APP = 1 guardada y después salteada por P_WEB = 3: ni el control en vivo (con el
+    cuerpo entero que manda el puesto) ni Fuera de Cuota la ven."""
+    from invoke.servicios import estacion
+    from tests.test_c24_c33 import _d
+
+    e, _ = _con_cuota(esc)
+    a, c, ll = _entrevista(esc, e)
+    _guardar(esc, a, c, ll, CON_APP, {"P_WEB": "3"})
+    assert estacion.evaluar_cuotas(cur, a, c["id"], SALTEADA) == []
+    assert estacion.evaluar_cuotas(cur, a, c["id"], {}) == []
+    assert "ninguna cuota del caso está completa" in _error(
+        lambda: estacion.terminar_encuesta(cur, a, _d(c, ll, fuera_de_cuota=True)), 409)
+
+
+@pytest.mark.usefixtures("dsn_base")
+def test_r101_3_cuota_con_respuesta_del_recorrido_si_saca(cur, esc):
+    from invoke.servicios import estacion
+    from tests.test_c24_c33 import _d
+
+    e, _ = _con_cuota(esc)
+    a, c, ll = _entrevista(esc, e)
+    _guardar(esc, a, c, ll, CON_APP)
+    assert [x["nombre"] for x in estacion.evaluar_cuotas(cur, a, c["id"], CON_APP)] == ["usa la app"]
+    estacion.terminar_encuesta(cur, a, _d(c, ll, fuera_de_cuota=True))
+    assert _ultima(cur, c["id"]) == 6
+    # La respuesta que llenó la cuota no se descarta: está en el camino de las cuotas y del descarte.
+    assert _vigentes(cur, c["id"])["P_APP"] == "1" and not _descartes(cur, c["id"])
+
+
+@pytest.mark.usefixtures("dsn_base")
+def test_r101_3_ruta_cuotas_filtra_en_el_servidor(cur, esc, monkeypatch):
+    from tests.test_api import pedir
+
+    monkeypatch.setenv("INVOKE_AUTH_DEV", "1")
+    e, _ = _con_cuota(esc)
+    a, c, ll = _entrevista(esc, e)
+    _guardar(esc, a, c, ll, CON_APP, {"P_WEB": "3"})
+    st, r = pedir("POST", f"/api/estacion/casos/{c['id']}/cuotas", a.uid, {"respuestas": SALTEADA})
+    assert (st, r) == (200, [])
+    st, r = pedir("POST", f"/api/estacion/casos/{c['id']}/cuotas", a.uid, {"respuestas": CON_APP})
+    assert st == 200 and [x["nombre"] for x in r] == ["usa la app"]
+
+
+@pytest.mark.usefixtures("dsn_base")
+def test_r101_3_conservar_tampoco_cuenta_para_cuotas(cur, esc):
+    from invoke.servicios import estacion
+    from tests.test_c24_c33 import _d
+
+    d = copy.deepcopy(SATISFACCION)
+    d["fuera_de_recorrido"] = "conservar"
+    e, _ = _con_cuota(esc, d)
+    a, c, ll = _entrevista(esc, e)
+    _guardar(esc, a, c, ll, CON_APP, {"P_WEB": "3"})
+    assert estacion.evaluar_cuotas(cur, a, c["id"], SALTEADA) == []
+    _error(lambda: estacion.terminar_encuesta(cur, a, _d(c, ll, fuera_de_cuota=True)), 409)
+    assert _vigentes(cur, c["id"])["P_APP"] == "1"
+
+
+@pytest.mark.usefixtures("dsn_base")
+def test_r101_3_cuota_avance_no_cambia(cur, esc):
+    """cuota_avance cuenta completas, que quedan limpias: una Completa con P_APP salteada no suma a «usa la app»; una
+    con P_APP en el recorrido sí."""
+    from invoke import db
+    from invoke.servicios import estacion
+    from tests.test_c24_c33 import COMPLETA, _d
+
+    e, q = _con_cuota(esc, objetivo=10)
+
+    def logradas():
+        return db.uno(cur, "SELECT logradas FROM invoke.cuota_avance WHERE cuota_id = %s", (q["id"],))["logradas"]
+
+    a, c, ll = _entrevista(esc, e)
+    _guardar(esc, a, c, ll, CON_APP, {"P_WEB": "3"}, {"CANALES": ["1"]})
+    estacion.terminar_encuesta(cur, a, _d(c, ll, codigo=COMPLETA))
+    assert logradas() == 0
+    b, c2, ll2 = _entrevista(esc, e, "Beto")
+    _guardar(esc, b, c2, ll2, CON_APP, {"CANALES": ["1"], "G.a": "1", "G.b": "2"})
+    estacion.terminar_encuesta(cur, b, _d(c2, ll2, codigo=COMPLETA))
+    assert logradas() == 1
+
+
+@pytest.mark.usefixtures("dsn_base")
+@pytest.mark.parametrize("final", ["fuera_de_cuota", "rechazo", "filtro"])
+def test_r101_4_fuera_de_cuota_rechazo_y_filtro_no_exportan_ramas_abandonadas(cur, esc, final):
+    from invoke.servicios import estacion, exportacion
+    from tests.test_c24_c33 import CONTESTA, _d
+
+    e, _ = _con_cuota(esc, condicion={"op": "==", "args": [{"var": "P_SUC"}, "1"]})
+    a, c, ll = _entrevista(esc, e)
+    _guardar(esc, a, c, ll, CON_APP, {"P_WEB": "3"})
+    if final == "fuera_de_cuota":
+        estacion.terminar_encuesta(cur, a, _d(c, ll, fuera_de_cuota=True))
+        codigo, fuera = 6, {"P_APP": "1"}
+    elif final == "rechazo":
+        # Rechazada a mitad de la entrevista, por la ruta general de clasificación (/api/estacion/finalizar).
+        estacion.finalizar(cur, a, _d(c, ll, disposicion_telefono=CONTESTA, disposicion_encuesta=4))
+        codigo, fuera = 4, {"P_APP": "1"}
+    else:
+        _guardar(esc, a, c, ll, {**CON_APP, "P_WEB": "3", "F1": "2"})
+        estacion.terminar_encuesta(cur, a, _d(c, ll, codigo=20, motivo="no usa el servicio"))
+        codigo, fuera = 20, {"P_SUC": "1", "P_WEB": "3", "P_APP": "1"}
+    assert _ultima(cur, c["id"]) == codigo
+    v = _vigentes(cur, c["id"])
+    assert all(v[k] is None for k in fuera) and v["F1"] is not None
+    assert {x["datos"]["variable"]: x["datos"]["valor_anterior"] for x in _descartes(cur, c["id"])} == fuera
+    assert {x["datos"]["regla"] for x in _descartes(cur, c["id"])} == {"cierre"}
+    _, filas, _ = exportacion.datos(cur, e["id"], solo_completas=False)
+    fila = next(f for f in filas if f["caso_id"] == c["id"])
+    assert all(fila[k] is None for k in fuera)
+
+
+@pytest.mark.usefixtures("dsn_base")
+def test_r101_4_interrumpida_descarta_lo_salteado_del_tramo_y_conserva_lo_posterior(cur, esc):
+    """El ejemplo de la especificación: se descartan las respuestas de S4 a S6; las de S9 y S10 se conservan."""
+    e = esc.estudio(cuestionario=_diez(), modo_discado="preview")
+    a, c, ll = _interrumpida_del_ejemplo(esc, e)
+    assert _ultima(cur, c["id"]) == 7
+    v = _vigentes(cur, c["id"])
+    assert [v[f"P{i}"] for i in (4, 5, 6)] == [None] * 3
+    assert v["P9"] == v["P10"] == "1" and v["P3"] == "9" and v["P7"] == "1"
+    ev = _descartes(cur, c["id"])
+    assert [(x["datos"]["variable"], x["datos"]["valor_anterior"], x["datos"]["regla"]) for x in ev] == [
+        ("P4", "1", "tramo"), ("P5", "1", "tramo"), ("P6", "1", "tramo")]
+    assert {x["participante_id"] for x in ev} == {a.participante_id}
+
+
+@pytest.mark.usefixtures("dsn_base")
+def test_r101_4_agendada_usa_la_regla_de_tramo(cur, esc):
+    from invoke import db
+    from invoke.servicios import estacion
+    from tests.test_c24_c33 import _d
+
+    e = esc.estudio(cuestionario=_diez(), modo_discado="preview")
+    a, c, ll = _entrevista(esc, e)
+    _guardar(esc, a, c, ll, *[{f"P{i}": "1"} for i in (1, 2, 3, 4, 5, 6, 7, 9, 10)], {"P3": "9"})
+    t = db.uno(cur, "SELECT now() + interval '1 hour' AS d, now() + interval '2 hours' AS h")
+    estacion.agendar(cur, a, _d(c, ll, agenda={"desde": t["d"].isoformat(), "hasta": t["h"].isoformat(), "clase": "soft"}))
+    assert _ultima(cur, c["id"]) == 5
+    assert [x["datos"]["variable"] for x in _descartes(cur, c["id"])] == ["P4", "P5", "P6"]
+    assert _vigentes(cur, c["id"])["P10"] == "1"
+
+
+def _retomar(esc, c):
+    """La supervisión reabre el caso con una disposición de efecto `reabrir` (18; la 15 y la 16 no están en el
+    diccionario vigente): vuelve a la cola para una nueva llamada."""
+    from invoke.servicios import supervision
+
+    sup = esc.usuario("Sup", ("supervisor",))
+    supervision.aplicar_estado_extendido(esc.cur, sup, c["id"], 18, "retomar la entrevista")
+    return sup
+
+
+@pytest.mark.usefixtures("dsn_base")
+def test_r101_2_retomar_recupera_lo_conservado(cur, esc):
+    """R101.2: al retomar una interrumpida, lo conservado (posterior al corte) vuelve con su valor; lo salteado del
+    tramo, nulo."""
+    from invoke.servicios import estacion
+
+    e = esc.estudio(cuestionario=_diez(), modo_discado="preview")
+    a, c, _ = _interrumpida_del_ejemplo(esc, e)
+    _retomar(esc, c)
+    a2, _, _ = _entrevista(esc, e, u=a, caso=c)
+    r = estacion.respuestas_del_caso(cur, a2, c["id"])
+    assert r["P9"] == r["P10"] == "1" and [r[f"P{i}"] for i in (4, 5, 6)] == [None] * 3
+    # Si vuelve a la rama original, S10 reaparece con lo que había contestado.
+    m = Motor(_diez(), {}, c["id"])
+    assert m.en_recorrido("S10", {**r, "P3": "1", "P4": "1", "P5": "1", "P6": "1"})["P10"] == "1"
+
+
+@pytest.mark.usefixtures("dsn_base")
+def test_r101_4_descarte_idempotente_al_reinterrumpir(cur, esc):
+    from invoke.servicios import estacion
+    from tests.test_c24_c33 import _d
+
+    e = esc.estudio(cuestionario=_diez(), modo_discado="preview")
+    a, c, _ = _interrumpida_del_ejemplo(esc, e)
+    antes = len(_descartes(cur, c["id"]))
+    _retomar(esc, c)
+    a, _, ll = _entrevista(esc, e, u=a, caso=c)
+    estacion.interrumpir(cur, a, _d(c, ll, motivo_frecuente="corto"))
+    assert _ultima(cur, c["id"]) == 7 and len(_descartes(cur, c["id"])) == antes == 3
+
+
+@pytest.mark.usefixtures("dsn_base")
+def test_r101_4_calificar_encuesta_en_recall_cierra_y_descarta(cur, esc):
+    """Una interrumpida que conservó lo posterior al corte, retomada y rechazada en la nueva llamada («Calificar
+    encuesta», 4): se cierra con la regla de cierre y se descarta lo que seguía fuera del recorrido (S10)."""
+    from invoke.servicios import estacion
+    from tests.test_c24_c33 import CONTESTA, _d, _llamada
+
+    e = esc.estudio(cuestionario=_diez(), modo_discado="preview")
+    a, c, _ = _interrumpida_del_ejemplo(esc, e)
+    _retomar(esc, c)
+    from invoke import db
+    db.evento(cur, "caso_asignado", caso_id=c["id"], participante_id=a.participante_id)
+    ll = _llamada(esc, a, c)
+    estacion.calificar_llamada(cur, a, _d(c, ll, codigo=CONTESTA))
+    estacion.calificar_encuesta(cur, a, _d(c, ll, salida="4"))
+    assert _ultima(cur, c["id"]) == 4
+    ev = _descartes(cur, c["id"])
+    assert [(x["datos"]["variable"], x["datos"]["regla"]) for x in ev[3:]] == [("P10", "cierre")]
+    assert _vigentes(cur, c["id"])["P10"] is None and _vigentes(cur, c["id"])["P9"] == "1"
+
+
+@pytest.mark.usefixtures("dsn_base")
+def test_r101_4_sin_respuestas_no_escribe_nada(cur, esc):
+    from invoke.servicios import estacion
+    from tests.test_c24_c33 import CONTESTA, _caso_en_mano, _d, _llamada
+
+    e = esc.estudio(cuestionario=_diez(), modo_discado="preview")
+    a = esc.usuario("Ana")
+    c = _caso_en_mano(esc, a, e)
+    ll = _llamada(esc, a, c)
+    estacion.calificar_llamada(cur, a, _d(c, ll, codigo=CONTESTA))
+    estacion.calificar_encuesta(cur, a, _d(c, ll, salida="4"))
+    assert _ultima(cur, c["id"]) == 4 and not _descartes(cur, c["id"]) and _vigentes(cur, c["id"]) == {}
+
+
+@pytest.mark.usefixtures("dsn_base")
+def test_r101_4_error_de_expresion_no_bloquea_interrumpir(cur, esc):
+    """Una expresión inválida en el cuestionario no impide cerrar una interrumpida: se cierra sin descarte."""
+    from invoke.servicios import estacion
+    from tests.test_c24_c33 import _d
+
+    d = _diez()
+    d["bloques"][0]["pantallas"][1]["mostrar_si"] = {"op": "no_existe", "args": []}
+    e = esc.estudio(cuestionario=d, modo_discado="preview")
+    a, c, ll = _entrevista(esc, e)
+    _guardar(esc, a, c, ll, {"P1": "1", "P2": "1", "P3": "1"})
+    estacion.interrumpir(cur, a, _d(c, ll, motivo_frecuente="corto"))
+    assert _ultima(cur, c["id"]) == 7 and not _descartes(cur, c["id"])
+
+
+@pytest.mark.usefixtures("dsn_base")
+def test_r101_4_conservar_marca_en_la_exportacion_los_no_completos(cur, esc):
+    """Con conservar no se descarta en ningún final, y la columna fuera_de_recorrido de la exportación lista las
+    variables con la misma regla que el descarte: en la interrumpida, S4 a S6 pero no S10 (posterior al corte)."""
+    from invoke.servicios import estacion, exportacion
+    from tests.test_c24_c33 import _d
+
+    d = _diez()
+    d["fuera_de_recorrido"] = "conservar"
+    e = esc.estudio(cuestionario=d, modo_discado="preview")
+    _, c, _ = _interrumpida_del_ejemplo(esc, e)
+    # Un caso del mismo estudio que termina como Rechazada con la regla de cierre: S10 sí cuenta como fuera.
+    b, c2, ll2 = _entrevista(esc, e, "Beto")
+    _guardar(esc, b, c2, ll2, *[{f"P{i}": "1"} for i in (1, 2, 3, 4, 5, 6, 7, 9, 10)], {"P3": "9"})
+    estacion.finalizar(cur, b, _d(c2, ll2, disposicion_telefono=4, disposicion_encuesta=4))
+    assert not _descartes(cur, c["id"]) and not _descartes(cur, c2["id"])
+    assert _vigentes(cur, c["id"])["P4"] == "1"
+    columnas, filas, _ = exportacion.datos(cur, e["id"], solo_completas=False)
+    por_caso = {f["caso_id"]: f for f in filas}
+    assert "fuera_de_recorrido" in columnas
+    assert por_caso[c["id"]]["fuera_de_recorrido"] == "P4 P5 P6"
+    assert por_caso[c2["id"]]["fuera_de_recorrido"] == "P10 P4 P5 P6"
+    assert por_caso[c["id"]]["P4"] == "1"
+
+
+@pytest.mark.usefixtures("dsn_base")
+def test_r101_4_promover_parcial_limpia_lo_que_quedo_fuera(cur, esc):
+    """La promoción 7 → 3 aplica la regla de cierre: lo conservado fuera del recorrido (S10) no llega a la Completa ni
+    a cuota_avance. El hecho lleva al supervisor como autor y no lleva participante."""
+    from invoke import db
+    from invoke.servicios import supervision
+
+    e, q = _con_cuota(esc, _diez(), objetivo=10, condicion={"op": "==", "args": [{"var": "P10"}, "1"]})
+    _, c, _ = _interrumpida_del_ejemplo(esc, e)
+    sup = esc.usuario("Sup", ("supervisor",))
+    supervision.promover_parcial(cur, sup, c["id"], "la terminó por teléfono")
+    assert _ultima(cur, c["id"]) == 3
+    ev = _descartes(cur, c["id"])[3:]
+    assert [(x["datos"]["variable"], x["datos"]["regla"], x["datos"]["origen"]) for x in ev] == [("P10", "cierre", "promocion")]
+    assert ev[0]["autor"] == sup.uid and ev[0]["participante_id"] is None
+    assert db.uno(cur, "SELECT logradas FROM invoke.cuota_avance WHERE cuota_id = %s", (q["id"],))["logradas"] == 0
+
+
+@pytest.mark.usefixtures("dsn_base")
+def test_parciales_no_cuenta_nulos_de_descarte(cur, esc):
+    from invoke.servicios import supervision
+
+    e = esc.estudio(cuestionario=_diez(), modo_discado="preview")
+    _, c, _ = _interrumpida_del_ejemplo(esc, e)
+    fila = next(f for f in supervision.parciales(cur, e["id"]) if f["caso_id"] == c["id"])
+    # P1, P2, P3, P7, P9 y P10: los tres nulos del descarte (P4 a P6) no cuentan.
+    assert fila["respuestas"] == 6

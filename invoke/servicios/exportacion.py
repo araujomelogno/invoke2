@@ -15,6 +15,7 @@ from typing import Any
 from .. import db
 from ..dominio import cuestionario as cq
 from ..dominio import expresiones as ex
+from ..dominio import fuera_de_recorrido as fdr
 from ..enrutador import ErrorHttp
 from . import muestra
 
@@ -294,6 +295,15 @@ class _Caso:
     def recorrido(self) -> dict[str, Any]:
         return self.motor.recorrer(self.r)
 
+    def fuera_de_recorrido(self, disposicion: int | None, efecto: str | None) -> str | None:
+        """C52, R52.3 con C101, R101.4: con `conservar`, las variables que el descarte habría sacado con la regla de la
+        disposición del caso (en una no completa, lo salteado antes del corte; lo posterior se conserva para retomar).
+        Vacío si no hay ninguna o si una expresión no se puede evaluar con este caso."""
+        try:
+            return " ".join(fdr.descartables(self.motor, self.r, regla=fdr.regla_de(disposicion, efecto))) or None
+        except ex.ErrorExpresion:
+            return None
+
     @cached_property
     def precargas(self) -> dict[str, int | None] | None:
         """C85: la marca de cada precarga vista; None si una expresión del cuestionario no se puede evaluar
@@ -400,6 +410,10 @@ def datos(cur, estudio_id: int, solo_completas: bool = True, con_avisos: bool = 
     if conservar:                                    # C52, R52.3
         extra.append("fuera_de_recorrido")
         meta["fuera_de_recorrido"] = {"texto": "Variables respondidas que quedaron fuera del recorrido (C52)", "etiquetas": {}}
+    # C101: el efecto de cada disposición del diccionario del estudio decide la regla (cierre o tramo) de la columna.
+    efectos = {f["codigo"]: f["efecto_caso"] for f in db.todos(cur, """
+        SELECT d.codigo, d.efecto_caso FROM invoke.disposicion_encuesta d
+        JOIN invoke.estudio e ON e.version_diccionario = d.version_diccionario WHERE e.id = %s""", (estudio_id,))} if conservar else {}
     # La guía de cada caso, en una sola consulta, solo si el motor la va a leer: para la marca de precarga
     # (C85) y para el recorrido de `conservar`, que así sigue las mismas condiciones de guía que el puesto.
     con_guia = conservar or any("precarga_de" in meta[v] or "orden_de" in meta[v] for v in variables)
@@ -428,7 +442,8 @@ def datos(cur, estudio_id: int, solo_completas: bool = True, con_avisos: bool = 
             fila["avisos_confirmados"] = len(avisos.get(c["caso_id"], []))
             fila["_avisos"] = avisos.get(c["caso_id"], [])
         if conservar:
-            fila["fuera_de_recorrido"] = " ".join(caso.motor.fuera_de_recorrido(r, caso.recorrido["visitadas"])) or None
+            disp = c["disposicion_encuesta"]
+            fila["fuera_de_recorrido"] = caso.fuera_de_recorrido(disp, efectos.get(disp))
         filas.append(fila)
     return COLUMNAS_FIJAS + variables + extra, filas, meta
 
