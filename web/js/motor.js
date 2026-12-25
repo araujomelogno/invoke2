@@ -107,6 +107,81 @@ export function partir(pid) {
   return m ? [m[1], m[2]] : [pid, null];
 }
 
+// C101: cuántos juegos de vueltas recuerda cada bloque (el almacén y lo que cuenta en la pantalla, a lo sumo).
+const MEMO_VUELTAS = 4;
+const FALTA = Symbol('falta');
+const CABEZA = /^[A-Za-z_][A-Za-z0-9_]*/;
+
+/**
+ * Igualdad estricta de valores de respuesta para la memoria de las vueltas: '1', 1 y true no son lo mismo.
+ * @param {unknown} a @param {unknown} b @returns {boolean}
+ */
+function mismo(a, b) {
+  if (a === b) return true;
+  if (Array.isArray(a) || Array.isArray(b)) {
+    return Array.isArray(a) && Array.isArray(b) && a.length === b.length && a.every((x, i) => mismo(x, b[i]));
+  }
+  if (a && b && typeof a === 'object' && typeof b === 'object') {
+    const ka = Object.keys(a), kb = Object.keys(b);
+    return ka.length === kb.length && ka.every((k) => Object.hasOwn(b, k) && mismo(/** @type {any} */ (a)[k], /** @type {any} */ (b)[k]));
+  }
+  return false;
+}
+
+/**
+ * Las respuestas, anotando qué se leyó (con su valor, o FALTA si no estaba). Si alguien las recorre enteras
+ * (`todo`), lo calculado depende de todo y no se memoriza. Gemela de _Lectura en cuestionario.py.
+ * @param {Record<string, any>} r
+ */
+function lectura(r) {
+  /** @type {Map<string, unknown>} */ const leidas = new Map();
+  const estado = { todo: false, leidas };
+  /** @param {string} k */
+  const leer = (k) => { const v = k in r ? r[k] : FALTA; if (!leidas.has(k)) leidas.set(k, v); return v; };
+  const proxy = new Proxy({}, {
+    get: (_, k) => { if (typeof k !== 'string') return Reflect.get(r, k); const v = leer(k); return v === FALTA ? undefined : v; },
+    has: (_, k) => (typeof k !== 'string' ? Reflect.has(r, k) : leer(k) !== FALTA),
+    ownKeys: () => { estado.todo = true; return Reflect.ownKeys(r); },
+    getOwnPropertyDescriptor: (_, k) => {
+      estado.todo = true;
+      return k in r ? { value: r[/** @type {string} */ (k)], enumerable: true, configurable: true, writable: true } : undefined;
+    },
+  });
+  return { proxy: /** @type {Record<string, any>} */ (proxy), estado };
+}
+
+/**
+ * Las respuestas vistas desde la vuelta `codigo` (C38): «P6» (y «P6.otro», «P6.a») de una pregunta del bloque es
+ * «P6[codigo]» (y «P6[codigo].otro»…) si está; si no, lo que haya bajo «P6». Sin copiar r (C101). Gemela de
+ * _VistaVuelta en cuestionario.py.
+ * @param {Record<string, any>} r @param {string} codigo @param {Set<string>} propias @returns {Record<string, any>}
+ */
+function vistaVuelta(r, codigo, propias) {
+  /** @param {string} k @returns {string|null} */
+  const alias = (k) => {
+    const m = CABEZA.exec(k);
+    if (!m || !propias.has(m[0]) || k[m[0].length] === '[') return null;
+    return `${m[0]}[${codigo}]${k.slice(m[0].length)}`;
+  };
+  /** @param {string} k */
+  const clave = (k) => { const a = alias(k); return a !== null && a in r ? a : k; };
+  const claves = () => {
+    /** @type {Set<string>} */ const out = new Set(Object.keys(r));
+    for (const k of Object.keys(r)) {
+      const m = VUELTA.exec(k);
+      if (m && m[2] === codigo && propias.has(m[1])) out.add(m[1] + m[3]);
+    }
+    return [...out];
+  };
+  return /** @type {Record<string, any>} */ (new Proxy({}, {
+    get: (_, k) => (typeof k !== 'string' ? Reflect.get(r, k) : r[clave(k)]),
+    has: (_, k) => (typeof k !== 'string' ? Reflect.has(r, k) : clave(k) in r),
+    ownKeys: () => claves(),
+    getOwnPropertyDescriptor: (_, k) => (typeof k === 'string' && clave(k) in r
+      ? { value: r[clave(k)], enumerable: true, configurable: true, writable: true } : undefined),
+  }));
+}
+
 /**
  * @typedef {{pantalla?: string|null, fin?: number|null}} Resultado
  * @typedef {Record<string, any>} Respuestas
@@ -175,6 +250,8 @@ export class Motor {
       }
     }
     /** @type {string|null} */ this.rama = this.elegirRama();
+    // C101: las vueltas de cada bloque ya calculadas, con lo que se leyó para calcularlas (ver vueltas).
+    /** @type {Map<string, [Map<string, unknown>, {codigo: string, texto: string}[]][]>} */ this.memoVueltas = new Map();
   }
 
   /**
@@ -209,13 +286,8 @@ export class Motor {
   /** Dentro de una vuelta, P6 es P6[codigo]. @param {Respuestas} r @param {Vuelta|null|undefined} it @returns {Respuestas} */
   vista(r, it) {
     if (!it) return r;
-    const propias = this.varsBloque[it.bloque] ?? new Set();
-    const v = { ...r };
-    for (const [k, x] of Object.entries(r)) {
-      const m = VUELTA.exec(k);
-      if (m && m[2] === it.codigo && propias.has(m[1])) v[m[1] + m[3]] = x;
-    }
-    return v;
+    // C101: una vista sobre r, no una copia: se arma en cada texto y cada expresión de la vuelta.
+    return vistaVuelta(r, it.codigo, this.varsBloque[it.bloque] ?? new Set());
   }
 
   /** @param {unknown} expr @param {Respuestas} r @param {Vuelta|null} [it] */
@@ -234,8 +306,28 @@ export class Motor {
 
   /** Las vueltas de un bloque que se repite: [{codigo, texto}]. @param {any} b @param {Respuestas} r @returns {{codigo: string, texto: string}[]} */
   vueltas(b, r) {
+    if (!b.repetir) return [];
+    // C101: memorizadas por bloque con las respuestas que se leyeron para calcularlas (ver vueltas en
+    // cuestionario.py). Sin cambio de semántica.
+    const memo = this.memoVueltas.get(b.id) ?? [];
+    this.memoVueltas.set(b.id, memo);
+    for (const [leidas, items] of memo) {
+      let igual = true;
+      for (const [k, v] of leidas) if (!mismo(k in r ? r[k] : FALTA, v)) { igual = false; break; }
+      if (igual) return items.map((x) => ({ ...x }));
+    }
+    const { proxy, estado } = lectura(r);
+    const items = this.calcularVueltas(b, proxy);
+    if (!estado.todo) {
+      memo.unshift([estado.leidas, items.map((x) => ({ ...x }))]);
+      memo.length = Math.min(memo.length, MEMO_VUELTAS);
+    }
+    return items;
+  }
+
+  /** @param {any} b @param {Respuestas} r @returns {{codigo: string, texto: string}[]} */
+  calcularVueltas(b, r) {
     const rep = b.repetir;
-    if (!rep) return [];
     /** @type {{codigo: string, texto: string}[]} */ let items;
     if ('veces' in rep) {
       const n = this.cantidad(rep.veces, r);

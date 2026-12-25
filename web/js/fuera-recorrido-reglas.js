@@ -11,6 +11,16 @@ export const TEXTO_SEGUNDO_PLANO = 'El informe tarda más de un minuto: se arma 
   + 'esté listo; también queda en «Mis descargas».';
 
 /**
+ * Si la respuesta de la API es el aviso de que el informe pasó a segundo plano (202 con JSON) y no el archivo: el Excel
+ * rehace el informe y puede no entrar en el tiempo aunque la revisión sí haya entrado.
+ * @param {unknown} r lo que devolvió api()
+ */
+export function pasoASegundoPlano(r) {
+  return !!r && typeof r === 'object' && !(typeof Blob !== 'undefined' && r instanceof Blob)
+    && /** @type {{segundo_plano?: unknown}} */ (r).segundo_plano === true;
+}
+
+/**
  * Si la tarjeta ofrece «Limpiar»: solo la administración, nunca con `conservar` y con algo para limpiar.
  * @param {boolean} esAdmin
  * @param {{ conservar: boolean, totales: { casos: number, variables: number } }} d el informe

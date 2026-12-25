@@ -335,6 +335,7 @@ GUIAS: tuple[Guia, ...] = (
         Web("estacion-reglas.js", "export function textoFueraDeRecorrido"),
         Web("admin.js", "fuera-recorrido"),
         Web("fuera-recorrido-reglas.js", "export function textoConfirmacion"),
+        Web("fuera-recorrido-reglas.js", "export function pasoASegundoPlano"),
         Validada("invoke.evento", "evento_tipo_check"),
     )),
 )

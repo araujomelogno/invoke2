@@ -563,7 +563,8 @@ def finalizar(cur, u: Usuario, datos: dict) -> dict:
         else:
             fdr.descartar_sin_frenar(cur, caso_id, regla=regla_de(disp_enc, fdr.efecto(cur, caso_id, disp_enc)),
                                      participante_id=pid, llamada_id=llamada_id)
-        d = {"codigo": disp_enc, "origen": datos.get("origen", "encuestador")}
+        # R101.5: la marca de que la entrevista se tomó con el recorrido actual (fdr.MARCA_RECORRIDO).
+        d = {"codigo": disp_enc, "origen": datos.get("origen", "encuestador"), **fdr.MARCA_RECORRIDO}
         if d["origen"] not in ("encuestador", "sistema"):
             raise ErrorHttp(400, "origen inválido")
         if datos.get("motivo"):
@@ -839,9 +840,24 @@ def _validar_fin(cur, caso_id: int, codigo: int) -> fdr.Contexto:
     return ctx
 
 
+def _que_cuenta_en(cur, caso_id: int, pantalla: str, recibidas: Any) -> dict[str, Any]:
+    """C101 (R101.1): lo que cuenta en la pantalla con las respuestas vigentes más las recibidas: lo de una rama
+    abandonada no, aunque el navegador lo mande (un puesto viejo manda el almacén entero). Si el cuestionario tiene
+    una expresión inválida, lo recibido tal cual."""
+    recibidas = recibidas if isinstance(recibidas, dict) else {}
+    try:
+        ctx = fdr.contexto(cur, caso_id, {**fdr.vigentes(cur, caso_id), **recibidas})
+        if ctx is None:
+            return recibidas
+        return ctx.motor.calcular_formulas(pantalla, ctx.motor.en_recorrido(pantalla, ctx.vigentes))
+    except ErrorExpresion:
+        return recibidas
+
+
 def confirmar_aviso(cur, u: Usuario, caso_id: int, datos: dict) -> None:
     """C36, R36.2: el encuestador vio un aviso y siguió. Queda el hecho con la pantalla, la validación,
-    su mensaje y las respuestas que la dispararon (las variables que lee su condición)."""
+    su mensaje y las respuestas que la dispararon (las variables que lee su condición). C101: las del recorrido
+    actual, con las que el puesto evaluó el aviso; una salteada queda en nulo (_que_cuenta_en)."""
     pid = _participante(cur, u)
     _exigir_caso_propio(cur, pid, caso_id)
     pantalla, indice = str(datos.get("pantalla") or ""), datos.get("indice")
@@ -856,7 +872,7 @@ def confirmar_aviso(cur, u: Usuario, caso_id: int, datos: dict) -> None:
     if not isinstance(indice, int) or not 0 <= indice < len(vals) or vals[indice].get("tipo") != "aviso":
         raise ErrorHttp(400, "esa validación no es un aviso")
     _, cod = partir(pantalla)
-    respuestas = datos.get("respuestas") or {}
+    respuestas = _que_cuenta_en(cur, caso_id, pantalla, datos.get("respuestas"))
     leidas = {}
     for v in sorted(ex_variables(vals[indice]["si"])):
         clave = f"{v}[{cod}]" if cod is not None and f"{v}[{cod}]" in respuestas else v

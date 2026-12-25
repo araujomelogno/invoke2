@@ -160,6 +160,12 @@ ENTRADAS2 += [
      "respuestas": {**_ENUN, "E1": "x", "E2": None}},
 ]
 
+# Una fórmula booleana citada en un texto se escribe igual en los dos motores: «true» o «false», como en JavaScript.
+ENTRADAS2 += [
+    {"nombre": "fórmula booleana verdadera en un texto", "def": "formula_booleana", "semilla": 1, "respuestas": {"A": 4, "OK": "1"}},
+    {"nombre": "fórmula booleana falsa en un texto", "def": "formula_booleana", "semilla": 1, "respuestas": {"A": 2, "OK": "1"}},
+]
+
 
 def _caso2(e):
     d = DEFS[e["def"]]

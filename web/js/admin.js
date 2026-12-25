@@ -6,7 +6,7 @@
  * catálogo de propiedades de guía, la telefonía (tipos de número, C17) y la
  * plantilla del documento del cuestionario (logo, tipografía y pie, C81).
  */
-import { $, $$, api, barraLateral, base64DeArchivo, crearFiltro, descargar, encabezado, esc, exigir, fechaHora, modal, salir, toast } from './comun.js';
+import { $, $$, api, barraLateral, base64DeArchivo, crearFiltro, descargar, encabezado, esc, exigir, fechaHora, guardarArchivo, modal, salir, toast } from './comun.js';
 import { contador, cuentasMarcar, quitados, textoQuitar } from './asignacion.js';
 import { CLAVE_VALIDA, claveSugerida, destinoDe, hayProblemas, mapeoInicial, opcionDe, textoRepetidos, textoRevisionRepetidos, valoresPropuestos } from './guia-mapeo.js';
 import { montarArmador } from './armador.js';
@@ -18,7 +18,7 @@ import { textoMarca } from './reclasificar-reglas.js';
 import { coincideBusqueda, destinoPorTexto, htmlTiposEstudio, internacionalesNuevos, textoAvisoInternacional } from './tipos-estudio.js';
 import { filaFranja, franjasParaGuardar, htmlFranjas } from './franjas.js';
 import { NOTA_INTERVENCIONES, NOTA_MAYUSCULAS, TEXTO_INTERVENCIONES, TEXTO_MAYUSCULAS, rutaExportar } from './exportar-reglas.js';
-import { TEXTO_SEGUNDO_PLANO, TEXTO_TARJETA, cuerpoLimpiar, estadoPedido, puedeLimpiar, rutaInforme, textoBotonLimpiar, textoConfirmacion, textoValor } from './fuera-recorrido-reglas.js';
+import { TEXTO_SEGUNDO_PLANO, TEXTO_TARJETA, cuerpoLimpiar, estadoPedido, pasoASegundoPlano, puedeLimpiar, rutaInforme, textoBotonLimpiar, textoConfirmacion, textoValor } from './fuera-recorrido-reglas.js';
 import { montarDiccionario } from './diccionario.js';
 import { cuerpoPlantilla, htmlPlantilla, htmlVistaPrevia, problemaLogo, problemaPie } from './plantilla-documento.js';
 import { MODOS_SUPLENTES, ayudaModo, htmlCondiciones, leerCondicion, marcaGuia, textoModoFijo } from './suplentes.js';
@@ -1241,7 +1241,12 @@ function pintarFueraDeRecorrido(caja, d) {
       ${puedeLimpiar(ADMIN, d) ? `<button class="btn btn-danger" id="fr-limpiar">${esc(textoBotonLimpiar(d.totales))}</button>` : ''}</div>`;
   $('#fr-excel', caja).onclick = async () => {
     const { ruta, nombre } = rutaInforme(S.estudio.id, S.estudio.codigo, 'xlsx');
-    try { await descargar(ruta, nombre); } catch (e) { toast(/** @type {any} */ (e).message, 'err'); }
+    try {
+      // El Excel rehace el informe: si esta vez no entra en el tiempo, la API contesta 202 y se pide en segundo plano.
+      const r = await api('GET', ruta);
+      if (pasoASegundoPlano(r)) { await esperarInformeEnSegundoPlano(caja); return; }
+      guardarArchivo(r, nombre);
+    } catch (e) { toast(/** @type {any} */ (e).message, 'err'); }
   };
   const limpiar = $('#fr-limpiar', caja);
   if (limpiar) limpiar.onclick = () => limpiarFueraDeRecorrido(d);

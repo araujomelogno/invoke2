@@ -194,7 +194,10 @@ function final() {
   const e = S.e;
   const texto = e?.estado === 'completa' ? `La entrevista terminó con la disposición ${esc(e.fin)}${Number(e.fin) === 3 ? ' (completa)' : ''}.`
     : 'Esta entrevista quedó abandonada.';
-  pagina(`<h3>Listo</h3><p>${texto} Gracias por probar el cuestionario.</p>
+  // P1 también si el último avance terminó la entrevista, y se borra: «Empezar otra» no hereda el aviso.
+  const fuera = textoFueraDeRecorrido(S.avisoFuera);
+  S.avisoFuera = 0;
+  pagina(`<h3>Listo</h3><p>${texto} Gracias por probar el cuestionario.</p>${fuera ? `<p class="small muted" id="pr-fuera-recorrido">${esc(fuera)}</p>` : ''}
     <div class="row mt"><button class="btn btn-orange" id="pr-otra">Empezar otra</button></div>`);
   $('#pr-otra').onclick = async () => {
     try { S.info = await pedir('abrir'); elegirGuia(); } catch (x) { fallo(x); }

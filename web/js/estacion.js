@@ -1406,7 +1406,7 @@ async function avanzarUnaVez() {
   // C36, R36.2: un aviso no bloquea, pero el encuestador lo ve y elige: corregir o confirmar y seguir.
   for (const a of S.motor.avisos(S.pantalla, cuenta)) {
     if (S.avisosVistos?.has(a.indice)) continue;
-    const seguir = await confirmarAviso(a);
+    const seguir = await confirmarAviso(a, cuenta);
     if (!seguir) return;
   }
   // R101.2: se guarda el almacén entero, también lo de afuera (no cuenta, pero vuelve si se vuelve a esa rama
@@ -1435,7 +1435,8 @@ async function avanzarUnaVez() {
  * servidor antes de pasar; «Corregir» vuelve a la pantalla. Volver atrás y cambiar lo vuelve a evaluar.
  * @param {{indice: number, error: string}} a
  */
-async function confirmarAviso(a) {
+/** @param {{indice: number, error: string}} a @param {Record<string, any>} cuenta lo que cuenta en la pantalla (ef()) */
+async function confirmarAviso(a, cuenta) {
   const ok = await modal({ titulo: 'Revisá antes de seguir', ancho: 520,
     cuerpo: `<div class="alert alert-warn">${esc(a.error)}</div><p class="small muted">Si el dato es correcto, confirmalo: queda registrado para control de calidad.</p>`,
     pie: '<button class="btn btn-outline" data-corregir>Corregir</button><button class="btn btn-orange" data-ok>Confirmar y seguir</button>' },
@@ -1444,8 +1445,10 @@ async function confirmarAviso(a) {
     $('[data-ok]', caja).onclick = () => cerrar(true);
   });
   if (!ok) { $('#preguntas input:not([type=hidden]), #preguntas select')?.focus(); return false; }
+  // R101.1: las respuestas que dispararon el aviso son las del recorrido (con las que se evaluó), no el almacén: una
+  // respuesta de una rama abandonada no cuenta y no se registra como si lo hubiera disparado.
   await api('POST', `/api/estacion/casos/${S.caso.id}/avisos`, {
-    pantalla: S.pantalla, indice: a.indice, respuestas: paraGuardar(S.respuestas), llamada_id: S.llamada });
+    pantalla: S.pantalla, indice: a.indice, respuestas: paraGuardar(cuenta), llamada_id: S.llamada });
   S.avisosVistos.add(a.indice);
   return true;
 }

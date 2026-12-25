@@ -69,6 +69,33 @@ def contexto(cur, caso_id: int, respuestas: dict[str, Any] | None = None) -> Con
     return Contexto(c["cuestionario_id"], c["definicion"], m, vigentes(cur, caso_id) if respuestas is None else respuestas)
 
 
+# R101.5: la marca que el puesto deja en cada disposición de encuesta desde C101 (estacion.finalizar). Una completa
+# cuya última disposición del puesto la lleva se tomó con el recorrido actual: no se diagnostica como inconsistente
+# (_analizar la lee con «datos ->> 'recorrido' = 'actual'»).
+MARCA_RECORRIDO = {"recorrido": "actual"}
+
+# La última entrevista empezada y la última disposición que no es una corrección (C60): una corrección de un intento
+# viejo no cierra la entrevista abierta. «En curso»: una entrevista empezada después de esa disposición (o sin ninguna).
+_SQL_ESTADO = """
+    SELECT caso_id, max(id) FILTER (WHERE tipo = 'encuesta_iniciada') AS ini,
+           max(id) FILTER (WHERE tipo = 'disposicion_encuesta'
+                             AND coalesce(datos ->> 'origen', '') <> 'reclasificacion') AS disp,
+           max(id) FILTER (WHERE tipo = 'disposicion_encuesta'
+                             AND coalesce(datos ->> 'origen', '') IN ('encuestador', 'sistema')) AS del_puesto
+    FROM invoke.evento WHERE caso_id = ANY(%s) AND tipo IN ('encuesta_iniciada', 'disposicion_encuesta')
+    GROUP BY caso_id"""
+
+
+def _en_curso(ini: int | None, disp: int | None) -> bool:
+    return ini is not None and (disp is None or ini > disp)
+
+
+def en_curso(cur, caso_id: int) -> bool:
+    """Si el caso tiene una entrevista empezada y todavía sin disposición (las correcciones no cuentan)."""
+    f = db.uno(cur, _SQL_ESTADO, ([caso_id],))
+    return bool(f) and _en_curso(f["ini"], f["disp"])
+
+
 def efecto(cur, caso_id: int, codigo: int | None) -> str | None:
     """El efecto en el caso de una disposición de encuesta, en el diccionario del estudio."""
     if codigo is None:
@@ -82,7 +109,12 @@ def efecto(cur, caso_id: int, codigo: int | None) -> str | None:
 def descartar(cur, caso_id: int, *, regla: str, participante_id: int | None = None, llamada_id: str | None = None,
               autor: str | None = None, datos_extra: dict | None = None, ctx: Contexto | None = None) -> list[str]:
     """R101.4: descarta lo que corresponde según la regla y devuelve las variables descartadas. Con `conservar`, o si
-    el caso no tiene respuestas, no escribe nada. Es idempotente: un nulo ya descartado no vuelve a salir."""
+    el caso no tiene respuestas, no escribe nada. Es idempotente: un nulo ya descartado no vuelve a salir.
+
+    Una fórmula del camino que se calculó con una respuesta que quedó afuera (dominio.formulas_desactualizadas) se
+    reemplaza por su valor recalculado (o un nulo), con su `respuesta_descartada` (`valor_recalculado`): si no, en
+    un final antes de volver a pasar por su pantalla quedaría en la base y en la exportación un valor que sale de
+    una respuesta descartada. No está en lo que devuelve (no es una respuesta fuera del recorrido)."""
     if ctx is None:
         actuales = vigentes(cur, caso_id)
         if all(v is None for v in actuales.values()):
@@ -94,12 +126,14 @@ def descartar(cur, caso_id: int, *, regla: str, participante_id: int | None = No
         return []
     if ctx.conservar:
         return []
-    variables = dominio.descartables(ctx.motor, ctx.vigentes, regla=regla)
-    for var in variables:
+    variables, formulas = dominio.descarte(ctx.motor, ctx.vigentes, regla=regla)
+    for var, nuevo in [*((v, None) for v in variables), *sorted(formulas.items())]:
         cur.execute("""INSERT INTO invoke.respuesta (caso_id, cuestionario_id, participante_id, llamada_id, variable, valor)
-                       VALUES (%s, %s, %s, %s, %s, NULL)""", (caso_id, ctx.cuestionario_id, participante_id, llamada_id, var))
+                       VALUES (%s, %s, %s, %s, %s, %s)""",
+                    (caso_id, ctx.cuestionario_id, participante_id, llamada_id, var, None if nuevo is None else db.Jsonb(nuevo)))
+        extra = {"valor_recalculado": nuevo} if var in formulas else {}
         db.evento(cur, "respuesta_descartada", caso_id=caso_id, participante_id=participante_id, llamada_id=llamada_id,
-                  autor=autor, datos={"variable": var, "valor_anterior": ctx.vigentes[var], "regla": regla,
+                  autor=autor, datos={"variable": var, "valor_anterior": ctx.vigentes[var], "regla": regla, **extra,
                                       **(datos_extra or {})})
     return variables
 
@@ -115,11 +149,30 @@ def descartar_sin_frenar(cur, caso_id: int, *, regla: str, **kw) -> list[str]:
         return []
 
 
+def descartar_al_corregir(cur, caso_id: int, evento_id: int, codigo: int, *, autor: str) -> list[str]:
+    """C60 con C101 (R101.4): una corrección que queda como disposición vigente del caso (caso_ultima_disp_enc) con
+    regla de cierre (por ejemplo, una Interrumpida corregida a Completa) descarta como un cierre lo que la regla de
+    tramo había conservado. Si corrige un intento viejo (la vigente es otra) o hay una entrevista abierta, no toca
+    nada: el caso lo cierra su disposición y lo levanta el informe de R101.5."""
+    f = db.uno(cur, "SELECT evento_id FROM invoke.caso_ultima_disp_enc WHERE caso_id = %s", (caso_id,))
+    if not f or f["evento_id"] != evento_id or en_curso(cur, caso_id):
+        return []
+    if dominio.regla_de(codigo, efecto(cur, caso_id, codigo)) != dominio.CIERRE:
+        return []
+    return descartar_sin_frenar(cur, caso_id, regla=dominio.CIERRE, autor=autor,
+                                datos_extra={"origen": "reclasificacion", "disposicion_evento": evento_id})
+
+
 def cuotas_llenas(cur, caso_id: int, extra: dict[str, Any] | None = None) -> list[dict]:
     """R101.3: las cuotas llenas en las que cae el caso con las respuestas del recorrido actual (las vigentes más las
     en curso `extra`, que el puesto manda enteras). Primero se evalúa sin filtrar: si no hay ninguna, no hace falta
     armar el motor, porque filtrar solo saca respuestas y una cuota que no se cumple con todas tampoco se cumple con
-    menos. Vale también con `conservar`: lo conservado no cuenta para las cuotas (R101.4)."""
+    menos. Vale también con `conservar`: lo conservado no cuenta para las cuotas (R101.4).
+
+    Una fórmula del camino que se calculó con una respuesta que quedó afuera cuenta con su valor recalculado
+    (dominio.formulas_desactualizadas): su valor viejo no saca a nadie Fuera de Cuota. Si con el valor recalculado
+    entrara en una cuota en la que no caía, la salida temprana no lo ve: lo ve la evaluación siguiente, cuando el
+    puesto vuelve a pasar por la pantalla de la fórmula y la guarda recalculada."""
     from . import cuotas
 
     extra = dict(extra or {})
@@ -131,13 +184,15 @@ def cuotas_llenas(cur, caso_id: int, extra: dict[str, Any] | None = None) -> lis
         ctx = contexto(cur, caso_id, {**actuales, **extra})
         if ctx is None:
             return llenas
-        afuera = dominio.fuera(ctx.motor, ctx.vigentes)
+        afuera, formulas = dominio.fuera_y_formulas(ctx.motor, ctx.vigentes)
     except ErrorExpresion as e:
         log.warning("caso %s: las cuotas se evalúan con todas las respuestas (expresión inválida): %s", caso_id, e)
         return llenas
-    if not afuera:
+    if not afuera and not formulas:
         return llenas
-    return cuotas.evaluar(cur, caso_id, {**extra, **{k: None for k in afuera}})
+    # Un None pisa la vigente y la base lo saca (jsonb_strip_nulls); una fórmula del camino calculada con una respuesta
+    # que quedó afuera cuenta con su valor recalculado.
+    return cuotas.evaluar(cur, caso_id, {**extra, **{k: None for k in afuera}, **formulas})
 
 
 # ─────────────────────────── R101.5: el informe de los casos ya tomados ───────────────────────────
@@ -208,15 +263,15 @@ def _analizar(cur, estudio_id: int, *, presupuesto_s: float | None, reloj: Calla
                                   FROM invoke.evento WHERE tipo = 'respuesta_descartada' AND caso_id = ANY(%s)
                                   ORDER BY caso_id, datos ->> 'variable', id DESC""", (ids,)):
             anteriores.setdefault(f["caso_id"], {})[f["variable"]] = f["valor"]
-        # Regla 2: la disposición y «en curso» salen de los hechos, no de caso_estado. En curso: una entrevista
-        # empezada después de la última disposición de encuesta (o sin ninguna).
-        for f in db.todos(cur, """
-                SELECT x.caso_id, x.ini, x.disp, (d.datos ->> 'codigo')::int AS codigo
-                FROM (SELECT caso_id, max(id) FILTER (WHERE tipo = 'encuesta_iniciada') AS ini,
-                             max(id) FILTER (WHERE tipo = 'disposicion_encuesta') AS disp
-                      FROM invoke.evento WHERE caso_id = ANY(%s) AND tipo IN ('encuesta_iniciada', 'disposicion_encuesta')
-                      GROUP BY caso_id) x
-                LEFT JOIN invoke.evento d ON d.id = x.disp""", (ids,)):
+        # Regla 2: la disposición y «en curso» salen de los hechos, no de caso_estado. La disposición del caso es la
+        # vigente de 0031 (caso_ultima_disp_enc: una corrección queda en el lugar del intento que corrige, como en la
+        # exportación); «en curso» compara con la última que no es una corrección (_SQL_ESTADO).
+        for f in db.todos(cur, f"""
+                SELECT x.caso_id, x.ini, x.disp, u.codigo,
+                       coalesce(p.datos ->> 'recorrido' = 'actual', false) AS con_recorrido
+                FROM ({_SQL_ESTADO}) x
+                LEFT JOIN invoke.caso_ultima_disp_enc u ON u.caso_id = x.caso_id
+                LEFT JOIN invoke.evento p ON p.id = x.del_puesto""", (ids,)):
             estado[f["caso_id"]] = f
         for f in db.todos(cur, """SELECT DISTINCT ON (caso_id) caso_id, (datos ->> 'rotacion')::int AS rotacion
                                   FROM invoke.evento
@@ -232,12 +287,17 @@ def _analizar(cur, estudio_id: int, *, presupuesto_s: float | None, reloj: Calla
             raise SegundoPlano(f"el informe pasó los {presupuesto_s:.0f} s")
         c = casos[caso_id]
         vig = respuestas.get(caso_id, {})
-        st = estado.get(caso_id) or {"ini": None, "disp": None, "codigo": None}
+        st = estado.get(caso_id) or {"ini": None, "disp": None, "codigo": None, "con_recorrido": False}
         codigo = st["codigo"]
         try:
             guia, textos = muestra.guia_del_caso(props.get(caso_id, []), c)
             m = Motor(definicion, guia, caso_id, textos, rotacion=rotaciones.get(caso_id))
             if codigo == COMPLETA:
+                if st["con_recorrido"]:
+                    # Tomada con C101: el puesto contó solo el recorrido actual y lo de afuera se descartó al cerrar
+                    # o, con `conservar`, quedó marcado en la exportación. Una respuesta vigente en una pantalla de
+                    # más no prueba que se haya visto con el motor viejo.
+                    continue
                 viejas = {**vig, **{k: v for k, v in anteriores.get(caso_id, {}).items() if vig.get(k) is None}}
                 for x in dominio.completas_inconsistentes(m, viejas, vig):
                     inconsistentes.append({"caso_id": caso_id, "identificador": c["identificador"], **x})
@@ -250,8 +310,7 @@ def _analizar(cur, estudio_id: int, *, presupuesto_s: float | None, reloj: Calla
             continue
         if not variables:
             continue
-        en_curso = st["ini"] is not None and (st["disp"] is None or st["ini"] > st["disp"])
-        nota = NOTA_EN_CURSO if en_curso else NOTA_OTRA_VERSION if candidatos[caso_id] else None
+        nota = NOTA_EN_CURSO if _en_curso(st["ini"], st["disp"]) else NOTA_OTRA_VERSION if candidatos[caso_id] else None
         fila = {"caso_id": caso_id, "identificador": c["identificador"], "disposicion": codigo,
                 "etiqueta": disp.get("etiqueta"), "regla": regla, "variables": [{"variable": x, "valor": vig[x]} for x in variables],
                 "limpiable": not conservar and nota is None, "nota": nota}

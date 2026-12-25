@@ -200,9 +200,17 @@ def test_r101_2_navegacion():
 
 # ───────────────────────── R101.1: menos de 100 ms ─────────────────────────
 
-def _definicion_150():
-    """Unas 150 preguntas: un bloque con saltos, condiciones y textos que citan la anterior, una múltiple de 8 marcas
-    que arma las vueltas de un bloque de 6 pantallas (48 instancias), grillas, fórmulas y condiciones sobre las marcas."""
+# Las formas del cuestionario de 150 preguntas: (marcas, pantallas por vuelta, texto de cada marca). La de 8 × 6 es la
+# liviana; 20 × 10 da 200 instancias de vuelta y la de 12 × 10 cita otra respuesta en el texto de cada marca, que es lo
+# que nombra cada vuelta (lo más caro de recalcular en cada pantalla antes de memorizar las vueltas).
+FORMAS_150 = [(8, 6, "Opción {i}"), (20, 10, "Opción {i}"), (12, 10, "Marca {i} ({{P1.texto}})"),
+              (20, 10, "Marca {i} ({{P1.texto}})")]
+
+
+def _definicion_150(marcas=8, por_vuelta=6, texto_marca="Opción {i}"):
+    """Unas 150 preguntas: un bloque con saltos, condiciones y textos que citan la anterior, una múltiple de `marcas`
+    marcas que arma las vueltas de un bloque de `por_vuelta` pantallas, grillas, fórmulas y condiciones sobre las
+    marcas."""
     def ops(n):
         return [{"codigo": str(i), "texto": f"Opción {i}"} for i in range(1, n + 1)]
     b1 = [{"id": "S0", "preguntas": [{"id": "P0", "tipo": "simple", "texto": "P0", "opciones": ops(5)}]}]
@@ -215,10 +223,12 @@ def _definicion_150():
             q["opciones"][4]["ir_a"] = f"S{min(i + 3, 79)}"
         b1.append(p)
     b1.append({"id": "SM", "preguntas": [
-        {"id": "MARCAS", "tipo": "multiple", "texto": "Marcas", "opciones": ops(8)},
+        {"id": "MARCAS", "tipo": "multiple", "texto": "Marcas",
+         "opciones": [{"codigo": str(i), "texto": texto_marca.format(i=i)} for i in range(1, marcas + 1)]},
         {"id": "NM", "tipo": "formula", "expresion": {"op": "cantidad", "args": [{"var": "MARCAS"}]}}]})
-    vueltas = [{"id": f"V{j}", "preguntas": [{"id": f"VQ{j}", "tipo": "simple", "texto": f"{{iter.texto}} {j}", "opciones": ops(4)}]}
-               for j in range(6)]
+    vueltas = [{"id": f"V{j}", "texto": "Sobre {iter.texto}",
+                "preguntas": [{"id": f"VQ{j}", "tipo": "simple", "texto": f"{{iter.texto}} {j}", "opciones": ops(4)}]}
+               for j in range(por_vuelta)]
     b3 = []
     for i in range(80, 141):
         grilla = i % 10 == 0
@@ -233,43 +243,64 @@ def _definicion_150():
     d = {"formato": 1, "id": "perf", "nombre": "150 preguntas", "bloques": [
         {"id": "B1", "pantallas": b1}, {"id": "BV", "repetir": {"por": "MARCAS"}, "pantallas": vueltas}, {"id": "B3", "pantallas": b3}]}
     r = {f"P{i}": "1" for i in range(80)}
-    r["MARCAS"] = [str(i) for i in range(1, 9)]
-    r.update({f"VQ{j}[{c}]": "1" for c in range(1, 9) for j in range(6)})
+    r["MARCAS"] = [str(i) for i in range(1, marcas + 1)]
+    r.update({f"VQ{j}[{c}]": "1" for c in range(1, marcas + 1) for j in range(por_vuelta)})
     for i in range(80, 141):
         if i % 10 == 0:
             r.update({f"P{i}.{x}": "1" for x in "abcdef"})
         else:
             r[f"P{i}"] = "1"
     # Una rama abandonada: lo de una marca desmarcada y respuestas viejas sueltas.
-    r.update({"VQ0[9]": "2", "P200": "x"})
+    r.update({f"VQ0[{marcas + 1}]": "2", "P200": "x"})
     return d, r
 
 
-def test_r101_1_recorrido_de_150_preguntas_con_vueltas_en_menos_de_100_ms():
+def _mediana(fn, n=7):
+    tiempos = []
+    for _ in range(n):
+        t = time.perf_counter()
+        fn()
+        tiempos.append(time.perf_counter() - t)
+    return statistics.median(tiempos)
+
+
+@pytest.mark.parametrize("forma", FORMAS_150, ids=lambda f: f"{f[0]}x{f[1]}" + (" con texto" if "P1.texto" in f[2] else ""))
+def test_r101_1_recorrido_de_150_preguntas_con_vueltas_en_menos_de_100_ms(forma):
     """R101.1: el cálculo del recorrido en el servidor tarda menos de 100 ms para un cuestionario de 150 preguntas con
-    vueltas. Mediana de 7 corridas de recorrer y de en_recorrido hasta la última pantalla (lo que hace el puesto)."""
-    d, r = _definicion_150()
+    vueltas. Mediana de 7 corridas de recorrer (validando y sin validar) y de en_recorrido hasta la última pantalla (lo
+    que hace el puesto), cada una con un motor nuevo, como en el servidor (las vueltas memorizadas no pasan de una
+    corrida a otra)."""
+    d, r = _definicion_150(*forma)
     assert validar_definicion(d) == []
     preguntas = sum(len(p["preguntas"]) for b in d["bloques"] for p in b["pantallas"])
     assert preguntas >= 150
-    m = Motor(d, {}, 1)
-    res = m.recorrer(r)
+    res = Motor(d, {}, 1).recorrer(r)
     assert res["fin"] == 3 and not res["errores"] and len(res["visitadas"]) >= 150
     ultima = res["visitadas"][-1]
-
-    def mediana(fn):
-        tiempos = []
-        for _ in range(7):
-            t = time.perf_counter()
-            fn()
-            tiempos.append(time.perf_counter() - t)
-        return statistics.median(tiempos)
-
-    tiempos = {"recorrer": mediana(lambda: m.recorrer(r)), "en_recorrido": mediana(lambda: m.en_recorrido(ultima, r)),
-               "recorrer sin validar": mediana(lambda: m.recorrer(r, validar=False))}
+    tiempos = {"recorrer": _mediana(lambda: Motor(d, {}, 1).recorrer(r)),
+               "en_recorrido": _mediana(lambda: Motor(d, {}, 1).en_recorrido(ultima, r)),
+               "recorrer sin validar": _mediana(lambda: Motor(d, {}, 1).recorrer(r, validar=False))}
     print("tiempos del recorrido (s):", {k: round(v, 4) for k, v in tiempos.items()},
           "preguntas:", preguntas, "pantallas visitadas:", len(res["visitadas"]))
     assert max(tiempos.values()) < 0.100, tiempos
+
+
+def test_r101_1_vueltas_memorizadas_no_cambian_el_resultado():
+    """C101: las vueltas se memorizan por bloque con las respuestas que se leyeron (sin cambio de semántica). Un mismo
+    motor da lo mismo que uno nuevo con otras marcas, con otro texto de la respuesta que nombra cada vuelta y con un
+    valor del mismo texto pero de otro tipo (1 y «1» no son lo mismo)."""
+    d, r = _definicion_150(4, 3, "Marca {i} ({{P1.texto}})")
+    m = Motor(d, {}, 1)
+    for x in ({}, {"MARCAS": ["2", "4"]}, {"P1": "3"}, {"MARCAS": ["2", "4"], "P1": "3"}, {"P1": 3}, {"MARCAS": []}, {}):
+        rr = {**r, **x}
+        assert m.recorrer(rr) == Motor(d, {}, 1).recorrer(rr), x
+        assert m.iteracion("V0[2]", rr) == Motor(d, {}, 1).iteracion("V0[2]", rr), x
+    assert m.iteracion("V0[2]", {**r, "P1": "3"})["texto"] == "Marca 2 (Opción 3)"
+    # Una vuelta que lee la propia vuelta: la vista de la vuelta no copia r y sigue leyendo P6 como P6[codigo].
+    v = Motor(DEFS["vueltas"], {}, 1)
+    it = v.iteracion("S_R[3]", {"MM": ["3"]})
+    assert v.texto("{RV} {RV.texto} {iter.texto}", {"MM": ["3"], "RV[3]": "1", "RV": "x"}, it=it) == "1 Sí Marca C"
+    assert v.texto("{RV}", {"MM": ["3"], "RV": "x"}, it=it) == "x"
 
 
 # ───────────────── servidor: validación, cuotas y descarte en cualquier final (R101.1, R101.3, R101.4) ─────────────────
@@ -326,27 +357,27 @@ def test_r101_4_tramo_y_cierre_en_el_dominio():
     assert descartables(v, {"MM": ["1"], "RV[1]": "2", "RV[3]": "1"}, regla=TRAMO) == ["RV[3]"]
 
 
-def test_r101_1_descarte_del_servidor_150_preguntas_en_menos_de_100_ms():
+@pytest.mark.parametrize("forma", FORMAS_150, ids=lambda f: f"{f[0]}x{f[1]}" + (" con texto" if "P1.texto" in f[2] else ""))
+def test_r101_1_descarte_del_servidor_150_preguntas_en_menos_de_100_ms(forma):
     """R101.1: lo que el servidor calcula al cerrar (el descarte con cada regla y el filtro de las cuotas) sobre el
-    cuestionario de 150 preguntas con vueltas, mediana de 7 corridas, menos de 100 ms cada uno."""
+    cuestionario de 150 preguntas con vueltas, mediana de 7 corridas con un motor nuevo, menos de 100 ms cada uno. Al
+    cerrar una Completa el servidor valida (recorrer) y descarta: también se mide esa suma."""
     from invoke.dominio.fuera_de_recorrido import CIERRE, TRAMO, descartables, fuera
 
-    d, r = _definicion_150()
-    m = Motor(d, {}, 1)
+    d, r = _definicion_150(*forma)
     cortado = {k: v for k, v in r.items() if k != "P120"}
+    marcas = forma[0]
+    assert descartables(Motor(d, {}, 1), r, regla=CIERRE) == [f"VQ0[{marcas + 1}]"]   # P200 no es del cuestionario
 
-    def mediana(fn):
-        tiempos = []
-        for _ in range(7):
-            t = time.perf_counter()
-            fn()
-            tiempos.append(time.perf_counter() - t)
-        return statistics.median(tiempos)
+    def completa():
+        m = Motor(d, {}, 1)
+        m.recorrer(r)
+        descartables(m, r, regla=CIERRE)
 
-    assert descartables(m, r, regla=CIERRE) == ["VQ0[9]"]       # P200 no es del cuestionario: no se toca
-    tiempos = {"cierre": mediana(lambda: descartables(m, r, regla=CIERRE)),
-               "tramo cortado": mediana(lambda: descartables(m, cortado, regla=TRAMO)),
-               "cuotas": mediana(lambda: fuera(m, r))}
+    tiempos = {"cierre": _mediana(lambda: descartables(Motor(d, {}, 1), r, regla=CIERRE)),
+               "tramo cortado": _mediana(lambda: descartables(Motor(d, {}, 1), cortado, regla=TRAMO)),
+               "cuotas": _mediana(lambda: fuera(Motor(d, {}, 1), r)),
+               "validar y descartar una completa": _mediana(completa)}
     print("tiempos del descarte en el servidor (s):", {k: round(v, 4) for k, v in tiempos.items()})
     assert max(tiempos.values()) < 0.100, tiempos
 
@@ -873,6 +904,8 @@ def _sin_descarte(monkeypatch):
 
     monkeypatch.setattr(fdr, "descartar", lambda *a, **k: [])
     monkeypatch.setattr(fdr, "descartar_sin_frenar", lambda *a, **k: [])
+    # Antes de C101 el puesto no marcaba sus disposiciones con el recorrido actual (R101.5).
+    monkeypatch.setattr(fdr, "MARCA_RECORRIDO", {})
 
 
 def _tomados_antes(esc, monkeypatch, e):
@@ -1273,3 +1306,245 @@ def test_0046_el_check_queda_not_valid_y_validarlo_no_encuentra_nada_viejo(cur, 
             raise psycopg.Rollback()
     finally:
         cur.execute("SET ROLE invoke_app")
+
+
+# ───────────────────────── revisión: lo que encontró la revisión adversarial ─────────────────────────
+
+def _con_aviso(condicion):
+    """SATISFACCION con un aviso en S_CANALES (C36) que lee la condición dada."""
+    d = copy.deepcopy(SATISFACCION)
+    canales = next(p for b in d["bloques"] for p in b["pantallas"] if p["id"] == "S_CANALES")
+    canales["validaciones"] = [{"si": condicion, "error": "Revisá", "tipo": "aviso"}]
+    return d
+
+
+@pytest.mark.usefixtures("dsn_base")
+def test_r101_1_aviso_confirmado_no_registra_una_respuesta_fuera_del_recorrido(cur, esc):
+    """C36 con R101.1: el puesto evalúa el aviso con lo que cuenta en la pantalla. Si el cuerpo trae el almacén entero
+    (un puesto viejo), el servidor igual registra las variables de la condición con su valor en el recorrido: P_APP,
+    de la rama abandonada, queda en nulo y no con el 1 que no disparó el aviso. EDAD sí cuenta."""
+    from invoke import db
+    from invoke.servicios import estacion
+
+    d = _con_aviso({"op": "or", "args": [{"op": "==", "args": [{"var": "P_APP"}, "1"]}, {"op": ">", "args": [{"var": "EDAD"}, 25]}]})
+    e = esc.estudio(cuestionario=d, modo_discado="preview")
+    a, c, ll = _entrevista(esc, e)
+    almacen = {**CON_APP, "P_WEB": "3", "CANALES": ["1"]}
+    _guardar(esc, a, c, ll, CON_APP, {"P_WEB": "3"})
+    m = Motor(d, {}, c["id"])
+    assert "P_APP" not in m.en_recorrido("S_CANALES", almacen) and m.avisos("S_CANALES", m.en_recorrido("S_CANALES", almacen))
+    estacion.confirmar_aviso(cur, a, c["id"], {"pantalla": "S_CANALES", "indice": 0, "respuestas": almacen, "llamada_id": ll})
+    # El puesto nuevo manda lo que cuenta: sin P_APP en el cuerpo, P_APP vigente (de la rama abandonada) tampoco entra.
+    estacion.confirmar_aviso(cur, a, c["id"], {"pantalla": "S_CANALES", "indice": 0, "llamada_id": ll,
+                                               "respuestas": m.en_recorrido("S_CANALES", almacen)})
+    filas = db.todos(cur, "SELECT datos FROM invoke.evento WHERE tipo = 'aviso_confirmado' AND caso_id = %s ORDER BY id", (c["id"],))
+    assert [f["datos"]["respuestas"] for f in filas] == [{"EDAD": 30, "P_APP": None}] * 2
+
+
+@pytest.mark.usefixtures("dsn_base")
+def test_r101_4_reclasificar_una_interrumpida_a_completa_descarta_como_un_cierre(cur, esc):
+    """C60 con R101.4: la Interrumpida del ejemplo conservó P10 (posterior al corte, fuera del camino porque P3 = 9).
+    Corregida a Completa, se descarta con la regla de cierre: P10 queda en nulo con su respuesta_descartada (origen
+    reclasificación), no se exporta y no suma a la cuota que la lee."""
+    from invoke import db
+    from invoke.servicios import exportacion, reclasificar
+
+    e, q = _con_cuota(esc, _diez(), objetivo=10, condicion={"op": "==", "args": [{"var": "P10"}, "1"]})
+    a, c, ll = _interrumpida_del_ejemplo(esc, e)
+    assert _vigentes(cur, c["id"])["P10"] == "1"
+    sup = esc.usuario("Sup", ("supervisor",))
+    r = reclasificar.corregir(cur, sup, ll, 3, "la terminó")
+    assert _ultima(cur, c["id"]) == 3
+    assert _vigentes(cur, c["id"])["P10"] is None
+    ultimo = _descartes(cur, c["id"])[-1]
+    assert ultimo["datos"] == {"variable": "P10", "valor_anterior": "1", "regla": "cierre", "origen": "reclasificacion",
+                               "disposicion_evento": r["evento_id"]} and ultimo["autor"] == sup.uid
+    assert db.uno(cur, "SELECT logradas FROM invoke.cuota_avance WHERE cuota_id = %s", (q["id"],))["logradas"] == 0
+    _, filas, _ = exportacion.datos(cur, e["id"], solo_completas=True)
+    assert next(f for f in filas if f["caso_id"] == c["id"]).get("P10") in (None, "")
+
+
+@pytest.mark.usefixtures("dsn_base")
+def test_r101_4_reclasificar_un_intento_viejo_no_descarta(cur, esc):
+    """Una corrección que no queda como disposición vigente (corrige un intento viejo de un caso que siguió) no toca
+    las respuestas: el caso lo cierra su disposición vigente."""
+    from invoke import db
+    from invoke.servicios import estacion, reclasificar
+    from tests.test_c24_c33 import _d
+
+    e = esc.estudio(cuestionario=_diez(), modo_discado="preview")
+    a, c, ll1 = _interrumpida_del_ejemplo(esc, e)
+    _retomar(esc, c)
+    a2, _, ll2 = _entrevista(esc, e, u=a, caso=c)
+    estacion.interrumpir(cur, a2, _d(c, ll2, motivo_frecuente="corto"))
+    db.evento(cur, "llamada_finalizada", caso_id=c["id"], llamada_id=ll2, participante_id=a.participante_id, datos={"causa": 16})
+    antes = len(_descartes(cur, c["id"]))
+    reclasificar.corregir(cur, esc.usuario("Sup2", ("supervisor",)), ll1, 4, "rechazó")
+    assert _ultima(cur, c["id"]) == 7
+    assert len(_descartes(cur, c["id"])) == antes and _vigentes(cur, c["id"])["P10"] == "1"
+
+
+def _diez_con_s8_opcional():
+    d = _diez()
+    d["bloques"][0]["pantallas"][7]["preguntas"][0]["obligatoria"] = False
+    return d
+
+
+def test_r101_4_tramo_con_la_pantalla_del_corte_opcional():
+    """El ejemplo de R101.4 con P8 opcional: S8 sin contestar no da error y el recorrido que valida llegaría al fin,
+    pero la entrevista se cortó ahí (punto_de_corte: la primera pantalla sin ninguna respuesta). Se conserva P10."""
+    from invoke.dominio.fuera_de_recorrido import CIERRE, TRAMO, descartables, punto_de_corte
+
+    m = Motor(_diez_con_s8_opcional(), {}, 1)
+    assert m.recorrer(EJEMPLO)["fin"] == 3
+    assert punto_de_corte(m, EJEMPLO) == "S8"
+    assert descartables(m, EJEMPLO, regla=TRAMO) == ["P4", "P5", "P6"]
+    assert descartables(m, EJEMPLO, regla=CIERRE) == ["P10", "P4", "P5", "P6"]
+    # Contestada (también con un valor vacío guardado y otra respuesta): no hay corte, como en cierre.
+    assert punto_de_corte(m, {**EJEMPLO, "P8": "2"}) is None
+    assert descartables(m, {**EJEMPLO, "P8": "2"}, regla=TRAMO) == ["P10", "P4", "P5", "P6"]
+
+
+@pytest.mark.usefixtures("dsn_base")
+def test_r101_2_interrumpida_con_la_pantalla_del_corte_opcional_recupera_lo_posterior(cur, esc):
+    """La misma variante en el puesto: interrumpir conserva P10 y, al retomar y volver a P3 = 1, P10 vuelve."""
+    from invoke.servicios import estacion
+
+    e = esc.estudio(cuestionario=_diez_con_s8_opcional(), modo_discado="preview")
+    a, c, _ = _interrumpida_del_ejemplo(esc, e)
+    assert [x["datos"]["variable"] for x in _descartes(cur, c["id"])] == ["P4", "P5", "P6"]
+    _retomar(esc, c)
+    a2, _, _ = _entrevista(esc, e, u=a, caso=c)
+    assert estacion.respuestas_del_caso(cur, a2, c["id"])["P10"] == "1"
+
+
+def _con_formula():
+    """S1: P1 (2 salta a S3); S2: P2; S3: la fórmula F = P2 y P3. Si se cambia P1 a 2 después de pasar por S3, F
+    guardada vale lo que valía P2, que quedó fuera del recorrido."""
+    ops = [{"codigo": "1", "texto": "Uno"}, {"codigo": "2", "texto": "Dos"}]
+    return {"formato": 1, "id": "f", "nombre": "F", "bloques": [{"id": "B", "pantallas": [
+        {"id": "S1", "preguntas": [{"id": "P1", "tipo": "simple", "texto": "?", "opciones": [
+            {"codigo": "1", "texto": "Uno"}, {"codigo": "2", "texto": "Dos", "ir_a": "S3"}]}]},
+        {"id": "S2", "preguntas": [{"id": "P2", "tipo": "simple", "texto": "?", "opciones": ops}]},
+        {"id": "S3", "preguntas": [{"id": "F", "tipo": "formula", "expresion": {"var": "P2"}},
+                                   {"id": "P3", "tipo": "simple", "texto": "?", "opciones": ops}]}]}]}
+
+
+def test_r101_3_formula_calculada_con_una_respuesta_salteada_en_el_dominio():
+    from invoke.dominio.fuera_de_recorrido import CIERRE, TRAMO, descarte, formulas_desactualizadas, fuera_y_formulas
+
+    m = Motor(_con_formula(), {}, 1)
+    r = {"P1": "2", "P2": "1", "F": "1", "P3": "1"}
+    assert formulas_desactualizadas(m, r) == {"F": None}
+    assert fuera_y_formulas(m, r) == (["P2"], {"F": None})
+    assert descarte(m, r, regla=CIERRE) == (["P2"], {"F": None})
+    # Sin cambio: la fórmula vale lo que da el camino (1 y 1.0 son lo mismo; 1 y «1», no).
+    assert formulas_desactualizadas(m, {"P1": "1", "P2": "1", "F": "1"}) == {}
+    assert formulas_desactualizadas(m, {"P1": "1", "P2": "1", "F": 1}) == {"F": "1"}
+    # Una que no se llegó a calcular no se inventa; con tramo, solo antes del corte (S3 es el corte: no se toca).
+    assert formulas_desactualizadas(m, {"P1": "1", "P2": "1"}) == {}
+    assert descarte(m, {"P1": "2", "P2": "1", "F": "1"}, regla=TRAMO) == (["P2"], {})
+
+
+@pytest.mark.usefixtures("dsn_base")
+def test_r101_3_formula_vieja_no_saca_fuera_de_cuota_ni_queda_en_un_rechazo(cur, esc):
+    """La cuota «F = 1» se llenó con F calculada con P2, que después quedó salteada (P1 = 2): no saca Fuera de Cuota
+    (ni en vivo ni al terminar) y, en un rechazo, F no queda en la base ni en la exportación con 1."""
+    from invoke.servicios import estacion, exportacion
+    from tests.test_c24_c33 import _d
+
+    e, _ = _con_cuota(esc, _con_formula(), condicion={"op": "==", "args": [{"var": "F"}, "1"]})
+    a, c, ll = _entrevista(esc, e)
+    _guardar(esc, a, c, ll, {"P1": "1"}, {"P2": "1"}, {"F": "1", "P3": "1"}, {"P1": "2"})
+    assert estacion.evaluar_cuotas(cur, a, c["id"], {}) == []
+    assert estacion.evaluar_cuotas(cur, a, c["id"], {"P1": "2", "P2": "1", "F": "1", "P3": "1"}) == []
+    _error(lambda: estacion.terminar_encuesta(cur, a, _d(c, ll, fuera_de_cuota=True)), 409)
+    estacion.finalizar(cur, a, _d(c, ll, disposicion_telefono=4, disposicion_encuesta=4))
+    v = _vigentes(cur, c["id"])
+    assert v["F"] is None and v["P2"] is None and v["P3"] == "1"
+    f = next(x for x in _descartes(cur, c["id"]) if x["datos"]["variable"] == "F")
+    assert f["datos"] == {"variable": "F", "valor_anterior": "1", "valor_recalculado": None, "regla": "cierre"}
+    _, filas, _ = exportacion.datos(cur, e["id"], solo_completas=False)
+    assert next(x for x in filas if x["caso_id"] == c["id"]).get("F") in (None, "")
+
+
+@pytest.mark.usefixtures("dsn_base")
+def test_r101_5_una_correccion_de_un_intento_viejo_no_cambia_la_disposicion_del_informe(cur, esc, monkeypatch):
+    """El informe toma la disposición vigente del caso como 0031 (caso_ultima_disp_enc): una corrección de un intento
+    viejo queda en su lugar. Interrumpida, retomar, Completa con el motor viejo y después se corrige el intento 1 a 4:
+    el caso sigue siendo una completa inconsistente y no aparece como no completo limpiable."""
+    from invoke import db
+    from invoke.servicios import estacion, reclasificar
+    from invoke.servicios import fuera_de_recorrido as fdr
+    from tests.test_c24_c33 import COMPLETA, _d
+
+    e = esc.estudio(cuestionario=SATISFACCION, modo_discado="preview")
+    with monkeypatch.context() as mp:
+        _sin_descarte(mp)
+        a, c, ll1 = _entrevista(esc, e)
+        _guardar(esc, a, c, ll1, CON_APP)
+        estacion.interrumpir(cur, a, _d(c, ll1, motivo_frecuente="corto"))
+        db.evento(cur, "llamada_finalizada", caso_id=c["id"], llamada_id=ll1, participante_id=a.participante_id, datos={"causa": 16})
+        _retomar(esc, c)
+        a2, _, ll2 = _entrevista(esc, e, u=a, caso=c)
+        _guardar(esc, a2, c, ll2, CON_APP, {"P_WEB": "3"}, {"CANALES": ["1"]}, {"G.a": "1", "G.b": "2"})
+        estacion.terminar_encuesta(cur, a2, _d(c, ll2, codigo=COMPLETA))
+        db.evento(cur, "llamada_finalizada", caso_id=c["id"], llamada_id=ll2, participante_id=a.participante_id, datos={"causa": 16})
+    antes = fdr.informe(cur, e["id"])
+    assert antes["no_completos"] == [] and [x["pantalla"] for x in antes["completas_inconsistentes"]] == ["S_GRILLA"]
+    reclasificar.corregir(cur, esc.usuario("Sup2", ("supervisor",)), ll1, 4, "en realidad rechazó")
+    assert _ultima(cur, c["id"]) == 3
+    d = fdr.informe(cur, e["id"])
+    assert d["no_completos"] == [] and d["completas_inconsistentes"] == antes["completas_inconsistentes"]
+
+
+@pytest.mark.usefixtures("dsn_base")
+def test_r101_5_una_correccion_con_una_entrevista_abierta_sigue_en_curso(cur, esc, monkeypatch):
+    """Corregir un intento viejo mientras hay una entrevista abierta no la cierra: el caso sigue con la nota de en
+    curso y no se ofrece limpiar. (La base no corrige un caso asignado: la entrevista quedó abierta y el caso se
+    liberó, como cuando se cae el puesto.)"""
+    from invoke import db
+    from invoke.servicios import reclasificar
+    from invoke.servicios import fuera_de_recorrido as fdr
+
+    e = esc.estudio(cuestionario=_diez(), modo_discado="preview")
+    with monkeypatch.context() as mp:
+        _sin_descarte(mp)
+        a, c, ll1 = _interrumpida_del_ejemplo(esc, e)
+    _retomar(esc, c)
+    a2, _, _ = _entrevista(esc, e, u=a, caso=c)
+    db.evento(cur, "caso_liberado", caso_id=c["id"], participante_id=a2.participante_id, datos={"motivo": "sesion"})
+    reclasificar.corregir(cur, esc.usuario("Sup2", ("supervisor",)), ll1, 4, "rechazó")
+    [fila] = fdr.informe(cur, e["id"])["no_completos"]
+    assert fila["caso_id"] == c["id"] and fila["nota"] == fdr.NOTA_EN_CURSO and not fila["limpiable"]
+    assert db.uno(cur, "SELECT count(*) AS n FROM invoke.evento WHERE tipo = 'respuesta_descartada' AND caso_id = %s",
+                  (c["id"],))["n"] == 0
+
+
+@pytest.mark.usefixtures("dsn_base")
+def test_r101_5_conservar_una_completa_tomada_con_c101_no_es_inconsistente(cur, esc):
+    """Con `conservar`, R101.4 no descarta al cerrar: una rama visitada y abandonada con Atrás deja sus respuestas
+    vigentes. La completa se tomó con el recorrido actual (la disposición del puesto lleva la marca): no se señala.
+    La misma completa sin la marca (tomada antes de C101) sí."""
+    from invoke import db
+    from invoke.servicios import estacion
+    from invoke.servicios import fuera_de_recorrido as fdr
+    from tests.test_c24_c33 import COMPLETA, _d
+
+    d0 = copy.deepcopy(SATISFACCION)
+    d0["fuera_de_recorrido"] = "conservar"
+    e = esc.estudio(cuestionario=d0, modo_discado="preview")
+    a, c, ll = _entrevista(esc, e)
+    _guardar(esc, a, c, ll, CON_APP, {"CANALES": ["1"]}, {"G.a": "1", "G.b": "2"}, {"P_WEB": "3"}, {"COMENT": "x"})
+    estacion.terminar_encuesta(cur, a, _d(c, ll, codigo=COMPLETA))
+    disp = db.uno(cur, "SELECT datos FROM invoke.evento WHERE tipo = 'disposicion_encuesta' AND caso_id = %s", (c["id"],))
+    assert disp["datos"]["recorrido"] == fdr.MARCA_RECORRIDO["recorrido"] == "actual"
+    assert fdr.informe(cur, e["id"])["completas_inconsistentes"] == []
+    b, c2, ll2 = _entrevista(esc, e, "Beto")
+    _guardar(esc, b, c2, ll2, CON_APP, {"CANALES": ["1"]}, {"G.a": "1", "G.b": "2"}, {"P_WEB": "3"}, {"COMENT": "x"})
+    import pytest as _pt
+    with _pt.MonkeyPatch.context() as mp:
+        _sin_descarte(mp)
+        estacion.terminar_encuesta(cur, b, _d(c2, ll2, codigo=COMPLETA))
+    assert [(x["caso_id"], x["pantalla"]) for x in fdr.informe(cur, e["id"])["completas_inconsistentes"]] == [(c2["id"], "S_GRILLA")]
+

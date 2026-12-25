@@ -8984,6 +8984,150 @@
     "rama": null,
     "fuera_de_recorrido": []
    }
+  },
+  {
+   "nombre": "fórmula booleana verdadera en un texto",
+   "def": "formula_booleana",
+   "semilla": 1,
+   "respuestas": {
+    "A": 4,
+    "OK": "1"
+   },
+   "esperado": {
+    "visitadas": [
+     "FB_S1",
+     "FB_S2"
+    ],
+    "fin": 3,
+    "errores": {},
+    "respuestas": {
+     "A": 4,
+     "ES4": true,
+     "OK": "1"
+    },
+    "secuencia": [
+     "FB_S1",
+     "FB_S2"
+    ],
+    "secuencia_de": [
+     "FB_S1",
+     "FB_S2"
+    ],
+    "pantallas": [
+     {
+      "pantalla": "FB_S1",
+      "texto": "",
+      "preguntas": [
+       {
+        "id": "A",
+        "tipo": "numero",
+        "texto": "¿Cuántos?"
+       },
+       {
+        "id": "ES4",
+        "tipo": "formula",
+        "texto": ""
+       }
+      ]
+     },
+     {
+      "pantalla": "FB_S2",
+      "texto": "¿Son cuatro? true",
+      "preguntas": [
+       {
+        "id": "OK",
+        "tipo": "simple",
+        "texto": "Confirmá: true",
+        "opciones": [
+         [
+          "1",
+          "Sí, true"
+         ],
+         [
+          "2",
+          "No"
+         ]
+        ]
+       }
+      ]
+     }
+    ],
+    "avisos": {},
+    "rama": null,
+    "fuera_de_recorrido": []
+   }
+  },
+  {
+   "nombre": "fórmula booleana falsa en un texto",
+   "def": "formula_booleana",
+   "semilla": 1,
+   "respuestas": {
+    "A": 2,
+    "OK": "1"
+   },
+   "esperado": {
+    "visitadas": [
+     "FB_S1",
+     "FB_S2"
+    ],
+    "fin": 3,
+    "errores": {},
+    "respuestas": {
+     "A": 2,
+     "ES4": false,
+     "OK": "1"
+    },
+    "secuencia": [
+     "FB_S1",
+     "FB_S2"
+    ],
+    "secuencia_de": [
+     "FB_S1",
+     "FB_S2"
+    ],
+    "pantallas": [
+     {
+      "pantalla": "FB_S1",
+      "texto": "",
+      "preguntas": [
+       {
+        "id": "A",
+        "tipo": "numero",
+        "texto": "¿Cuántos?"
+       },
+       {
+        "id": "ES4",
+        "tipo": "formula",
+        "texto": ""
+       }
+      ]
+     },
+     {
+      "pantalla": "FB_S2",
+      "texto": "¿Son cuatro? false",
+      "preguntas": [
+       {
+        "id": "OK",
+        "tipo": "simple",
+        "texto": "Confirmá: false",
+        "opciones": [
+         [
+          "1",
+          "Sí, false"
+         ],
+         [
+          "2",
+          "No"
+         ]
+        ]
+       }
+      ]
+     }
+    ],
+    "avisos": {},
+    "rama": null,
+    "fuera_de_recorrido": []
+   }
   }
  ],
  "ramas": [

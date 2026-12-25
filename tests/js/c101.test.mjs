@@ -116,7 +116,10 @@ for (const [f, almacen] of Object.entries(ALMACEN)) {
 test('R101.2: el puesto sigue guardando el almacén entero, también lo de afuera', () => {
   const s = codigo('estacion.js');
   assert.match(s, /const visibles = paraGuardar\(S\.respuestas\);/);
-  assert.match(s, /respuestas: paraGuardar\(S\.respuestas\), llamada_id: S\.llamada/);
+  // El aviso confirmado (C36) no: registra lo que cuenta en la pantalla, con lo que se evaluó (R101.1).
+  assert.doesNotMatch(s, /respuestas: paraGuardar\(S\.respuestas\), llamada_id/);
+  assert.match(s, /S\.motor\.avisos\(S\.pantalla, cuenta\)[\s\S]*?confirmarAviso\(a, cuenta\)/);
+  assert.match(s, /respuestas: paraGuardar\(cuenta\), llamada_id: S\.llamada/);
   assert.match(s, /const ef = \(\) => queCuenta\(S\.motor, S\.previas, S\.pantalla, S\.respuestas\);/);
   assert.match(s, /S\.motor\.siguiente\(S\.pantalla, cuenta\)/);
   // El link de prueba manda su almacén entero; el servidor toma solo lo de la pantalla (pruebas.pantalla).
@@ -177,7 +180,7 @@ test('R101.2 y P1: la navegación del puesto con sus ayudantes (previasDe, queCu
 
 // ───────────────── R101.5: la tarjeta «Respuestas fuera del recorrido» (paso del informe) ─────────────────
 
-import { cuerpoLimpiar, estadoPedido, puedeLimpiar, rutaInforme, textoBotonLimpiar, textoConfirmacion, textoValor } from '../../web/js/fuera-recorrido-reglas.js';
+import { cuerpoLimpiar, estadoPedido, pasoASegundoPlano, puedeLimpiar, rutaInforme, textoBotonLimpiar, textoConfirmacion, textoValor } from '../../web/js/fuera-recorrido-reglas.js';
 
 test('R101.5 solo la administración limpia, nunca con conservar ni sin nada para limpiar', () => {
   const d = { conservar: false, totales: { casos: 2, variables: 7 } };
@@ -223,4 +226,103 @@ test('R101.5 la tarjeta está en Administración → Exportar y limpia solo con 
   assert.match(admin, /puedeLimpiar\(ADMIN, d\)/);
   assert.match(admin, /fuera-de-recorrido\/limpiar`, cuerpoLimpiar\(d\)/);
   assert.match(admin, /fuera-de-recorrido\/pedido`/);
+});
+
+test('R101.5 el Excel que no entra en el tiempo pasa a segundo plano en vez de fallar', () => {
+  // La ruta xlsx rehace el informe: si esta vez pasa el presupuesto, contesta 202 con JSON y no con el archivo.
+  assert.equal(pasoASegundoPlano({ segundo_plano: true, mensaje: 'x' }), true);
+  assert.equal(pasoASegundoPlano(new Blob(['x'])), false);
+  assert.equal(pasoASegundoPlano(null), false);
+  assert.equal(pasoASegundoPlano({ no_completos: [] }), false);
+  const admin = codigo('admin.js');
+  const excel = admin.slice(admin.indexOf("$('#fr-excel', caja).onclick"));
+  assert.match(excel.slice(0, 600), /const r = await api\('GET', ruta\);\s*if \(pasoASegundoPlano\(r\)\) \{ await esperarInformeEnSegundoPlano\(caja\); return; \}\s*guardarArchivo\(r, nombre\);/);
+  // Y ninguna descarga intenta hacer un archivo de un JSON: guardarArchivo lo dice con el mensaje de la API.
+  assert.match(codigo('comun.js'), /if \(!\(blob instanceof Blob\)\) \{[\s\S]{0,200}throw new ErrorApi\(d\.mensaje/);
+});
+
+test('P1: el aviso de respuestas fuera del recorrido no queda colgado al llegar a un fin', () => {
+  // Vista previa: el fin muestra el aviso y lo borra, y Atrás no lo vuelve a mostrar (DI-224).
+  const editor = codigo('editor.js');
+  const fin = editor.slice(editor.indexOf('  if (!pr.pantalla) {'), editor.indexOf('  const pid = pr.pantalla;'));
+  assert.match(fin, /textoFueraDeRecorrido\(pr\.avisoFuera \?\? 0\);\s*pr\.avisoFuera = 0;/);
+  assert.match(editor, /atras\.onclick = \(\) => \{[^\n]*pr\.avisoFuera = 0;/);
+  // Link de prueba: «Listo» lo muestra y lo borra; «Empezar otra» no lo hereda.
+  const prueba = codigo('prueba.js');
+  const final = prueba.slice(prueba.indexOf('function final()'), prueba.indexOf('function enlazar()'));
+  assert.match(final, /textoFueraDeRecorrido\(S\.avisoFuera\);\s*S\.avisoFuera = 0;/);
+});
+
+// R101.1 en el puesto: el cuestionario de 150 preguntas con vueltas de tests/test_c101.py (_definicion_150), con la forma
+// más pesada: 20 marcas × 10 pantallas por vuelta y el texto de cada marca citando otra respuesta.
+function definicion150(marcas, porVuelta, textoMarca) {
+  const ops = (n) => Array.from({ length: n }, (_, i) => ({ codigo: String(i + 1), texto: `Opción ${i + 1}` }));
+  const b1 = [{ id: 'S0', preguntas: [{ id: 'P0', tipo: 'simple', texto: 'P0', opciones: ops(5) }] }];
+  for (let i = 1; i < 80; i++) {
+    const q = { id: `P${i}`, tipo: 'simple', texto: `Pregunta ${i} {P${i - 1}.texto}`, opciones: ops(5) };
+    const p = { id: `S${i}`, preguntas: [q] };
+    if (i % 5 === 0) p.mostrar_si = { op: '!=', args: [{ var: `P${i - 1}` }, '5'] };
+    if (i % 7 === 0) q.opciones[4].ir_a = `S${Math.min(i + 3, 79)}`;
+    b1.push(p);
+  }
+  b1.push({ id: 'SM', preguntas: [
+    { id: 'MARCAS', tipo: 'multiple', texto: 'Marcas', opciones: Array.from({ length: marcas }, (_, i) => ({ codigo: String(i + 1), texto: textoMarca(i + 1) })) },
+    { id: 'NM', tipo: 'formula', expresion: { op: 'cantidad', args: [{ var: 'MARCAS' }] } }] });
+  const vueltas = Array.from({ length: porVuelta }, (_, j) => ({ id: `V${j}`, texto: 'Sobre {iter.texto}',
+    preguntas: [{ id: `VQ${j}`, tipo: 'simple', texto: `{iter.texto} ${j}`, opciones: ops(4) }] }));
+  const b3 = [];
+  for (let i = 80; i < 141; i++) {
+    const grilla = i % 10 === 0;
+    const q = { id: `P${i}`, tipo: grilla ? 'grilla' : 'simple', texto: `P${i}`, opciones: ops(5) };
+    if (grilla) q.filas = [...'abcdef'].map((c) => ({ codigo: c, texto: c }));
+    const p = { id: `S${i}`, preguntas: [q] };
+    if (i % 4 === 0) p.mostrar_si = { op: 'contiene', args: [{ var: 'MARCAS' }, String((i % 8) + 1)] };
+    b3.push(p);
+  }
+  b3.push({ id: 'SF', preguntas: [{ id: 'TOT', tipo: 'formula', expresion: { op: '+', args: [{ var: 'NM' }, 1] } }] });
+  const d = { formato: 1, id: 'perf', nombre: '150 preguntas', bloques: [
+    { id: 'B1', pantallas: b1 }, { id: 'BV', repetir: { por: 'MARCAS' }, pantallas: vueltas }, { id: 'B3', pantallas: b3 }] };
+  /** @type {Record<string, any>} */ const r = {};
+  for (let i = 0; i < 80; i++) r[`P${i}`] = '1';
+  r.MARCAS = Array.from({ length: marcas }, (_, i) => String(i + 1));
+  for (let c = 1; c <= marcas; c++) for (let j = 0; j < porVuelta; j++) r[`VQ${j}[${c}]`] = '1';
+  for (let i = 80; i < 141; i++) {
+    if (i % 10 === 0) for (const x of 'abcdef') r[`P${i}.${x}`] = '1';
+    else r[`P${i}`] = '1';
+  }
+  r[`VQ0[${marcas + 1}]`] = '2';
+  r.P200 = 'x';
+  return { d, r };
+}
+
+test('R101.1: entrar a la última pantalla de 150 preguntas con 20 × 10 vueltas tarda menos de 100 ms', () => {
+  const { d, r } = definicion150(20, 10, (i) => `Marca ${i} ({P1.texto})`);
+  const res = new Motor(d, {}, 1).recorrer(r);
+  assert.equal(res.fin, 3);
+  const ultima = res.visitadas.at(-1);
+  const mediana = (fn) => {
+    const t = [];
+    for (let i = 0; i < 7; i++) { const a = performance.now(); fn(); t.push(performance.now() - a); }
+    return t.sort((x, y) => x - y)[3];
+  };
+  const tiempos = {
+    recorrer: mediana(() => new Motor(d, {}, 1).recorrer(r)),
+    entrar: mediana(() => { const m = new Motor(d, {}, 1); previasDe(m, ultima, r); fueraDelCamino(m, r); }),
+  };
+  assert.ok(Math.max(...Object.values(tiempos)) < 100, JSON.stringify(tiempos));
+});
+
+test('C101: las vueltas memorizadas no cambian el resultado (gemelo del test de Python)', () => {
+  const { d, r } = definicion150(4, 3, (i) => `Marca ${i} ({P1.texto})`);
+  const m = new Motor(d, {}, 1);
+  for (const x of [{}, { MARCAS: ['2', '4'] }, { P1: '3' }, { MARCAS: ['2', '4'], P1: '3' }, { P1: 3 }, { MARCAS: [] }, {}]) {
+    const rr = { ...r, ...x };
+    assert.deepEqual(m.recorrer(rr), new Motor(d, {}, 1).recorrer(rr), JSON.stringify(x));
+    assert.deepEqual(m.iteracion('V0[2]', rr), new Motor(d, {}, 1).iteracion('V0[2]', rr), JSON.stringify(x));
+  }
+  assert.equal(m.iteracion('V0[2]', { ...r, P1: '3' })?.texto, 'Marca 2 (Opción 3)');
+  const v = new Motor(defs.vueltas, {}, 1);
+  const it = v.iteracion('S_R[3]', { MM: ['3'] });
+  assert.equal(v.texto('{RV} {RV.texto} {iter.texto}', { MM: ['3'], 'RV[3]': '1', RV: 'x' }, false, it), '1 Sí Marca C');
+  assert.equal(v.texto('{RV}', { MM: ['3'], RV: 'x' }, false, it), 'x');
 });

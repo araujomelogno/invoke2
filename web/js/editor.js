@@ -1889,7 +1889,10 @@ function pintarPrevia() {
     if (pr.pantalla && !m.pantalla(pr.pantalla)) { reiniciarPrevia(); const r = m.primera(pr.r); pr.pantalla = r.pantalla ?? null; pr.fin = r.fin ?? null; }
   } catch (e) { caja.innerHTML = `${selector}${ramas}<div class="alert alert-error">${esc(/** @type {any} */ (e).message)}</div>`; return; }
   if (!pr.pantalla) {
-    caja.innerHTML = `${selector}${ramas}<div class="alert alert-success">Fin con disposición ${esc(((/** @type {any} */ d) => d ? textoFin(d) : pr.fin)(S.finales.find((/** @type {any} */ d) => d.codigo === pr.fin)))}.</div>${pr.pila.length ? '<button class="btn btn-outline btn-sm" id="pv-atras">Atrás</button>' : ''}`;
+    // P1 también al llegar a un fin (como terminarEntrevista en el puesto), y se borra: Atrás no lo vuelve a mostrar.
+    const fueraFin = textoFueraDeRecorrido(pr.avisoFuera ?? 0);
+    pr.avisoFuera = 0;
+    caja.innerHTML = `${selector}${ramas}<div class="alert alert-success">Fin con disposición ${esc(((/** @type {any} */ d) => d ? textoFin(d) : pr.fin)(S.finales.find((/** @type {any} */ d) => d.codigo === pr.fin)))}.</div>${fueraFin ? `<p class="small muted" id="pv-fuera-recorrido">${esc(fueraFin)}</p>` : ''}${pr.pila.length ? '<button class="btn btn-outline btn-sm" id="pv-atras">Atrás</button>' : ''}`;
     enlazarPrevia(caja, m);
     return;
   }
@@ -1943,7 +1946,7 @@ function enlazarPrevia(caja, m) {
     };
   }
   const atras = $('#pv-atras', caja);
-  if (atras) atras.onclick = () => { const x = pr.pila.pop(); if (x) { pr.pantalla = x; pr.fin = null; pr.avisos = new Set(); pintarPrevia(); } };
+  if (atras) atras.onclick = () => { const x = pr.pila.pop(); if (x) { pr.pantalla = x; pr.fin = null; pr.avisos = new Set(); pr.avisoFuera = 0; pintarPrevia(); } };
   const sig = $('#pv-sig', caja);
   if (!sig) return;
   const zona = $('#pv-preguntas', caja);
