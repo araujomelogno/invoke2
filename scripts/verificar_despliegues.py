@@ -328,6 +328,9 @@ GUIAS: tuple[Guia, ...] = (
     )),
     Guia("DESPLIEGUE - C101 respuestas fuera del recorrido.md", (
         _migraciones("0046"),
+        # El trabajo arma el informe en segundo plano (tipo fuera_de_recorrido): el último commit que toca lo que importa
+        # (services/descargas, invoke/servicios/fuera_de_recorrido.py, invoke/dominio) es el de la revisión.
+        Imagen("descargas", "580c03419db91500fd262e059d5fc3f71bdd408a", trabajo=True),
         Ruta("/api/estudios/1/fuera-de-recorrido"),
         Ruta("/api/estudios/1/fuera-de-recorrido/limpiar", "POST"),
         Ruta("/api/estudios/1/fuera-de-recorrido/pedido", "POST"),
