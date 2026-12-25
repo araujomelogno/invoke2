@@ -16,13 +16,14 @@ import { htmlPregunta, htmlResultados, leerPregunta, limpiarCascadas, paraGuarda
 import { vigilar } from './calidad.js';
 import { DESACTIVADO, ESPERA_AUTO_MS, NO_ATENDIO, NO_DISCABLE, avisoCierre, cuerpoSalteo, esAuto, puedeLlamar,
   textoCierre, tipoDeCierre, CLASES_AGENDA, agendaCompleta, hastaSugerido, textoNoSeDisca, cambioDeEstudio, estudiosParaCambiar,
-  CAMBIO_SIN_PRUEBA } from './estacion-reglas.js';
+  CAMBIO_SIN_PRUEBA, esSinCanales, efectoInactividad, textoInactividad } from './estacion-reglas.js';
 import { AVISO_DISPARO, CALIFICAR_LLAMADA, CASO_CERRADO, ERROR_INESPERADO, MOMENTOS, NOTA_MAX, NOTAS_AYUDA, SALIDAS_ENCUESTA, TIPO_NOTA,
   atajo, contadorNota, cuerpoInterrupcion, despuesDeCerrar, fila, momento, pideMotivo, textoDisparo, textoLiberados,
   tituloNotas, rotacionNueva } from './acciones.js';
 import { textoAgendasHoy } from './agendas-reglas.js';
 import { AVISO_REPORTE, reportable } from './lista-negra-reglas.js';
 import { abrirMisNumeros, porQueApagado } from './mis-numeros.js';
+import { debeAvanzar, vigilarFlechas } from './avance.js';
 
 /** @type {any} */
 const S = {
@@ -38,6 +39,11 @@ const S = {
   cambiandoDe: null,
   // El canal de la pata de audio vigente: un «audio_desconectado» de la pata anterior no la apaga.
   canalAudio: null,
+  // C95: una pantalla se manda una vez. Con el avance automático, un segundo clic durante el POST saltearía una.
+  avanzando: false,
+  // C99: el puesto está en la pausa automática por inactividad (la decide la base, con el latido). No cambia
+  // S.estado: el caso sigue en pantalla y la primera interacción lo devuelve al estado que tenía.
+  inactivo: false,
 };
 
 const main = () => $('#main');
@@ -247,7 +253,8 @@ function pintarAudio(ok) {
 function pintarEstado() {
   const textos = /** @type {Record<string,string>} */ ({ desconectado: 'Sin turno', pausa: 'En pausa', disponible: 'Disponible',
     preview: 'Con caso', en_llamada: 'En llamada', clasificando: 'Clasificando' });
-  $('#tb-estado').innerHTML = `<span class="est est-${S.estado}">${textos[S.estado] || S.estado}</span>`;
+  $('#tb-estado').innerHTML = S.inactivo && S.sesion ? '<span class="est est-pausa">En pausa por inactividad</span>'
+    : `<span class="est est-${S.estado}">${textos[S.estado] || S.estado}</span>`;
   // C54, R54.1: con una llamada o un caso abierto, el acceso a «Mis números» se apaga y dice por qué.
   const no = porQueApagado(S);
   const b = $('#tb-numeros');
@@ -285,6 +292,7 @@ async function soltarPuesto() {
   await tel?.desconectar().catch(() => { /* ya colgada */ });
   limpiarCaso();
   S.estado = 'desconectado';
+  avisoInactividad(null);
   $('#tb-estudio').textContent = '';
   pintarAudio(false);
   pintarEstado();
@@ -421,6 +429,13 @@ async function alMensajeSala(m) {
       if (S.sesion && m.datos?.sesion_id === S.sesion.sesion_id) await sesionCerrada(m.datos);
       break;
     case 'estado_participante':
+      // C99, R99.3: la pausa automática avisa sin tapar el caso; cualquier otro cambio de estado (la vuelta con la
+      // primera interacción, o una pausa que pidió él) saca el aviso.
+      if (efectoInactividad(m.datos) === 'pausa_automatica') {
+        avisoInactividad(m.datos);
+        // La primera interacción se informa en el momento: es la que lo saca de la pausa (R99.6).
+        S.sala?.urgente();
+      } else if (S.inactivo) avisoInactividad(null);
       if (m.datos?.motivo === 'no_atendio') {
         S.estado = 'pausa';
         pintarEstado();
@@ -430,6 +445,21 @@ async function alMensajeSala(m) {
     default:
       break;
   }
+}
+
+/**
+ * C99, R99.3: la advertencia de inactividad, arriba del puesto y en el flujo de la página: no es un modal ni tapa la
+ * ficha ni el cuestionario. `null` la saca.
+ * @param {any} datos los del estado_participante de la pausa automática
+ */
+function avisoInactividad(datos) {
+  S.inactivo = !!datos;
+  const caja = $('#aviso-inactividad');
+  if (caja) {
+    caja.textContent = datos ? textoInactividad(datos) : '';
+    caja.classList.toggle('hidden', !datos);
+  }
+  pintarEstado();
 }
 
 /** Una llamada que no conectó la clasifica el sistema (no contesta, ocupado...). @param {string} llamada */
@@ -586,6 +616,8 @@ async function resincronizar() {
  * @param {any} e
  */
 function alFallar(e) {
+  // C90, R90.6: sin canales libres nada cambió (ni el caso ni la pantalla): aviso neutro y sin resincronizar.
+  if (esSinCanales(e)) { toast(String(e.message), ''); return; }
   toast(String(e?.message || e), 'err');
   if (e instanceof ErrorApi && e.estado === 409 && S.sesion) resincronizar().catch(() => { /* el próximo pedido */ });
 }
@@ -1059,7 +1091,10 @@ async function reintentarDisparo() {
     avisarDisparo();
     pintarEstado(); pintarFicha(); pintarLlamada();
     await refrescarIntento();
-  } catch (e) { alFallar(e); }
+  } catch (e) {
+    if (esSinCanales(e) && S.caso) { S.caso.disparo = { ok: false, motivo: /** @type {any} */ (e).message, reintentar: true, sin_canales: true }; pintarFicha(); }
+    alFallar(e);
+  }
 }
 
 // ───────────────────────────── llamada ─────────────────────────────
@@ -1145,7 +1180,7 @@ async function marcarManual(numero, administrativa = false) {
       S.caso.telefonos.push({ id: r.telefono_id, numero, bloqueado: false });
     }
     await llamar(r.telefono_id);
-  } catch (e) { toast(/** @type {any} */ (e).message, 'err'); }
+  } catch (e) { toast(/** @type {any} */ (e).message, esSinCanales(e) ? '' : 'err'); }
 }
 
 /** @param {string} numero */
@@ -1285,6 +1320,7 @@ function enlazarPreguntas() {
     leerPantalla();
     pintarTotales($('#preguntas'), m, q, S.respuestas);
   };
+  const porFlecha = vigilarFlechas($('#preguntas'));
   $('#preguntas').onchange = (/** @type {Event} */ e) => {
     const t = /** @type {HTMLInputElement} */ (e.target);
     if (t.dataset?.buscar) return;
@@ -1297,6 +1333,9 @@ function enlazarPreguntas() {
     const it = m.iteracion(S.pantalla, S.respuestas);
     const cascadas = m.pantalla(S.pantalla).preguntas.filter((/** @type {any} */ q) => q.cascada_de).map((/** @type {any} */ q) => m.instancia(q, it));
     const limpias = limpiarCascadas(m, cascadas, S.respuestas);
+    // C95 (R95.3): con avance automático, elegir la respuesta pasa al instante, por el mismo camino que
+    // Siguiente. Una flecha del teclado no avanza (solo mueve la elección); lo precargado tampoco (no hay change).
+    if (!porFlecha() && debeAvanzar(m, S.pantalla, S.respuestas, nombre)) { avanzar().catch(alFallar); return; }
     const elegida = t.type === 'hidden';
     if (antes === firma() && !limpias.length && !elegida) return;
     repintarPreguntas(nombre);
@@ -1316,6 +1355,13 @@ function leerPantalla() {
 }
 
 async function avanzar() {
+  // C95: una sola a la vez (el avance automático y Siguiente pueden llegar juntos).
+  if (sinCaso() || S.avanzando) return;
+  S.avanzando = true;
+  try { await avanzarUnaVez(); } finally { S.avanzando = false; }
+}
+
+async function avanzarUnaVez() {
   if (sinCaso()) return;
   leerPantalla();
   const errores = S.motor.validarPantalla(S.pantalla, S.respuestas);

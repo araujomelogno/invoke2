@@ -14,6 +14,12 @@
 export const INTERVALO_MS = 30000;
 
 /**
+ * Lo que cuenta como interacción: mouse, teclado, toque y rueda. C99: tipear una respuesta abierta larga es
+ * interacción (keydown), así que no dispara la advertencia de inactividad aunque no cambie de pantalla.
+ */
+export const EVENTOS_INTERACCION = /** @type {const} */ (['pointerdown', 'pointermove', 'keydown', 'touchstart', 'wheel']);
+
+/**
  * @param {{ enviar: (m: {tipo: 'latido', sin_interaccion_s: number}) => void, ahora?: () => number }} o
  */
 export function crearLatido({ enviar, ahora = Date.now }) {

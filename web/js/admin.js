@@ -17,8 +17,10 @@ import { REFRESCO_MS, htmlObservabilidad } from './observabilidad.js';
 import { textoMarca } from './reclasificar-reglas.js';
 import { coincideBusqueda, destinoPorTexto, htmlTiposEstudio, internacionalesNuevos, textoAvisoInternacional } from './tipos-estudio.js';
 import { filaFranja, franjasParaGuardar, htmlFranjas } from './franjas.js';
+import { NOTA_INTERVENCIONES, NOTA_MAYUSCULAS, TEXTO_INTERVENCIONES, TEXTO_MAYUSCULAS, rutaExportar } from './exportar-reglas.js';
 import { montarDiccionario } from './diccionario.js';
 import { cuerpoPlantilla, htmlPlantilla, htmlVistaPrevia, problemaLogo, problemaPie } from './plantilla-documento.js';
+import { MODOS_SUPLENTES, ayudaModo, htmlCondiciones, leerCondicion, marcaGuia, textoModoFijo } from './suplentes.js';
 
 /** @type {any} */
 const S = { yo: null, vista: 'estudios', estudio: null };
@@ -168,9 +170,19 @@ async function parametros() {
         ${campo('p-nombre', 'Nombre', e.nombre, '', 'text')}
         <div class="form-row">${campo('p-objetivo_completas', 'Objetivo de completas', e.objetivo_completas)}${campo('p-cliente', 'Cliente', e.cliente, '', 'text')}</div>
         <div class="form-row">${campo('p-tope_intentos_caso', 'Tope de intentos por caso', e.tope_intentos_caso)}${campo('p-tope_intentos_franja', 'Tope por franja', e.tope_intentos_franja)}</div>
+        ${campo('p-tolerancia_inactividad_min', 'Tolerancia de inactividad (min)', e.tolerancia_inactividad_min,
+    'C99: con un caso abierto y sin llamada, pasado este tiempo sin tocar nada el puesto avisa y queda en pausa (el caso sigue siendo suyo). De 1 a 60. Rige para los tramos que empiezan después del cambio.')}
         ${check('p-fuera_marco_habilitado', 'Admite casos fuera de marco (derivados)', e.fuera_marco_habilitado)}
         ${campo('p-umbral_alerta_derivados', 'Alerta de composición derivada por estrato', e.umbral_alerta_derivados, 'Proporción; vacío = sin alerta')}
         ${check('p-sustitutos_habilitados', 'Usa grupos de sustitutos', e.sustitutos_habilitados)}
+        <div id="suplentes-modo" class="${e.sustitutos_habilitados ? '' : 'hidden'}">
+          <div class="form-group"><label for="p-modo_suplentes">Modo de suplentes</label>
+            <select class="fselect" id="p-modo_suplentes" ${ADMIN && !e.suplentes.modo_fijo_desde ? '' : 'disabled'}>
+              ${MODOS_SUPLENTES.map(([v, t]) => `<option value="${v}" ${v === e.modo_suplentes ? 'selected' : ''}>${esc(t)}</option>`).join('')}</select>
+            <div class="field-hint" id="suplentes-ayuda">${esc(ayudaModo(e.modo_suplentes, e.suplentes))}</div>
+            ${e.suplentes.modo_fijo_desde ? `<div class="field-hint">${esc(textoModoFijo(fechaHora(e.suplentes.modo_fijo_desde)))}</div>` : ''}
+            <div class="field-hint">Los suplentes salen de una guía marcada como de suplentes al cargarla (Muestra).
+              ${e.suplentes.reserva.guias ? `Hoy: ${e.suplentes.reserva.casos} en la reserva, ${e.suplentes.reserva.sin_usar} sin usar.` : 'Todavía no hay ninguna.'}</div></div></div>
         ${check('p-preservar_encuestador', 'Las agendas vuelven al mismo encuestador', e.preservar_encuestador)}
         ${check('p-ignorar_agendados', 'Ignorar agendados en la asignación', e.ignorar_agendados)}
         ${check('p-es_estudio', 'Es un estudio (desmarcado = prueba o capacitación)', e.es_estudio)}
@@ -191,6 +203,10 @@ async function parametros() {
       <div class="card"><div class="card-header"><span class="card-header-title">Franjas horarias</span></div>
         <div class="card-body" id="franjas">${htmlFranjas(e, ADMIN, fechaHora)}</div></div>
     </div>
+    <div class="card mt${e.sustitutos_habilitados ? '' : ' hidden'}" id="suplentes-condiciones"><div class="card-header"><span class="card-header-title">Cuándo se pasa a suplente</span>
+      <span class="small muted">Por estudio: sin elegir, vale lo que dice el diccionario</span></div><div class="card-body tight">
+      ${htmlCondiciones(e.suplentes.condiciones, ADMIN)}
+      <p class="field-hint" style="padding:0 16px 12px">El relevo se evalúa cuando el caso queda cerrado. Una disposición reintentable cuenta cuando con ella se agotan los intentos (por ejemplo, «Fuera de servicio» o «Desconectado» como último intento).</p></div></div>
     <div class="card mt"><div class="card-header"><span class="card-header-title">Tipos de número que disca</span></div>
       <div class="card-body" id="tipos-estudio"></div></div>
     ${ADMIN ? `<div class="card mt"><div class="card-header"><span class="card-header-title">Encuestadores asignados</span></div><div class="card-body">
@@ -226,6 +242,13 @@ async function parametros() {
     };
     $$('input[name="escalon"]').forEach((/** @type {any} */ r) => { r.onchange = verPacer; });
     verPacer();
+    // C93: el modo y las condiciones de suplentes, solo con «Usa grupos de sustitutos» prendido (R93.1).
+    $('#p-sustitutos_habilitados').onchange = () => {
+      const si = $('#p-sustitutos_habilitados').checked;
+      $('#suplentes-modo').classList.toggle('hidden', !si);
+      $('#suplentes-condiciones').classList.toggle('hidden', !si);
+    };
+    $('#p-modo_suplentes').onchange = () => { $('#suplentes-ayuda').textContent = ayudaModo($('#p-modo_suplentes').value, e.suplentes); };
     // C67: franjas por tipo de día; agregar y quitar filas no guarda hasta «Guardar».
     $('#franjas').onclick = (/** @type {any} */ ev) => {
       const mas = ev.target.closest('[data-franja-mas]');
@@ -321,6 +344,9 @@ function leerParametros() {
   if (escalon) Object.assign(d, guardarEscalon(escalon.value));
   d.reintentos = $$('[data-regla]').map((tr) => ({ codigo_telefono: Number(tr.dataset.regla), espera_min: Number($('[data-k=espera_min]', tr).value),
     tope: $('[data-k=tope]', tr).value === '' ? null : Number($('[data-k=tope]', tr).value), ventana: $('[data-k=ventana]', tr).value }));
+  // C93, R93.10: la anulación por estudio; las que no cambiaron no se tocan (estudios._condiciones_suplente).
+  const conds = $$('[data-cond]');
+  if (conds.length) d.condiciones_suplente = conds.map((sel) => leerCondicion(sel.dataset.cond, sel.value));
   // C67: con las franjas fijas (primera llamada ya hecha) no se mandan: la base las rechazaría.
   if (!S.estudio?.franjas_fijas_desde) {
     d.franjas = franjasParaGuardar($$('[data-franja]').map((r) => ({ tipo_dia: r.dataset.tipoDia, nombre: $('[data-k=nombre]', r).value,
@@ -399,6 +425,10 @@ async function muestra() {
         <div class="form-group"><label>Tope de fuera de marco</label><input type="number" id="g-tope" step="0.01" placeholder="vacío = sin tope" /></div></div>
       <div class="form-group"><label>Semilla del orden aleatorio</label><input type="number" id="g-semilla" placeholder="vacío = se genera una" />
         <div class="field-hint">El orden en que se trabajan los casos sale de la semilla y la fila del archivo: con la misma semilla, el mismo orden.</div></div>
+      ${e.sustitutos_habilitados ? `<label class="check-inline"><input type="checkbox" id="g-de-suplentes" /> Es una guía de suplentes (reserva)</label>
+        <div class="field-hint mb">Sus casos no se llaman hasta que cae un titular. ${e.modo_suplentes === 'uno_a_uno'
+    ? 'En uno a uno cada fila trae la ranura del titular (columna sustituto, con su identificador) y el orden (grupo_sustituto); la carga rechaza la fila cuyo titular no existe.'
+    : 'En este modo no hace falta ranura: se toma de la reserva por orden aleatorio.'}</div>` : ''}
       <div class="form-group"><label>Archivo CSV</label><input type="file" id="g-archivo" accept=".csv,text/csv" /></div>
       <button class="btn btn-orange" id="g-analizar">Siguiente: mapear columnas</button>
       <div id="g-mapeo" class="mt"></div><div id="g-res" class="mt"></div></div></div>` : ''}`;
@@ -406,7 +436,7 @@ async function muestra() {
   function filasGuias() {
     const vis = fGuias.aplicar(e.guias);
     $('#t-guias').innerHTML = !e.guias.length ? '<tr><td colspan="8" class="empty-state">Sin guías cargadas.</td></tr>' : !vis.length ? fGuias.vacio(8)
-      : vis.map((/** @type {any} */ g) => `<tr><td class="td-strong">${esc(g.nombre)}</td><td>${g.casos}</td><td>${g.fuera_marco}</td>
+      : vis.map((/** @type {any} */ g) => `<tr><td class="td-strong">${esc(g.nombre)}${marcaGuia(g)}</td><td>${g.casos}</td><td>${g.fuera_marco}</td>
       <td>${g.tope_fuera_marco != null ? `${(g.tope_fuera_marco * 100).toFixed(0)}%` : 'sin tope'}</td><td>${g.prioridad}</td><td class="td-muted mono">${esc(g.semilla)}</td>
       <td>${ADMIN ? `<button class="btn btn-outline btn-sm" data-guia="${g.id}" data-activa="${g.activa}">${g.activa ? 'Desactivar' : 'Activar'}</button>` : g.activa ? 'sí' : 'no'}</td>
       <td class="td-muted">${fechaHora(g.cargada_en)}</td></tr>`).join('');
@@ -564,7 +594,8 @@ function pasoMapeo(e, csv, an) {
     $('#g-cargar').disabled = true;
     try {
       const r = await api('POST', `/api/estudios/${e.id}/guias`, { nombre: $('#g-nombre').value.trim(), csv, mapeo,
-        origen: $('#g-origen').value, prioridad: Number($('#g-prio').value || 0), semilla: $('#g-semilla').value || null, tope_fuera_marco: $('#g-tope').value === '' ? null : Number($('#g-tope').value) });
+        origen: $('#g-origen').value, prioridad: Number($('#g-prio').value || 0), semilla: $('#g-semilla').value || null, tope_fuera_marco: $('#g-tope').value === '' ? null : Number($('#g-tope').value),
+        de_suplentes: !!$('#g-de-suplentes')?.checked });
       $('#g-mapeo').innerHTML = '';
       $('#g-res').innerHTML = `<div class="alert alert-success">${r.casos} casos y ${r.telefonos} teléfonos cargados (semilla ${r.semilla}); ${r.valores_de_propiedades} valores de propiedades de guía.
         ${r.total_rechazadas ? ` ${pl(r.total_rechazadas, 'línea rechazada', 'líneas rechazadas')}${r.rechazadas_por_repetido ? ` (${r.rechazadas_por_repetido} por teléfono repetido)` : ''}.` : ''}${r.total_telefonos_invalidos ? ` ${r.total_telefonos_invalidos} teléfonos no discables quedaron afuera.` : ''}${r.casos_con_numero_en_lista_negra ? ` ${r.casos_con_numero_en_lista_negra} casos tienen un número en la lista de no llamar.` : ''}</div>
@@ -808,7 +839,7 @@ const ACCION_TEL = /** @type {Record<string, string>} */ ({ alta: 'Alta', cambio
 
 /** Tipos de número discables, sus plantillas, la prueba de discado y los números que nunca se discan. */
 async function telefonia() {
-  const d = await api('GET', '/api/telefonia');
+  const [d, pg] = await Promise.all([api('GET', '/api/telefonia'), api('GET', '/api/parametros-globales')]);
   const si = (/** @type {boolean} */ v) => (v ? '<span class="badge badge-on">sí</span>' : '<span class="badge badge-off">no</span>');
   const fila = (/** @type {any} */ t) => `<tr data-busca="${esc(`${t.nombre} ${t.clave}`)}"><td style="min-width:200px"><span class="td-strong">${esc(t.nombre)}</span> <span class="kbd small">${esc(t.clave)}</span><div class="small muted">${esc(t.en_palabras)}</div></td>
       <td class="mono small nowrap">${esc(t.patron)}</td><td class="small"><span class="mono">${esc(t.ejemplo)}</span><div class="muted mono">→ ${esc(t.cadena_ejemplo).replace('@', '<wbr>@')}</div></td>
@@ -818,6 +849,7 @@ async function telefonia() {
   // C64: el catálogo trae un destino por código de país; van aparte, plegados y con buscador.
   const externos = d.tipos.filter((/** @type {any} */ t) => t.internacional);
   $('#main').innerHTML = encabezado('Telefonía', '', 'Qué números se pueden discar, con qué cadena sale cada tipo hacia el tronco y qué números no se discan nunca.') +
+    htmlTopeLlamadas(pg) +
     `<div class="card mb"><div class="card-header"><b>Tipos de número</b><div class="small muted">Un número se disca si es de algún tipo. La plantilla arma la cadena que recibe Asterisk; {numero} es el número normalizado (sin 0 ni 598). Cambiar una plantilla afecta solo a las llamadas que empiezan después.</div></div>
     <div class="card-body tight"><div class="table-wrap"><table>${cabeza}<tbody>
     ${d.tipos.filter((/** @type {any} */ t) => !t.internacional).map(fila).join('')}
@@ -840,6 +872,21 @@ async function telefonia() {
     </tbody></table></div></div></div>`;
   $('#ph-acciones').innerHTML = '<button class="btn btn-orange" id="nuevo-tipo">Nuevo tipo</button>';
   $('#nuevo-tipo').onclick = () => editarTipo(null);
+  $$('[data-parametro]').forEach((b) => {
+    b.onclick = async () => {
+      const clave = b.dataset.parametro || '';
+      const campo = /** @type {HTMLInputElement} */ ($(`#${b.dataset.campo}`));
+      const valor = Number(campo.value);
+      const minimo = Number(campo.min || 1);
+      // Lo hace cumplir la base (0042); acá solo para decirlo en palabras antes de mandarlo.
+      if (!Number.isInteger(valor) || valor < minimo) { toast(`Poné un número entero, ${minimo} o más.`, 'err'); return; }
+      try {
+        await api('PUT', `/api/parametros-globales/${encodeURIComponent(clave)}`, { valor });
+        toast('Guardado. Rige desde la próxima llamada, sin reiniciar nada.', 'ok');
+        telefonia();
+      } catch (err) { toast(/** @type {any} */ (err).message, 'err'); }
+    };
+  });
   const buscar = $('#buscar-tipo');
   if (buscar) {
     buscar.oninput = () => $$('details [data-busca]').forEach((tr) => { tr.hidden = !coincideBusqueda(tr.dataset.busca || '', buscar.value); });
@@ -864,6 +911,32 @@ async function telefonia() {
       telefonia();
     } catch (err) { toast(/** @type {any} */ (err).message, 'err'); }
   };
+}
+
+const NOMBRE_PARAMETRO = /** @type {Record<string, string>} */ ({ max_llamadas_simultaneas: 'Llamadas simultáneas', umbral_huerfanas_min: 'Umbral de huérfanas (min)' });
+
+/**
+ * C90 (R90.2): el tope global de llamadas simultáneas, con lo que está en uso y el historial. La sección
+ * Telefonía es solo del administrador. @param {any} pg lo que devuelve GET /api/parametros-globales
+ */
+function htmlTopeLlamadas(pg) {
+  const p = (/** @type {string} */ k) => pg.parametros.find((/** @type {any} */ x) => x.clave === k) || {};
+  const tope = p('max_llamadas_simultaneas');
+  const umbral = p('umbral_huerfanas_min');
+  const u = pg.uso || {};
+  const hist = pg.historial.length
+    ? pg.historial.map((/** @type {any} */ h) => `<tr><td class="td-muted nowrap">${fechaHora(h.en)}</td><td>${esc(h.autor_nombre)}</td><td class="small">${esc(NOMBRE_PARAMETRO[h.clave] || h.clave)}: ${h.antes == null ? 'alta' : esc(h.antes)} → ${esc(h.despues)}</td></tr>`).join('')
+    : '<tr><td colspan="3" class="empty-state">Sin cambios.</td></tr>';
+  return `<div class="card mb" id="card-tope"><div class="card-header"><b>Llamadas simultáneas</b><div class="small muted">La cantidad de canales que da el tronco contratado (Antel: 30). Ninguna llamada nueva sale, ni del discador ni a mano, mientras haya esa cantidad en curso en todos los estudios juntos. Bajarlo no corta las llamadas que están en curso: solo frena las nuevas hasta que bajen. Rige al instante, sin reiniciar nada.</div></div>
+    <div class="card-body"><div class="row" style="gap:8px;align-items:flex-end;flex-wrap:wrap">
+      <div class="form-group" style="margin:0"><label for="tope-llamadas">Tope</label><input type="number" id="tope-llamadas" min="1" step="1" value="${esc(tope.valor)}" style="max-width:120px" /></div>
+      <button class="btn btn-orange" data-parametro="max_llamadas_simultaneas" data-campo="tope-llamadas">Guardar</button>
+      <span class="small muted">En curso ahora: <b>${esc(u.en_curso)} / ${esc(u.tope)}</b>${tope.modificado_por_nombre ? ` · último cambio: ${esc(tope.modificado_por_nombre)}, ${fechaHora(tope.modificado_en)}` : ''}</span></div>
+    <details class="mt"><summary class="small">Avanzado: llamadas huérfanas</summary>
+      <p class="small muted mt">Una llamada que empezó hace más de estos minutos y nunca terminó (por ejemplo, porque ari se cayó en medio) deja de contar para el tope: si no, el contador subiría y no bajaría nunca. Observabilidad las muestra aparte. Mínimo 10: más corto arriesga descontar llamadas vivas.</p>
+      <div class="row" style="gap:8px;align-items:flex-end"><div class="form-group" style="margin:0"><label for="umbral-huerfanas">Minutos</label><input type="number" id="umbral-huerfanas" min="10" step="1" value="${esc(umbral.valor)}" style="max-width:120px" /></div>
+      <button class="btn btn-outline" data-parametro="umbral_huerfanas_min" data-campo="umbral-huerfanas">Guardar</button></div></details>
+    <details class="mt"><summary class="small">Historial</summary><div class="table-wrap mt"><table><thead><tr><th>Cuándo</th><th>Quién</th><th>Qué</th></tr></thead><tbody>${hist}</tbody></table></div></details></div></div>`;
 }
 
 /** Una línea del historial de telefonía, en palabras. @param {any} h */
@@ -1106,13 +1179,22 @@ async function reportes() {
 
 async function exportar() {
   $('#main').innerHTML = encabezado('Exportar', nombreEstudio(), 'Respuestas con el origen del caso en cada registro y la marca «ponderable» (los fuera de marco quedan fuera del análisis ponderado).') +
-    `<div class="card"><div class="card-body"><label class="check-inline mb"><input type="checkbox" id="x-todas" /> Incluir casos no completos</label><div class="big-actions">
+    `<div class="card"><div class="card-body"><label class="check-inline mb"><input type="checkbox" id="x-todas" /> Incluir casos no completos</label>
+      <label class="check-inline mb"><input type="checkbox" id="x-mayusculas" /> ${esc(TEXTO_MAYUSCULAS)}</label>
+      <p class="ficha-note">${esc(NOTA_MAYUSCULAS)}</p>
+      <label class="check-inline mb"><input type="checkbox" id="x-intervenciones" /> ${esc(TEXTO_INTERVENCIONES)}</label>
+      <p class="ficha-note">${esc(NOTA_INTERVENCIONES)}</p><div class="big-actions">
       ${[['sav', 'SPSS (.sav)', '📊'], ['xlsx', 'Excel', '📗'], ['csv', 'CSV', '📄']].map(([f, t, i]) => `<button class="big-btn big-btn-out" data-fmt="${f}"><span class="bi">${i}</span>${t}</button>`).join('')}</div>
       <p class="ficha-note">Las variables de respuesta múltiple salen como una variable 0/1 por opción; las grillas, una variable por fila.</p>
       <div class="alert alert-warn mt" id="aviso-notas">${esc(AVISO_NOTAS)}</div></div></div>`;
   $$('[data-fmt]').forEach((b) => {
     b.onclick = async () => {
-      try { await descargar(`/api/estudios/${S.estudio.id}/exportar?formato=${b.dataset.fmt}${$('#x-todas').checked ? '&todas=1' : ''}`, `${S.estudio.codigo}.${b.dataset.fmt}`); }
+      // C92: la casilla de mayúsculas va en la ruta (&mayusculas=1), elegida en cada exportación. C96: con la de
+      // intervenciones (&intervenciones=1) baja un .zip con los dos archivos.
+      const { ruta, nombre } = rutaExportar(S.estudio.id, S.estudio.codigo, {
+        formato: b.dataset.fmt, todas: $('#x-todas').checked, mayusculas: $('#x-mayusculas').checked,
+        intervenciones: $('#x-intervenciones').checked });
+      try { await descargar(ruta, nombre); }
       catch (e) { toast(/** @type {any} */ (e).message, 'err'); }
     };
   });

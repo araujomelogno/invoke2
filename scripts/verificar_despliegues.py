@@ -20,6 +20,8 @@ mira esas marcas y no escribe nada en ningún lado:
 - **Functions y Hosting.** Una ruta propia de cada guía responde 401 sin sesión, en lugar de 404, y un
   archivo de la web tiene una marca de esa versión.
 - **Lo que se crea una sola vez.** Buckets, trabajos, secretos y variables de Functions.
+- **Restricciones validadas aparte.** Un `CHECK` que la migración agrega `NOT VALID` y la guía valida
+  fuera de horario: se mira `pg_constraint.convalidated`, por la misma consulta en la VM `pbx`.
 
 Las guías que cambian sobre todo la VM del PBX (`aplicar-correcciones-*`) se comprueban a mano: el
 script dice dónde.
@@ -50,6 +52,10 @@ REGION_FUNCIONES = "southamerica-east1"   # functions/main.py
 # Cómo dice gcloud que algo no existe (servicio, trabajo, bucket, secreto). Cualquier otro error, como
 # la falta de sesión o de permisos, es «no se pudo comprobar», no «falta».
 NO_EXISTE = re.compile(r"NOT_FOUND|not found|Cannot find|\b404\b")
+
+# Lo único que entra en la consulta de Validada: nombres de Postgres, sin comillas.
+IDENTIFICADOR = re.compile(r"[a-z_][a-z0-9_]*")
+IDENTIFICADOR_CALIFICADO = re.compile(r"[a-z_][a-z0-9_]*\.[a-z_][a-z0-9_]*")
 
 OK, FALTA, ERROR, A_MANO = "aplicada", "FALTA", "no se pudo comprobar", "a mano"
 
@@ -123,6 +129,17 @@ class Pbx:
 
     def describir(self) -> str:
         return f"PBX con «{self.marca}» en `{self.orden}`"
+
+
+@dataclasses.dataclass(frozen=True)
+class Validada:
+    """Una restricción de la base que la migración agregó `NOT VALID` y la guía valida aparte, fuera de horario
+    (`ALTER TABLE ... VALIDATE CONSTRAINT`): en `pg_constraint` tiene `convalidated` en verdadero."""
+    tabla: str         # con esquema: invoke.evento
+    restriccion: str
+
+    def describir(self) -> str:
+        return f"restricción {self.restriccion} de {self.tabla} validada"
 
 
 @dataclasses.dataclass(frozen=True)
@@ -272,6 +289,43 @@ GUIAS: tuple[Guia, ...] = (
         Web("prueba-reglas.js", "preguntasComentables"),
         AMano("la plantilla de Equipos cargada una sola vez en Administración → Plantilla del documento: la parte E de la guía"),
     )),
+    Guia("DESPLIEGUE - C90 a C99 tope de llamadas, editor, exportación, suplentes e inactividad.md", (
+        _migraciones("0042", "0043", "0044", "0045"),
+        Imagen("pacer", "3770da9fa716c099678b2db637a1053430b731f6"),
+        Imagen("ari", "3770da9fa716c099678b2db637a1053430b731f6"),
+        Imagen("sala", "101b6701ba6bda316088e2d2fda28010d4ef5c1c"),
+        Ruta("/api/parametros-globales"),
+        Web("observabilidad.js", "Ignoradas por antigüedad"),
+        Web("admin.js", "tope-llamadas"),
+        Web("estacion-reglas.js", "export function esSinCanales"),
+        Web("acciones.js", "d.sin_canales"),
+        Web("guardar.js", "No hay cambios para guardar"),
+        Web("motor.js", "export const ENUNCIADO = 'enunciado'"),
+        Web("editor.js", "mas-enunciado"),
+        Ruta("/api/estudios/1/cuotas/variables"),
+        Web("motor.js", "if (q.oculta) continue;"),
+        Web("editor_modelo.js", "export function ocultasReferenciadas"),
+        Web("avance.js", "export function debeAvanzar"),
+        Web("admin.js", "x-mayusculas"),
+        Web("exportar-reglas.js", "export function rutaExportar"),
+        Web("admin.js", "x-intervenciones"),
+        Web("suplentes.js", "export function cuentasTablero"),
+        Web("admin.js", "g-de-suplentes"),
+        Web("tablero.js", "cuentasTablero(sup)"),
+        Web("estacion-reglas.js", "export function textoInactividad"),
+        Web("estacion.js", "aviso-inactividad"),
+        Web("admin.js", "p-tolerancia_inactividad_min"),
+        Web("tablero.js", "duracion_neta_media_s"),
+        Ruta("/api/supervision/inactividad"),
+        Web("inactividad-reglas.js", "export function inactividadDePuesto"),
+        Web("supervision.js", "pintarInactividad"),
+        Web("tablero.js", "Tiempo asignado e inactividad"),
+        Validada("invoke.evento", "evento_tipo_check"),
+        AMano("el tope bajado de 200 a 30 en Administración → Telefonía → Llamadas simultáneas, con todo ya desplegado"),
+    )),
+    Guia("DESPLIEGUE - pasar el tronco de Twilio al de Antel.md", (
+        AMano("no cambia ninguna versión, solo configuración: los «Comprobá» de B4 (tronco), B5 (identificador), C2 (plantillas) y E1 (firewall)"),
+    )),
 )
 
 
@@ -295,6 +349,23 @@ class Entorno:
         return subprocess.run(args, input=entrada, capture_output=True, text=True, timeout=timeout, check=False)
 
     def migraciones_aplicadas(self) -> set[str]:
+        return set(self.consultar_base("SELECT nombre FROM invoke_meta.migracion ORDER BY nombre"))
+
+    def validada(self, tabla: str, restriccion: str) -> bool | None:
+        """`convalidated` de la restricción, o None si la tabla o la restricción no existen."""
+        if not (IDENTIFICADOR_CALIFICADO.fullmatch(tabla) and IDENTIFICADOR.fullmatch(restriccion)):
+            raise ValueError(f"nombre inválido: {tabla} {restriccion}")
+        filas = self.consultar_base(
+            "SELECT c.convalidated FROM pg_constraint c "
+            f"WHERE c.conrelid = to_regclass('{tabla}') AND c.conname = '{restriccion}'")
+        if not filas:
+            return None
+        return filas[0] == "t"
+
+    def consultar_base(self, consulta: str) -> list[str]:
+        """Las filas (texto, una columna) de una consulta a la base, corrida en la VM pbx."""
+        if any(c in consulta for c in '"$`\\'):
+            raise ValueError("la consulta va entre comillas dobles en el comando remoto")
         ip = self.correr("gcloud", "sql", "instances", "describe", "invoke", "--project", self.proyecto,
                          "--format=value(ipAddresses[0].ipAddress)").stdout.strip()
         ipaddress.ip_address(ip)   # si no es una IP, ValueError: no se sigue
@@ -302,7 +373,6 @@ class Entorno:
                             "--project", self.proyecto)
         if clave.returncode != 0 or not clave.stdout:
             raise RuntimeError("no se pudo leer DB_CLAVE_POSTGRES de Secret Manager")
-        consulta = "SELECT nombre FROM invoke_meta.migracion ORDER BY nombre"
         adentro = ('IFS= read -r PGPASSWORD; export PGPASSWORD; '
                    f'exec psql "host=$1 user=postgres dbname=invoke connect_timeout=10" -Atc "{consulta}"')
         remoto = f"sudo docker run --rm -i --network host postgres:16 sh -c {shlex.quote(adentro)} sh {shlex.quote(ip)}"
@@ -310,7 +380,7 @@ class Entorno:
                         "--tunnel-through-iap", "--quiet", "--command", remoto, entrada=clave.stdout + "\n", timeout=300)
         if r.returncode != 0:
             raise RuntimeError("la consulta en la VM pbx falló: " + (r.stderr.strip().splitlines() or ["sin detalle"])[-1])
-        return {x.strip() for x in r.stdout.splitlines() if x.strip()}
+        return [x.strip() for x in r.stdout.splitlines() if x.strip()]
 
     def pbx(self, orden: str) -> str:
         """La salida de una orden de la CLI del Asterisk que corre en la VM `pbx` (el contenedor invoke-pbx)."""
@@ -415,6 +485,15 @@ def comprobar(c, ent: Entorno, cache: dict) -> Resultado:
                 return Resultado(nombre, ERROR, str(aplicadas))
             faltan = [n for n in c.nombres if n not in aplicadas]
             return Resultado(nombre, FALTA, "sin aplicar: " + ", ".join(faltan)) if faltan else Resultado(nombre, OK)
+        if isinstance(c, Validada):
+            if not ent.base:
+                return Resultado(nombre, ERROR, "--sin-base")
+            validada = ent.validada(c.tabla, c.restriccion)
+            if validada:
+                return Resultado(nombre, OK)
+            if validada is None:
+                return Resultado(nombre, FALTA, "la restricción no existe: falta la migración")
+            return Resultado(nombre, FALTA, "sigue NOT VALID: falta el VALIDATE CONSTRAINT de la guía, fuera de horario")
         if isinstance(c, Pbx):
             if not ent.base:
                 return Resultado(nombre, ERROR, "--sin-base")

@@ -11,8 +11,8 @@ from . import db
 from .auth import autenticar
 from .config import config
 from .enrutador import Enrutador, ErrorHttp, Peticion, Respuesta
-from .servicios import (agendas, cuestionarios, cuotas, descargas, desde_word, detalle_llamadas, diccionario, documento, estacion, estudios, exportacion, grabaciones, libreria, lista_negra,
-                        mis_numeros, muestra, observabilidad, plantilla_documento, propiedades, pruebas, reclasificar, simulacion,
+from .servicios import (agendas, cuestionarios, cuotas, descargas, desde_word, detalle_llamadas, diccionario, documento, estacion, estudios, exportacion, grabaciones, inactividad, libreria, lista_negra,
+                        mis_numeros, muestra, observabilidad, parametros, plantilla_documento, propiedades, pruebas, reclasificar, simulacion,
                         reportes, sesiones, supervision, tablero, tablero_excel, telefonia, usuarios)
 
 log = logging.getLogger("invoke.api")
@@ -137,7 +137,8 @@ def guias_cargar(p):
         return muestra.cargar_guia(cur, p.entero("id"), d["nombre"], d["csv"], p.usuario.uid,
                                    prioridad=int(d.get("prioridad", 0)), tope_fuera_marco=d.get("tope_fuera_marco"),
                                    origen=d.get("origen", "marco"), mapeo=d.get("mapeo"),
-                                   semilla=int(d["semilla"]) if d.get("semilla") not in (None, "") else None)
+                                   semilla=int(d["semilla"]) if d.get("semilla") not in (None, "") else None,
+                                   de_suplentes=bool(d.get("de_suplentes")))
 
 
 @app.ruta("POST", "/api/estudios/{id}/guias/analizar", *ADMIN)
@@ -221,6 +222,20 @@ def categorias_borrar(p):
 def telefonia_listar(p):
     with db.transaccion() as cur:
         return telefonia.listar(cur)
+
+
+# C90, R90.1 y R90.2: los parámetros globales del sistema (el tope de llamadas simultáneas y el umbral de
+# las huérfanas). Solo el administrador los ve y los cambia; cada cambio queda con quién y cuándo.
+@app.ruta("GET", "/api/parametros-globales", *ADMIN)
+def parametros_globales(p):
+    with db.transaccion() as cur:
+        return parametros.listar(cur)
+
+
+@app.ruta("PUT", "/api/parametros-globales/{clave}", *ADMIN)
+def parametro_global_fijar(p):
+    with db.transaccion() as cur:
+        return parametros.fijar(cur, p.usuario, p.params["clave"], p.json().get("valor"))
 
 
 @app.ruta("POST", "/api/telefonia/tipos", *ADMIN)
@@ -339,6 +354,14 @@ def estudios_disposiciones_fin(p):
 def cq_versiones(p):
     with db.transaccion() as cur:
         return cuestionarios.versiones(cur, p.entero("id"))
+
+
+# C98: las cuotas del estudio con las preguntas que leen. El editor no deja ocultar una pregunta que una cuota
+# usa (R98.4); el guardado y la publicación lo vuelven a controlar.
+@app.ruta("GET", "/api/estudios/{id}/cuotas/variables", "administrador", "investigador")
+def cq_cuotas_variables(p):
+    with db.transaccion() as cur:
+        return cuestionarios.cuotas_variables(cur, p.entero("id"))
 
 
 @app.ruta("GET", "/api/cuestionarios/{id}", "administrador", "investigador")
@@ -596,7 +619,9 @@ def rep_cdr(p):
 def exportar(p):
     with db.transaccion() as cur:
         contenido, tipo, nombre = exportacion.exportar(
-            cur, p.entero("id"), p.query.get("formato", "csv"), p.query.get("todas") != "1", p.query.get("avisos") == "1")
+            cur, p.entero("id"), p.query.get("formato", "csv"), p.query.get("todas") != "1", p.query.get("avisos") == "1",
+            mayusculas=p.query.get("mayusculas") == "1",       # C92, R92.1
+            intervenciones=p.query.get("intervenciones") == "1")   # C96, R96.1: un .zip con el archivo adicional
     return Respuesta(200, contenido, tipo, {"Content-Disposition": f'attachment; filename="{nombre}"'})
 
 
@@ -659,6 +684,21 @@ def sup_sala(p):
     e = p.query.get("estudio")
     with db.transaccion() as cur:
         return supervision.sala(cur, int(e) if e else None)
+
+
+@app.ruta("GET", "/api/supervision/inactividad", *SUPERV)
+def sup_inactividad(p):
+    """C99, R99.10: el informe de inactividad, una fila por encuestador y día, por fechas y por estudios
+    (?estudios=1,2; vacío: todos). Lleva nombres: supervisión y administración, como la vista Sala del tablero.
+    ?formato=json (por omisión), xlsx o csv, con los mismos números."""
+    formato = p.query.get("formato", "json")
+    if formato not in inactividad.FORMATOS:
+        raise ErrorHttp(400, "formato: json, xlsx o csv")
+    with db.transaccion() as cur:
+        if formato == "json":
+            return inactividad.informe(cur, p.query)
+        contenido, tipo, nombre = inactividad.exportar(cur, p.query, formato)
+        return Respuesta(200, contenido, tipo, {"Content-Disposition": f'attachment; filename="{nombre}"'})
 
 
 @app.ruta("GET", "/api/supervision/estudios/{id}/puestos/{participante}/numeros", *SUPERV)
@@ -1057,13 +1097,20 @@ def est_clasificar(p):
 
 def _sin_prohibidos(p, hacer):
     """Lo que puede terminar en un discado: si el número está en la lista de los que nunca se
-    discan, no queda nada de lo que se iba a hacer, pero sí el intento y quién (C17, R17.4)."""
+    discan, no queda nada de lo que se iba a hacer, pero sí el intento y quién (C17, R17.4).
+
+    C90, R90.6: si el tope global de llamadas está lleno tampoco queda nada (ni evento, ni intento, ni
+    disposición: el caso sigue como estaba), y el rechazo se cuenta aparte, para Observabilidad (R90.11)."""
     try:
         with db.transaccion() as cur:
             return hacer(cur)
     except estacion.DiscadoProhibido as e:
         with db.transaccion() as cur:
             estacion.registrar_prohibido(cur, p.usuario, e.numero, e.normalizado)
+        raise
+    except estacion.SinCanales as e:
+        with db.transaccion() as cur:
+            estacion.registrar_sin_canales(cur, e)
         raise
 
 

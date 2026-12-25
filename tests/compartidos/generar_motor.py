@@ -136,6 +136,29 @@ ENTRADAS2 += [
 ]
 
 
+# C91: un enunciado se muestra (con condición, si la tiene), no exige respuesta, queda en su lugar al aleatorizar
+# o rotar, no sostiene una pantalla cuya lista dinámica quedó vacía y no guarda variable (un valor viejo que diga
+# ser suyo no cuenta como fuera del recorrido).
+_ENUN = {"F": "1", "M": ["1", "2"], "A": 40, "C": "1", "G": "1"}
+ENTRADAS2 += [
+    {"nombre": "C91: con condición, el enunciado se ve y no exige respuesta", "def": "enunciados", "semilla": 1,
+     "respuestas": _ENUN},
+    {"nombre": "C91: sin condición la pantalla de solo enunciado se saltea", "def": "enunciados", "semilla": 1,
+     "respuestas": {"F": "2", "A": 30, "C": "2"}},
+] + [
+    {"nombre": f"C91: el enunciado queda en su lugar al aleatorizar (semilla {k})", "def": "enunciados", "semilla": k,
+     "respuestas": _ENUN}
+    for k in (2, 7, 19)
+] + [
+    {"nombre": f"C91: el enunciado queda en su lugar al rotar ({k})", "def": "enunciados", "semilla": 1, "rotacion": k,
+     "respuestas": _ENUN}
+    for k in (0, 1)
+] + [
+    {"nombre": "C91: un valor viejo en E1 no cuenta como fuera de recorrido", "def": "enunciados", "semilla": 1,
+     "respuestas": {**_ENUN, "E1": "x", "E2": None}},
+]
+
+
 def _caso2(e):
     d = DEFS[e["def"]]
     m = Motor(d, GUIA2, e["semilla"], {"ciudad": "Montevideo"}, rotacion=e.get("rotacion"))

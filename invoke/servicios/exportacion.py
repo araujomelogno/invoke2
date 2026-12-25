@@ -7,6 +7,8 @@ import io
 import os
 import re
 import tempfile
+import unicodedata
+import zipfile
 from functools import cached_property
 from typing import Any
 
@@ -18,15 +20,48 @@ from . import muestra
 
 COLUMNAS_FIJAS = ["caso_id", "identificador", "origen", "caso_origen", "estrato", "area", "guia",
                   "grupo_calculo", "disposicion_encuesta", "disposicion_telefono", "intentos",
-                  "encuestador_cierre", "version_cuestionario", "ponderable", "notas"]
+                  "encuestador_cierre", "duracion_neta_s", "version_cuestionario", "ponderable", "notas"]
+
+# C94, R94.3: la duración neta del caso va en segundos enteros (se promedia y se filtra sin parsear nada). Sale del
+# reloj compartido (invoke.reloj_caso), no de un contador. Vacía si nadie trabajó el caso (R94.4).
+META_DURACION_NETA = {"texto": "Duración neta del caso, en segundos: tiempo asignado menos inactividad (C94)",
+                      "etiquetas": {}, "numerica": True}
 
 # C31, R31.6: las notas del caso salen en la exportación, una debajo de la otra, con fecha y autor. Son
 # texto libre que escribe el encuestador: la pantalla de exportación lo advierte.
 AVISO_NOTAS = ("La exportación incluye las notas del caso (columna «notas»): son texto libre de los encuestadores "
                "y pueden tener datos personales. Revisalas antes de compartir el archivo.")
 
+# C92, R92.4: solo las marcas del bloque «Combining Diacritical Marks» (tilde, diéresis, cedilla, …). No se quitan
+# todas las de categoría Mn: romperían otros alfabetos.
+_MARCAS = re.compile("[\u0300-\u036f]")
+
+
+def mayuscula_sin_tildes(texto: str) -> str:
+    """C92, R92.4: mayúscula, sin tildes ni diéresis, pero con Ñ. «José Muñoz» → «JOSE MUÑOZ».
+
+    Primero NFC, para que una ñ escrita como n + tilde combinante (U+0303, la que manda un teclado Mac) se junte
+    en una sola letra; después la mayúscula; la Ñ se aparta y del resto se quitan las marcas combinantes. No se
+    translitera nada: «Øresund» → «ØRESUND», «¿qué? €» → «¿QUE? €». No es lo de `propiedades.normalizar`
+    (NFKD + ASCII), que convierte la Ñ en N y borra lo que no es ASCII."""
+    partes = unicodedata.normalize("NFC", texto).upper().split("Ñ")
+    return unicodedata.normalize("NFC", "Ñ".join(_MARCAS.sub("", unicodedata.normalize("NFD", x)) for x in partes))
+
+
+def abiertas_en_mayuscula(filas: list[dict], meta: dict[str, dict]) -> None:
+    """C92, R92.2 y R92.3: pasa a mayúscula solo las columnas abiertas (las marcadas `abierta` en la meta) de las
+    filas que van al archivo. Etiquetas, nombres de variable, códigos y propiedades del caso no se tocan; el valor
+    que no es texto (vacío, número) queda como está."""
+    abiertas = [v for v, m in meta.items() if m.get("abierta")]
+    for f in filas:
+        for v in abiertas:
+            if isinstance(f.get(v), str):
+                f[v] = mayuscula_sin_tildes(f[v])
+
 
 def _columnas_pregunta(definicion: dict, q: dict, filas_vistas: dict[str, list[str]]) -> list[tuple[str, dict]]:
+    if q["tipo"] == cq.ENUNCIADO:
+        return []                                   # C91, R91.2: no ocupa variable, ni columna ni diccionario
     qid, rotulo = q["id"], q.get("texto") or q["id"]
     opciones = cq.opciones_estaticas(definicion, qid)
     etiquetas = {o["codigo"]: o["texto"] for o in opciones}
@@ -44,7 +79,10 @@ def _columnas_pregunta(definicion: dict, q: dict, filas_vistas: dict[str, list[s
                     out.append((f"{v}_{o['codigo']}", {"texto": f"{rotulo} — {f['texto']} — {o['texto']}", "etiquetas": {"0": "No", "1": "Sí"},
                                                        "multiple_de": v, "codigo": o["codigo"]}))
             else:
-                out.append((v, {"texto": f"{rotulo} — {f['texto']}", "etiquetas": etiquetas if q.get("tipo_celda", "simple") == "simple" else {}}))
+                m = {"texto": f"{rotulo} — {f['texto']}", "etiquetas": etiquetas if q.get("tipo_celda", "simple") == "simple" else {}}
+                if q.get("tipo_celda") == "texto":  # C92: la celda de texto libre es abierta
+                    m["abierta"] = True
+                out.append((v, m))
     elif tipo == "suma":
         out += [(f"{qid}.{f['codigo']}", {"texto": f"{rotulo} — {f['texto']}", "etiquetas": {}}) for f in filas]
     elif tipo == "tabla":                           # C49, R49.2: T.3.edad, y T.3.columna_k si es múltiple
@@ -57,9 +95,12 @@ def _columnas_pregunta(definicion: dict, q: dict, filas_vistas: dict[str, list[s
                         out.append((f"{v}_{o['codigo']}", {"texto": f"{texto} — {o['texto']}", "etiquetas": {"0": "No", "1": "Sí"},
                                                            "multiple_de": v, "codigo": o["codigo"]}))
                 else:
-                    out.append((v, {"texto": texto, "etiquetas": {o["codigo"]: o["texto"] for o in c.get("opciones", [])}}))
+                    m = {"texto": texto, "etiquetas": {o["codigo"]: o["texto"] for o in c.get("opciones", [])}}
+                    if c["tipo"] == "texto":        # C92: la columna de texto libre es abierta
+                        m["abierta"] = True
+                    out.append((v, m))
                 if any(o.get("otro") for o in c.get("opciones", [])):
-                    out.append((f"{v}.otro", {"texto": f"{texto} — otro (especificar)", "etiquetas": {}}))
+                    out.append((f"{v}.otro", {"texto": f"{texto} — otro (especificar)", "etiquetas": {}, "abierta": True}))
     elif tipo == "multiple":
         for o in opciones:
             out.append((f"{qid}_{o['codigo']}", {"texto": f"{rotulo} — {o['texto']}", "etiquetas": {"0": "No", "1": "Sí"},
@@ -69,9 +110,11 @@ def _columnas_pregunta(definicion: dict, q: dict, filas_vistas: dict[str, list[s
         out += [(f"{qid}_{i}", {"texto": f"{rotulo} — posición {i}", "etiquetas": etiquetas, "posicion_de": qid, "posicion": i})
                 for i in range(1, k + 1)]
     else:
-        out.append((qid, {"texto": rotulo, "etiquetas": etiquetas}))
+        # C92: «abierta» es la pregunta de texto libre (tipo texto, el tipo «abierta» no existe); fecha, hora,
+        # código y fórmula no lo son.
+        out.append((qid, {"texto": rotulo, "etiquetas": etiquetas, **({"abierta": True} if tipo == "texto" else {})}))
     if tipo != "tabla" and any(o.get("otro") for o in opciones):
-        out.append((f"{qid}.otro", {"texto": f"{rotulo} — otro (especificar)", "etiquetas": {}}))
+        out.append((f"{qid}.otro", {"texto": f"{rotulo} — otro (especificar)", "etiquetas": {}, "abierta": True}))
     if q.get("precargar") and tipo in PRECARGABLES:
         # C85, R85.1: al lado de la pregunta, si la respuesta final difiere de la precarga. En el .sav el
         # «no se vio» es valor perdido declarado: la media de la columna es la tasa de corrección.
@@ -186,8 +229,9 @@ def _orden_mostrado(m: cq.Motor, recorrido: dict[str, Any], r: dict[str, Any], o
         qs = m.preguntas(pid, r)
         if tipo == "preguntas":
             # El puesto no muestra una fórmula (htmlPregunta devuelve ''): no ocupa lugar en el orden que vio el
-            # encuestador, igual que en el simulador.
-            ids = [cq.partir(q["id"])[0] for q in qs if q["tipo"] != "formula"]
+            # encuestador, igual que en el simulador. Un enunciado sí se ve, pero no es variable y queda fijo
+            # al aleatorizar (C91): tampoco se lista.
+            ids = [cq.partir(q["id"])[0] for q in qs if q["tipo"] not in ("formula", cq.ENUNCIADO)]
         else:
             qi = next((q for q in qs if cq.partir(q["id"])[0] == x), None)
             if qi is None:
@@ -288,8 +332,13 @@ def _valores(variables: list[str], meta: dict[str, dict], caso: _Caso) -> dict[s
             marcas = caso.precargas
             fila[v] = None if marcas is None else marcas.get(m["precarga_de"], cq.NO_VISTA)
         elif "multiple_de" in m:
-            elegidas = r.get(m["multiple_de"]) or []
-            fila[v] = 1 if m["codigo"] in [str(x) for x in (elegidas if isinstance(elegidas, list) else [elegidas])] else 0
+            # 1 la marcó, 0 contestó sin marcarla (también [] : la vio y no marcó nada). Sin valor (no se le
+            # mostró, o se ocultó después, R98.6) queda vacía: un 0 se leería como un «No» válido (DI-221).
+            elegidas = r.get(m["multiple_de"])
+            if elegidas is None or elegidas == "":
+                fila[v] = None
+            else:
+                fila[v] = 1 if m["codigo"] in [str(x) for x in (elegidas if isinstance(elegidas, list) else [elegidas])] else 0
         elif "posicion_de" in m:
             orden = r.get(m["posicion_de"]) or []
             fila[v] = orden[m["posicion"] - 1] if isinstance(orden, list) and len(orden) >= m["posicion"] else None
@@ -320,6 +369,14 @@ def datos(cur, estudio_id: int, solo_completas: bool = True, con_avisos: bool = 
         for r in db.todos(cur, "SELECT caso_id, variable, valor FROM invoke.respuesta_vigente WHERE caso_id = ANY(%s)", (ids,)):
             respuestas.setdefault(r["caso_id"], {})[r["variable"]] = r["valor"]
     variables, meta = _variables(definicion, list(respuestas.values()))
+    meta["duracion_neta_s"] = META_DURACION_NETA
+    # C94: la vida entera del caso hasta ahora, sumando a todos los que lo trabajaron. Un caso sin fila en el reloj
+    # no lo trabajó nadie: queda None (la celda vacía), no 0 (R94.4).
+    netas: dict[int, int] = {}
+    if ids:
+        for f in db.todos(cur, """SELECT caso_id, sum(neta_s)::bigint AS s FROM invoke.reloj_caso(%s)
+                                  WHERE caso_id = ANY(%s) GROUP BY caso_id""", (estudio_id, ids)):
+            netas[f["caso_id"]] = int(f["s"])
     notas: dict[int, list[str]] = {}
     if ids:
         for n in db.todos(cur, """
@@ -362,6 +419,7 @@ def datos(cur, estudio_id: int, solo_completas: bool = True, con_avisos: bool = 
         caso = _Caso(definicion, r, c["caso_id"], guia, rotaciones.get(c["caso_id"]))
         fila = dict(c)
         fila["notas"] = "\n".join(notas.get(c["caso_id"], [])) or None
+        fila["duracion_neta_s"] = netas.get(c["caso_id"])
         fila["version_cuestionario"] = cq_["version"]
         # Política: un caso fuera de marco no tiene peso de diseño y queda fuera del análisis ponderado.
         fila["ponderable"] = 1 if c["origen"] == "marco" else 0
@@ -383,13 +441,13 @@ def a_csv(columnas: list[str], filas: list[dict]) -> bytes:
     return ("﻿" + buf.getvalue()).encode("utf-8")
 
 
-def a_xlsx(columnas: list[str], filas: list[dict], meta: dict) -> bytes:
+def a_xlsx(columnas: list[str], filas: list[dict], meta: dict, *, hoja: str = "datos") -> bytes:
     from openpyxl import Workbook
     from openpyxl.styles import Font, PatternFill
 
     wb = Workbook()
     ws = wb.active
-    ws.title = "datos"
+    ws.title = hoja
     ws.append(columnas)
     for c in ws[1]:
         c.font = Font(bold=True, color="FFFFFF")
@@ -454,6 +512,10 @@ def a_sav(columnas: list[str], filas: list[dict], meta: dict) -> bytes:
             etiquetas_val[col] = {int(k): v[:120] for k, v in m["etiquetas"].items()}
             if m.get("faltantes"):                    # C85: el «no se vio» es perdido declarado por el usuario
                 faltantes[col] = list(m["faltantes"])
+        elif m and m.get("numerica"):                 # C94: numérica aunque esté toda vacía (sin trabajo = perdido)
+            df[nombres[c]] = pd.to_numeric(df[nombres[c]], errors="coerce")
+    if df.empty:     # pyreadstat no deduce el tipo de una columna de texto sin filas (IndexError): sin datos, numérica
+        df = df.astype({c: "float64" for c in df.columns if df[c].dtype == object})
     with tempfile.TemporaryDirectory() as d:
         ruta = os.path.join(d, "datos.sav")
         pyreadstat.write_sav(df, ruta, column_labels=etiquetas_var, variable_value_labels=etiquetas_val,
@@ -469,12 +531,108 @@ TIPOS = {
 }
 
 
-def exportar(cur, estudio_id: int, formato: str, solo_completas: bool = True, con_avisos: bool = False) -> tuple[bytes, str, str]:
+def exportar(cur, estudio_id: int, formato: str, solo_completas: bool = True, con_avisos: bool = False, *,
+             mayusculas: bool = False, intervenciones: bool = False) -> tuple[bytes, str, str]:
+    """El archivo de respuestas del estudio. Con `mayusculas` (C92, R92.1: opción de cada exportación, no del
+    estudio) las abiertas salen en mayúscula sin tildes y con Ñ; solo cambia el archivo, nunca el dato.
+
+    Con `intervenciones` (C96, R96.1) baja un .zip con el archivo de siempre y el de intervenciones, en el mismo
+    formato, calculados en la misma transacción y sobre los mismos casos. Sin la opción, la salida es la de siempre."""
     if formato not in TIPOS:
         raise ErrorHttp(400, "formato: csv, xlsx o sav")
     columnas, filas, meta = datos(cur, estudio_id, solo_completas, con_avisos)
+    if mayusculas:
+        abiertas_en_mayuscula(filas, meta)
     codigo = db.uno(cur, "SELECT codigo FROM invoke.estudio WHERE id = %s", (estudio_id,))["codigo"]
-    contenido = {"csv": lambda: a_csv(columnas, filas), "xlsx": lambda: a_xlsx(columnas, filas, meta),
-                 "sav": lambda: a_sav(columnas, filas, meta)}[formato]()
+    contenido = _escribir(formato, columnas, filas, meta)
     tipo, ext = TIPOS[formato]
-    return contenido, tipo, f"{codigo}.{ext}"
+    if not intervenciones:
+        return contenido, tipo, f"{codigo}.{ext}"
+    adicional = _escribir(formato, COLUMNAS_INTERVENCIONES,
+                          intervenciones_de(cur, estudio_id, [f["caso_id"] for f in filas]), META_INTERVENCIONES,
+                          hoja="intervenciones")
+    buf = io.BytesIO()
+    with zipfile.ZipFile(buf, "w", zipfile.ZIP_DEFLATED) as z:
+        z.writestr(f"{codigo}.{ext}", contenido)
+        z.writestr(f"{codigo}_intervenciones.{ext}", adicional)
+    return buf.getvalue(), "application/zip", f"{codigo}.zip"
+
+
+def _escribir(formato: str, columnas: list[str], filas: list[dict], meta: dict, *, hoja: str = "datos") -> bytes:
+    if formato == "csv":
+        return a_csv(columnas, filas)
+    if formato == "xlsx":
+        return a_xlsx(columnas, filas, meta, hoja=hoja)
+    return a_sav(columnas, filas, meta)
+
+
+# ─────────────────────────── C96: intervenciones ───────────────────────────
+# Una fila por caso y encuestador (R96.2): quién respondió qué en cada caso, con la duración neta de sus tramos en
+# ese caso. Es una consulta sobre hechos: invoke.respuesta (inmutable, cada fila con su participante y su hora) y
+# el reloj compartido de C94 (invoke.reloj_caso). No hay columna ni contador nuevo en la base.
+
+COLUMNAS_INTERVENCIONES = ["caso_id", "identificador", "participante_id", "encuestador", "preguntas_respondidas",
+                           "primera_respuesta", "ultima_respuesta", "duracion_neta_s"]
+
+META_INTERVENCIONES: dict[str, dict] = {
+    "caso_id": {"texto": "Caso", "etiquetas": {}, "numerica": True},
+    "identificador": {"texto": "Identificador del caso", "etiquetas": {}},
+    "participante_id": {"texto": "Encuestador (número de participante)", "etiquetas": {}, "numerica": True},
+    "encuestador": {"texto": "Encuestador", "etiquetas": {}},
+    "preguntas_respondidas": {"texto": "Variables distintas que respondió en el caso (C96)", "etiquetas": {},
+                              "numerica": True},
+    "primera_respuesta": {"texto": "Su primera respuesta en el caso (hora del estudio)", "etiquetas": {}},
+    "ultima_respuesta": {"texto": "Su última respuesta en el caso (hora del estudio)", "etiquetas": {}},
+    "duracion_neta_s": {"texto": "Duración neta de sus tramos en el caso, en segundos (C94)", "etiquetas": {},
+                        "numerica": True},
+}
+
+
+def intervenciones_de(cur, estudio_id: int, caso_ids: list[int]) -> list[dict]:
+    """Las filas del archivo de intervenciones de esos casos (C96), ordenadas por caso y, dentro del caso, por la
+    primera respuesta de cada uno, que es el orden en que intervinieron (R96.5).
+
+    - Cuenta variables distintas, no filas (R96.3): una corrección es otra fila de invoke.respuesta y la misma variable.
+    - Cada uno cuenta lo suyo (R96.4): si dos contestaron la misma variable, le suma a los dos.
+    - «Respondió» es un valor no vacío, como _vacio del motor: no cuentan el null que el puesto guarda al pasar una
+      pantalla sin contestar (DI-205), la lista vacía de una múltiple (o de una celda múltiple de grilla) que se pasó
+      sin marcar nada, el texto vacío ni el descarte de C52 (valor SQL NULL).
+    - Las fórmulas no cuentan: las calcula el puesto, no las responde nadie. Se buscan en la versión del cuestionario
+      con que se guardó cada fila.
+    - Tiene fila quien respondió algo. Quien tuvo el caso sin responder nada (llamó y no atendieron) no la tiene, así
+      que la suma de duracion_neta_s del caso puede quedar por debajo de la del archivo principal.
+    - duracion_neta_s sale del reloj compartido (invoke.reloj_caso, C94): vacía si no tuvo tramo, no 0 (R94.4).
+    - Las horas van en la zona del estudio, al segundo y sin zona (como el detalle de llamadas)."""
+    if not caso_ids:
+        return []
+    return db.todos(cur, r"""
+        WITH formulas AS (
+          SELECT q.id AS cuestionario_id, x ->> 'id' AS pregunta
+          FROM invoke.cuestionario q,
+               jsonb_path_query(q.definicion,
+                                'strict $.bloques[*].pantallas[*].preguntas[*] ? (@.tipo == "formula")') x
+          WHERE q.id IN (SELECT DISTINCT cuestionario_id FROM invoke.respuesta WHERE caso_id = ANY(%(ids)s))
+        ), r AS (
+          SELECT r.caso_id, r.participante_id, count(DISTINCT r.variable)::int AS preguntas,
+                 min(r.registrada_en) AS primera, max(r.registrada_en) AS ultima
+          FROM invoke.respuesta r
+          WHERE r.caso_id = ANY(%(ids)s) AND r.participante_id IS NOT NULL
+            AND r.valor IS NOT NULL AND r.valor NOT IN ('null'::jsonb, '[]'::jsonb, '""'::jsonb)
+            AND NOT EXISTS (SELECT 1 FROM formulas f WHERE f.cuestionario_id = r.cuestionario_id
+                            AND f.pregunta = split_part(regexp_replace(r.variable, '\[[^]]*\]', '', 'g'), '.', 1))
+          GROUP BY r.caso_id, r.participante_id
+        ), t AS (
+          SELECT rc.caso_id, rc.participante_id, rc.neta_s
+          FROM invoke.reloj_caso(%(estudio)s) rc WHERE rc.caso_id = ANY(%(ids)s)
+        )
+        SELECT r.caso_id, c.identificador, r.participante_id, p.nombre AS encuestador,
+               r.preguntas AS preguntas_respondidas,
+               date_trunc('second', r.primera AT TIME ZONE es.zona_horaria) AS primera_respuesta,
+               date_trunc('second', r.ultima AT TIME ZONE es.zona_horaria) AS ultima_respuesta,
+               t.neta_s::int AS duracion_neta_s
+        FROM r
+        JOIN invoke.caso c ON c.id = r.caso_id
+        JOIN invoke.estudio es ON es.id = c.estudio_id
+        JOIN invoke.participante p ON p.id = r.participante_id
+        LEFT JOIN t ON t.caso_id = r.caso_id AND t.participante_id = r.participante_id
+        ORDER BY r.caso_id, r.primera, r.participante_id""", {"ids": caso_ids, "estudio": estudio_id})

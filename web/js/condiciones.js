@@ -17,7 +17,7 @@
  */
 
 /** Los operadores del lenguaje que el armador produce. */
-import { filasEstaticas, opcionesEstaticas, preguntasEnOrden, vueltasEstaticas } from './estructura.js';
+import { filasEstaticas, opcionesEstaticas, preguntasEnOrden, referenciable, vueltasEstaticas } from './estructura.js';
 
 export const OPERADORES_ARMADOR = ['!=', '<', '<=', '==', '>', '>=', 'and', 'cantidad', 'contiene', 'entre', 'in', 'not', 'or', 'vacio'];
 
@@ -87,6 +87,8 @@ const tipoDe = (t) => (t === 'simple' ? 'categorica' : t === 'multiple' ? 'multi
  * @returns {{sufijo: string, detalle: string, tipo: string, opciones: Opcion[], cuota: boolean}[]}
  */
 function variablesDe(def, q) {
+  // C91 y C98: un enunciado no tiene valor y una oculta no se contesta: no son operandos (ni de una cuota).
+  if (!referenciable(q)) return [];
   /** @param {any[]} xs */
   const ops = (xs) => xs.map((o) => ({ valor: String(o.codigo), etiqueta: o.texto || String(o.codigo) }));
   const propias = ops(['simple', 'multiple', 'ranking'].includes(q.tipo) ? opcionesEstaticas(def, q.id) : q.opciones ?? []);

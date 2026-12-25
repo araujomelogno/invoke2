@@ -173,3 +173,41 @@ export function estudiosParaCambiar(estudios, actual) {
 
 /** R66.2: lo que dice el diálogo sobre el audio: la prueba no se repite. */
 export const CAMBIO_SIN_PRUEBA = 'No se repite la prueba de audio: el audio del puesto se reconecta solo con el estudio nuevo.';
+
+/**
+ * C90, R90.6: el discado no salió porque el tope global de llamadas simultáneas está lleno. No es un error
+ * ni culpa del número: nunca hubo llamada, el caso sigue igual y se reintenta sin recargar.
+ * @param {any} e lo que lanzó `api` (un ErrorApi con `detalle`) @returns {boolean}
+ */
+export function esSinCanales(e) {
+  return e?.detalle?.motivo === 'sin_canales';
+}
+
+/** C99: el motivo de la pausa automática por inactividad, y el de su vuelta (invoke.registrar_latido). */
+export const MOTIVO_INACTIVIDAD = 'inactividad';
+export const FIN_INACTIVIDAD = 'fin_inactividad';
+
+/**
+ * C99, R99.3: la advertencia del puesto, visible pero no modal. Dice cuánto pasó, que quedó en pausa, que el caso
+ * sigue siendo suyo (R99.5) y cómo se sale (R99.6).
+ * @param {{tolerancia_min?: number} | null | undefined} datos los del estado_participante de la pausa automática
+ * @returns {string}
+ */
+export function textoInactividad(datos) {
+  const n = Number(datos?.tolerancia_min);
+  const cuanto = Number.isFinite(n) && n > 0 ? `${n} minuto${n === 1 ? '' : 's'}` : 'un rato';
+  return `Pasaron ${cuanto} sin actividad con el caso abierto y el puesto quedó en pausa. ` +
+    'El caso sigue siendo tuyo: tocá cualquier cosa (mouse o teclado) para seguir.';
+}
+
+/**
+ * C99: qué hace el puesto con un estado_participante que le llega de la sala.
+ * 'pausa_automatica' muestra la advertencia; 'fin' la saca (la vuelta automática o cualquier cambio de estado que
+ * no sea la pausa automática: una pausa pedida reemplaza a la automática); 'nada' no toca el aviso.
+ * @param {{motivo?: string, estado?: string} | null | undefined} datos @returns {'pausa_automatica' | 'fin' | 'nada'}
+ */
+export function efectoInactividad(datos) {
+  if (!datos) return 'nada';
+  if (datos.motivo === MOTIVO_INACTIVIDAD) return 'pausa_automatica';
+  return 'fin';
+}

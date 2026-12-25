@@ -140,7 +140,7 @@ def simular(definicion: Mapping[str, Any], n: int, semilla: int, fijadas: Mappin
                 for _ in range(INTENTOS):
                     for q in m.preguntas(pid, r):
                         # C74: una pregunta marcada no se responde; si traba el flujo, queda trabado.
-                        if q["tipo"] != "formula" and q["id"] not in fijadas and not q.get("no_simular"):
+                        if q["tipo"] not in ("formula", "enunciado") and q["id"] not in fijadas and not q.get("no_simular"):
                             _generar(m, q, r, azar)
                     r = m.calcular_formulas(pid, r)
                     e = m.validar_pantalla(pid, r)
@@ -155,8 +155,9 @@ def simular(definicion: Mapping[str, Any], n: int, semilla: int, fijadas: Mappin
                 for a in m.avisos(pid, r):
                     x = avisos.setdefault((base, a["indice"]), {"pantalla": base, "mensaje": a["error"], "veces": 0})
                     x["veces"] += 1
+                # C91: un enunciado se lee (está en qs, sus palabras cuentan) pero no es una pregunta del largo.
                 qs = [q for q in m.preguntas(pid, r) if q["tipo"] != "formula"]
-                largo += len(qs)
+                largo += sum(q["tipo"] != "enunciado" for q in qs)
                 # C83: lo que se lee y lo que se contesta en esta pantalla.
                 w, n_r = _lectura(m, pid, qs, r)
                 palabras += w
@@ -170,6 +171,8 @@ def simular(definicion: Mapping[str, Any], n: int, semilla: int, fijadas: Mappin
                     if q["tipo"] == "texto":
                         racha.append((base, qbase))
                         continue
+                    if q["tipo"] == "enunciado":
+                        continue              # C91: como la fórmula, no corta la racha de abiertas
                     cerrar_racha()
                     nf = len(m.filas(q, r)) if q["tipo"] == "grilla" else 0
                     if nf > MAX_FILAS_GRILLA:
@@ -230,7 +233,8 @@ def _lectura(m: Motor, pid: str, qs: list[dict], r: Mapping[str, Any]) -> tuple[
     ranking, salvo en una simple con buscador (C48); en grilla, las filas y la escala una vez; en suma, las
     filas; en tabla, las filas y el texto de cada columna una vez. No lee la ayuda (es instrucción para el
     encuestador) ni la presentación. Con las referencias reemplazadas y sin las marcas de formato.
-    Respuestas: una por pregunta; en grilla y suma, una por fila; en tabla, una por celda."""
+    Respuestas: una por pregunta; en grilla y suma, una por fila; en tabla, una por celda. Un enunciado
+    (C91, R91.4) suma las palabras de su texto y ninguna respuesta; su ayuda tampoco se cuenta."""
     it = m.iteracion(pid, r)
 
     def w(t: Any) -> int:
@@ -244,6 +248,8 @@ def _lectura(m: Motor, pid: str, qs: list[dict], r: Mapping[str, Any]) -> tuple[
     for q in qs:
         t = q["tipo"]
         palabras += w(q.get("texto"))
+        if t == "enunciado":
+            continue
         if t in ("simple", "multiple", "ranking"):
             ops = m.opciones(q, r)
             if not (t == "simple" and (q.get("buscar") is True or (q.get("buscar") is not False and len(ops) > LISTA_LARGA))):

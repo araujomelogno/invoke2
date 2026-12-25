@@ -6015,6 +6015,368 @@
      }
     ]
    }
+  },
+  {
+   "nombre": "C91: enunciados",
+   "definicion": "enunciados",
+   "n": 8,
+   "semilla": 2,
+   "esperado": {
+    "n": 10,
+    "semilla": 2,
+    "fines": {
+     "3": 10
+    },
+    "sin_fin": 0,
+    "alcanzadas": {
+     "N_S1": 10,
+     "N_S2": 10,
+     "N_S3": 5,
+     "N_S4": 10,
+     "N_S5": 10
+    },
+    "nunca": [],
+    "bloqueos": [],
+    "avisos": [],
+    "largo": {
+     "media": 8.0,
+     "minimo": 8,
+     "maximo": 8
+    },
+    "ramas": {},
+    "errores": [],
+    "lectura": {
+     "N_S1": {
+      "visitas": 10,
+      "palabras": 90,
+      "respuestas": 20
+     },
+     "N_S2": {
+      "visitas": 10,
+      "palabras": 130,
+      "respuestas": 30
+     },
+     "N_S3": {
+      "visitas": 5,
+      "palabras": 25,
+      "respuestas": 0
+     },
+     "N_S4": {
+      "visitas": 10,
+      "palabras": 73,
+      "respuestas": 10
+     },
+     "N_S5": {
+      "visitas": 10,
+      "palabras": 90,
+      "respuestas": 20
+     }
+    },
+    "fatiga": {
+     "grillas": [],
+     "abiertas": []
+    },
+    "entrevistas": [
+     {
+      "numero": 1,
+      "semilla": 1073749879,
+      "rotacion": 0,
+      "rama": null,
+      "fin": 3,
+      "visitadas": [
+       "N_S1",
+       "N_S2",
+       "N_S4",
+       "N_S5"
+      ],
+      "respuestas": {
+       "F": "2",
+       "M": [
+        "2"
+       ],
+       "C": "1",
+       "B": "respuesta simulada",
+       "A": "52",
+       "G": "2",
+       "H": "respuesta simulada",
+       "I": "respuesta simulada"
+      },
+      "duracion": {
+       "palabras": 38,
+       "respuestas": 8
+      }
+     },
+     {
+      "numero": 2,
+      "semilla": 1056972260,
+      "rotacion": 1,
+      "rama": null,
+      "fin": 3,
+      "visitadas": [
+       "N_S1",
+       "N_S2",
+       "N_S4",
+       "N_S5"
+      ],
+      "respuestas": {
+       "F": "2",
+       "M": [
+        "2"
+       ],
+       "C": "2",
+       "B": "respuesta simulada",
+       "A": "57",
+       "G": "2",
+       "I": "respuesta simulada",
+       "H": "respuesta simulada"
+      },
+      "duracion": {
+       "palabras": 38,
+       "respuestas": 8
+      }
+     },
+     {
+      "numero": 3,
+      "semilla": 1107305117,
+      "rotacion": 2,
+      "rama": null,
+      "fin": 3,
+      "visitadas": [
+       "N_S1",
+       "N_S2",
+       "N_S3",
+       "N_S4",
+       "N_S5"
+      ],
+      "respuestas": {
+       "F": "1",
+       "M": [
+        "1"
+       ],
+       "A": "31",
+       "C": "1",
+       "B": "respuesta simulada",
+       "G": "1",
+       "H": "respuesta simulada",
+       "I": "respuesta simulada"
+      },
+      "duracion": {
+       "palabras": 43,
+       "respuestas": 8
+      }
+     },
+     {
+      "numero": 4,
+      "semilla": 1090527498,
+      "rotacion": 3,
+      "rama": null,
+      "fin": 3,
+      "visitadas": [
+       "N_S1",
+       "N_S2",
+       "N_S4",
+       "N_S5"
+      ],
+      "respuestas": {
+       "F": "2",
+       "M": [
+        "1"
+       ],
+       "C": "1",
+       "A": "86",
+       "B": "respuesta simulada",
+       "G": "1",
+       "I": "respuesta simulada",
+       "H": "respuesta simulada"
+      },
+      "duracion": {
+       "palabras": 38,
+       "respuestas": 8
+      }
+     },
+     {
+      "numero": 5,
+      "semilla": 1006639403,
+      "rotacion": 4,
+      "rama": null,
+      "fin": 3,
+      "visitadas": [
+       "N_S1",
+       "N_S2",
+       "N_S3",
+       "N_S4",
+       "N_S5"
+      ],
+      "respuestas": {
+       "F": "1",
+       "M": [
+        "1",
+        "2"
+       ],
+       "A": "80",
+       "C": "2",
+       "B": "respuesta simulada",
+       "G": "2",
+       "H": "respuesta simulada",
+       "I": "respuesta simulada"
+      },
+      "duracion": {
+       "palabras": 44,
+       "respuestas": 8
+      }
+     },
+     {
+      "numero": 6,
+      "semilla": 989861784,
+      "rotacion": 5,
+      "rama": null,
+      "fin": 3,
+      "visitadas": [
+       "N_S1",
+       "N_S2",
+       "N_S3",
+       "N_S4",
+       "N_S5"
+      ],
+      "respuestas": {
+       "F": "1",
+       "M": [
+        "1"
+       ],
+       "B": "respuesta simulada",
+       "A": "63",
+       "C": "1",
+       "G": "1",
+       "I": "respuesta simulada",
+       "H": "respuesta simulada"
+      },
+      "duracion": {
+       "palabras": 43,
+       "respuestas": 8
+      }
+     },
+     {
+      "numero": 7,
+      "semilla": 1040194641,
+      "rotacion": 6,
+      "rama": null,
+      "fin": 3,
+      "visitadas": [
+       "N_S1",
+       "N_S2",
+       "N_S3",
+       "N_S4",
+       "N_S5"
+      ],
+      "respuestas": {
+       "F": "1",
+       "M": [
+        "1",
+        "2"
+       ],
+       "B": "respuesta simulada",
+       "C": "2",
+       "A": "35",
+       "G": "2",
+       "H": "respuesta simulada",
+       "I": "respuesta simulada"
+      },
+      "duracion": {
+       "palabras": 44,
+       "respuestas": 8
+      }
+     },
+     {
+      "numero": 8,
+      "semilla": 1023417022,
+      "rotacion": 7,
+      "rama": null,
+      "fin": 3,
+      "visitadas": [
+       "N_S1",
+       "N_S2",
+       "N_S4",
+       "N_S5"
+      ],
+      "respuestas": {
+       "F": "2",
+       "M": [
+        "2"
+       ],
+       "A": "72",
+       "C": "1",
+       "B": "respuesta simulada",
+       "G": "2",
+       "I": "respuesta simulada",
+       "H": "respuesta simulada"
+      },
+      "duracion": {
+       "palabras": 38,
+       "respuestas": 8
+      }
+     },
+     {
+      "numero": 9,
+      "semilla": 939528927,
+      "rotacion": 8,
+      "rama": null,
+      "fin": 3,
+      "visitadas": [
+       "N_S1",
+       "N_S2",
+       "N_S4",
+       "N_S5"
+      ],
+      "respuestas": {
+       "F": "2",
+       "M": [
+        "2"
+       ],
+       "B": "respuesta simulada",
+       "A": "80",
+       "C": "1",
+       "G": "2",
+       "H": "respuesta simulada",
+       "I": "respuesta simulada"
+      },
+      "duracion": {
+       "palabras": 38,
+       "respuestas": 8
+      }
+     },
+     {
+      "numero": 10,
+      "semilla": 922751308,
+      "rotacion": 9,
+      "rama": null,
+      "fin": 3,
+      "visitadas": [
+       "N_S1",
+       "N_S2",
+       "N_S3",
+       "N_S4",
+       "N_S5"
+      ],
+      "respuestas": {
+       "F": "1",
+       "M": [
+        "1",
+        "2"
+       ],
+       "B": "respuesta simulada",
+       "A": "91",
+       "C": "1",
+       "G": "1",
+       "I": "respuesta simulada",
+       "H": "respuesta simulada"
+      },
+      "duracion": {
+       "palabras": 44,
+       "respuestas": 8
+      }
+     }
+    ]
+   }
   }
  ]
 }

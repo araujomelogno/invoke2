@@ -97,7 +97,14 @@ function telefonia(t) {
   const fallas = d.fallas_por_causa.length ? d.fallas_por_causa.map((/** @type {any} */ f) => `${esc(f.etiqueta)} (${esc(f.causa)}): ${esc(f.n)}`).join(' · ') : 'ninguna hoy';
   const causas = d.causas.map((/** @type {any} */ c) => `<tr><td>${esc(c.causa)}</td><td>${esc(c.etiqueta || '')}</td><td class="num">${esc(c.n)}</td></tr>`).join('')
     || '<tr><td colspan="3" class="td-muted">Ninguna llamada terminó hoy.</td></tr>';
-  return `<div class="stat-grid"><div class="stat s-free"><div class="stat-num">${esc(t.en_curso)}</div><div class="stat-label">Llamadas en curso</div></div>
+  // C90: en curso contra el tope global (R90.8), las que el umbral ignora (R90.10) y los rechazos del
+  // tope de la última hora, automático y manual por separado (R90.11).
+  const tope = t.tope == null
+    ? `<div class="stat s-free"><div class="stat-num">${esc(t.en_curso)}</div><div class="stat-label">Llamadas en curso</div></div>`
+    : `<div class="stat s-free" id="obs-tope"><div class="stat-num">${esc(t.en_curso)} / ${esc(t.tope)}</div><div class="stat-label">Llamadas en curso / tope</div></div>
+      <div class="stat${t.huerfanas ? ' s-warn' : ''}" title="Sin terminar hace más de ${esc(t.umbral_min)} min. El tope no las cuenta. Si no es 0, algo se rompió."><div class="stat-num">${esc(t.huerfanas)}</div><div class="stat-label">Ignoradas por antigüedad (más de ${esc(t.umbral_min)} min)</div></div>
+      <div class="stat" title="Originaciones que el tope rechazó en la última hora. Si el manual crece, hace falta reservar canales para el discado manual."><div class="stat-num">${esc(t.rechazos_hora?.pacer ?? 0)} · ${esc(t.rechazos_hora?.manual ?? 0)}</div><div class="stat-label">Rechazadas por el tope (última hora): automático · manual</div></div>`;
+  return `<div class="stat-grid">${tope}
       <div class="stat"><div class="stat-num">${esc(pct(d.abandono))}</div><div class="stat-label">Abandono del predictivo hoy</div></div></div>
     <div class="obs-dos"><div><table><thead><tr><th></th><th class="num">Última hora</th><th class="num">Hoy</th></tr></thead><tbody>
       ${fila('Originadas', esc(h.originadas), esc(d.originadas))}

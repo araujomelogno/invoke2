@@ -238,11 +238,13 @@ El discador (`pacer`) se despierta cada 2 segundos y, para cada estudio activo e
 ```text
 objetivo   = piso(disponibles × n)
 a_originar = objetivo − en_curso        (si da negativo, cero)
+a_originar = mínimo(a_originar, tope − en curso en todo INVOKE)   (C90, si da negativo, cero)
 ```
 
 - **`disponibles`**: encuestadores **con el audio del puesto conectado y sin caso**, en estado «disponible» (no en pausa) y con latido en los últimos 90 segundos. Un encuestador que está mirando un caso en preview, clasificando o en pausa no cuenta.
 - **`en_curso`**: llamadas que sacó el discador y que todavía están timbrando (ni atendidas, ni terminadas, ni descartadas, de los últimos 2 minutos).
 - **`n`**: cuántas llamadas por encuestador disponible.
+- **`tope`** (C90): `max_llamadas_simultaneas` de `invoke.parametro_global`, los canales del tronco. Lo que está en curso en todo el sistema lo cuenta `invoke.llamadas_en_curso` (de todos los estudios y también el discado manual, sin las huérfanas de más de `umbral_huerfanas_min`). La base lo hace cumplir de todos modos en cada originación: el pacer descuenta antes para no chocar contra ella.
 
 **De dónde sale `n`:**
 

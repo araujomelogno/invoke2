@@ -46,6 +46,9 @@ class Observacion:
     conectadas_ventana: int
     fp_amd_ventana: int
     ocio_promedio_s: float           # segundos que los disponibles llevan esperando
+    # C90, R90.7: canales del tronco que quedan libres en todo INVOKE (tope global − llamadas en curso de
+    # todos los estudios). None: sin tope conocido, se decide como antes.
+    canales_libres: int | None = None
 
 
 @dataclass(frozen=True)
@@ -127,4 +130,9 @@ def decidir(p: ParametrosEstudio, o: Observacion, n_actual: float | None) -> Dec
 
     objetivo = math.floor(o.agentes_disponibles * n + 1e-9)
     a_originar = max(0, objetivo - o.llamadas_en_curso)
-    return Decision(modo, n, a_originar, "; ".join(x for x in (motivo_modo, motivo) if x))
+    motivo_tope = ""
+    if o.canales_libres is not None and a_originar > o.canales_libres:
+        # C90, R90.7: el pacer descuenta antes de pedir. El rechazo de la base es la red de seguridad.
+        a_originar = max(0, o.canales_libres)
+        motivo_tope = f"recortado por el tope global: {a_originar} canales libres"
+    return Decision(modo, n, a_originar, "; ".join(x for x in (motivo_modo, motivo, motivo_tope) if x))

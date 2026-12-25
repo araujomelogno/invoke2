@@ -15,6 +15,12 @@ from typing import Any, Callable
 import psycopg
 
 
+# C90, R90.6: lo que ve quien quiso discar cuando el tope global de llamadas está lleno. No es un error
+# del sistema ni del número: no dice «error» ni nombra el número.
+SIN_CANALES = ("No hay canales libres en este momento: todas las líneas están ocupadas. "
+               "Volvé a intentar en unos segundos.")
+
+
 class ErrorHttp(Exception):
     def __init__(self, estado: int, mensaje: str, detalle: Any = None):
         super().__init__(mensaje)
@@ -143,6 +149,10 @@ class Enrutador:
             except ErrorHttp as e:
                 cuerpo = {"error": e.mensaje} if e.detalle is None else {"error": e.mensaje, "detalle": e.detalle}
                 return Respuesta.json(cuerpo, e.estado)
+            except psycopg.errors.ConfigurationLimitExceeded:
+                # C90, R90.6: el tope global de llamadas simultáneas. Las rutas del puesto lo atrapan antes
+                # (y lo cuentan); esto es la red de seguridad de un camino que origine sin pasar por ellas.
+                return Respuesta.json({"error": SIN_CANALES, "detalle": {"motivo": "sin_canales"}}, 409)
             except psycopg.errors.RaiseException as e:
                 # Invariante de dominio violada en la base: el mensaje es para el usuario.
                 return Respuesta.json({"error": e.diag.message_primary}, 409)

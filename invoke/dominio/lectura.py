@@ -13,7 +13,7 @@ from __future__ import annotations
 import json
 from typing import Any, Mapping
 
-from .cuestionario import _orden, filas_estaticas, opciones_estaticas, vueltas_estaticas
+from .cuestionario import _orden, filas_estaticas, opciones_estaticas, referenciable, vueltas_estaticas
 
 RESERVADAS = [{"clave": "estrato", "etiqueta": "Estrato"}, {"clave": "area", "etiqueta": "Área"}]
 COMPARADORES = {"==": "=", "!=": "≠", "<": "<", "<=": "≤", ">": ">", ">=": "≥"}
@@ -29,6 +29,8 @@ def _ops(xs: list) -> list[dict]:
 
 
 def _variables_de(definicion: Mapping[str, Any], q: Mapping[str, Any]) -> list[dict]:
+    if not referenciable(q):
+        return []                     # C91: un enunciado no tiene valor (C98: una oculta no se contesta)
     t = q["tipo"]
     propias = _ops(opciones_estaticas(definicion, q["id"]) if t in ("simple", "multiple", "ranking") else q.get("opciones", []))
     filas = (filas_estaticas(definicion, q) or []) if t in ("grilla", "suma", "tabla") else []

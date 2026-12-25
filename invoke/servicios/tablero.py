@@ -4,8 +4,8 @@ Se mira en diferido, por operativo. Cuatro vistas:
 
   operativo  ¿el estudio rinde? completas contra objetivo, abandono, N vigente,
              descartadas, contactabilidad por franja, reparto de frescos (administrador)
-  sala       productividad por encuestador, calidad de audio, parciales y casos
-             fuera de marco (supervisor, administrador)
+  sala       productividad por encuestador (con la duración neta de C94 y la inactividad de C99),
+             calidad de audio, parciales y casos fuera de marco (supervisor, administrador)
   muestra    cuotas, disposiciones finales, tasas parciales, composición derivada
              y agotamiento del pool (investigador, administrador)
   resumen    una fila por operativo abierto, sin nombres de encuestadores (administrador)
@@ -24,7 +24,7 @@ from .. import db
 from ..dominio import formulas
 from ..dominio import tablero as calc
 from ..enrutador import ErrorHttp
-from . import cuotas, reportes, supervision
+from . import cuotas, inactividad, reportes, supervision
 
 FUERA_DE_FRANJA = "fuera_de_franja"
 
@@ -168,6 +168,8 @@ def operativo(cur, estudio_id: int, desde: str | None = None, hasta: str | None 
                     "efectivo": formulas.Tasa("Frescos entregados", tot["frescos"], tot["frescos"] + tot["reintentos"]).como_dict(),
                     "configurada": float(est["proporcion_frescos"])},
         "n": serie_n(cur, est, p["t0"], min(p["t1"], db.uno(cur, "SELECT clock_timestamp() AS t")["t"])),
+        # C99, R99.9: el tiempo asignado y lo inactivo del estudio en el período (tiempo y tramos, no una tasa).
+        "inactividad": inactividad.del_estudio(cur, est, p["desde"], p["hasta"]),
     }
 
 
@@ -214,6 +216,10 @@ def sala(cur, estudio_id: int, desde: str | None = None, hasta: str | None = Non
         "parciales": supervision.parciales(cur, estudio_id),
         "fuera_de_marco": fuera,
         "puesto": puesto(cur, estudio_id, p["t0"], p["t1"]),
+        # C94, R94.6: la duración neta media por caso del estudio; la de cada encuestador va en `productividad`.
+        "duracion_neta": reportes.duracion_neta_estudio(cur, estudio_id, p["t0"], p["t1"]),
+        # C99, R99.9: logueado, asignado, inactivo y tramos por encuestador, y el total del estudio.
+        "inactividad": inactividad.por_encuestador(cur, est, p["desde"], p["hasta"]),
         # C60, R60.8: las correcciones del período, por encuestador (el del intento corregido).
         "correcciones": db.todos(cur, "SELECT * FROM invoke.correcciones_resumen(%s, %s, %s)",
                                  (estudio_id, p["t0"], p["t1"])),
@@ -364,7 +370,37 @@ def muestra(cur, estudio_id: int) -> dict:
                            "umbral": None if est["umbral_alerta_derivados"] is None else float(est["umbral_alerta_derivados"])},
         "agotamiento": calc.agotamiento_pool(k, est["objetivo_completas"]),
         "agendas": calc.cumplimiento_agendas(ag),
+        "suplentes": suplentes(cur, est),
     }
+
+
+def texto_sin_cubrir(n: int) -> str:
+    """R93.12: quedarse sin suplentes es una decisión de supervisión, no un detalle técnico."""
+    pedidos = "Se pidió un reemplazo que no se pudo cubrir" if n == 1 else f"Se pidieron {n} reemplazos que no se pudieron cubrir"
+    return (f"{pedidos}: no quedaba un suplente que sirviera (la reserva se agotó o la ranura no tenía otro). "
+            "Los casos quedaron cerrados; para seguir reemplazando hay que cargar otra guía de suplentes.")
+
+
+def suplentes(cur, est: dict) -> dict | None:
+    """C93, R93.12: los reemplazos pedidos, los cubiertos y los que no, y la reserva sin usar. Todo del
+    registro (regla 2): un pedido es un `suplente_activado`, cubierto si tiene `entrante`; la reserva son
+    los casos de las guías de suplentes y la sin usar, los que ningún hecho hizo entrar. None si el
+    estudio no usa suplentes."""
+    if not est["sustitutos_habilitados"]:
+        return None
+    r = db.uno(cur, """
+        WITH h AS (SELECT (datos ->> 'entrante')::bigint AS entrante FROM invoke.evento
+                   WHERE estudio_id = %(e)s AND tipo = 'suplente_activado')
+        SELECT (SELECT count(*) FROM h)::int AS pedidos,
+               (SELECT count(*) FROM h WHERE entrante IS NOT NULL)::int AS cubiertos,
+               (SELECT count(*) FROM invoke.caso c JOIN invoke.guia g ON g.id = c.guia_id AND g.de_suplentes
+                 WHERE c.estudio_id = %(e)s)::int AS reserva,
+               (SELECT count(*) FROM invoke.caso c JOIN invoke.guia g ON g.id = c.guia_id AND g.de_suplentes
+                 WHERE c.estudio_id = %(e)s AND c.id NOT IN (SELECT entrante FROM h WHERE entrante IS NOT NULL))::int AS reserva_sin_usar""",
+               {"e": est["id"]})
+    no_cubiertos = r["pedidos"] - r["cubiertos"]
+    return {"modo": est["modo_suplentes"], **r, "no_cubiertos": no_cubiertos,
+            "aviso": texto_sin_cubrir(no_cubiertos) if no_cubiertos else None}
 
 
 def _etiquetar(cur, est: dict, distribucion: dict) -> list[dict]:
@@ -401,6 +437,9 @@ def resumen(cur) -> list[dict]:
             ab = db.uno(cur, "SELECT * FROM invoke.tasa_abandono(%s, %s, %s)", (est["id"], est["creado_en"], ahora))
             abandono = formulas.tasas_abandono(ab["abandonadas"], ab["conectadas"], ab["fp_amd"])["abandono_real"].como_dict()
         proy = calc.proyeccion_cierre(dias, completas, est["objetivo_completas"], hoy)
+        # C99, R99.9: lo inactivo de todo el operativo (desde el día en que se creó), sin nombres.
+        creado = db.uno(cur, "SELECT (%s::timestamptz AT TIME ZONE %s)::date AS d", (est["creado_en"], est["zona_horaria"]))["d"]
+        ina = inactividad.del_estudio(cur, est, min(creado, hoy), hoy)
         filas.append({
             "id": est["id"], "codigo": est["codigo"], "nombre": est["nombre"], "estado": est["estado"],
             "modo_discado": est["modo_discado"],
@@ -413,5 +452,6 @@ def resumen(cur) -> list[dict]:
             "fecha_estimada": proy["fecha_estimada"], "proyeccion": proy["estado"],
             # C60, R60.8: cuántas correcciones tiene el estudio (sin nombres, como el resto del resumen).
             "correcciones": db.uno(cur, "SELECT correcciones FROM invoke.estudio_correcciones(%s)", (est["id"],))["correcciones"],
+            "inactivo_s": ina["inactivo_s"], "tramos_inactivos": ina["tramos"],
         })
     return filas

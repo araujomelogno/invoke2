@@ -10,8 +10,10 @@
  * mismo que mostraba al abrirse, el valor original queda como estaba (sin normalizar `""` a nada, ni
  * `true` a su valor por defecto). Así el ida y vuelta de R34.5 es idéntico por construcción.
  */
-import { origenes, preguntasEnOrden } from './estructura.js';
+import { origenes, preguntasEnOrden, referenciable } from './estructura.js';
 import { variables as variablesExpr } from './expresiones.js';
+import { normalizado } from './guardar.js';
+import { AYUDA_AVANCE, MOTIVOS, motivoSinAvance } from './avance.js';
 
 // ───────────────────────────── formularios (C34) ─────────────────────────────
 
@@ -25,9 +27,12 @@ import { variables as variablesExpr } from './expresiones.js';
  * @property {boolean} [rico] admite referencias (C13) y formato (C51)
  * @property {boolean} [requerido]
  * @property {string} [ayuda] una línea debajo del control
+ * @property {string} [deshabilitado] el control se pinta apagado y esto dice por qué (C95, R95.4)
  */
 
-export const TIPOS_PREGUNTA = ['simple', 'multiple', 'ranking', 'grilla', 'suma', 'tabla', 'texto', 'numero', 'fecha', 'hora', 'codigo', 'formula'];
+export const TIPOS_PREGUNTA = ['simple', 'multiple', 'ranking', 'grilla', 'suma', 'tabla', 'texto', 'numero', 'fecha', 'hora', 'codigo', 'formula', 'enunciado'];
+/** C91: lo único que lleva un enunciado (`oculta` es de C98). Gemelo de CAMPOS_ENUNCIADO de cuestionario.py. */
+export const CAMPOS_ENUNCIADO = ['id', 'tipo', 'texto', 'ayuda', 'mostrar_si', 'oculta'];
 export const TIPOS_CELDA = ['simple', 'multiple', 'numero', 'texto'];
 export const TIPOS_COLUMNA = ['simple', 'multiple', 'numero', 'texto', 'fecha'];
 /** Las que tienen opciones. */
@@ -46,6 +51,21 @@ export const MODOS_ORDEN = /** @type {[string, string][]} */ ([['', 'Como está 
 export const AYUDA_ORDEN = 'Aleatorizar: cada caso ve un orden al azar. Rotar: los órdenes se reparten en forma cíclica entre los casos; con n elementos, cada uno sale primero en uno de cada n casos.';
 /** @param {string} k @param {string} etiqueta @returns {Campo} */
 const orden = (k, etiqueta) => c(k, etiqueta, { tipo: 'orden', opciones: MODOS_ORDEN, ayuda: AYUDA_ORDEN });
+
+/** C98, R98.1: la casilla de la pregunta oculta. */
+export const AYUDA_OCULTA = 'No se le muestra al encuestador y no corre su lógica. Lo ya respondido queda en la base, la exportación y el diccionario. No se puede ocultar si otra cosa la usa.';
+const campoOculta = () => c('oculta', 'Oculta: no se le muestra al encuestador (C98)', { tipo: 'check', porDefecto: false, ayuda: AYUDA_OCULTA });
+
+/**
+ * C95: la casilla del avance automático. Si la pantalla no califica (R95.2, R95.4), se pinta apagada y dice
+ * por qué: el editor no la ofrece.
+ * @param {any} p la pantalla
+ */
+export function campoAvance(p) {
+  const m = motivoSinAvance(p);
+  return c('avance_automatico', 'Avance automático: responder pasa a la siguiente (C95)', { tipo: 'check', porDefecto: false, ayuda: AYUDA_AVANCE,
+    ...(m ? { deshabilitado: `No se puede: ${MOTIVOS[m]}.` } : {}) });
+}
 
 /**
  * Los campos simples que muestra el formulario de cada elemento. Lo que tiene su propio editor
@@ -67,7 +87,7 @@ export function camposDe(tipo, obj) {
   }
   if (tipo === 'pantalla') {
     return [c('id', 'Identificador', { requerido: true }), c('texto', 'Speech', { tipo: 'area', rico: true }), c('ayuda', 'Ayuda', { tipo: 'area', rico: true }),
-      orden('aleatorizar', 'Orden de sus preguntas (C42)')];
+      orden('aleatorizar', 'Orden de sus preguntas (C42)'), campoAvance(obj)];
   }
   if (tipo === 'columna') {
     const x = [c('id', 'Identificador', { requerido: true }), c('texto', 'Encabezado'),
@@ -80,9 +100,14 @@ export function camposDe(tipo, obj) {
     return x;
   }
   const t = obj.tipo;
+  // C91: un enunciado se lee y no pregunta nada: sin variable, obligatoria, error ni simulador.
+  if (t === 'enunciado') {
+    return [c('id', 'Identificador', { requerido: true }), c('tipo', 'Tipo', { tipo: 'select', opciones: TIPOS_PREGUNTA.map((y) => [y, y]) }),
+      c('texto', 'Texto que se lee', { tipo: 'area', rico: true }), c('ayuda', 'Ayuda', { tipo: 'area', rico: true }), campoOculta()];
+  }
   const x = [c('id', 'Variable', { requerido: true }), c('tipo', 'Tipo', { tipo: 'select', opciones: TIPOS_PREGUNTA.map((y) => [y, y]) }),
     c('texto', 'Texto', { tipo: 'area', rico: true }), c('ayuda', 'Ayuda', { tipo: 'area', rico: true }),
-    c('obligatoria', 'Obligatoria', { tipo: 'check', porDefecto: true })];
+    c('obligatoria', 'Obligatoria', { tipo: 'check', porDefecto: true }), campoOculta()];
   if (['simple', 'multiple', 'ranking'].includes(t)) {
     x.push(orden('aleatorizar_opciones', 'Orden de las opciones: Aleatorizar opciones o Rotar'),
       c('opciones_al_azar', 'Mostrar solo k opciones al azar, más las fijas (C42)', { tipo: 'numero' }));
@@ -227,13 +252,20 @@ function reescribirExpr(e, f) {
   return out;
 }
 
-/** {P1}, {P1.texto}, {G.a}, {P6[3]}; {guia.x} e {iter.x} no son variables. @param {string} t @param {(v: string) => string} f */
+// Lo que el motor reemplaza en una llave (PIPE de motor.js, _REF_VAR de cuestionario.py): sin espacios.
+const REF_VAR = /^([A-Za-z_][A-Za-z0-9_]*)(\[[A-Za-z0-9_-]+\])?((?:\.[A-Za-z0-9_]+)*)$/;
+
+/**
+ * {P1}, {P1.texto}, {G.a}, {P6[3]}; {guia.x}, {iter.x} y {ficha.x} no son variables. Una llave mal escrita
+ * ({ P1 }) no es una referencia: el motor no la reemplaza y el servidor la rechaza por su forma; no se toca.
+ * Igual que de_texto de referencias_a_preguntas (cuestionario.py). @param {string} t @param {(v: string) => string} f
+ */
 function reescribirTexto(t, f) {
-  return t.replace(/\{([^{}]+)\}/g, (todo, adentro) => {
-    const x = adentro.trim();
-    if (x.startsWith('guia.') || x.startsWith('iter.')) return todo;
-    const n = f(x);
-    return n === x ? todo : `{${n}}`;
+  return t.replace(/\{([^{}]*)\}/g, (todo, adentro) => {
+    const r = REF_VAR.exec(adentro);
+    if (!r || ['guia', 'iter', 'ficha'].includes(r[1])) return todo;
+    const n = f(adentro);
+    return n === adentro ? todo : `{${n}}`;
   });
 }
 
@@ -302,8 +334,78 @@ export function quienCita(def, que) {
   reescribir(def, { variable: anotar('variable'), pantalla: anotar('pantalla'), bloque: anotar('bloque') });
   // Lo que se cita desde adentro de sí mismo no impide borrarlo.
   const propio = que.variable ? `Pregunta ${que.variable}` : que.pantalla ? `Pantalla ${que.pantalla}` : `Bloque ${que.bloque}`;
-  const unicos = new Map(r.filter((x) => !x.lugar.startsWith(propio)).map((x) => [`${x.lugar}|${x.campo}`, x]));
+  // Exacto: «Pregunta P50» no es de P5 (antes un startsWith lo confundía).
+  const unicos = new Map(r.filter((x) => x.lugar !== propio && !x.lugar.startsWith(`${propio},`)).map((x) => [`${x.lugar}|${x.campo}`, x]));
   return [...unicos.values()];
+}
+
+// ───────────────────────────── C98: preguntas ocultas ─────────────────────────────
+
+/** @type {Record<string, string>} De qué se trata cada campo que reescribir() anota (las fuentes de cuestionario.py). */
+const FUENTE_DE_CAMPO = { 'Mostrar solo si': 'condicion', Flujo: 'flujo', Validación: 'validacion', Fórmula: 'formula',
+  'Cantidad de filas': 'filas_veces', Repetir: 'repetir', 'Opciones de otra pregunta': 'opciones_desde',
+  'Filas de otra pregunta': 'filas_desde', 'En cascada de': 'cascada_de', Precargar: 'precargar', Texto: 'texto', Ayuda: 'texto', Mensaje: 'texto' };
+
+/** @typedef {{pregunta: string, fuente: string, lugar: string, campo: string, desde: string|null}} UsoDeOculta */
+
+/**
+ * C98, R98.4: cada uso de una pregunta oculta (una condición, un salto, una validación, una fórmula, una lista,
+ * una cascada, una precarga, las vueltas de un bloque, una llave {X} o una cuota activa). Lo que está dentro de
+ * una oculta, incluida ella misma, no cuenta: no corre. La regla es sobre el documento entero, así que cubre ocultar
+ * algo que se usa y usar algo oculto. Gemelo de ocultas_referenciadas de cuestionario.py (batería oculta.json).
+ * @param {any} def @param {{nombre: string, activa?: boolean, variables?: string[]}[]} [cuotas]
+ * @returns {UsoDeOculta[]}
+ */
+export function ocultasReferenciadas(def, cuotas = []) {
+  const ocultas = new Set(preguntasEnOrden(def).filter((x) => x.q.oculta).map((x) => x.q.id));
+  if (!ocultas.size) return [];
+  /** @type {Map<string, UsoDeOculta>} */ const usos = new Map();
+  const anotar = (/** @type {string} */ x, /** @type {string} */ lugar, /** @type {string} */ campo) => {
+    const fuente = FUENTE_DE_CAMPO[campo];
+    // El mensaje de error propio de una pregunta no reemplaza llaves: solo el de una validación de pantalla.
+    const esTexto = campo === 'Mensaje' && !lugar.includes(', validación ');
+    const desde = /^Pregunta ([^,]+)/.exec(lugar)?.[1] ?? null;
+    if (fuente && !esTexto && ocultas.has(x) && !(desde !== null && ocultas.has(desde))) {
+      const u = { pregunta: x, fuente, lugar, campo, desde };
+      usos.set(`${x}|${lugar}|${campo}`, u);
+    }
+    return x;
+  };
+  reescribir(def, { variable: anotar, pantalla: (p) => p, bloque: (b) => b });
+  const out = [...usos.values()];
+  for (const q of cuotas) {
+    if (q.activa === false) continue;
+    for (const v of [...new Set((q.variables ?? []).map(baseDe))].sort()) {
+      if (ocultas.has(v)) out.push({ pregunta: v, fuente: 'cuota', lugar: `Cuota «${q.nombre}»`, campo: 'Condición', desde: null });
+    }
+  }
+  return out;
+}
+
+/**
+ * C98, R98.5: el rechazo nombra a quién usa cada oculta, para arreglarlo primero. Lo mismo que dice el servidor
+ * (texto_ocultas de cuestionario.py), con los lugares del editor.
+ * @param {{pregunta: string, lugar?: string, ubicacion?: string, campo: string}[]} usos
+ */
+export function textoOcultas(usos) {
+  /** @type {Map<string, string[]>} */ const por = new Map();
+  for (const u of usos) {
+    const l = por.get(u.pregunta) ?? [];
+    const t = `${u.lugar ?? u.ubicacion} (${u.campo})`;
+    if (!l.includes(t)) l.push(t);
+    por.set(u.pregunta, l);
+  }
+  return [...por].map(([q, l]) => `${q} está oculta y la usan: ${l.join('; ')}. Quitá esas referencias o volvé a mostrarla`).join(' · ');
+}
+
+/**
+ * Los usos de ocultas que aparecen con un cambio (los que ya estaban no frenan otra edición).
+ * @param {any} antes @param {any} despues @param {{nombre: string, activa?: boolean, variables?: string[]}[]} [cuotas]
+ */
+export function ocultasNuevas(antes, despues, cuotas = []) {
+  const clave = (/** @type {UsoDeOculta} */ u) => `${u.pregunta}|${u.lugar}|${u.campo}`;
+  const ya = new Set(ocultasReferenciadas(antes, cuotas).map(clave));
+  return ocultasReferenciadas(despues, cuotas).filter((u) => !ya.has(clave(u)));
 }
 
 /** Todos los ids del documento, de cualquier tipo. @param {any} def */
@@ -473,8 +575,19 @@ export function origenesPosibles(def, qid, o = {}) {
   const orden = preguntasEnOrden(def);
   const yo = orden.find((x) => x.q.id === qid);
   const tipos = o.tipos ?? ['simple', 'multiple'];
-  return orden.filter((x) => tipos.includes(x.q.tipo) && !x.b.repetir && x.q.id !== qid
+  return orden.filter((x) => tipos.includes(x.q.tipo) && referenciable(x.q) && !x.b.repetir && x.q.id !== qid
     && (!yo || x.i < yo.i) && (!yo || o.mismaPantalla || x.p !== yo.p)).map((x) => x.q);
+}
+
+/**
+ * C91, R91.3: las preguntas anteriores a `qid` que se pueden nombrar (el selector de «Precargar con la
+ * respuesta a otra pregunta»): sin enunciados ni ocultas. Si `qid` no está, ninguna.
+ * @param {any} def @param {string} qid @returns {{q: any, p: any, b: any, i: number}[]}
+ */
+export function anterioresReferenciables(def, qid) {
+  const orden = preguntasEnOrden(def);
+  const yo = orden.findIndex((x) => x.q.id === qid);
+  return orden.filter((x, i) => i < yo && referenciable(x.q));
 }
 
 // ───────────────────────────── deshacer (C35) ─────────────────────────────
@@ -829,8 +942,9 @@ export const claveBorradorLocal = (uid, estudio) => `invoke.editor.borrador.${ui
  */
 export function recuperacionLocal(local, servidor) {
   if (!local || !local.def) return 'ninguna';
-  const cuadroIgual = !('cuadro' in local) || JSON.stringify(local.cuadro ?? null) === JSON.stringify(servidor.cuadro ?? null);
-  if (JSON.stringify(local.def) === JSON.stringify(servidor.def) && cuadroIgual) return 'descartar';
+  // C97 (R97.2): comparado normalizado: jsonb reordena las claves y una copia igual en contenido no es «tus cambios».
+  const cuadroIgual = !('cuadro' in local) || normalizado(local.cuadro ?? null) === normalizado(servidor.cuadro ?? null);
+  if (normalizado(local.def) === normalizado(servidor.def) && cuadroIgual) return 'descartar';
   if ((local.cuestionarioId ?? null) === (servidor.cuestionarioId ?? null) && (local.revision ?? 0) === (servidor.revision ?? 0)) return 'restaurar';
   return 'preguntar';
 }

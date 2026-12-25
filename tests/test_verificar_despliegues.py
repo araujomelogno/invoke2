@@ -97,6 +97,16 @@ def test_la_variable_de_functions_esta_en_el_ejemplo_o_la_guia():
             assert c.nombre in (DOCS / g.archivo).read_text(), (g.archivo, c.nombre)
 
 
+def test_cada_restriccion_validada_la_agrega_una_migracion_de_su_guia_not_valid():
+    """Validada mira un CHECK que una migración de la misma guía agregó NOT VALID: si no, no hay nada que validar."""
+    for g, c in _controles(vd.Validada):
+        assert vd.IDENTIFICADOR_CALIFICADO.fullmatch(c.tabla) and vd.IDENTIFICADOR.fullmatch(c.restriccion), c
+        migraciones = [m for m in g.controles if isinstance(m, vd.Migraciones)]
+        textos = [(RAIZ / "db" / "migrations" / n).read_text() for m in migraciones for n in m.nombres]
+        patron = re.compile(rf"ALTER TABLE {re.escape(c.tabla)} ADD CONSTRAINT {c.restriccion}\b.*?NOT VALID;", re.S)
+        assert any(patron.search(t) for t in textos), f"{g.archivo}: ninguna migración agrega {c.restriccion} NOT VALID"
+
+
 def _clon_completo() -> bool:
     r = subprocess.run(["git", "-C", str(RAIZ), "rev-parse", "--is-shallow-repository"], capture_output=True, text=True, check=False)
     return r.returncode == 0 and r.stdout.strip() == "false"
@@ -128,6 +138,8 @@ class Falso(vd.Entorno):
         self.recursos_faltan = set()
         self.falla_base = None
         self.pbx_viejo = False           # el Asterisk de la VM sin la configuración nueva
+        self.sin_validar = set()         # (tabla, restricción) que siguen NOT VALID
+        self.restricciones_faltan = set()
 
     def migraciones_aplicadas(self):
         if self.falla_base:
@@ -157,6 +169,13 @@ class Falso(vd.Entorno):
 
     def existe(self, tipo, nombre):
         return (tipo, nombre) not in self.recursos_faltan
+
+    def validada(self, tabla, restriccion):
+        if self.falla_base:
+            raise RuntimeError(self.falla_base)
+        if (tabla, restriccion) in self.restricciones_faltan:
+            return None
+        return (tabla, restriccion) not in self.sin_validar
 
     def pbx(self, orden):
         if self.pbx_viejo:
@@ -334,6 +353,42 @@ def test_sin_base_tampoco_entra_al_pbx():
     assert "--sin-base" in _linea(_correr(ent)[1], "PBX con")
 
 
+def test_un_check_sin_validar_marca_su_guia():
+    ent = Falso()
+    ent.sin_validar.add(("invoke.evento", "evento_tipo_check"))
+    codigo, texto = _correr(ent)
+    assert codigo == 1
+    assert "FALTA" in _linea(texto, "C90 a C99")
+    assert "restricción evento_tipo_check de invoke.evento validada" in texto
+    assert "falta el VALIDATE CONSTRAINT de la guía" in texto
+    assert "FALTA" not in _linea(texto, "C81 a C89")
+
+
+def test_un_check_que_no_existe_es_la_migracion_sin_aplicar():
+    ent = Falso()
+    ent.restricciones_faltan.add(("invoke.evento", "evento_tipo_check"))
+    codigo, texto = _correr(ent)
+    assert codigo == 1
+    assert "la restricción no existe: falta la migración" in texto
+
+
+def test_sin_base_no_consulta_la_restriccion():
+    ent = Falso(base=False)
+
+    def no(tabla, restriccion):
+        raise AssertionError("no debería llamarse")
+    ent.validada = no
+    assert "--sin-base" in _linea(_correr(ent)[1], "evento_tipo_check")
+
+
+def test_un_error_al_consultar_la_restriccion_no_es_falta():
+    ent = Falso()
+    ent.validada = lambda tabla, restriccion: (_ for _ in ()).throw(RuntimeError("la consulta en la VM pbx falló: timeout"))
+    codigo, texto = _correr(ent)
+    assert codigo == 2
+    assert "?" in _linea(texto, "C90 a C99") and "timeout" in texto
+
+
 def test_cada_marca_del_pbx_esta_en_su_configuracion():
     # Asterisk la muestra sin los espacios después de «:»: se compara sin espacios contra infra/asterisk.
     conf = "".join(f.read_text() for f in (RAIZ / "infra" / "asterisk").glob("*.conf")).replace(" ", "")
@@ -368,6 +423,33 @@ def test_la_clave_de_la_base_viaja_por_la_entrada_y_no_en_los_argumentos():
     assert all("clave-secreta" not in a for a in args)
     comando = args[args.index("--command") + 1]
     assert "10.1.2.3" in comando and "invoke_meta.migracion" in comando
+
+
+@pytest.mark.parametrize("salida,esperado", [("t\n", True), ("f\n", False), ("", None)])
+def test_la_restriccion_se_consulta_en_la_vm_por_su_nombre(salida, esperado):
+    ent = Grabador({"describe": (0, "10.1.2.3\n"), "access": (0, "clave-secreta"), "ssh": (0, salida)})
+    assert ent.validada("invoke.evento", "evento_tipo_check") is esperado
+    args, entrada = ent.llamadas[-1]
+    assert entrada == "clave-secreta\n" and all("clave-secreta" not in a for a in args)
+    comando = args[args.index("--command") + 1]
+    assert "pg_constraint" in comando and "convalidated" in comando
+    assert "invoke.evento" in comando and "evento_tipo_check" in comando
+
+
+@pytest.mark.parametrize("tabla,restriccion", [("evento", "evento_tipo_check"), ("invoke.evento", "x'; DROP TABLE y; --"),
+                                               ('invoke."Evento"', "c"), ("invoke.evento", "$(rm -rf /)")])
+def test_un_nombre_raro_no_llega_a_la_consulta(tabla, restriccion):
+    ent = Grabador({"describe": (0, "10.1.2.3\n"), "access": (0, "x")})
+    with pytest.raises(ValueError):
+        ent.validada(tabla, restriccion)
+    assert ent.llamadas == []
+
+
+def test_una_consulta_con_comillas_dobles_no_sale():
+    ent = Grabador({"describe": (0, "10.1.2.3\n"), "access": (0, "x")})
+    with pytest.raises(ValueError):
+        ent.consultar_base('SELECT "x"')
+    assert ent.llamadas == []
 
 
 def test_la_orden_del_pbx_va_entre_comillas_por_ssh():
