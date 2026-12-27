@@ -729,7 +729,8 @@ test('C89: rotuloRevision da la versión y la revisión, o solo la versión', ()
 test('C89 R89.1: la página del link ofrece comentar fuera de la zona que se repinta, y el editor usa la misma cabecera', () => {
   const p = readFileSync(new URL('../../web/js/prueba.js', import.meta.url), 'utf8');
   assert.match(p, /<div id="pr-preguntas">[^]*<\/div>[^]*\$\{htmlComentar\(/);
-  assert.match(p, /const qs = preguntasComentables\(S\.m\.preguntas\(S\.e\.pantalla, S\.r\)\)/);
+  // C101: la lista lee lo que cuenta en la pantalla (ef()), no el almacén entero.
+  assert.match(p, /const qs = preguntasComentables\(S\.m\.preguntas\(S\.e\.pantalla, ef\(\)\)\)/);
   assert.match(p, /enlazarBuscadores\(\); refrescarComentables\(\); \};/, 'la lista se rearma cuando la pantalla se repinta');
   assert.match(p, /pedir\('comentar', \{ entrevista: S\.e\.entrevista, elemento, texto \}\)/);
   assert.match(p, /maxlength="\$\{MAX_COMENTARIO\}"/);

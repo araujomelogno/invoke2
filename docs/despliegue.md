@@ -1076,6 +1076,12 @@ La salida telefónica pasa del tronco de Twilio al de Antel, sobre el SBC de Isb
 
 El corte, con las pruebas previas al lado del tronco de Twilio, qué mirar el primer día y cómo volver atrás, está en `docs/DESPLIEGUE - pasar el tronco de Twilio al de Antel.md`. Hasta que se haga, lo que esta guía dice del tronco (0.3, pasos 2, 7.1 y 8) vale para Twilio.
 
+### Una sola vez: C101, respuestas fuera del recorrido
+
+Si el encuestador vuelve atrás y cambia una respuesta que hace saltear pantallas, lo contestado en esas pantallas deja de contar para el flujo, las validaciones, las fórmulas y las cuotas en vivo, en el puesto, en la vista previa del editor, en el link de prueba y en el servidor (R101.1 y R101.3), y vuelve si se elige otra vez la opción anterior (R101.2). Una línea gris avisa cuántas respuestas quedaron afuera, sin frenar (P1). Todo final descarta lo que quedó fuera del recorrido, no solo la Completa: una Interrumpida o Agendada descarta solo lo salteado antes del punto donde quedó y conserva lo posterior para retomar, y la promoción de una parcial también limpia (R101.4). **Administración → Exportar** suma la tarjeta **Respuestas fuera del recorrido**: el informe de los casos ya tomados, en pantalla y en Excel, y **Limpiar** los no completos, solo para la administración (R101.5). Trae la migración `0046`, la imagen nueva del trabajo `descargas`, Functions y Hosting, en ese orden. **No corta llamadas**, pero va fuera de horario de campo: un puesto con la web vieja y el servidor nuevo puede no coincidir al terminar una completa.
+
+El paso desde un entorno ya desplegado está en `docs/DESPLIEGUE - C101 respuestas fuera del recorrido.md`. Incluye la copia de la base, el informe de los estudios en curso con el código nuevo antes de desplegar, la comparación de conteos y cuestionarios antes y después de migrar, por qué el trabajo `descargas` va antes que Functions y Hosting enseguida de Functions, la prueba de cada requisito en un estudio de prueba y cómo revertir una limpieza con los hechos que dejó. En un despliegue de cero hay una sola cosa que se hace aparte: validar el CHECK de `invoke.evento` con `psql` (parte F).
+
 ## Operar
 
 ### Qué mirar todos los días

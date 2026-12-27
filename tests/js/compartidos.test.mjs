@@ -72,8 +72,8 @@ for (const c of c2.casos) {
     assert.deepEqual(res.visitadas, e.visitadas);
     assert.deepEqual(res.fin, e.fin);
     assert.deepEqual(res.errores, e.errores);
-    if (e.respuestas) assert.deepEqual(res.respuestas, e.respuestas);
-    const r = res.respuestas ?? c.respuestas;
+    assert.deepEqual(res.respuestas, e.respuestas);
+    const r = res.respuestas;
     assert.deepEqual(m.secuencia, e.secuencia);
     assert.deepEqual(m.secuenciaDe(r), e.secuencia_de);
     assert.deepEqual(res.visitadas.map((pid) => m.describirPantalla(pid, r)), e.pantallas);
@@ -81,6 +81,7 @@ for (const c of c2.casos) {
     for (const pid of res.visitadas) { const a = m.avisos(pid, r); if (a.length) avisos[pid] = a; }
     assert.deepEqual(avisos, e.avisos);
     assert.equal(m.rama, e.rama);
+    assert.deepEqual(m.fueraDeRecorrido(c.respuestas, res.visitadas), e.fuera_de_recorrido);
   });
 }
 test('C42: la rama de cada semilla es la misma que en Python', () => {
@@ -157,11 +158,12 @@ for (const c of oculta.casos) {
     assert.deepEqual(res.visitadas, e.visitadas);
     assert.deepEqual(res.fin, e.fin);
     assert.deepEqual(res.errores, e.errores);
-    if (e.respuestas) assert.deepEqual(res.respuestas, e.respuestas);
-    const r = res.respuestas ?? c.respuestas;
+    assert.deepEqual(res.respuestas, e.respuestas);
+    const r = res.respuestas;
     assert.deepEqual(m.secuencia, e.secuencia);
     assert.deepEqual(m.secuenciaDe(r), e.secuencia_de);
     assert.deepEqual(res.visitadas.map((pid) => m.describirPantalla(pid, r)), e.pantallas);
+    assert.deepEqual(m.fueraDeRecorrido(c.respuestas, res.visitadas), e.fuera_de_recorrido);
   });
 }
 /** @param {{pregunta: string, fuente: string, desde: string|null}[]} usos */

@@ -10,7 +10,9 @@ import datetime as dt
 
 from .. import db
 from ..dominio import formulas
+from ..dominio.fuera_de_recorrido import CIERRE
 from ..enrutador import ErrorHttp, Usuario
+from . import fuera_de_recorrido as fdr
 
 UMBRAL_PERDIDA = 3.0    # % de pérdida de paquetes que marca un puesto degradado
 UMBRAL_JITTER = 30.0    # ms
@@ -140,15 +142,23 @@ def dejar_de_escuchar(cur, u: Usuario, participante_id: int) -> None:
 
 
 def promover_parcial(cur, u: Usuario, caso_id: int, motivo: str) -> dict:
-    """Decisión 6 del diccionario: una Interrumpida solo pasa a Completa si la promueve un supervisor."""
+    """Decisión 6 del diccionario: una Interrumpida solo pasa a Completa si la promueve un supervisor.
+
+    C101, R101.4: la interrumpida conservó lo posterior a su punto de corte; al volverse Completa se aplica la regla
+    de cierre (con el supervisor como autor y sin participante), para que lo que quedó fuera del recorrido no llegue
+    a la exportación ni a cuota_avance."""
+    fdr.descartar_sin_frenar(cur, caso_id, regla=CIERRE, autor=u.uid, datos_extra={"origen": "promocion"})
     db.evento(cur, "disposicion_encuesta", caso_id=caso_id, autor=u.uid,
               datos={"codigo": 3, "origen": "promocion", "desde": 7, "motivo": (motivo or "").strip()})
     return {"ok": True}
 
 
 def aplicar_estado_extendido(cur, u: Usuario, caso_id: int, codigo: int, motivo: str) -> dict:
-    db.evento(cur, "disposicion_encuesta", caso_id=caso_id, autor=u.uid,
-              datos={"codigo": int(codigo), "origen": "supervisor", "motivo": motivo})
+    eid = db.evento(cur, "disposicion_encuesta", caso_id=caso_id, autor=u.uid,
+                    datos={"codigo": int(codigo), "origen": "supervisor", "motivo": motivo})
+    # C101 (R101.4): un estado extendido que cierra el caso descarta como un cierre lo que la regla de tramo había
+    # conservado. Después del hecho: la base ya validó.
+    fdr.descartar_al_corregir(cur, caso_id, eid, int(codigo), autor=u.uid, origen="supervisor")
     return {"ok": True}
 
 
@@ -160,8 +170,10 @@ def cerrar_no_discable(cur, u: Usuario, caso_id: int, motivo: str) -> dict:
     «Filtrada». La base valida que esté en la lista, con autor y motivo (origen `no_discable`)."""
     if not str(motivo or "").strip():
         raise ErrorHttp(400, "contá por qué se cierra el caso")
-    db.evento(cur, "disposicion_encuesta", caso_id=caso_id, autor=u.uid,
-              datos={"codigo": FILTRADA, "origen": "no_discable", "motivo": str(motivo).strip()})
+    eid = db.evento(cur, "disposicion_encuesta", caso_id=caso_id, autor=u.uid,
+                    datos={"codigo": FILTRADA, "origen": "no_discable", "motivo": str(motivo).strip()})
+    # C101 (R101.4): la 20 cierra; si el caso traía respuestas de una entrevista anterior, se descarta como un cierre.
+    fdr.descartar_al_corregir(cur, caso_id, eid, FILTRADA, autor=u.uid, origen="no_discable")
     return {"ok": True}
 
 
@@ -171,7 +183,9 @@ def parciales(cur, estudio_id: int) -> list[dict]:
     filas = db.todos(cur, """
         SELECT c.id AS caso_id, c.identificador, g.nombre AS muestra, u.ocurrido_en, p.nombre AS encuestador,
                x.datos ->> 'motivo' AS motivo, mi.etiqueta AS motivo_frecuente, x.datos ->> 'observaciones' AS observaciones,
-               (SELECT count(*) FROM invoke.respuesta_vigente r WHERE r.caso_id = c.id) AS respuestas
+               -- C101: los nulos del descarte (R101.4) no son respuestas.
+               (SELECT count(*) FROM invoke.respuesta_vigente r
+                WHERE r.caso_id = c.id AND r.valor IS NOT NULL AND r.valor <> 'null'::jsonb) AS respuestas
         FROM invoke.caso_ultima_disp_enc u JOIN invoke.caso c ON c.id = u.caso_id
         JOIN invoke.guia g ON g.id = c.guia_id
         LEFT JOIN invoke.evento x ON x.id = u.evento_id

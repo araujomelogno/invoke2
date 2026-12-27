@@ -59,22 +59,22 @@
      "DEPTO": "1",
      "LOC": "11",
      "CIUDAD": "mvd",
-     "EDAD": 40,
-     "NPERS": 0,
-     "RK": [
-      "2",
-      "1"
-     ],
-     "SUMA.a": 60,
-     "SUMA.b": 40,
      "P4": [
       "1",
       "3"
      ],
      "P5": "3",
+     "EDAD": 40,
+     "NPERS": 0,
      "P6[1]": "4",
+     "F6[1]": 40,
      "P6[3]": "1",
+     "F6[3]": 10,
      "P7[3]": "caro",
+     "RK": [
+      "2",
+      "1"
+     ],
      "G.1": [
       "1"
      ],
@@ -82,8 +82,8 @@
       "1",
       "2"
      ],
-     "F6[1]": 40,
-     "F6[3]": 10
+     "SUMA.a": 60,
+     "SUMA.b": 40
     },
     "secuencia": [
      "S1",
@@ -479,31 +479,31 @@
      "DEPTO": "1",
      "LOC": "11",
      "CIUDAD": "mvd",
-     "EDAD": 40,
-     "NPERS": 0,
-     "RK": [
-      "2",
-      "1"
-     ],
-     "SUMA.a": 60,
-     "SUMA.b": 40,
      "P4": [
       "1",
       "2"
      ],
      "P5": "98",
+     "EDAD": 40,
+     "NPERS": 0,
      "P6[1]": "1",
+     "F6[1]": 10,
      "P7[1]": "no",
      "P8[1]": "ok",
      "P6[2]": "3",
+     "F6[2]": 30,
+     "RK": [
+      "2",
+      "1"
+     ],
      "G.1": [
       "2"
      ],
      "G.2": [
       "1"
      ],
-     "F6[1]": 10,
-     "F6[2]": 30
+     "SUMA.a": 60,
+     "SUMA.b": 40
     },
     "secuencia": [
      "S1",
@@ -880,6 +880,7 @@
      "DEPTO": "1",
      "LOC": "11",
      "CIUDAD": "mvd",
+     "P4": [],
      "EDAD": 40,
      "NPERS": 0,
      "RK": [
@@ -887,8 +888,7 @@
       "1"
      ],
      "SUMA.a": 60,
-     "SUMA.b": 40,
-     "P4": []
+     "SUMA.b": 40
     },
     "secuencia": [
      "S1",
@@ -1125,24 +1125,24 @@
      "DEPTO": "1",
      "LOC": "11",
      "CIUDAD": "mvd",
-     "EDAD": 40,
-     "NPERS": 0,
-     "RK": [
-      "2",
-      "1"
-     ],
-     "SUMA.a": 60,
-     "SUMA.b": 40,
      "P4": [
       "4"
      ],
      "P4.otro": "Marca Z",
      "P5": "4",
+     "EDAD": 40,
+     "NPERS": 0,
      "P6[4]": "3",
+     "F6[4]": 30,
+     "RK": [
+      "2",
+      "1"
+     ],
      "G.4": [
       "1"
      ],
-     "F6[4]": 30
+     "SUMA.a": 60,
+     "SUMA.b": 40
     },
     "secuencia": [
      "S1",
@@ -1464,28 +1464,26 @@
      "DEPTO": "1",
      "LOC": "11",
      "CIUDAD": "mvd",
-     "EDAD": 40,
-     "NPERS": 0,
-     "RK": [
-      "2",
-      "1"
-     ],
-     "SUMA.a": 60,
-     "SUMA.b": 40,
      "P4": [
       "1"
      ],
      "P5": "1",
+     "EDAD": 40,
+     "NPERS": 0,
      "P6[1]": "4",
-     "P6[3]": "2",
-     "P7[3]": "viejo",
+     "F6[1]": 40,
+     "RK": [
+      "2",
+      "1"
+     ],
      "G.1": [
       "1"
      ],
      "G.3": [
       "2"
      ],
-     "F6[1]": 40
+     "SUMA.a": 60,
+     "SUMA.b": 40
     },
     "secuencia": [
      "S1",
@@ -1701,7 +1699,7 @@
      },
      {
       "pantalla": "S9",
-      "texto": "Resumen: A=4 (Muy), C=2",
+      "texto": "Resumen: A=4 (Muy), C=",
       "preguntas": [
        {
         "id": "RK",
@@ -1825,30 +1823,30 @@
      "DEPTO": "1",
      "LOC": "11",
      "CIUDAD": "mvd",
-     "EDAD": 40,
-     "NPERS": 0,
-     "RK": [
-      "2",
-      "1"
-     ],
-     "SUMA.a": 60,
-     "SUMA.b": 40,
      "P4": [
       "1",
       "3"
      ],
      "P5": "1",
+     "EDAD": 40,
+     "NPERS": 0,
      "P6[1]": "2",
+     "F6[1]": 20,
      "P7[1]": "volví y cambié",
      "P6[3]": "4",
+     "F6[3]": 40,
+     "RK": [
+      "2",
+      "1"
+     ],
      "G.1": [
       "1"
      ],
      "G.3": [
       "2"
      ],
-     "F6[1]": 20,
-     "F6[3]": 40
+     "SUMA.a": 60,
+     "SUMA.b": 40
     },
     "secuencia": [
      "S1",
@@ -2225,6 +2223,7 @@
      "DEPTO": "1",
      "LOC": "11",
      "CIUDAD": "mvd",
+     "P4": [],
      "EDAD": 97,
      "NPERS": 0,
      "RK": [
@@ -2232,8 +2231,7 @@
       "1"
      ],
      "SUMA.a": 60,
-     "SUMA.b": 40,
-     "P4": []
+     "SUMA.b": 40
     },
     "secuencia": [
      "S1",
@@ -2465,6 +2463,14 @@
       "*": "Tiene que ser mayor de edad"
      }
     },
+    "respuestas": {
+     "DEPTO": "1",
+     "LOC": "11",
+     "CIUDAD": "mvd",
+     "P4": [],
+     "EDAD": 15,
+     "NPERS": 0
+    },
     "secuencia": [
      "S1",
      "S2",
@@ -2644,6 +2650,11 @@
       "LOC": "Opción inválida"
      }
     },
+    "respuestas": {
+     "DEPTO": "2",
+     "LOC": "11",
+     "CIUDAD": "mvd"
+    },
     "secuencia": [
      "S1",
      "S2",
@@ -2771,6 +2782,7 @@
      "DEPTO": "3",
      "LOC": null,
      "CIUDAD": "mvd",
+     "P4": [],
      "EDAD": 40,
      "NPERS": 0,
      "RK": [
@@ -2778,8 +2790,7 @@
       "1"
      ],
      "SUMA.a": 60,
-     "SUMA.b": 40,
-     "P4": []
+     "SUMA.b": 40
     },
     "secuencia": [
      "S1",
@@ -2986,6 +2997,18 @@
       "RK": "Opción inválida o repetida"
      }
     },
+    "respuestas": {
+     "DEPTO": "1",
+     "LOC": "11",
+     "CIUDAD": "mvd",
+     "P4": [],
+     "EDAD": 40,
+     "NPERS": 0,
+     "RK": [
+      "1",
+      "1"
+     ]
+    },
     "secuencia": [
      "S1",
      "S2",
@@ -3190,6 +3213,17 @@
      "S9": {
       "RK": "Ordená 2 opciones"
      }
+    },
+    "respuestas": {
+     "DEPTO": "1",
+     "LOC": "11",
+     "CIUDAD": "mvd",
+     "P4": [],
+     "EDAD": 40,
+     "NPERS": 0,
+     "RK": [
+      "3"
+     ]
     },
     "secuencia": [
      "S1",
@@ -3406,6 +3440,27 @@
      "S9": {
       "G": "Respuesta inválida en «Marca B»"
      }
+    },
+    "respuestas": {
+     "DEPTO": "1",
+     "LOC": "11",
+     "CIUDAD": "mvd",
+     "P4": [
+      "2"
+     ],
+     "P5": "2",
+     "EDAD": 40,
+     "NPERS": 0,
+     "P6[2]": "4",
+     "F6[2]": 40,
+     "RK": [
+      "2",
+      "1"
+     ],
+     "G.2": [
+      "1",
+      "7"
+     ]
     },
     "secuencia": [
      "S1",
@@ -3694,6 +3749,20 @@
       "SUMA": "La suma tiene que dar 100 (da 110)"
      }
     },
+    "respuestas": {
+     "DEPTO": "1",
+     "LOC": "11",
+     "CIUDAD": "mvd",
+     "P4": [],
+     "EDAD": 40,
+     "NPERS": 0,
+     "RK": [
+      "2",
+      "1"
+     ],
+     "SUMA.a": 70,
+     "SUMA.b": 40
+    },
     "secuencia": [
      "S1",
      "S2",
@@ -3926,6 +3995,7 @@
      "DEPTO": "1",
      "LOC": "11",
      "CIUDAD": "mvd",
+     "P4": [],
      "EDAD": 40,
      "NPERS": 2,
      "RK": [
@@ -3934,7 +4004,6 @@
      ],
      "SUMA.a": 60,
      "SUMA.b": 40,
-     "P4": [],
      "T.1.edad": 40,
      "T.1.sexo": "2",
      "T.1.trab": [
@@ -4190,6 +4259,22 @@
       "T": "Fila «1», Edad: Ingresá un valor entre 0 y 120"
      }
     },
+    "respuestas": {
+     "DEPTO": "1",
+     "LOC": "11",
+     "CIUDAD": "mvd",
+     "P4": [],
+     "EDAD": 40,
+     "NPERS": 1,
+     "RK": [
+      "2",
+      "1"
+     ],
+     "SUMA.a": 60,
+     "SUMA.b": 40,
+     "T.1.edad": 140,
+     "T.1.sexo": "1"
+    },
     "secuencia": [
      "S1",
      "S2",
@@ -4433,16 +4518,16 @@
      "DEPTO": "1",
      "LOC": "11",
      "CIUDAD": "mvd",
+     "P4": [],
      "EDAD": 40,
      "NPERS": 0,
+     "PB": "hola",
      "RK": [
       "2",
       "1"
      ],
      "SUMA.a": 60,
-     "SUMA.b": 40,
-     "P4": [],
-     "PB": "hola"
+     "SUMA.b": 40
     },
     "secuencia": [
      "S1",
@@ -4680,6 +4765,7 @@
      "DEPTO": "1",
      "LOC": "11",
      "CIUDAD": "mvd",
+     "P4": [],
      "EDAD": 40,
      "NPERS": 0,
      "RK": [
@@ -4687,8 +4773,7 @@
       "1"
      ],
      "SUMA.a": 60,
-     "SUMA.b": 40,
-     "P4": []
+     "SUMA.b": 40
     },
     "secuencia": [
      "S1",
@@ -4901,6 +4986,9 @@
       "LOC": "Respuesta obligatoria"
      }
     },
+    "respuestas": {
+     "DEPTO": "1"
+    },
     "secuencia": [
      "S1",
      "S2",
@@ -5017,8 +5105,8 @@
     "respuestas": {
      "N": 3,
      "Q": "99",
-     "V[1]": 1,
-     "V[2]": 2
+     "V[2]": 2,
+     "V[1]": 1
     },
     "secuencia": [
      "A1",
@@ -5560,8 +5648,8 @@
      "F": "2",
      "G": "1",
      "UNA": "a",
-     "OC4": "d",
-     "CALC": 2
+     "CALC": 2,
+     "OC4": "d"
     },
     "secuencia": [
      "V1",
@@ -5690,6 +5778,11 @@
      "K2": {
       "GASTO": "Columna «Porcentaje»: La suma tiene que dar 100 (da 90)"
      }
+    },
+    "respuestas": {
+     "AUTO": "2",
+     "GASTO.a.pct": "50",
+     "GASTO.b.pct": "40"
     },
     "secuencia": [
      "K1",
@@ -5973,6 +6066,12 @@
       "GASTO": "Columna «Porcentaje»: La suma tiene que dar 100 (da 130)"
      }
     },
+    "respuestas": {
+     "AUTO": "1",
+     "GASTO.a.pct": "60",
+     "GASTO.b.pct": "40",
+     "GASTO.c.pct": "30"
+    },
     "secuencia": [
      "K1",
      "K2",
@@ -6162,6 +6261,11 @@
       "GASTO": "Columna «Porcentaje»: Valor inválido en «Comida»"
      }
     },
+    "respuestas": {
+     "AUTO": "2",
+     "GASTO.a.pct": "-10",
+     "GASTO.b.pct": "110"
+    },
     "secuencia": [
      "K1",
      "K2",
@@ -6245,6 +6349,12 @@
      "K2": {
       "GASTO": "Fila «Comida», Veces por mes: Valor numérico inválido"
      }
+    },
+    "respuestas": {
+     "AUTO": "2",
+     "GASTO.a.pct": "50",
+     "GASTO.b.pct": "40",
+     "GASTO.a.veces": "99"
     },
     "secuencia": [
      "K1",
@@ -6572,8 +6682,8 @@
      "G.b": "2",
      "G.c": "1",
      "G.z": "2",
-     "V[1]": 1,
-     "V[2]": 2
+     "V[2]": 2,
+     "V[1]": 1
     },
     "secuencia": [
      "T0",
@@ -7024,8 +7134,8 @@
      "G.b": "2",
      "G.c": "1",
      "G.z": "2",
-     "V[1]": 1,
-     "V[2]": 2
+     "V[2]": 2,
+     "V[1]": 1
     },
     "secuencia": [
      "T0",
@@ -7249,8 +7359,8 @@
      "G.b": "2",
      "G.c": "1",
      "G.z": "2",
-     "V[1]": 1,
-     "V[2]": 2
+     "V[2]": 2,
+     "V[1]": 1
     },
     "secuencia": [
      "T0",
@@ -8720,9 +8830,9 @@
      ],
      "A": 40,
      "C": "1",
-     "G": "1",
      "E1": "x",
-     "E2": null
+     "E2": null,
+     "G": "1"
     },
     "secuencia": [
      "N_S1",
@@ -8866,6 +8976,150 @@
         "id": "H",
         "tipo": "texto",
         "texto": "¿Algo más?"
+       }
+      ]
+     }
+    ],
+    "avisos": {},
+    "rama": null,
+    "fuera_de_recorrido": []
+   }
+  },
+  {
+   "nombre": "fórmula booleana verdadera en un texto",
+   "def": "formula_booleana",
+   "semilla": 1,
+   "respuestas": {
+    "A": 4,
+    "OK": "1"
+   },
+   "esperado": {
+    "visitadas": [
+     "FB_S1",
+     "FB_S2"
+    ],
+    "fin": 3,
+    "errores": {},
+    "respuestas": {
+     "A": 4,
+     "ES4": true,
+     "OK": "1"
+    },
+    "secuencia": [
+     "FB_S1",
+     "FB_S2"
+    ],
+    "secuencia_de": [
+     "FB_S1",
+     "FB_S2"
+    ],
+    "pantallas": [
+     {
+      "pantalla": "FB_S1",
+      "texto": "",
+      "preguntas": [
+       {
+        "id": "A",
+        "tipo": "numero",
+        "texto": "¿Cuántos?"
+       },
+       {
+        "id": "ES4",
+        "tipo": "formula",
+        "texto": ""
+       }
+      ]
+     },
+     {
+      "pantalla": "FB_S2",
+      "texto": "¿Son cuatro? true",
+      "preguntas": [
+       {
+        "id": "OK",
+        "tipo": "simple",
+        "texto": "Confirmá: true",
+        "opciones": [
+         [
+          "1",
+          "Sí, true"
+         ],
+         [
+          "2",
+          "No"
+         ]
+        ]
+       }
+      ]
+     }
+    ],
+    "avisos": {},
+    "rama": null,
+    "fuera_de_recorrido": []
+   }
+  },
+  {
+   "nombre": "fórmula booleana falsa en un texto",
+   "def": "formula_booleana",
+   "semilla": 1,
+   "respuestas": {
+    "A": 2,
+    "OK": "1"
+   },
+   "esperado": {
+    "visitadas": [
+     "FB_S1",
+     "FB_S2"
+    ],
+    "fin": 3,
+    "errores": {},
+    "respuestas": {
+     "A": 2,
+     "ES4": false,
+     "OK": "1"
+    },
+    "secuencia": [
+     "FB_S1",
+     "FB_S2"
+    ],
+    "secuencia_de": [
+     "FB_S1",
+     "FB_S2"
+    ],
+    "pantallas": [
+     {
+      "pantalla": "FB_S1",
+      "texto": "",
+      "preguntas": [
+       {
+        "id": "A",
+        "tipo": "numero",
+        "texto": "¿Cuántos?"
+       },
+       {
+        "id": "ES4",
+        "tipo": "formula",
+        "texto": ""
+       }
+      ]
+     },
+     {
+      "pantalla": "FB_S2",
+      "texto": "¿Son cuatro? false",
+      "preguntas": [
+       {
+        "id": "OK",
+        "tipo": "simple",
+        "texto": "Confirmá: false",
+        "opciones": [
+         [
+          "1",
+          "Sí, false"
+         ],
+         [
+          "2",
+          "No"
+         ]
+        ]
        }
       ]
      }

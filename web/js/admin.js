@@ -6,7 +6,7 @@
  * catálogo de propiedades de guía, la telefonía (tipos de número, C17) y la
  * plantilla del documento del cuestionario (logo, tipografía y pie, C81).
  */
-import { $, $$, api, barraLateral, base64DeArchivo, crearFiltro, descargar, encabezado, esc, exigir, fechaHora, modal, salir, toast } from './comun.js';
+import { $, $$, api, barraLateral, base64DeArchivo, crearFiltro, descargar, encabezado, esc, exigir, fechaHora, guardarArchivo, modal, salir, toast } from './comun.js';
 import { contador, cuentasMarcar, quitados, textoQuitar } from './asignacion.js';
 import { CLAVE_VALIDA, claveSugerida, destinoDe, hayProblemas, mapeoInicial, opcionDe, textoRepetidos, textoRevisionRepetidos, valoresPropuestos } from './guia-mapeo.js';
 import { montarArmador } from './armador.js';
@@ -18,6 +18,7 @@ import { textoMarca } from './reclasificar-reglas.js';
 import { coincideBusqueda, destinoPorTexto, htmlTiposEstudio, internacionalesNuevos, textoAvisoInternacional } from './tipos-estudio.js';
 import { filaFranja, franjasParaGuardar, htmlFranjas } from './franjas.js';
 import { NOTA_INTERVENCIONES, NOTA_MAYUSCULAS, TEXTO_INTERVENCIONES, TEXTO_MAYUSCULAS, rutaExportar } from './exportar-reglas.js';
+import { TEXTO_SEGUNDO_PLANO, TEXTO_TARJETA, cuerpoLimpiar, estadoPedido, pasoASegundoPlano, puedeLimpiar, rutaInforme, textoBotonLimpiar, textoConfirmacion, textoValor } from './fuera-recorrido-reglas.js';
 import { montarDiccionario } from './diccionario.js';
 import { cuerpoPlantilla, htmlPlantilla, htmlVistaPrevia, problemaLogo, problemaPie } from './plantilla-documento.js';
 import { MODOS_SUPLENTES, ayudaModo, htmlCondiciones, leerCondicion, marcaGuia, textoModoFijo } from './suplentes.js';
@@ -1186,7 +1187,12 @@ async function exportar() {
       <p class="ficha-note">${esc(NOTA_INTERVENCIONES)}</p><div class="big-actions">
       ${[['sav', 'SPSS (.sav)', '📊'], ['xlsx', 'Excel', '📗'], ['csv', 'CSV', '📄']].map(([f, t, i]) => `<button class="big-btn big-btn-out" data-fmt="${f}"><span class="bi">${i}</span>${t}</button>`).join('')}</div>
       <p class="ficha-note">Las variables de respuesta múltiple salen como una variable 0/1 por opción; las grillas, una variable por fila.</p>
-      <div class="alert alert-warn mt" id="aviso-notas">${esc(AVISO_NOTAS)}</div></div></div>`;
+      <div class="alert alert-warn mt" id="aviso-notas">${esc(AVISO_NOTAS)}</div></div></div>
+    <div class="card mt" id="fuera-recorrido"><div class="card-header"><span class="card-header-title">Respuestas fuera del recorrido</span></div>
+      <div class="card-body"><p class="ficha-note">${esc(TEXTO_TARJETA)}</p>
+      <div class="row"><button class="btn btn-outline" id="fr-revisar">Revisar casos</button></div>
+      <div id="fr-resultado"></div></div></div>`;
+  $('#fr-revisar').onclick = () => revisarFueraDeRecorrido();
   $$('[data-fmt]').forEach((b) => {
     b.onclick = async () => {
       // C92: la casilla de mayúsculas va en la ruta (&mayusculas=1), elegida en cada exportación. C96: con la de
@@ -1198,6 +1204,98 @@ async function exportar() {
       catch (e) { toast(/** @type {any} */ (e).message, 'err'); }
     };
   });
+}
+
+// C101, R101.5: el informe de los casos ya tomados, a pedido (no al abrir la vista). Si no entra en el tiempo de una
+// petición, se pide en segundo plano y se espera acá; limpiar es solo de la administración y sin `conservar`.
+async function revisarFueraDeRecorrido() {
+  const caja = $('#fr-resultado');
+  const boton = $('#fr-revisar');
+  boton.disabled = true;
+  caja.innerHTML = '<p class="small muted mt">Revisando los casos…</p>';
+  try {
+    const d = await api('GET', rutaInforme(S.estudio.id, S.estudio.codigo).ruta);
+    if (d.segundo_plano) { await esperarInformeEnSegundoPlano(caja); return; }
+    pintarFueraDeRecorrido(caja, d);
+  } catch (e) {
+    caja.innerHTML = `<div class="alert alert-error mt">${esc(/** @type {any} */ (e).message)}</div>`;
+  } finally { boton.disabled = false; }
+}
+
+/** @param {HTMLElement} caja @param {any} d el informe */
+function pintarFueraDeRecorrido(caja, d) {
+  const nc = d.no_completos;
+  const ci = d.completas_inconsistentes;
+  const vars = (/** @type {any[]} */ l) => l.map((v) => `<code>${esc(v.variable)}</code> = ${esc(textoValor(v.valor))}`).join('<br>');
+  caja.innerHTML = `<p class="small muted mt">${d.revisados} ${d.revisados === 1 ? 'caso revisado' : 'casos revisados'} (los que cambiaron alguna respuesta o tienen respuestas de otra versión).</p>
+    ${d.conservar ? '<div class="alert alert-warn mt">El cuestionario conserva las respuestas fuera del recorrido (marcadas en la exportación): se informan pero no se limpian.</div>' : ''}
+    ${d.sin_revisar.length ? `<div class="alert alert-warn mt">${d.sin_revisar.map((/** @type {any} */ x) => `Caso ${esc(x.identificador || `#${x.caso_id}`)} sin revisar: ${esc(x.error)}`).join('<br>')}</div>` : ''}
+    <h4 class="mt">No completos (${nc.length})</h4>
+    ${!nc.length ? '<p class="small muted">Ninguno con respuestas fuera del recorrido.</p>' : `<div class="table-wrap"><table><thead><tr><th>Caso</th><th>Disposición</th><th>Respuestas fuera del recorrido</th><th></th></tr></thead><tbody>
+      ${nc.map((/** @type {any} */ f) => `<tr><td class="td-strong">${esc(f.identificador || `#${f.caso_id}`)}</td><td>${f.disposicion === null ? '—' : `${f.disposicion} ${esc(f.etiqueta || '')}`}</td>
+        <td>${vars(f.variables)}</td><td class="small muted">${f.nota ? esc(f.nota) : ''}</td></tr>`).join('')}</tbody></table></div>`}
+    <h4 class="mt">Completas inconsistentes (${ci.length}) <span class="small muted">solo se señalan</span></h4>
+    ${!ci.length ? '<p class="small muted">Ninguna.</p>' : `<div class="table-wrap"><table><thead><tr><th>Caso</th><th>Pantalla de más</th><th>Respuesta salteada que la habilitó</th></tr></thead><tbody>
+      ${ci.map((/** @type {any} */ f) => `<tr><td class="td-strong">${esc(f.identificador || `#${f.caso_id}`)}</td><td><code>${esc(f.pantalla)}</code></td><td>${vars(f.habilitada_por)}</td></tr>`).join('')}</tbody></table></div>`}
+    <div class="row mt"><button class="btn btn-outline" id="fr-excel">📗 Excel</button>
+      ${puedeLimpiar(ADMIN, d) ? `<button class="btn btn-danger" id="fr-limpiar">${esc(textoBotonLimpiar(d.totales))}</button>` : ''}</div>`;
+  $('#fr-excel', caja).onclick = async () => {
+    const { ruta, nombre } = rutaInforme(S.estudio.id, S.estudio.codigo, 'xlsx');
+    try {
+      // El Excel rehace el informe: si esta vez no entra en el tiempo, la API contesta 202 y se pide en segundo plano.
+      const r = await api('GET', ruta);
+      if (pasoASegundoPlano(r)) { await esperarInformeEnSegundoPlano(caja); return; }
+      guardarArchivo(r, nombre);
+    } catch (e) { toast(/** @type {any} */ (e).message, 'err'); }
+  };
+  const limpiar = $('#fr-limpiar', caja);
+  if (limpiar) limpiar.onclick = () => limpiarFueraDeRecorrido(d);
+}
+
+/** @param {any} d el informe que se confirma */
+async function limpiarFueraDeRecorrido(d) {
+  const ok = await modal({ titulo: 'Limpiar respuestas fuera del recorrido', cuerpo: `<p>${esc(textoConfirmacion(d.totales))}</p>`,
+    pie: `<button class="btn btn-ghost" data-no>Cancelar</button><button class="btn btn-danger" data-si>${esc(textoBotonLimpiar(d.totales))}</button>` },
+  (caja, fin) => { $('[data-no]', caja).onclick = () => fin(false); $('[data-si]', caja).onclick = () => fin(true); });
+  if (!ok) return;
+  try {
+    const r = await api('POST', `/api/estudios/${S.estudio.id}/fuera-de-recorrido/limpiar`, cuerpoLimpiar(d));
+    toast(`Limpieza hecha: ${r.casos} ${r.casos === 1 ? 'caso' : 'casos'}, ${r.variables} ${r.variables === 1 ? 'respuesta' : 'respuestas'}.`, 'ok');
+  } catch (e) { toast(/** @type {any} */ (e).message, 'err'); }
+  await revisarFueraDeRecorrido();
+}
+
+/** @param {HTMLElement} caja */
+async function esperarInformeEnSegundoPlano(caja) {
+  const pedido = await api('POST', `/api/estudios/${S.estudio.id}/fuera-de-recorrido/pedido`);
+  caja.innerHTML = `<div class="alert alert-info mt" id="fr-espera">${esc(TEXTO_SEGUNDO_PLANO)}</div>`;
+  const mirar = async () => {
+    if (!document.body.contains(caja)) return;
+    try {
+      const st = estadoPedido(await api('GET', '/api/supervision/descargas'), pedido.id);
+      if (st.fallo) { caja.innerHTML = `<div class="alert alert-error mt">No se armó el informe: ${esc(st.fallo)}</div>`; return; }
+      if (st.listo) {
+        toast('El informe de respuestas fuera del recorrido está listo.', 'ok');
+        caja.innerHTML = '<div class="alert alert-success mt">El informe está listo. <button class="btn btn-orange btn-sm" id="fr-bajar">📗 Descargar Excel</button></div>';
+        $('#fr-bajar', caja).onclick = () => bajarPedido(pedido.id);
+        return;
+      }
+    } catch { /* se vuelve a mirar */ }
+    S.refresco = setTimeout(mirar, 10000);
+  };
+  S.refresco = setTimeout(mirar, 5000);
+}
+
+/** El enlace firmado del pedido listo (cada uno queda registrado, R20.5). @param {number} id */
+async function bajarPedido(id) {
+  try {
+    const r = await api('GET', `/api/supervision/descargas/${id}/enlace?parte=1`);
+    const a = document.createElement('a');
+    a.href = r.url; a.download = r.nombre; a.rel = 'noopener';
+    document.body.appendChild(a);
+    a.click();
+    document.body.removeChild(a);
+  } catch (e) { toast(/** @type {any} */ (e).message, 'err'); }
 }
 
 // ───────────────────────────── usuarios ─────────────────────────────

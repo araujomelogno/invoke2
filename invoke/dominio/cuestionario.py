@@ -823,6 +823,8 @@ _FECHA = re.compile(r"^\d{4}-\d{2}-\d{2}$")
 _HORA = re.compile(r"^([01]\d|2[0-3]):[0-5]\d$")
 _ENTERO = re.compile(r"^-?\d+$")
 MAX_VUELTAS = 50
+# C101: cuántos juegos de vueltas recuerda cada bloque (el almacén y lo que cuenta en la pantalla, a lo sumo).
+_MEMO_VUELTAS = 4
 # Tipos cuya lista (de opciones o de filas) se arma en el momento: si queda vacía, la pregunta no se
 # muestra, y una pantalla que se queda sin preguntas por eso se saltea (C37, C48, C49).
 _DINAMICAS = ("opciones_desde", "filas_desde", "filas_veces", "cascada_de")
@@ -892,9 +894,119 @@ def partir(pid: str) -> tuple[str, str | None]:
     return (m.group(1), m.group(2)) if m else (pid, None)
 
 
+def _a_texto(v: Any) -> str:
+    """Un valor citado en un texto, como lo escribe motor.js (String): un booleano (una fórmula) es «true» o «false»."""
+    if isinstance(v, bool):
+        return "true" if v else "false"
+    return str(v)
+
+
 def _escapar_html(texto: str) -> str:
     from .formato import escapar
     return escapar(texto)
+
+
+_FALTA = object()
+
+
+def _mismo(a: Any, b: Any) -> bool:
+    """Igualdad estricta de valores de respuesta para la memoria de las vueltas: «1», 1, 1.0 y True no son lo
+    mismo (un texto los escribe distinto)."""
+    if a is b:
+        return True
+    if type(a) is not type(b):
+        return False
+    if isinstance(a, list):
+        return len(a) == len(b) and all(_mismo(x, y) for x, y in zip(a, b))
+    if isinstance(a, dict):
+        return a.keys() == b.keys() and all(_mismo(a[k], b[k]) for k in a)
+    return a == b
+
+
+class _Lectura(Mapping):
+    """Las respuestas, anotando qué se leyó (con su valor, o _FALTA si no estaba). Si alguien las recorre enteras
+    (`todo`), lo calculado depende de todo y no se memoriza."""
+
+    def __init__(self, r: Mapping[str, Any]) -> None:
+        self.r = r
+        self.leidas: dict[str, Any] = {}
+        self.todo = False
+
+    def get(self, k: str, defecto: Any = None) -> Any:
+        v = self.r.get(k, _FALTA)
+        self.leidas.setdefault(k, v)
+        return defecto if v is _FALTA else v
+
+    def __getitem__(self, k: str) -> Any:
+        v = self.get(k, _FALTA)
+        if v is _FALTA:
+            raise KeyError(k)
+        return v
+
+    def __contains__(self, k: object) -> bool:
+        return self.get(k, _FALTA) is not _FALTA  # type: ignore[arg-type]
+
+    def __bool__(self) -> bool:
+        return True
+
+    def __iter__(self):
+        self.todo = True
+        return iter(self.r)
+
+    def __len__(self) -> int:
+        self.todo = True
+        return len(self.r)
+
+
+_CABEZA = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*")
+
+
+class _VistaVuelta(Mapping):
+    """Las respuestas vistas desde la vuelta `codigo` (C38): «P6» (y «P6.otro», «P6.a») de una pregunta del bloque
+    es «P6[codigo]» (y «P6[codigo].otro»…) si está; si no, lo que haya bajo «P6». Sin copiar r (C101)."""
+
+    def __init__(self, r: Mapping[str, Any], codigo: str, propias: set[str]) -> None:
+        self.r, self.codigo, self.propias = r, codigo, propias
+
+    def _alias(self, k: str) -> str | None:
+        m = _CABEZA.match(k)
+        if not m or m.group(0) not in self.propias or k[m.end():m.end() + 1] == "[":
+            return None
+        return f"{m.group(0)}[{self.codigo}]{k[m.end():]}"
+
+    def get(self, k: str, defecto: Any = None) -> Any:
+        a = self._alias(k) if isinstance(k, str) else None
+        if a is not None:
+            v = self.r.get(a, _FALTA)
+            if v is not _FALTA:
+                return v
+        return self.r.get(k, defecto)
+
+    def __getitem__(self, k: str) -> Any:
+        v = self.get(k, _FALTA)
+        if v is _FALTA:
+            raise KeyError(k)
+        return v
+
+    def __contains__(self, k: object) -> bool:
+        return self.get(k, _FALTA) is not _FALTA  # type: ignore[arg-type]
+
+    def __bool__(self) -> bool:
+        return True
+
+    def _claves(self) -> dict[str, None]:
+        claves = dict.fromkeys(self.r)
+        for k in self.r:
+            base, cod = partir(k)
+            if cod == self.codigo and base in self.propias:
+                claves[base + _VUELTA.match(k).group(3)] = None
+        return claves
+
+    def __iter__(self):
+        return iter(self._claves())
+
+    def __len__(self) -> int:
+        return len(self._claves())
 
 
 @dataclass
@@ -933,6 +1045,8 @@ class Motor:
         self._preguntas: dict[str, dict] = {}
         self._bloque_de_pregunta: dict[str, dict] = {}
         self._vars_bloque: dict[str, set[str]] = {}
+        # C101: la pantalla de cada pregunta, para repartir las respuestas por pantalla (pantalla_de).
+        self._pantalla_de_pregunta: dict[str, str] = {}
         bloques = list(self.definicion["bloques"])
         # C42, R42.1: cada grupo de bloques se baraja entre las posiciones que ocupa.
         indice = {b["id"]: i for i, b in enumerate(bloques)}
@@ -961,8 +1075,11 @@ class Motor:
                 for q in p["preguntas"]:
                     self._preguntas[q["id"]] = q
                     self._bloque_de_pregunta[q["id"]] = b
+                    self._pantalla_de_pregunta[q["id"]] = p["id"]
                     self._vars_bloque[b["id"]].add(q["id"])
         self.rama = self._elegir_rama()
+        # C101: las vueltas de cada bloque ya calculadas, con lo que se leyó para calcularlas (ver vueltas).
+        self._memo_vueltas: dict[str, list[tuple[dict[str, Any], list[dict]]]] = {}
 
     def _elegir_rama(self) -> str | None:
         """C42, R42.4: la rama del caso, determinística según la semilla y en proporción a los pesos."""
@@ -984,16 +1101,11 @@ class Motor:
         return {"iter": {"codigo": it["codigo"], "texto": it["texto"]} if it else None, "rama": self.rama}
 
     def _vista(self, r: Mapping[str, Any], it: Mapping[str, Any] | None) -> Mapping[str, Any]:
-        """Dentro de una vuelta, P6 es P6[codigo]: las respuestas de la vuelta en curso, sin corchetes."""
+        """Dentro de una vuelta, P6 es P6[codigo]: las respuestas de la vuelta en curso, sin corchetes.
+        C101: es una vista sobre r (_VistaVuelta), no una copia: se arma en cada texto y cada expresión de la vuelta."""
         if not it:
             return r
-        propias = self._vars_bloque.get(it["bloque"], set())
-        vista = dict(r)
-        for k, v in r.items():
-            base, cod = partir(k)
-            if cod == it["codigo"] and base in propias:
-                vista[base + _VUELTA.match(k).group(3)] = v
-        return vista
+        return _VistaVuelta(r, it["codigo"], self._vars_bloque.get(it["bloque"], set()))
 
     def _ev(self, expr: Any, r: Mapping[str, Any], it: Mapping[str, Any] | None = None) -> Any:
         return ex.evaluar(expr, self._vista(r, it), self.guia, self._contexto(it))
@@ -1004,10 +1116,28 @@ class Motor:
         return ex.verdadero(self._ev(nodo["mostrar_si"], r, it))
 
     def vueltas(self, bloque: Mapping[str, Any], r: Mapping[str, Any]) -> list[dict]:
-        """Las vueltas de un bloque que se repite, en orden: [{codigo, texto}]. Vacío si no se repite."""
+        """Las vueltas de un bloque que se repite, en orden: [{codigo, texto}]. Vacío si no se repite.
+
+        C101: recorrer y en_recorrido las piden en cada pantalla (secuencia_de, iteracion), así que se memorizan
+        por bloque junto con las respuestas que se leyeron para calcularlas (_Lectura): mientras esas respuestas
+        no cambien, el resultado es el mismo. Si el cálculo recorrió todas las respuestas, no se memoriza. La
+        guía, la semilla y la rotación son del motor y no cambian. Sin cambio de semántica (lo mismo en motor.js)."""
         rep = bloque.get("repetir")
         if not rep:
             return []
+        memo = self._memo_vueltas.setdefault(bloque["id"], [])
+        for leidas, items in memo:
+            if all(_mismo(r.get(k, _FALTA), v) for k, v in leidas.items()):
+                return [dict(x) for x in items]
+        lectura = _Lectura(r)
+        items = self._vueltas(bloque, lectura)
+        if not lectura.todo:
+            memo.insert(0, (lectura.leidas, [dict(x) for x in items]))
+            del memo[_MEMO_VUELTAS:]
+        return items
+
+    def _vueltas(self, bloque: Mapping[str, Any], r: Mapping[str, Any]) -> list[dict]:
+        rep = bloque["repetir"]
         if "veces" in rep:
             n = rep["veces"] if isinstance(rep["veces"], int) else ex._numero(self._ev(rep["veces"], r))
             n = max(0, min(MAX_VUELTAS, int(n))) if n is not None else 0
@@ -1196,7 +1326,9 @@ class Motor:
         return out
 
     def primera(self, respuestas: Mapping[str, Any] | None = None) -> Resultado:
-        r = respuestas or {}
+        """La primera pantalla. C101 (R101.1): antes de la primera pantalla no hay recorrido, así que solo
+        cuenta lo que no es del cuestionario; una respuesta guardada (de una pasada anterior) no la decide."""
+        r = self._repartir(respuestas or {})[0]
         return self._desde(self.secuencia_de(r), 0, r)
 
     def _desde(self, seq: list[str], i: int, respuestas: Mapping[str, Any]) -> Resultado:
@@ -1251,8 +1383,8 @@ class Motor:
                 return self._etiqueta(clave[:-6], r, anidado, it)
             v = r.get(clave)
             if isinstance(v, list):
-                return ", ".join(str(x) for x in v)
-            return "" if v is None else str(v)
+                return ", ".join(_a_texto(x) for x in v)
+            return "" if v is None else _a_texto(v)
 
         return _PIPE.sub(reemplazo, plantilla)
 
@@ -1500,30 +1632,87 @@ class Motor:
         seq = self.secuencia_de(respuestas)
         return self._desde(seq, self._despues(seq, destino), respuestas)
 
-    def recorrer(self, respuestas: Mapping[str, Any]) -> dict[str, Any]:
-        """Valida una entrevista entera desde el principio con sus respuestas finales.
+    # ── el recorrido actual (C101) ──
 
-        Devuelve {"visitadas": [...], "fin": código | None, "errores": {pantalla: {...}}}.
-        Lo usa el servidor antes de aceptar una completa: el navegador ya validó,
-        pero el servidor no confía en eso. Los avisos (C36) no frenan el recorrido.
-        """
-        r = dict(respuestas)
+    def pantalla_de(self, variable: str) -> str | None:
+        """C101: la pantalla que guarda una variable, con su vuelta: «P6[3].otro» → «S6[3]», «G.a» → «S_GRILLA»,
+        «T.1.edad» → la pantalla de T. None si no es del cuestionario (lo «libre»: claves del puesto, etc.)."""
+        base, cod = partir(variable.split(".", 1)[0])
+        pid = self._pantalla_de_pregunta.get(base)
+        if pid is None:
+            return None
+        return pid if cod is None else f"{pid}[{cod}]"
+
+    def _repartir(self, respuestas: Mapping[str, Any]) -> tuple[dict[str, Any], dict[str, dict[str, Any]]]:
+        """C101: (libres, por_pantalla). Lo libre no es del cuestionario y cuenta siempre."""
+        libres: dict[str, Any] = {}
+        por: dict[str, dict[str, Any]] = {}
+        for k, v in respuestas.items():
+            pid = self.pantalla_de(k)
+            if pid is None:
+                libres[k] = v
+            else:
+                por.setdefault(pid, {})[k] = v
+        return libres, por
+
+    def de_pantalla(self, pid: str, respuestas: Mapping[str, Any]) -> dict[str, Any]:
+        """C101: solo las respuestas que guarda la pantalla pid (todas sus preguntas, visibles o no)."""
+        return {k: v for k, v in respuestas.items() if self.pantalla_de(k) == pid}
+
+    def _caminar(self, respuestas: Mapping[str, Any], *, validar: bool = True, hasta: str | None = None) -> dict[str, Any]:
+        """El núcleo de recorrer y en_recorrido. El recorrido se arma a medida que se camina: cada pantalla
+        ve lo libre, lo de las pantallas visitadas antes y lo suyo; una respuesta guardada de una pantalla
+        que no está en el camino vale como no contestada (R101.1). Con `hasta`, se detiene al llegar a esa
+        pantalla, sin sumar lo suyo."""
+        libres, por = self._repartir(respuestas)
+        r = dict(libres)
         visitadas: list[str] = []
         errores: dict[str, dict[str, str]] = {}
-        paso = self.primera(r)
+        paso = self._desde(self.secuencia_de(r), 0, r)
         while paso.pantalla is not None:
             pid = paso.pantalla
+            if pid == hasta:
+                return {"visitadas": visitadas, "fin": None, "errores": errores, "respuestas": r, "llego": True}
             if pid in visitadas:
                 errores[pid] = {"*": "el flujo vuelve a una pantalla ya visitada (ciclo)"}
-                return {"visitadas": visitadas, "fin": None, "errores": errores}
+                return {"visitadas": visitadas, "fin": None, "errores": errores, "respuestas": r, "llego": False}
             visitadas.append(pid)
+            r.update(por.get(pid, {}))
             r = self.calcular_formulas(pid, r)
-            e = self.validar_pantalla(pid, r)
-            if e:
-                errores[pid] = e
-                return {"visitadas": visitadas, "fin": None, "errores": errores}
+            if validar:
+                e = self.validar_pantalla(pid, r)
+                if e:
+                    errores[pid] = e
+                    return {"visitadas": visitadas, "fin": None, "errores": errores, "respuestas": r, "llego": False}
             paso = self.siguiente(pid, r)
-        return {"visitadas": visitadas, "fin": paso.fin, "errores": errores, "respuestas": r}
+        return {"visitadas": visitadas, "fin": paso.fin, "errores": errores, "respuestas": r, "llego": hasta is None}
+
+    def recorrer(self, respuestas: Mapping[str, Any], *, validar: bool = True) -> dict[str, Any]:
+        """Rehace una entrevista desde el principio con sus respuestas guardadas.
+
+        Devuelve {"visitadas": [...], "fin": código | None, "errores": {pantalla: {...}}, "respuestas": {...}}.
+        Lo usa el servidor antes de aceptar una completa: el navegador ya validó, pero el servidor no confía
+        en eso. Los avisos (C36) no frenan el recorrido.
+
+        C101 (R101.1): cada pantalla decide solo con lo de las pantallas visitadas antes y lo suyo (_caminar).
+        `respuestas` viene siempre y son las del recorrido, con las fórmulas recalculadas: no trae lo que
+        quedó fuera (para eso, fuera_de_recorrido con las respuestas guardadas). Con `validar` (lo de
+        siempre) corta en el primer error, con esa pantalla incluida en `visitadas`; sin `validar` no corta
+        por errores y en una pantalla sin contestar sigue el flujo por omisión (cuotas y descarte)."""
+        res = self._caminar(respuestas, validar=validar)
+        res.pop("llego")
+        return res
+
+    def en_recorrido(self, pid: str | None, respuestas: Mapping[str, Any]) -> dict[str, Any]:
+        """C101 (R101.1, R101.2): lo que cuenta estando en la pantalla pid: lo libre, lo de las pantallas del
+        camino hasta pid (sin cortar por errores) y lo de pid. Es lo que el puesto, el link de prueba y la
+        vista previa les pasan a siguiente, preguntas, validar_pantalla y los textos; las escrituras siguen
+        yendo al almacén completo. Con pid None, solo lo libre. Si el camino no llega a pid (un estado que
+        no debería darse), devuelve lo caminado más lo de pid."""
+        if pid is None:
+            return self._repartir(respuestas)[0]
+        res = self._caminar(respuestas, validar=False, hasta=pid)
+        return {**res["respuestas"], **self.de_pantalla(pid, respuestas)}
 
     # ── si se corrigió una precarga (C85) ──
 
@@ -1538,7 +1727,9 @@ class Motor:
         caso, que no cambia después de cargada la muestra. `recorrido` es el de `recorrer(respuestas)`,
         si ya se calculó."""
         res = recorrido if recorrido is not None else self.recorrer(respuestas)
-        r = dict(respuestas)
+        # C101: la precarga y la visibilidad se evalúan con las respuestas del recorrido; `respuestas` (todas
+        # las guardadas) sigue diciendo si la variable se guardó y con qué valor quedó.
+        r = dict(res["respuestas"] if "respuestas" in res else self.recorrer(respuestas)["respuestas"])
         out: dict[str, int | None] = {}
         for pid in res["visitadas"]:
             r = self.calcular_formulas(pid, r)

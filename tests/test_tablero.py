@@ -144,7 +144,11 @@ def operativo(cur, esc):
                 lid = campo.llamada(caso, t, r, quien=[a, b][j % 2], poblacion=random.choice(["fresco", "reintento"]))
                 if r == "maquina":
                     llamadas["maquina"].append((caso, lid, dia))
-                if r in ("no_contesta", "maquina", "abandonada", "descartada", "ocupado"):
+                # Vuelve a la cola solo si el caso sigue abierto: un reintentable puede cerrarlo por tope (de
+                # intentos, de disposición o de franjas), y un caso cerrado no se vuelve a llamar. Sin esto, la
+                # siembra dependía del día de la semana: si hoy es domingo no se saltea ningún día, hay un día de
+                # campo más y un caso cerrado por tope se volvía a llamar (CheckViolation en caso_estado_check).
+                if r in ("no_contesta", "maquina", "abandonada", "descartada", "ocupado") and not _cerrado(cur, caso):
                     pendientes.append(caso)
         campo.ev("pacer_ajuste", local(dia, 10, 30), datos={"n_anterior": n, "n_nuevo": n + 0.25, "origen": "pacer",
                                                             "motivo": f"contacto observado bajo el día {dia}"})
@@ -157,6 +161,10 @@ def operativo(cur, esc):
         caso = pendientes.pop(0)
         campo.llamada(caso, ahora - dt.timedelta(minutes=50 - 5 * j), random.choice(resultados), quien=[a, b][j % 2])
     return {"estudio": e, "campo": campo, "hoy": hoy, "encuestadores": (a, b), "llamadas": llamadas, "casos": casos}
+
+
+def _cerrado(cur, caso) -> bool:
+    return db.uno(cur, "SELECT estado FROM invoke.caso_estado WHERE caso_id = %s", (caso["id"],))["estado"] == "cerrado"
 
 
 def _limites(cur, e, d0, d1):

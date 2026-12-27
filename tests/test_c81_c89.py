@@ -1971,7 +1971,8 @@ def test_r89_4_un_comentario_no_se_edita_solo_se_resuelve(cur, esc, monkeypatch)
 def test_r89_la_pagina_del_link_y_el_editor_usan_la_ruta_y_el_rotulo():
     prueba = (RAIZ / "web/js/prueba.js").read_text(encoding="utf-8")
     assert "pedir('comentar', { entrevista: S.e.entrevista" in prueba
-    assert "preguntasComentables(S.m.preguntas(S.e.pantalla, S.r))" in prueba
+    # C101: la lista lee lo que cuenta en la pantalla (ef()), no el almacén entero.
+    assert "preguntasComentables(S.m.preguntas(S.e.pantalla, ef()))" in prueba
     for f in ("web/js/editor.js", "web/js/editor_herramientas.js"):
         assert "cabeceraComentario(k, actual, esc, fechaHora)" in (RAIZ / f).read_text(encoding="utf-8"), f
     sql = (RAIZ / "db/migrations/0040_comentar_desde_el_link.sql").read_text(encoding="utf-8")

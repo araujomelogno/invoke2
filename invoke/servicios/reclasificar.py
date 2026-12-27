@@ -12,6 +12,7 @@ import uuid
 
 from .. import db
 from ..enrutador import ErrorHttp, Usuario
+from . import fuera_de_recorrido
 
 LIMITE = 500
 
@@ -88,6 +89,9 @@ def corregir(cur, u: Usuario, llamada_id: str, codigo, motivo: str, desde=None, 
     if lote:
         datos["lote"] = lote
     eid = db.evento(cur, "disposicion_encuesta", llamada_id=llamada_id, autor=u.uid, datos=datos)
+    # C101 (R101.4): si la corrección queda como disposición vigente y cierra (una Interrumpida corregida a Completa),
+    # se descarta como en un cierre lo que la regla de tramo había conservado. Después del hecho: la base ya validó.
+    fuera_de_recorrido.descartar_al_corregir(cur, _llamada(cur, llamada_id)["caso_id"], eid, codigo, autor=u.uid)
     return db.uno(cur, """SELECT id AS evento_id, caso_id, (datos ->> 'desde')::int AS desde, (datos ->> 'codigo')::int AS codigo,
                                  (datos ->> 'estudio_cerrado')::boolean AS estudio_cerrado
                           FROM invoke.evento WHERE id = %s""", (eid,))

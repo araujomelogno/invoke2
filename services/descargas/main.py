@@ -1,5 +1,8 @@
 """C20: trabajo de Cloud Run (Job) que arma los pedidos de descarga de grabaciones.
 
+También arma el detalle de llamadas grande (C32) y el informe de respuestas fuera del recorrido que no entró en el
+presupuesto de la API (C101, R101.5).
+
 Lo lanza la API cada vez que alguien pide o reintenta una descarga (y «Mis descargas» si ve un
 pedido trabado). Toma pedidos de la cola (`invoke.tomar_descarga`, con SKIP LOCKED: dos
 ejecuciones a la vez no se pisan) hasta vaciarla y termina. Lee las grabaciones del bucket de
@@ -128,6 +131,19 @@ def armar_detalle(d: dict, destino) -> tuple[list[dict], int]:
     return [{"bucket": destino.bucket, "objeto": objeto, "nombre": nombre, "grabaciones": n, "bytes": total}], n
 
 
+def armar_fuera_de_recorrido(d: dict, destino) -> tuple[list[dict], int]:
+    """C101, R101.5: el informe de respuestas fuera del recorrido de un estudio, sin el presupuesto de la API. Un
+    solo .xlsx; `grabaciones` lleva los casos que nombra."""
+    from invoke.servicios import fuera_de_recorrido as fdr
+
+    with db.transaccion() as cur:
+        contenido, nombre, n = fdr.excel(cur, d["estudio_id"], presupuesto_s=None)
+    objeto = f"{d['estudio']}/{d['id']}-{secrets.token_hex(4)}.xlsx"
+    with destino.escribir(objeto, fdr.TIPO_XLSX) as fp:
+        fp.write(contenido)
+    return [{"bucket": destino.bucket, "objeto": objeto, "nombre": nombre, "grabaciones": n, "bytes": len(contenido)}], n
+
+
 def procesar(d: dict, lector: armado.Lector, destino: armado.Destino, *, limite_parte: int = armado.LIMITE_PARTE) -> None:
     """Arma un pedido ya tomado y deja el resultado (lista o fallo) en la base."""
     try:
@@ -136,6 +152,12 @@ def procesar(d: dict, lector: armado.Lector, destino: armado.Destino, *, limite_
             with db.transaccion() as cur:
                 cur.execute("SELECT invoke.descarga_lista(%s, %s, %s)", (d["id"], db.Jsonb(partes), n))
             log.info("detalle de llamadas %s listo: %s llamadas", d["id"], n)
+            return
+        if d.get("tipo") == "fuera_de_recorrido":
+            partes, n = armar_fuera_de_recorrido(d, destino)
+            with db.transaccion() as cur:
+                cur.execute("SELECT invoke.descarga_lista(%s, %s, %s)", (d["id"], db.Jsonb(partes), n))
+            log.info("informe fuera del recorrido %s listo: %s casos", d["id"], n)
             return
         filas = filas_del_pedido(d)
         if not filas:

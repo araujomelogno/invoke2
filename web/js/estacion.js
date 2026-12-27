@@ -12,11 +12,12 @@
  */
 import { $, $$, ErrorApi, api, conectarSala, crearFiltro, duracion, esc, exigir, fechaHora, hora, modal, salir, toast } from './comun.js';
 import { Motor, FUERA_DE_CUOTA } from './motor.js';
-import { htmlPregunta, htmlResultados, leerPregunta, limpiarCascadas, paraGuardar, precargar, rico, rotuloVuelta, conTotales, pintarTotales } from './preguntas.js';
+import { htmlPregunta, htmlResultados, leerPregunta, limpiarCascadas, paraGuardar, precargar, rico, rotuloVuelta, conTotales, pintarTotales,
+  alAlmacen, fueraDelCamino, nuevasFuera, previasDe, queCuenta } from './preguntas.js';
 import { vigilar } from './calidad.js';
 import { DESACTIVADO, ESPERA_AUTO_MS, NO_ATENDIO, NO_DISCABLE, avisoCierre, cuerpoSalteo, esAuto, puedeLlamar,
   textoCierre, tipoDeCierre, CLASES_AGENDA, agendaCompleta, hastaSugerido, textoNoSeDisca, cambioDeEstudio, estudiosParaCambiar,
-  CAMBIO_SIN_PRUEBA, esSinCanales, efectoInactividad, textoInactividad } from './estacion-reglas.js';
+  CAMBIO_SIN_PRUEBA, esSinCanales, efectoInactividad, textoInactividad, textoFueraDeRecorrido } from './estacion-reglas.js';
 import { AVISO_DISPARO, CALIFICAR_LLAMADA, CASO_CERRADO, ERROR_INESPERADO, MOMENTOS, NOTA_MAX, NOTAS_AYUDA, SALIDAS_ENCUESTA, TIPO_NOTA,
   atajo, contadorNota, cuerpoInterrupcion, despuesDeCerrar, fila, momento, pideMotivo, textoDisparo, textoLiberados,
   tituloNotas, rotacionNueva } from './acciones.js';
@@ -30,6 +31,9 @@ const S = {
   yo: null, sesion: null, modo: 'preview', catalogo: null, motor: null, cuestionario: null,
   caso: null, llamada: null, llamadaDesde: 0, conectada: false, estado: 'desconectado',
   respuestas: {}, historial: [], pantalla: null, pantallaDesde: 0, telefono: null, sala: null,
+  // C101: lo que aportan las pantallas anteriores del recorrido actual (previasDe), lo que el camino dejaba afuera al
+  // entrar a la pantalla y cuántas respuestas dejó afuera el último avance (el aviso de P1).
+  previas: {}, fueraAntes: [], avisoFuera: 0,
   mudo: false, ultimoCaso: null, fin: null, enPreview: false, esperaAuto: 0, pidiendo: false, relojAgendas: 0,
   // C27 a C29: lo que el servidor sabe del intento en curso (GET /api/estacion/intento).
   intento: null, relojIntento: 0, ocupado: false,
@@ -564,7 +568,7 @@ async function pedirCaso() {
 function limpiarCaso() {
   clearInterval(S.relojIntento);
   Object.assign(S, { caso: null, llamada: null, conectada: false, respuestas: {}, historial: [], fin: null, intento: null,
-    pantalla: null, numero: null, administrativa: false, avisoDisparo: '' });
+    pantalla: null, numero: null, administrativa: false, avisoDisparo: '', previas: {}, fueraAntes: [], avisoFuera: 0 });
 }
 
 /**
@@ -797,8 +801,8 @@ function pintarPrevia() {
   const devolver = S.sesion?.estudio?.permite_devolver !== false;
   $('#entrevista').innerHTML = `<div class="card-header"><span class="card-header-title">Caso ${esc(S.caso.identificador || S.caso.id)}</span>
       ${devolver ? '<button class="btn btn-outline btn-sm" id="saltar">Devolver a la cola</button>' : ''}</div>
-    <div class="card-body"><div class="speech">${rico(S.motor, S.cuestionario.definicion.presentacion?.texto, S.respuestas) || 'Revisá la ficha y llamá.'}</div>
-    ${S.cuestionario.definicion.presentacion?.ayuda ? `<div class="ayuda">${rico(S.motor, S.cuestionario.definicion.presentacion.ayuda, S.respuestas)}</div>` : ''}
+    <div class="card-body"><div class="speech">${rico(S.motor, S.cuestionario.definicion.presentacion?.texto, S.motor.enRecorrido(null, S.respuestas)) || 'Revisá la ficha y llamá.'}</div>
+    ${S.cuestionario.definicion.presentacion?.ayuda ? `<div class="ayuda">${rico(S.motor, S.cuestionario.definicion.presentacion.ayuda, S.motor.enRecorrido(null, S.respuestas))}</div>` : ''}
     <p class="muted small mt" id="previa-ayuda">Cuando atiendan, calificá la llamada y después la encuesta: con «Acepta» se abre el cuestionario.</p></div>`;
   // C26, R26.2: con el parámetro apagado el botón no se dibuja. Encendido, es la única salida sin llamada (C11).
   $('#saltar') && ($('#saltar').onclick = devolverALaCola);
@@ -1244,21 +1248,30 @@ function mostrarPantalla(pid) {
   S.avisosVistos = new Set();
   const m = S.motor;
   const p = m.pantalla(pid);
-  const it = m.iteracion(pid, S.respuestas);
+  // C101 (R101.1, R101.2): la lógica lee solo el recorrido actual (ef); lo de una rama abandonada sigue en
+  // S.respuestas y reaparece si se vuelve a esa rama.
+  S.previas = previasDe(m, pid, S.respuestas);
+  const it = m.iteracion(pid, ef());
   // C44: lo precargado aparece cargado; el encuestador lo confirma o lo cambia.
-  S.respuestas = precargar(m, m.preguntas(pid, S.respuestas), S.respuestas);
-  const preguntas = m.preguntas(pid, S.respuestas);
-  const seq = m.secuenciaDe(S.respuestas);
+  const cargada = ef();
+  alAlmacen(m, pid, precargar(m, m.preguntas(pid, cargada), cargada), S.respuestas);
+  S.fueraAntes = fueraDelCamino(m, S.respuestas);
+  const cuenta = ef();
+  const preguntas = m.preguntas(pid, cuenta);
+  const seq = m.secuenciaDe(cuenta);
   const idx = seq.indexOf(pid);
   const vuelta = rotuloVuelta(it);
+  const fuera = textoFueraDeRecorrido(S.avisoFuera);
+  S.avisoFuera = 0;
   $('#entrevista').innerHTML = `<div class="card-header"><span class="card-header-title">${esc(S.cuestionario.definicion.nombre)}</span>
       <span class="small muted">${idx + 1} / ${seq.length}</span></div>
     <div class="progreso"><div style="width:${Math.round(((idx + 1) / Math.max(seq.length, 1)) * 100)}%"></div></div>
     <div class="card-body">
+      ${fuera ? `<p class="small muted" id="fuera-recorrido">${esc(fuera)}</p>` : ''}
       ${vuelta ? `<div class="vuelta" id="vuelta">${esc(vuelta)}</div>` : ''}
-      ${p.texto ? `<div class="speech">${rico(m, p.texto, S.respuestas, it)}</div>` : ''}
-      ${p.ayuda ? `<div class="ayuda">${rico(m, p.ayuda, S.respuestas, it)}</div>` : ''}
-      <div id="preguntas">${preguntas.map((/** @type {any} */ q) => htmlPregunta(m, q, S.respuestas)).join('')}</div>
+      ${p.texto ? `<div class="speech">${rico(m, p.texto, cuenta, it)}</div>` : ''}
+      ${p.ayuda ? `<div class="ayuda">${rico(m, p.ayuda, cuenta, it)}</div>` : ''}
+      <div id="preguntas">${preguntas.map((/** @type {any} */ q) => htmlPregunta(m, q, cuenta)).join('')}</div>
       <div id="err-pantalla"></div>
       <div class="row between mt">
         <button class="btn btn-outline" id="atras" ${S.historial.length ? '' : 'disabled'}>Atrás</button>
@@ -1272,6 +1285,13 @@ function mostrarPantalla(pid) {
   primero?.focus();
 }
 
+/**
+ * C101 (R101.1): lo que cuenta en la pantalla actual: lo de las pantallas anteriores del recorrido, lo libre y lo
+ * propio de la pantalla. Toda llamada de lógica del motor recibe esto, nunca S.respuestas (el almacén completo).
+ * @returns {Record<string, any>}
+ */
+const ef = () => queCuenta(S.motor, S.previas, S.pantalla, S.respuestas);
+
 /** El lector del DOM para `leerPregunta`. @type {import('./preguntas.js').Lector} */
 const LECTOR = {
   marcado: (n) => $(`#preguntas input[name="${CSS.escape(n)}"]:checked`)?.value ?? null,
@@ -1281,7 +1301,8 @@ const LECTOR = {
 
 /** Repinta las preguntas de la pantalla conservando el foco. @param {string} [foco] */
 function repintarPreguntas(foco) {
-  $('#preguntas').innerHTML = S.motor.preguntas(S.pantalla, S.respuestas).map((/** @type {any} */ q) => htmlPregunta(S.motor, q, S.respuestas)).join('');
+  const cuenta = ef();
+  $('#preguntas').innerHTML = S.motor.preguntas(S.pantalla, cuenta).map((/** @type {any} */ q) => htmlPregunta(S.motor, q, cuenta)).join('');
   enlazarPreguntas();
   if (foco) $(`#preguntas [name="${CSS.escape(foco)}"]:not([type=hidden]), #preguntas [data-buscar="${CSS.escape(foco)}"]`)?.focus();
 }
@@ -1296,8 +1317,8 @@ function enlazarPreguntas() {
   // C48, R48.1: el buscador filtra mientras se escribe y elige con clic o Enter.
   $$('#preguntas input[data-buscar]').forEach((caja) => {
     const qid = caja.dataset.buscar;
-    const q = m.preguntas(S.pantalla, S.respuestas).find((/** @type {any} */ x) => x.id === qid);
-    const pintar = () => { $(`[data-resultados="${CSS.escape(qid)}"]`).innerHTML = htmlResultados(m.opciones(q, S.respuestas), caja.value, qid); };
+    const q = m.preguntas(S.pantalla, ef()).find((/** @type {any} */ x) => x.id === qid);
+    const pintar = () => { $(`[data-resultados="${CSS.escape(qid)}"]`).innerHTML = htmlResultados(m.opciones(q, ef()), caja.value, qid); };
     caja.oninput = pintar;
     caja.onkeydown = (/** @type {KeyboardEvent} */ e) => {
       if (e.key !== 'Enter') return;
@@ -1315,27 +1336,29 @@ function enlazarPreguntas() {
   };
   $('#preguntas').oninput = (/** @type {Event} */ e) => {
     const t = /** @type {HTMLInputElement} */ (e.target);
-    const q = m.preguntas(S.pantalla, S.respuestas).find((/** @type {any} */ x) => conTotales(x) && t.name?.startsWith(x.id + '.'));
+    const q = m.preguntas(S.pantalla, ef()).find((/** @type {any} */ x) => conTotales(x) && t.name?.startsWith(x.id + '.'));
     if (!q) return;
     leerPantalla();
-    pintarTotales($('#preguntas'), m, q, S.respuestas);
+    pintarTotales($('#preguntas'), m, q, ef());
   };
   const porFlecha = vigilarFlechas($('#preguntas'));
   $('#preguntas').onchange = (/** @type {Event} */ e) => {
     const t = /** @type {HTMLInputElement} */ (e.target);
     if (t.dataset?.buscar) return;
-    const firma = () => S.motor.preguntas(S.pantalla, S.respuestas).map((/** @type {any} */ q) => `${q.id}:${m.opciones(q, S.respuestas).length}`).join();
+    const firma = () => { const c = ef(); return m.preguntas(S.pantalla, c).map((/** @type {any} */ q) => `${q.id}:${m.opciones(q, c).length}`).join(); };
     const antes = firma();
     const nombre = t.name;
     leerPantalla();
     // Tocar una pregunta precargada es confirmarla o cambiarla: deja de decir «precargada».
     if (nombre) S.respuestas[`__precargada:${preguntaDe(nombre)}`] = undefined;
-    const it = m.iteracion(S.pantalla, S.respuestas);
+    const cuenta = ef();
+    const it = m.iteracion(S.pantalla, cuenta);
     const cascadas = m.pantalla(S.pantalla).preguntas.filter((/** @type {any} */ q) => q.cascada_de).map((/** @type {any} */ q) => m.instancia(q, it));
-    const limpias = limpiarCascadas(m, cascadas, S.respuestas);
+    const limpias = limpiarCascadas(m, cascadas, cuenta);
+    for (const k of limpias) S.respuestas[k] = null;
     // C95 (R95.3): con avance automático, elegir la respuesta pasa al instante, por el mismo camino que
     // Siguiente. Una flecha del teclado no avanza (solo mueve la elección); lo precargado tampoco (no hay change).
-    if (!porFlecha() && debeAvanzar(m, S.pantalla, S.respuestas, nombre)) { avanzar().catch(alFallar); return; }
+    if (!porFlecha() && debeAvanzar(m, S.pantalla, cuenta, nombre)) { avanzar().catch(alFallar); return; }
     const elegida = t.type === 'hidden';
     if (antes === firma() && !limpias.length && !elegida) return;
     repintarPreguntas(nombre);
@@ -1344,14 +1367,19 @@ function enlazarPreguntas() {
 
 /** La pregunta de una variable de la pantalla («G.a» → «G», «RK#2» → «RK»). @param {string} v */
 function preguntaDe(v) {
-  const qs = S.motor.preguntas(S.pantalla, S.respuestas).map((/** @type {any} */ q) => q.id);
+  const qs = S.motor.preguntas(S.pantalla, ef()).map((/** @type {any} */ q) => q.id);
   return qs.find((/** @type {string} */ id) => v === id || v.startsWith(id + '.') || v.startsWith(id + '#')) ?? v;
 }
 
 function leerPantalla() {
   const m = S.motor;
-  for (const q of m.preguntas(S.pantalla, S.respuestas)) Object.assign(S.respuestas, leerPregunta(m, q, S.respuestas, LECTOR));
-  S.respuestas = m.calcularFormulas(S.pantalla, S.respuestas);
+  const cuenta = ef();
+  for (const q of m.preguntas(S.pantalla, cuenta)) {
+    const leidas = leerPregunta(m, q, cuenta, LECTOR);
+    Object.assign(S.respuestas, leidas);
+    Object.assign(cuenta, leidas);
+  }
+  alAlmacen(m, S.pantalla, m.calcularFormulas(S.pantalla, cuenta), S.respuestas);
 }
 
 async function avanzar() {
@@ -1364,7 +1392,8 @@ async function avanzar() {
 async function avanzarUnaVez() {
   if (sinCaso()) return;
   leerPantalla();
-  const errores = S.motor.validarPantalla(S.pantalla, S.respuestas);
+  const cuenta = ef();
+  const errores = S.motor.validarPantalla(S.pantalla, cuenta);
   $$('[data-err]').forEach((e) => { e.textContent = ''; });
   $('#err-pantalla').innerHTML = '';
   if (Object.keys(errores).length) {
@@ -1375,11 +1404,13 @@ async function avanzarUnaVez() {
     return;
   }
   // C36, R36.2: un aviso no bloquea, pero el encuestador lo ve y elige: corregir o confirmar y seguir.
-  for (const a of S.motor.avisos(S.pantalla, S.respuestas)) {
+  for (const a of S.motor.avisos(S.pantalla, cuenta)) {
     if (S.avisosVistos?.has(a.indice)) continue;
-    const seguir = await confirmarAviso(a);
+    const seguir = await confirmarAviso(a, cuenta);
     if (!seguir) return;
   }
+  // R101.2: se guarda el almacén entero, también lo de afuera (no cuenta, pero vuelve si se vuelve a esa rama
+  // y al retomar). Las cuotas las filtra el servidor con el recorrido (R101.3).
   const visibles = paraGuardar(S.respuestas);
   const caso = S.caso.id;
   try {
@@ -1391,7 +1422,9 @@ async function avanzarUnaVez() {
     if (S.caso?.id !== caso) return sinCaso();
     if (llenas.length) return fueraDeCuota(llenas);
   } catch (e) { return alFallar(e); }
-  const sig = S.motor.siguiente(S.pantalla, S.respuestas);
+  const sig = S.motor.siguiente(S.pantalla, cuenta);
+  // C101 (P1): si el cambio dejó respuestas fuera del recorrido, la pantalla que sigue lo dice en una línea.
+  S.avisoFuera = nuevasFuera(S.fueraAntes, fueraDelCamino(S.motor, S.respuestas));
   if (sig.fin != null) return terminarEntrevista(sig.fin);
   S.historial.push(S.pantalla);
   mostrarPantalla(sig.pantalla);
@@ -1402,7 +1435,8 @@ async function avanzarUnaVez() {
  * servidor antes de pasar; «Corregir» vuelve a la pantalla. Volver atrás y cambiar lo vuelve a evaluar.
  * @param {{indice: number, error: string}} a
  */
-async function confirmarAviso(a) {
+/** @param {{indice: number, error: string}} a @param {Record<string, any>} cuenta lo que cuenta en la pantalla (ef()) */
+async function confirmarAviso(a, cuenta) {
   const ok = await modal({ titulo: 'Revisá antes de seguir', ancho: 520,
     cuerpo: `<div class="alert alert-warn">${esc(a.error)}</div><p class="small muted">Si el dato es correcto, confirmalo: queda registrado para control de calidad.</p>`,
     pie: '<button class="btn btn-outline" data-corregir>Corregir</button><button class="btn btn-orange" data-ok>Confirmar y seguir</button>' },
@@ -1411,8 +1445,10 @@ async function confirmarAviso(a) {
     $('[data-ok]', caja).onclick = () => cerrar(true);
   });
   if (!ok) { $('#preguntas input:not([type=hidden]), #preguntas select')?.focus(); return false; }
+  // R101.1: las respuestas que dispararon el aviso son las del recorrido (con las que se evaluó), no el almacén: una
+  // respuesta de una rama abandonada no cuenta y no se registra como si lo hubiera disparado.
   await api('POST', `/api/estacion/casos/${S.caso.id}/avisos`, {
-    pantalla: S.pantalla, indice: a.indice, respuestas: paraGuardar(S.respuestas), llamada_id: S.llamada });
+    pantalla: S.pantalla, indice: a.indice, respuestas: paraGuardar(cuenta), llamada_id: S.llamada });
   S.avisosVistos.add(a.indice);
   return true;
 }
@@ -1435,8 +1471,11 @@ function terminarEntrevista(codigo) {
   if (sinCaso()) return;
   S.fin = codigo;
   const etiqueta = etiquetaFin();
+  const fuera = textoFueraDeRecorrido(S.avisoFuera);
+  S.avisoFuera = 0;
   $('#entrevista').innerHTML = `<div class="vacio-grande" id="fin-cuestionario"><div class="accent-bar"></div><h3>Fin del cuestionario</h3>
     <p>La entrevista termina como <b>${esc(etiqueta)}</b>. Despedite y confirmá.</p>
+    ${fuera ? `<p class="small muted" id="fuera-recorrido">${esc(fuera)}</p>` : ''}
     <div class="row" style="justify-content:center">
       <button class="btn btn-orange" id="confirmar">Terminar como ${esc(etiqueta)}</button>
       <button class="btn btn-outline" id="volver">Volver a la última pantalla</button></div></div>`;

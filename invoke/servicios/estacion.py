@@ -16,8 +16,10 @@ from ..config import config
 from ..dominio.cuestionario import COMPLETA, FUERA_DE_CUOTA, Motor, partir
 from ..dominio.expresiones import ErrorExpresion
 from ..dominio.expresiones import variables as ex_variables
+from ..dominio.fuera_de_recorrido import CIERRE, regla_de
 from ..enrutador import SIN_CANALES, ErrorHttp, Usuario
 from . import credenciales, cuestionarios, estudios, muestra, notas, sesiones
+from . import fuera_de_recorrido as fdr
 
 ESTADOS_ELEGIBLES = ("disponible", "pausa")
 CLASES_AGENDA = ("hard", "soft")  # C23: compromiso de hora o preferencia
@@ -460,8 +462,7 @@ def comando(cur, u: Usuario, tipo: str, datos: dict | None = None) -> None:
 # ─────────────────────────────── entrevista ───────────────────────────────
 
 def respuestas_vigentes(cur, caso_id: int) -> dict[str, Any]:
-    return {r["variable"]: r["valor"] for r in db.todos(
-        cur, "SELECT variable, valor FROM invoke.respuesta_vigente WHERE caso_id = %s", (caso_id,))}
+    return fdr.vigentes(cur, caso_id)
 
 
 def _exigir_caso_propio(cur, pid: int, caso_id: int, llamada_id: str | None = None) -> None:
@@ -517,15 +518,20 @@ def iniciar_encuesta(cur, u: Usuario, caso_id: int, llamada_id: str | None) -> N
 
 
 def evaluar_cuotas(cur, u: Usuario, caso_id: int, respuestas: dict) -> list[dict]:
-    from . import cuotas
-
+    """Las cuotas llenas en que cae el caso, en vivo. La base suma las respuestas vigentes a las en curso (0019).
+    C101, R101.3: solo con las del recorrido actual. El puesto manda todo lo que tiene en memoria, también lo de
+    una rama abandonada, así que el filtro lo hace el servidor."""
     _exigir_caso_propio(cur, _participante(cur, u), caso_id)
-    # La base suma las respuestas vigentes a las en curso (0019).
-    return cuotas.evaluar(cur, caso_id, respuestas)
+    return fdr.cuotas_llenas(cur, caso_id, respuestas)
 
 
 def finalizar(cur, u: Usuario, datos: dict) -> dict:
-    """Clasificación del intento: disposición de teléfono y, si contestó, de encuesta."""
+    """Clasificación del intento: disposición de teléfono y, si contestó, de encuesta.
+
+    C101, R101.4: todas las salidas del puesto con disposición de encuesta pasan por acá (terminar, interrumpir,
+    agendar, calificar la encuesta), así que acá corre el descarte de lo que quedó fuera del recorrido: Completa lo
+    valida y descarta con la regla de cierre; las demás descartan con la regla de su disposición, sin frenar el
+    cierre si el cuestionario tiene una expresión inválida."""
     pid = _participante(cur, u)
     caso_id = int(datos["caso_id"])
     llamada_id = datos.get("llamada_id")
@@ -554,7 +560,11 @@ def finalizar(cur, u: Usuario, datos: dict) -> dict:
         disp_enc = int(disp_enc)
         if disp_enc == COMPLETA:
             _validar_completa(cur, caso_id, pid, llamada_id)
-        d = {"codigo": disp_enc, "origen": datos.get("origen", "encuestador")}
+        else:
+            fdr.descartar_sin_frenar(cur, caso_id, regla=regla_de(disp_enc, fdr.efecto(cur, caso_id, disp_enc)),
+                                     participante_id=pid, llamada_id=llamada_id)
+        # R101.5: la marca de que la entrevista se tomó con el recorrido actual (fdr.MARCA_RECORRIDO).
+        d = {"codigo": disp_enc, "origen": datos.get("origen", "encuestador"), **fdr.MARCA_RECORRIDO}
         if d["origen"] not in ("encuestador", "sistema"):
             raise ErrorHttp(400, "origen inválido")
         if datos.get("motivo"):
@@ -633,16 +643,8 @@ def estado_intento(cur, pid: int, caso_id: int, llamada_id: str | None) -> dict:
             "disp_tel": f["disp_tel"] if f["disp_tel"] is not None else (CONTESTA if amd_humano else None),
             "disp_tel_sistema": amd_humano, "encuesta_iniciada": f["encuesta_iniciada"],
             # C84, R84.3: el ordinal de rotación del caso, que la base fijó en su primer encuesta_iniciada.
-            # El puesto arma el motor con él, y _validar_fin también: el mismo orden en los dos.
+            # El puesto arma el motor con él, y el servidor también (fuera_de_recorrido.contexto): el mismo orden.
             "rotacion": f["rotacion"]}
-
-
-def _rotacion(cur, caso_id: int) -> int | None:
-    """C84: el ordinal de rotación del caso (0041); None si nunca empezó una entrevista."""
-    f = db.uno(cur, """SELECT (datos ->> 'rotacion')::int AS r FROM invoke.evento
-                       WHERE caso_id = %s AND tipo = 'encuesta_iniciada' AND datos ? 'rotacion'
-                       ORDER BY id LIMIT 1""", (caso_id,))
-    return f["r"] if f else None
 
 
 def _en_curso(cur, pid: int, datos: dict, accion: str) -> tuple[int, str, dict]:
@@ -766,15 +768,14 @@ def agendar(cur, u: Usuario, datos: dict) -> dict:
 def terminar_encuesta(cur, u: Usuario, datos: dict) -> dict:
     """R29.3: cierra con la disposición que decidió el cuestionario, no con Completa fija. El
     servidor rehace el recorrido con el motor Python y exige que termine ahí. «Fuera de cuota» lo
-    decide la cuota: se vuelve a mirar que haya una llena."""
-    from . import cuotas
-
+    decide la cuota: se vuelve a mirar que haya una llena, con las respuestas del recorrido actual
+    (C101, R101.3). El descarte de lo que quedó fuera lo hace `finalizar` (R101.4)."""
     pid = _participante(cur, u)
     caso_id, llamada_id, it = _en_curso(cur, pid, datos, "terminar la encuesta")
     if not it["encuesta_iniciada"]:
         raise ErrorHttp(409, "la entrevista no empezó: calificá la encuesta primero")
     if datos.get("fuera_de_cuota"):
-        if not cuotas.evaluar(cur, caso_id, {}):
+        if not fdr.cuotas_llenas(cur, caso_id, {}):
             raise ErrorHttp(409, "ninguna cuota del caso está completa")
         codigo, origen = FUERA_DE_CUOTA, "sistema"
     else:
@@ -812,26 +813,23 @@ def _aviso_cuota_llena(cur, caso_id: int) -> str | None:
 
 
 def _validar_completa(cur, caso_id: int, pid: int | None = None, llamada_id: str | None = None) -> None:
-    _validar_fin(cur, caso_id, COMPLETA, descartar=True, pid=pid, llamada_id=llamada_id)
+    """C52, R52.2: al aceptar una completa, cada respuesta vigente de una pantalla que quedó fuera del recorrido se
+    reemplaza por un nulo y deja un hecho `respuesta_descartada` con el valor anterior, salvo que el cuestionario diga
+    `fuera_de_recorrido: conservar` (R52.3). C101: es la regla de cierre de R101.4."""
+    ctx = _validar_fin(cur, caso_id, COMPLETA)
+    fdr.descartar(cur, caso_id, regla=CIERRE, participante_id=pid, llamada_id=llamada_id, ctx=ctx)
 
 
-def _validar_fin(cur, caso_id: int, codigo: int, *, descartar: bool = False, pid: int | None = None,
-                 llamada_id: str | None = None) -> None:
+def _validar_fin(cur, caso_id: int, codigo: int) -> fdr.Contexto:
     """El servidor no confía en el navegador: rehace el recorrido con el motor Python. C29, R29.3:
-    vale para cualquier final del cuestionario, no solo para Completa.
-
-    C52, R52.2: al aceptar una completa, cada respuesta vigente de una pantalla que quedó fuera del
-    recorrido se reemplaza por un nulo y deja un hecho `respuesta_descartada` con el valor anterior,
-    salvo que el cuestionario diga `fuera_de_recorrido: conservar` (R52.3)."""
-    c = db.uno(cur, """SELECT c.id, c.estrato, c.area, q.id AS cuestionario_id, q.definicion FROM invoke.caso c
-                       JOIN invoke.cuestionario_vigente q ON q.estudio_id = c.estudio_id WHERE c.id = %s""", (caso_id,))
-    if not c:
-        raise ErrorHttp(409, "el estudio no tiene cuestionario publicado")
-    guia, guia_textos = muestra.guia_del_caso(muestra.propiedades_del_caso(cur, caso_id), c)
-    vigentes = respuestas_vigentes(cur, caso_id)
+    vale para cualquier final del cuestionario, no solo para Completa. C101, R101.1: el recorrido lee
+    solo las respuestas de su propio camino, así que una respuesta guardada fuera de él no hace
+    aceptar ni rechazar el final. Solo valida: el descarte lo hacen `_validar_completa` y `finalizar`."""
     try:
-        m = Motor(c["definicion"], guia, caso_id, guia_textos, rotacion=_rotacion(cur, caso_id))
-        res = m.recorrer(vigentes)
+        ctx = fdr.contexto(cur, caso_id)
+        if ctx is None:
+            raise ErrorHttp(409, "el estudio no tiene cuestionario publicado")
+        res = ctx.motor.recorrer(ctx.vigentes)
     except ErrorExpresion as e:
         raise ErrorHttp(422, f"el cuestionario tiene una expresión inválida: {e}") from e
     if res["errores"]:
@@ -839,18 +837,27 @@ def _validar_fin(cur, caso_id: int, codigo: int, *, descartar: bool = False, pid
         raise ErrorHttp(422, f"la entrevista no está completa: {pantalla}: {'; '.join(f'{k}: {v}' for k, v in errs.items())}")
     if res["fin"] != codigo:
         raise ErrorHttp(422, f"el flujo del cuestionario termina con la disposición {res['fin']}, no con {codigo}")
-    if not descartar or c["definicion"].get("fuera_de_recorrido", "descartar") == "conservar":
-        return
-    for var in m.fuera_de_recorrido(vigentes, res["visitadas"]):
-        cur.execute("""INSERT INTO invoke.respuesta (caso_id, cuestionario_id, participante_id, llamada_id, variable, valor)
-                       VALUES (%s, %s, %s, %s, %s, NULL)""", (caso_id, c["cuestionario_id"], pid, llamada_id, var))
-        db.evento(cur, "respuesta_descartada", caso_id=caso_id, participante_id=pid, llamada_id=llamada_id,
-                  datos={"variable": var, "valor_anterior": vigentes[var]})
+    return ctx
+
+
+def _que_cuenta_en(cur, caso_id: int, pantalla: str, recibidas: Any) -> dict[str, Any]:
+    """C101 (R101.1): lo que cuenta en la pantalla con las respuestas vigentes más las recibidas: lo de una rama
+    abandonada no, aunque el navegador lo mande (un puesto viejo manda el almacén entero). Si el cuestionario tiene
+    una expresión inválida, lo recibido tal cual."""
+    recibidas = recibidas if isinstance(recibidas, dict) else {}
+    try:
+        ctx = fdr.contexto(cur, caso_id, {**fdr.vigentes(cur, caso_id), **recibidas})
+        if ctx is None:
+            return recibidas
+        return ctx.motor.calcular_formulas(pantalla, ctx.motor.en_recorrido(pantalla, ctx.vigentes))
+    except ErrorExpresion:
+        return recibidas
 
 
 def confirmar_aviso(cur, u: Usuario, caso_id: int, datos: dict) -> None:
     """C36, R36.2: el encuestador vio un aviso y siguió. Queda el hecho con la pantalla, la validación,
-    su mensaje y las respuestas que la dispararon (las variables que lee su condición)."""
+    su mensaje y las respuestas que la dispararon (las variables que lee su condición). C101: las del recorrido
+    actual, con las que el puesto evaluó el aviso; una salteada queda en nulo (_que_cuenta_en)."""
     pid = _participante(cur, u)
     _exigir_caso_propio(cur, pid, caso_id)
     pantalla, indice = str(datos.get("pantalla") or ""), datos.get("indice")
@@ -865,7 +872,7 @@ def confirmar_aviso(cur, u: Usuario, caso_id: int, datos: dict) -> None:
     if not isinstance(indice, int) or not 0 <= indice < len(vals) or vals[indice].get("tipo") != "aviso":
         raise ErrorHttp(400, "esa validación no es un aviso")
     _, cod = partir(pantalla)
-    respuestas = datos.get("respuestas") or {}
+    respuestas = _que_cuenta_en(cur, caso_id, pantalla, datos.get("respuestas"))
     leidas = {}
     for v in sorted(ex_variables(vals[indice]["si"])):
         clave = f"{v}[{cod}]" if cod is not None and f"{v}[{cod}]" in respuestas else v

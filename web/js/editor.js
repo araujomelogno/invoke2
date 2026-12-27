@@ -31,7 +31,9 @@ import {
   importarOpciones, mover, moverEn, origenes, quienCita, referenciasAdelante, renombrar, ubicarPantalla, ubicarPregunta,
   ocultasNuevas, ocultasReferenciadas, textoOcultas, anuncioInsertarOpciones, claveBorradorLocal, etiquetaEstudio, insertarOpciones, recuperacionLocal, textoPresencia, actualDe, cabeceraComentario,
 } from './editor_modelo.js';
-import { htmlPregunta, htmlResultados, leerPregunta, limpiarCascadas, paraGuardar, precargar, rico, rotuloVuelta, conTotales, pintarTotales } from './preguntas.js';
+import { htmlPregunta, htmlResultados, leerPregunta, limpiarCascadas, paraGuardar, precargar, rico, rotuloVuelta, conTotales, pintarTotales,
+  alAlmacen, fueraDelCamino, nuevasFuera, previasDe, queCuenta } from './preguntas.js';
+import { textoFueraDeRecorrido } from './estacion-reglas.js';
 import * as H from './editor_herramientas.js';
 import { clavesGuia, guiaElegida, htmlSelectorGuia, mismoCuadro } from './guia-simulada.js';
 import { finPrecargado, fueraDeLista, leerFin, opcionesFin, textoFin } from './disposiciones-fin.js';
@@ -1849,7 +1851,8 @@ function validarLocal() {
 
 function reiniciarPrevia() {
   const { semilla, guia, guiaAbierta } = S.previa;
-  S.previa = { r: {}, pantalla: null, pila: [], fin: null, semilla, avisos: new Set(), guia, guiaAbierta };
+  // C101: previas, fueraAntes y avisoFuera, como en el puesto (lo que cuenta en la pantalla y el aviso de P1).
+  S.previa = { r: {}, pantalla: null, pila: [], fin: null, semilla, avisos: new Set(), guia, guiaAbierta, previas: {}, fueraAntes: [], avisoFuera: 0 };
 }
 
 function motorPrevia() {
@@ -1886,21 +1889,42 @@ function pintarPrevia() {
     if (pr.pantalla && !m.pantalla(pr.pantalla)) { reiniciarPrevia(); const r = m.primera(pr.r); pr.pantalla = r.pantalla ?? null; pr.fin = r.fin ?? null; }
   } catch (e) { caja.innerHTML = `${selector}${ramas}<div class="alert alert-error">${esc(/** @type {any} */ (e).message)}</div>`; return; }
   if (!pr.pantalla) {
-    caja.innerHTML = `${selector}${ramas}<div class="alert alert-success">Fin con disposición ${esc(((/** @type {any} */ d) => d ? textoFin(d) : pr.fin)(S.finales.find((/** @type {any} */ d) => d.codigo === pr.fin)))}.</div>${pr.pila.length ? '<button class="btn btn-outline btn-sm" id="pv-atras">Atrás</button>' : ''}`;
+    // P1 también al llegar a un fin (como terminarEntrevista en el puesto), y se borra: Atrás no lo vuelve a mostrar.
+    const fueraFin = textoFueraDeRecorrido(pr.avisoFuera ?? 0);
+    pr.avisoFuera = 0;
+    caja.innerHTML = `${selector}${ramas}<div class="alert alert-success">Fin con disposición ${esc(((/** @type {any} */ d) => d ? textoFin(d) : pr.fin)(S.finales.find((/** @type {any} */ d) => d.codigo === pr.fin)))}.</div>${fueraFin ? `<p class="small muted" id="pv-fuera-recorrido">${esc(fueraFin)}</p>` : ''}${pr.pila.length ? '<button class="btn btn-outline btn-sm" id="pv-atras">Atrás</button>' : ''}`;
     enlazarPrevia(caja, m);
     return;
   }
   const pid = pr.pantalla;
-  const it = m.iteracion(pid, pr.r);
-  pr.r = precargar(m, m.preguntas(pid, pr.r), pr.r);
+  // C101 (R101.1, R101.2): como en el puesto, la lógica lee solo el recorrido actual; pr.r es el almacén y
+  // conserva lo de una rama abandonada para cuando se vuelve a ella.
+  pr.previas = previasDe(m, pid, pr.r);
+  const it = m.iteracion(pid, cuentaPrevia(m));
+  const cargada = cuentaPrevia(m);
+  alAlmacen(m, pid, precargar(m, m.preguntas(pid, cargada), cargada), pr.r);
+  pr.fueraAntes = fueraDelCamino(m, pr.r);
+  const cuenta = cuentaPrevia(m);
+  const fuera = textoFueraDeRecorrido(pr.avisoFuera ?? 0);
+  pr.avisoFuera = 0;
   const p = m.pantalla(pid);
   const vuelta = rotuloVuelta(it);
-  caja.innerHTML = `${selector}${ramas}<div class="small muted mb">${esc(pid)}</div>${vuelta ? `<div class="vuelta">${esc(vuelta)}</div>` : ''}
-    ${p.texto ? `<div class="speech">${rico(m, p.texto, pr.r, it)}</div>` : ''}${p.ayuda ? `<div class="ayuda">${rico(m, p.ayuda, pr.r, it)}</div>` : ''}
-    <div id="pv-preguntas">${m.preguntas(pid, pr.r).map((/** @type {any} */ q) => htmlPregunta(m, q, pr.r)).join('')}</div>
+  caja.innerHTML = `${selector}${ramas}<div class="small muted mb">${esc(pid)}</div>${fuera ? `<p class="small muted" id="pv-fuera-recorrido">${esc(fuera)}</p>` : ''}${vuelta ? `<div class="vuelta">${esc(vuelta)}</div>` : ''}
+    ${p.texto ? `<div class="speech">${rico(m, p.texto, cuenta, it)}</div>` : ''}${p.ayuda ? `<div class="ayuda">${rico(m, p.ayuda, cuenta, it)}</div>` : ''}
+    <div id="pv-preguntas">${m.preguntas(pid, cuenta).map((/** @type {any} */ q) => htmlPregunta(m, q, cuenta)).join('')}</div>
     <div id="pv-err"></div><div class="row between mt"><button class="btn btn-outline btn-sm" id="pv-atras" ${pr.pila.length ? '' : 'disabled'}>Atrás</button>
     <button class="btn btn-orange btn-sm" id="pv-sig">Siguiente</button></div>`;
   enlazarPrevia(caja, m);
+}
+
+/**
+ * C101 (R101.1): lo que cuenta en la pantalla de la vista previa: las pantallas anteriores del recorrido, lo libre y
+ * lo propio. Toda llamada de lógica del motor recibe esto, nunca pr.r (el almacén completo).
+ * @param {any} m @returns {Record<string, any>}
+ */
+function cuentaPrevia(m) {
+  const pr = S.previa;
+  return queCuenta(m, pr.previas ?? {}, pr.pantalla, pr.r);
 }
 
 /** @param {HTMLElement} caja @param {any} m */
@@ -1922,7 +1946,7 @@ function enlazarPrevia(caja, m) {
     };
   }
   const atras = $('#pv-atras', caja);
-  if (atras) atras.onclick = () => { const x = pr.pila.pop(); if (x) { pr.pantalla = x; pr.fin = null; pr.avisos = new Set(); pintarPrevia(); } };
+  if (atras) atras.onclick = () => { const x = pr.pila.pop(); if (x) { pr.pantalla = x; pr.fin = null; pr.avisos = new Set(); pr.avisoFuera = 0; pintarPrevia(); } };
   const sig = $('#pv-sig', caja);
   if (!sig) return;
   const zona = $('#pv-preguntas', caja);
@@ -1932,16 +1956,22 @@ function enlazarPrevia(caja, m) {
     marcados: (n) => $$(`input[name="${CSS.escape(n)}"]:checked`, zona).map((x) => /** @type {HTMLInputElement} */ (x).value),
     valor: (n) => /** @type {HTMLInputElement|null} */ ($(`[name="${CSS.escape(n)}"]`, zona))?.value ?? null,
   };
+  const ef = () => cuentaPrevia(m);
   const leerTodo = () => {
-    for (const q of m.preguntas(pr.pantalla, pr.r)) Object.assign(pr.r, leerPregunta(m, q, pr.r, lector));
-    pr.r = m.calcularFormulas(pr.pantalla, pr.r);
+    const cuenta = ef();
+    for (const q of m.preguntas(pr.pantalla, cuenta)) {
+      const leidas = leerPregunta(m, q, cuenta, lector);
+      Object.assign(pr.r, leidas);
+      Object.assign(cuenta, leidas);
+    }
+    alAlmacen(m, pr.pantalla, m.calcularFormulas(pr.pantalla, cuenta), pr.r);
   };
-  const repintar = () => { zona.innerHTML = m.preguntas(pr.pantalla, pr.r).map((/** @type {any} */ q) => htmlPregunta(m, q, pr.r)).join(''); enlazarBuscadores(); };
+  const repintar = () => { const c = ef(); zona.innerHTML = m.preguntas(pr.pantalla, c).map((/** @type {any} */ q) => htmlPregunta(m, q, c)).join(''); enlazarBuscadores(); };
   const enlazarBuscadores = () => {
     $$('input[data-buscar]', zona).forEach((b) => {
       const qid = b.dataset.buscar ?? '';
-      const q = m.preguntas(pr.pantalla, pr.r).find((/** @type {any} */ x) => x.id === qid);
-      b.oninput = () => { $(`[data-resultados="${CSS.escape(qid)}"]`, zona).innerHTML = htmlResultados(m.opciones(q, pr.r), /** @type {HTMLInputElement} */ (b).value, qid); };
+      const q = m.preguntas(pr.pantalla, ef()).find((/** @type {any} */ x) => x.id === qid);
+      b.oninput = () => { $(`[data-resultados="${CSS.escape(qid)}"]`, zona).innerHTML = htmlResultados(m.opciones(q, ef()), /** @type {HTMLInputElement} */ (b).value, qid); };
     });
   };
   enlazarBuscadores();
@@ -1952,33 +1982,37 @@ function enlazarPrevia(caja, m) {
     oculto.value = b.dataset.codigo ?? '';
     leerTodo();
     // C95: la vista previa avanza igual que el puesto (mismo camino que Siguiente).
-    if (debeAvanzar(m, pr.pantalla, pr.r, b.dataset.elegir ?? '')) { sig.click(); return; }
+    if (debeAvanzar(m, pr.pantalla, ef(), b.dataset.elegir ?? '')) { sig.click(); return; }
     repintar();
   };
   const porFlecha = vigilarFlechas(zona);
   zona.oninput = (e) => {
     const t = /** @type {HTMLInputElement} */ (e.target);
-    const q = m.preguntas(pr.pantalla, pr.r).find((/** @type {any} */ x) => conTotales(x) && t.name?.startsWith(x.id + '.'));
+    const q = m.preguntas(pr.pantalla, ef()).find((/** @type {any} */ x) => conTotales(x) && t.name?.startsWith(x.id + '.'));
     if (!q) return;
     leerTodo();
-    pintarTotales(zona, m, q, pr.r);
+    pintarTotales(zona, m, q, ef());
   };
   zona.onchange = (e) => {
     const t = /** @type {HTMLInputElement} */ (e.target);
     if (t.dataset?.buscar) return;
-    const firma = () => m.preguntas(pr.pantalla, pr.r).map((/** @type {any} */ q) => `${q.id}:${m.opciones(q, pr.r).length}`).join();
+    const firma = () => { const c = ef(); return m.preguntas(pr.pantalla, c).map((/** @type {any} */ q) => `${q.id}:${m.opciones(q, c).length}`).join(); };
     const antes = firma();
     leerTodo();
-    if (!porFlecha() && debeAvanzar(m, pr.pantalla, pr.r, t.name)) { sig.click(); return; }
-    const it = m.iteracion(pr.pantalla, pr.r);
+    if (!porFlecha() && debeAvanzar(m, pr.pantalla, ef(), t.name)) { sig.click(); return; }
+    const cuenta = ef();
+    const it = m.iteracion(pr.pantalla, cuenta);
     const cascadas = m.pantalla(pr.pantalla).preguntas.filter((/** @type {any} */ q) => q.cascada_de).map((/** @type {any} */ q) => m.instancia(q, it));
-    if (antes !== firma() || limpiarCascadas(m, cascadas, pr.r).length) repintar();
+    const limpias = limpiarCascadas(m, cascadas, cuenta);
+    for (const k of limpias) pr.r[k] = null;
+    if (antes !== firma() || limpias.length) repintar();
   };
   sig.onclick = () => {
     leerTodo();
     $$('[data-err]', zona).forEach((x) => { x.textContent = ''; });
     $('#pv-err', caja).innerHTML = '';
-    const err = m.validarPantalla(pr.pantalla, pr.r);
+    const cuenta = ef();
+    const err = m.validarPantalla(pr.pantalla, cuenta);
     if (Object.keys(err).length) {
       for (const [k, v] of Object.entries(err)) {
         if (k === '*') $('#pv-err', caja).innerHTML = `<div class="alert alert-error mt">${esc(v)}</div>`;
@@ -1987,13 +2021,15 @@ function enlazarPrevia(caja, m) {
       return;
     }
     // C36: un aviso se muestra con «Confirmar y seguir»; en la vista previa no deja ningún hecho.
-    const aviso = m.avisos(pr.pantalla, pr.r).find((/** @type {any} */ a) => !pr.avisos.has(a.indice));
+    const aviso = m.avisos(pr.pantalla, cuenta).find((/** @type {any} */ a) => !pr.avisos.has(a.indice));
     if (aviso) {
       $('#pv-err', caja).innerHTML = `<div class="alert alert-warn mt">${esc(aviso.error)} <button class="btn btn-outline btn-sm" id="pv-confirmar">Confirmar y seguir</button></div>`;
       $('#pv-confirmar', caja).onclick = () => { pr.avisos.add(aviso.indice); sig.click(); };
       return;
     }
-    const r = m.siguiente(pr.pantalla, pr.r);
+    const r = m.siguiente(pr.pantalla, cuenta);
+    // C101 (P1): como en el puesto, la pantalla que sigue dice si el cambio dejó respuestas fuera del recorrido.
+    pr.avisoFuera = nuevasFuera(pr.fueraAntes ?? [], fueraDelCamino(m, pr.r));
     pr.pila.push(pr.pantalla);
     pr.pantalla = r.pantalla ?? null; pr.fin = r.fin ?? null; pr.avisos = new Set();
     pintarPrevia();

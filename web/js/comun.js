@@ -188,7 +188,19 @@ export async function api(metodo, ruta, cuerpo) {
 
 /** Descarga un archivo de la API. @param {string} ruta @param {string} nombre */
 export async function descargar(ruta, nombre) {
-  const blob = await api('GET', ruta);
+  guardarArchivo(await api('GET', ruta), nombre);
+}
+
+/**
+ * Baja un archivo que ya trajo api(). Si la API contestó con JSON (un 202, por ejemplo) no es un archivo: se dice con
+ * su mensaje en vez de fallar en createObjectURL.
+ * @param {unknown} blob @param {string} nombre
+ */
+export function guardarArchivo(blob, nombre) {
+  if (!(blob instanceof Blob)) {
+    const d = /** @type {{mensaje?: string, error?: string}} */ (blob ?? {});
+    throw new ErrorApi(d.mensaje || d.error || 'La respuesta no es un archivo', 200);
+  }
   const a = document.createElement('a');
   a.href = URL.createObjectURL(blob);
   a.download = nombre;

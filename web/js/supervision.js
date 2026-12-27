@@ -739,8 +739,8 @@ function tablaPedidos() {
         acciones = `<button class="btn btn-outline btn-sm" data-reintentar="${d.id}">Reintentar</button>`;
       }
       return `<tr><td style="white-space:nowrap"><span class="td-strong">${esc(d.estudio)}</span><div class="small muted">${esc(fechaHora(d.pedido_en))}</div></td>
-        <td class="td-muted">${esc(textoFiltro(d.filtro, ops))}</td>
-        <td style="white-space:nowrap">${d.tipo === 'detalle_llamadas' ? `${d.grabaciones} ${d.grabaciones === 1 ? 'llamada' : 'llamadas'}` : `${d.grabaciones} ${d.grabaciones === 1 ? 'grabación' : 'grabaciones'}`}<div class="small muted">${d.tipo === 'detalle_llamadas' ? `CSV ${d.formato === 'cdr' ? 'CDR anterior' : 'INVOKE 2'}` : d.formato.toUpperCase()} · ${esc(tamano(d.partes.length ? d.partes.reduce((/** @type {number} */ a, /** @type {any} */ p) => a + (p.bytes || 0), 0) : d.bytes_estimados))}</div></td>
+        <td class="td-muted">${esc(d.tipo === 'fuera_de_recorrido' ? 'Informe de respuestas fuera del recorrido (C101)' : textoFiltro(d.filtro, ops))}</td>
+        <td style="white-space:nowrap">${d.tipo === 'fuera_de_recorrido' ? (d.partes.length ? `${d.partes[0].grabaciones} ${d.partes[0].grabaciones === 1 ? 'caso' : 'casos'}` : 'Informe') : d.tipo === 'detalle_llamadas' ? `${d.grabaciones} ${d.grabaciones === 1 ? 'llamada' : 'llamadas'}` : `${d.grabaciones} ${d.grabaciones === 1 ? 'grabación' : 'grabaciones'}`}<div class="small muted">${d.tipo === 'detalle_llamadas' ? `CSV ${d.formato === 'cdr' ? 'CDR anterior' : 'INVOKE 2'}` : d.formato.toUpperCase()} · ${esc(tamano(d.partes.length ? d.partes.reduce((/** @type {number} */ a, /** @type {any} */ p) => a + (p.bytes || 0), 0) : d.bytes_estimados))}</div></td>
         <td><span class="badge ${st.clase}">${esc(st.texto)}</span>
           ${st.clave === 'armando' ? `<div class="medidor"><div style="width:${d.progreso || 0}%"></div></div>` : ''}
           ${st.clave === 'fallo' && d.error ? `<div class="small text-err">${esc(d.error)}</div>` : ''}</td>
@@ -757,6 +757,8 @@ function tablaPedidos() {
     b.onclick = () => {
       const d = todos.find((/** @type {any} */ x) => x.id === Number(b.dataset.repetir));
       if (d.estudio_id !== S.estudio) { S.estudio = d.estudio_id; S.sala?.enviar({ tipo: 'estudio', estudio: S.estudio }); }
+      // C101: el informe fuera del recorrido se vuelve a pedir desde Administración → Exportar.
+      if (d.tipo === 'fuera_de_recorrido') { toast('Pedilo de nuevo desde Administración → Exportar → Respuestas fuera del recorrido.'); return; }
       if (d.tipo === 'detalle_llamadas') { S.pedidoInicial = { ...d.filtro, formato: d.formato }; S.detalleSistema = d.estudio_id === null; S.vista = 'detalle'; pintar(); return; }
       irADescargas({ ...d.filtro, formato: d.formato });
     };

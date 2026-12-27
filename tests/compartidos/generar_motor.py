@@ -1,10 +1,12 @@
-"""Genera tests/compartidos/cuestionario.json: casos del motor con su salida esperada.
+"""Genera tests/compartidos/cuestionario.json, motor_c34_c53.json y fuera_de_recorrido.json: casos del
+motor con su salida esperada.
 
-La salida la calcula la implementación Python; el test JS (tests/js/motor.test.mjs)
-exige la misma salida exacta. Si cambia la semántica a propósito, se regenera con
+La salida la calcula la implementación Python; los tests JS (tests/js/compartidos.test.mjs y, para C101,
+tests/js/c101.test.mjs) exigen la misma salida exacta. Si cambia la semántica a propósito, se regenera con
     python tests/compartidos/generar_motor.py
 y el diff del JSON se revisa en el PR.
 """
+import copy
 import json
 import pathlib
 import sys
@@ -158,17 +160,155 @@ ENTRADAS2 += [
      "respuestas": {**_ENUN, "E1": "x", "E2": None}},
 ]
 
+# Una fórmula booleana citada en un texto se escribe igual en los dos motores: «true» o «false», como en JavaScript.
+ENTRADAS2 += [
+    {"nombre": "fórmula booleana verdadera en un texto", "def": "formula_booleana", "semilla": 1, "respuestas": {"A": 4, "OK": "1"}},
+    {"nombre": "fórmula booleana falsa en un texto", "def": "formula_booleana", "semilla": 1, "respuestas": {"A": 2, "OK": "1"}},
+]
+
 
 def _caso2(e):
     d = DEFS[e["def"]]
     m = Motor(d, GUIA2, e["semilla"], {"ciudad": "Montevideo"}, rotacion=e.get("rotacion"))
     res = m.recorrer(e["respuestas"])
-    r = res.get("respuestas", e["respuestas"])
+    # C101: `respuestas` del recorrido viene siempre y no trae lo que quedó fuera; lo de afuera se calcula
+    # sobre las respuestas guardadas.
+    r = res["respuestas"]
     pantallas = [m.describir_pantalla(pid, r) for pid in res["visitadas"]]
     avisos = {pid: m.avisos(pid, r) for pid in res["visitadas"] if m.avisos(pid, r)}
     return {**e, "esperado": {**res, "secuencia": m.secuencia, "secuencia_de": m.secuencia_de(r), "pantallas": pantallas,
                               "avisos": avisos, "rama": m.rama,
-                              "fuera_de_recorrido": m.fuera_de_recorrido(r, res["visitadas"])}}
+                              "fuera_de_recorrido": m.fuera_de_recorrido(e["respuestas"], res["visitadas"])}}
+
+
+# ───────────────────────── C101: el recorrido actual ─────────────────────────
+
+# R101.1: la prueba del hueco 2 del pedido. satisfaccion_clientes con ATENCION sin aleatorizar y S_GRILLA que
+# se ve con «P_APP = 1». No se toca el ejemplo de schemas/: cambiaría los casos de cuestionario.json.
+DEF_C101 = copy.deepcopy(DEF)
+for _b in DEF_C101["bloques"]:
+    if _b["id"] == "ATENCION":
+        _b.pop("aleatorizar", None)
+    for _p in _b["pantallas"]:
+        if _p["id"] == "S_GRILLA":
+            _p["mostrar_si"] = {"op": "==", "args": [{"var": "P_APP"}, "1"]}
+# Hechas a mano: «lee» tiene un uso de cada cosa que lee el recorrido (salto por opción, siguiente.si,
+# mostrar_si de pantalla, pregunta y opción, opciones_desde, filas_desde, cascada entre pantallas,
+# repetir.por y veces, {VAR} y {VAR.texto}, fórmula, validación, aviso y precarga desde una pregunta), todo
+# leyendo respuestas de S_A, que F = 2 saltea; «vueltas» es el caso borde de C38.
+DEFS_C101 = {**json.loads((RAIZ / "tests/compartidos/definiciones_c101.json").read_text()), "satisfaccion_grilla": DEF_C101}
+_GRILLA = {"F1": "1", "EDAD": 40, "P_SUC": "2", "CANALES": ["2"]}
+# `viejo`: el caso guarda un valor de una pantalla salteada que, leído como antes de C101 (todas las
+# respuestas guardadas), cambiaría la salida. El generador y tests/test_c101.py lo comprueban.
+ENTRADAS_C101 = [
+    {"nombre": "S_GRILLA: P_APP = 1 guardada y P_WEB = 3, sin la grilla", "def": "satisfaccion_grilla", "semilla": 11,
+     "viejo": True, "respuestas": {**_GRILLA, "P_WEB": "3", "P_APP": "1"}},
+    {"nombre": "S_GRILLA: P_APP = 1 guardada y P_WEB = 3, con la grilla", "def": "satisfaccion_grilla", "semilla": 11,
+     "viejo": True, "respuestas": {**_GRILLA, "P_WEB": "3", "P_APP": "1", "G.a": "1", "G.b": "2"}},
+    {"nombre": "S_GRILLA: control con P_WEB = 1, visita S_APP y S_GRILLA", "def": "satisfaccion_grilla", "semilla": 11,
+     "viejo": False, "respuestas": {**_GRILLA, "P_WEB": "1", "P_APP": "1", "G.a": "1", "G.b": "2"}},
+    {"nombre": "control: con F = 1 la rama A se lee", "def": "lee", "semilla": 1, "viejo": False,
+     "respuestas": {"F": "1", "A": "2", "C": "1", "D": "1", "E": "1", "K": "1", "W": "1", "IR": "2", "M": ["1", "2"],
+                    "DEP": "2", "N": 2, "TX": "Juan", "PR": "hola"}},
+    {"nombre": "texto con {VAR}", "def": "lee", "semilla": 1, "viejo": True, "respuestas": {"F": "2", "TX": "Juan"}},
+    {"nombre": "texto con {VAR.texto}", "def": "lee", "semilla": 1, "viejo": True, "respuestas": {"F": "2", "A": "2"}},
+    {"nombre": "mostrar_si de una opción", "def": "lee", "semilla": 1, "viejo": True, "respuestas": {"F": "2", "E": "1"}},
+    {"nombre": "mostrar_si de una pregunta", "def": "lee", "semilla": 1, "viejo": True, "respuestas": {"F": "2", "D": "1"}},
+    {"nombre": "mostrar_si de una pantalla", "def": "lee", "semilla": 1, "viejo": True,
+     "respuestas": {"F": "2", "C": "1", "QC": "viejo"}},
+    {"nombre": "salto por opción de una pantalla que habilitaba un valor salteado", "def": "lee", "semilla": 1, "viejo": True,
+     "respuestas": {"F": "2", "IR": "1", "IRQ": "1"}},
+    {"nombre": "siguiente.si", "def": "lee", "semilla": 1, "viejo": True, "respuestas": {"F": "2", "B": "1"}},
+    {"nombre": "fórmula", "def": "lee", "semilla": 1, "viejo": True, "respuestas": {"F": "2", "K": "1"}},
+    {"nombre": "validación que bloquea", "def": "lee", "semilla": 1, "viejo": True, "respuestas": {"F": "2", "V": "1"}},
+    {"nombre": "aviso", "def": "lee", "semilla": 1, "viejo": True, "respuestas": {"F": "2", "W": "1"}},
+    {"nombre": "opciones_desde, filas_desde y repetir.por", "def": "lee", "semilla": 1, "viejo": True,
+     "respuestas": {"F": "2", "M": ["1", "3"], "FD.1": "1", "RQ[1]": "bien", "RQ[3]": "mal"}},
+    {"nombre": "cascada entre pantallas", "def": "lee", "semilla": 1, "viejo": True, "respuestas": {"F": "2", "DEP": "2"}},
+    {"nombre": "repetir.veces", "def": "lee", "semilla": 1, "viejo": True,
+     "respuestas": {"F": "2", "N": 2, "VQ[1]": "x", "VQ[2]": "y"}},
+    {"nombre": "precarga desde una pregunta", "def": "lee", "semilla": 1, "viejo": True, "respuestas": {"F": "2", "PR": "hola"}},
+    {"nombre": "primera: una respuesta guardada no la decide", "def": "lee", "semilla": 1, "viejo": True,
+     "respuestas": {"F": "1", "A": "3"}},
+    {"nombre": "C98: una oculta de una pantalla salteada se conserva", "def": "lee", "semilla": 1, "viejo": True,
+     "respuestas": {"F": "2", "A": "1", "H": "viejo"}},
+    {"nombre": "C38: la vuelta de una marca desmarcada queda fuera", "def": "vueltas", "semilla": 1, "viejo": True,
+     "respuestas": {"MM": ["1"], "RV[1]": "2", "RV[3]": "1", "OK": "1"}},
+]
+# R101.2: P_WEB = 1, P_APP = 1, Atrás, Atrás, P_WEB = 3, Atrás, P_WEB = 1: la pantalla de P_APP vuelve con 1.
+NAVEGACION_C101 = {"def": "satisfaccion_grilla", "semilla": 11, "inicio": {"F1": "1", "EDAD": 40, "P_SUC": "2"},
+                   "pantalla": "S_WEB",
+                   "pasos": [{"responder": {"P_WEB": "1"}}, {"responder": {"P_APP": "1"}}, {"atras": True}, {"atras": True},
+                             {"responder": {"P_WEB": "3"}}, {"atras": True}, {"responder": {"P_WEB": "1"}}]}
+
+
+def _motor_c101(e):
+    return Motor(DEFS_C101[e["def"]], {}, e["semilla"])
+
+
+def recorrer_c52(m, respuestas):
+    """El recorrido de antes de C101 (C52): cada pantalla decidía con todas las respuestas guardadas. Solo
+    para comprobar que cada caso `viejo` de la batería lee de verdad un valor que antes contaba."""
+    r = dict(respuestas)
+    visitadas, paso = [], m._desde(m.secuencia_de(r), 0, r)
+    while paso.pantalla is not None and paso.pantalla not in visitadas:
+        pid = paso.pantalla
+        visitadas.append(pid)
+        r = m.calcular_formulas(pid, r)
+        e = m.validar_pantalla(pid, r)
+        if e:
+            return {"visitadas": visitadas, "errores": {pid: e}, "pantallas": [m.describir_pantalla(x, r) for x in visitadas]}
+        paso = m.siguiente(pid, r)
+    return {"visitadas": visitadas, "fin": paso.fin, "respuestas": r, "pantallas": [m.describir_pantalla(x, r) for x in visitadas],
+            "avisos": {x: m.avisos(x, r) for x in visitadas}}
+
+
+def lo_de_c101(m, respuestas):
+    """Lo mismo que recorrer_c52, con el recorrido de C101, para comparar."""
+    res = m.recorrer(respuestas)
+    ef = {pid: m.en_recorrido(pid, respuestas) for pid in res["visitadas"]}
+    out = {"visitadas": res["visitadas"], "pantallas": [m.describir_pantalla(pid, ef[pid]) for pid in res["visitadas"]]}
+    if res["errores"]:
+        out["errores"] = res["errores"]
+    else:
+        out.update(fin=res["fin"], respuestas=res["respuestas"], avisos={pid: m.avisos(pid, ef[pid]) for pid in res["visitadas"]})
+    return out
+
+
+def _caso_c101(e):
+    m = _motor_c101(e)
+    r = e["respuestas"]
+    res = m.recorrer(r)
+    sin = m.recorrer(r, validar=False)
+    ef = {pid: m.en_recorrido(pid, r) for pid in res["visitadas"]}
+    if e["viejo"]:
+        assert recorrer_c52(m, r) != lo_de_c101(m, r), e["nombre"]
+    return {**e, "esperado": {
+        **res,
+        "sin_validar": {k: sin[k] for k in ("visitadas", "fin", "errores")},
+        "fuera_de_recorrido": m.fuera_de_recorrido(r, res["visitadas"]),
+        "en_recorrido": ef,
+        "pantallas": [m.describir_pantalla(pid, ef[pid]) for pid in res["visitadas"]],
+        "avisos": {pid: m.avisos(pid, ef[pid]) for pid in res["visitadas"] if m.avisos(pid, ef[pid])},
+        "pantalla_de": {k: m.pantalla_de(k) for k in r},
+        "primera": m.primera(r).pantalla,
+    }}
+
+
+def navegar(m, nav):
+    """Lo que hace el puesto: el almacén guarda todo; la lógica recibe en_recorrido; Atrás vuelve por la pila."""
+    almacen, pid, pila, pantallas = dict(nav["inicio"]), nav["pantalla"], [], []
+    for paso in nav["pasos"]:
+        if paso.get("atras"):
+            pid = pila.pop()
+        else:
+            almacen.update(paso["responder"])
+            ef = m.calcular_formulas(pid, m.en_recorrido(pid, almacen))
+            almacen.update(m.de_pantalla(pid, ef))
+            pila.append(pid)
+            pid = m.siguiente(pid, ef).pantalla
+        pantallas.append(pid)
+    return {"pantallas": pantallas, "almacen": almacen, "en_recorrido": m.en_recorrido(pid, almacen)}
 
 
 def _pregunta(qid):
@@ -209,7 +349,11 @@ def main():
                "casos": [_caso2(e) for e in ENTRADAS2], "ramas": ramas}
     (RAIZ / "tests/compartidos/motor_c34_c53.json").write_text(json.dumps(salida2, ensure_ascii=False, indent=1) + "\n")
     (RAIZ / "tests/compartidos/cuestionario.json").write_text(json.dumps(salida, ensure_ascii=False, indent=1) + "\n")
-    print(f"{len(casos)} casos y {len(salida2['casos'])} de C34 a C53")
+    nav = {**NAVEGACION_C101, "esperado": navegar(_motor_c101(NAVEGACION_C101), NAVEGACION_C101)}
+    salida3 = {"definiciones": "tests/compartidos/definiciones_c101.json", "derivadas": {"satisfaccion_grilla": DEF_C101},
+               "casos": [_caso_c101(e) for e in ENTRADAS_C101], "navegacion": nav}
+    (RAIZ / "tests/compartidos/fuera_de_recorrido.json").write_text(json.dumps(salida3, ensure_ascii=False, indent=1) + "\n")
+    print(f"{len(casos)} casos, {len(salida2['casos'])} de C34 a C53 y {len(salida3['casos'])} de C101")
 
 
 if __name__ == "__main__":

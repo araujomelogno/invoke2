@@ -1,0 +1,4399 @@
+{
+ "definiciones": "tests/compartidos/definiciones_c101.json",
+ "derivadas": {
+  "satisfaccion_grilla": {
+   "formato": 1,
+   "id": "satisfaccion_clientes",
+   "nombre": "Satisfacción de clientes — ejemplo",
+   "presentacion": {
+    "texto": "Buenas {guia.saludo}, mi nombre es ___ y le llamo de Equipos Consultores por un estudio sobre la atención de {guia.empresa}.",
+    "ayuda": "Si pregunta por la duración: unos 8 minutos. Segmento del cliente: {guia.segmento}."
+   },
+   "bloques": [
+    {
+     "id": "FILTRO",
+     "pantallas": [
+      {
+       "id": "S_FILTRO",
+       "texto": "¿Usted es {guia.nombre}?",
+       "preguntas": [
+        {
+         "id": "F1",
+         "tipo": "simple",
+         "texto": "¿Habla con el titular?",
+         "opciones": [
+          {
+           "codigo": "1",
+           "texto": "Sí"
+          },
+          {
+           "codigo": "2",
+           "texto": "No"
+          }
+         ]
+        },
+        {
+         "id": "EDAD",
+         "tipo": "numero",
+         "texto": "¿Qué edad tiene?",
+         "minimo": 18,
+         "maximo": 99,
+         "mostrar_si": {
+          "op": "==",
+          "args": [
+           {
+            "var": "F1"
+           },
+           "1"
+          ]
+         }
+        }
+       ],
+       "siguiente": [
+        {
+         "si": {
+          "op": "==",
+          "args": [
+           {
+            "var": "F1"
+           },
+           "2"
+          ]
+         },
+         "fin": 20
+        }
+       ]
+      }
+     ]
+    },
+    {
+     "id": "ATENCION",
+     "pantallas": [
+      {
+       "id": "S_SUC",
+       "preguntas": [
+        {
+         "id": "P_SUC",
+         "tipo": "simple",
+         "texto": "¿Cómo califica la atención en sucursal?",
+         "aleatorizar_opciones": true,
+         "opciones": [
+          {
+           "codigo": "1",
+           "texto": "Muy buena"
+          },
+          {
+           "codigo": "2",
+           "texto": "Buena"
+          },
+          {
+           "codigo": "3",
+           "texto": "Regular"
+          },
+          {
+           "codigo": "4",
+           "texto": "Mala"
+          },
+          {
+           "codigo": "99",
+           "texto": "No sabe",
+           "fija": true
+          }
+         ]
+        }
+       ]
+      },
+      {
+       "id": "S_WEB",
+       "preguntas": [
+        {
+         "id": "P_WEB",
+         "tipo": "simple",
+         "texto": "¿Y la web?",
+         "opciones": [
+          {
+           "codigo": "1",
+           "texto": "Buena"
+          },
+          {
+           "codigo": "2",
+           "texto": "Mala"
+          },
+          {
+           "codigo": "3",
+           "texto": "No la usa",
+           "ir_a": "S_CANALES"
+          }
+         ]
+        }
+       ]
+      },
+      {
+       "id": "S_APP",
+       "preguntas": [
+        {
+         "id": "P_APP",
+         "tipo": "simple",
+         "texto": "¿Y la aplicación?",
+         "opciones": [
+          {
+           "codigo": "1",
+           "texto": "Buena"
+          },
+          {
+           "codigo": "2",
+           "texto": "Mala"
+          }
+         ]
+        }
+       ]
+      }
+     ]
+    },
+    {
+     "id": "CANALES",
+     "pantallas": [
+      {
+       "id": "S_CANALES",
+       "texto": "Usted dijo que la sucursal le parece «{P_SUC.texto}».",
+       "preguntas": [
+        {
+         "id": "CANALES",
+         "tipo": "multiple",
+         "texto": "¿Qué canales usó en el último mes?",
+         "max_respuestas": 3,
+         "opciones": [
+          {
+           "codigo": "1",
+           "texto": "Sucursal de {guia.empresa}"
+          },
+          {
+           "codigo": "2",
+           "texto": "Web"
+          },
+          {
+           "codigo": "3",
+           "texto": "App"
+          },
+          {
+           "codigo": "4",
+           "texto": "Otro",
+           "otro": true
+          },
+          {
+           "codigo": "9",
+           "texto": "Ninguno",
+           "exclusiva": true
+          }
+         ]
+        },
+        {
+         "id": "N_CANALES",
+         "tipo": "formula",
+         "expresion": {
+          "op": "cantidad",
+          "args": [
+           {
+            "var": "CANALES"
+           }
+          ]
+         }
+        }
+       ]
+      },
+      {
+       "id": "S_GRILLA",
+       "mostrar_si": {
+        "op": "==",
+        "args": [
+         {
+          "var": "P_APP"
+         },
+         "1"
+        ]
+       },
+       "preguntas": [
+        {
+         "id": "G",
+         "tipo": "grilla",
+         "texto": "¿Qué tan de acuerdo está?",
+         "aleatorizar_filas": true,
+         "filas": [
+          {
+           "codigo": "a",
+           "texto": "En {guia.empresa} me atienden rápido"
+          },
+          {
+           "codigo": "b",
+           "texto": "Me resuelven"
+          }
+         ],
+         "opciones": [
+          {
+           "codigo": "1",
+           "texto": "De acuerdo"
+          },
+          {
+           "codigo": "2",
+           "texto": "En desacuerdo"
+          }
+         ]
+        }
+       ]
+      },
+      {
+       "id": "S_CIERRE",
+       "preguntas": [
+        {
+         "id": "COMENT",
+         "tipo": "texto",
+         "obligatoria": false,
+         "largo_maximo": 200,
+         "texto": "¿Algún comentario?"
+        },
+        {
+         "id": "FNAC",
+         "tipo": "fecha",
+         "obligatoria": false,
+         "texto": "Fecha de nacimiento"
+        },
+        {
+         "id": "CI",
+         "tipo": "texto",
+         "obligatoria": false,
+         "patron": "[0-9]{7,8}",
+         "texto": "Cédula (opcional)"
+        }
+       ],
+       "validaciones": [
+        {
+         "si": {
+          "op": "and",
+          "args": [
+           {
+            "op": "<",
+            "args": [
+             {
+              "var": "EDAD"
+             },
+             25
+            ]
+           },
+           {
+            "op": "contiene",
+            "args": [
+             {
+              "var": "CANALES"
+             },
+             "1"
+            ]
+           },
+           {
+            "op": "vacio",
+            "args": [
+             {
+              "var": "COMENT"
+             }
+            ]
+           }
+          ]
+         },
+         "error": "Para menores de 25 que usan sucursal, registrá un comentario."
+        }
+       ]
+      }
+     ]
+    }
+   ]
+  }
+ },
+ "casos": [
+  {
+   "nombre": "S_GRILLA: P_APP = 1 guardada y P_WEB = 3, sin la grilla",
+   "def": "satisfaccion_grilla",
+   "semilla": 11,
+   "viejo": true,
+   "respuestas": {
+    "F1": "1",
+    "EDAD": 40,
+    "P_SUC": "2",
+    "CANALES": [
+     "2"
+    ],
+    "P_WEB": "3",
+    "P_APP": "1"
+   },
+   "esperado": {
+    "visitadas": [
+     "S_FILTRO",
+     "S_SUC",
+     "S_WEB",
+     "S_CANALES",
+     "S_CIERRE"
+    ],
+    "fin": 3,
+    "errores": {},
+    "respuestas": {
+     "F1": "1",
+     "EDAD": 40,
+     "P_SUC": "2",
+     "P_WEB": "3",
+     "CANALES": [
+      "2"
+     ],
+     "N_CANALES": 1
+    },
+    "sin_validar": {
+     "visitadas": [
+      "S_FILTRO",
+      "S_SUC",
+      "S_WEB",
+      "S_CANALES",
+      "S_CIERRE"
+     ],
+     "fin": 3,
+     "errores": {}
+    },
+    "fuera_de_recorrido": [
+     "P_APP"
+    ],
+    "en_recorrido": {
+     "S_FILTRO": {
+      "F1": "1",
+      "EDAD": 40
+     },
+     "S_SUC": {
+      "F1": "1",
+      "EDAD": 40,
+      "P_SUC": "2"
+     },
+     "S_WEB": {
+      "F1": "1",
+      "EDAD": 40,
+      "P_SUC": "2",
+      "P_WEB": "3"
+     },
+     "S_CANALES": {
+      "F1": "1",
+      "EDAD": 40,
+      "P_SUC": "2",
+      "P_WEB": "3",
+      "CANALES": [
+       "2"
+      ]
+     },
+     "S_CIERRE": {
+      "F1": "1",
+      "EDAD": 40,
+      "P_SUC": "2",
+      "P_WEB": "3",
+      "CANALES": [
+       "2"
+      ],
+      "N_CANALES": 1
+     }
+    },
+    "pantallas": [
+     {
+      "pantalla": "S_FILTRO",
+      "texto": "¿Usted es ?",
+      "preguntas": [
+       {
+        "id": "F1",
+        "tipo": "simple",
+        "texto": "¿Habla con el titular?",
+        "opciones": [
+         [
+          "1",
+          "Sí"
+         ],
+         [
+          "2",
+          "No"
+         ]
+        ]
+       },
+       {
+        "id": "EDAD",
+        "tipo": "numero",
+        "texto": "¿Qué edad tiene?"
+       }
+      ]
+     },
+     {
+      "pantalla": "S_SUC",
+      "texto": "",
+      "preguntas": [
+       {
+        "id": "P_SUC",
+        "tipo": "simple",
+        "texto": "¿Cómo califica la atención en sucursal?",
+        "opciones": [
+         [
+          "3",
+          "Regular"
+         ],
+         [
+          "1",
+          "Muy buena"
+         ],
+         [
+          "4",
+          "Mala"
+         ],
+         [
+          "2",
+          "Buena"
+         ],
+         [
+          "99",
+          "No sabe"
+         ]
+        ]
+       }
+      ]
+     },
+     {
+      "pantalla": "S_WEB",
+      "texto": "",
+      "preguntas": [
+       {
+        "id": "P_WEB",
+        "tipo": "simple",
+        "texto": "¿Y la web?",
+        "opciones": [
+         [
+          "1",
+          "Buena"
+         ],
+         [
+          "2",
+          "Mala"
+         ],
+         [
+          "3",
+          "No la usa"
+         ]
+        ]
+       }
+      ]
+     },
+     {
+      "pantalla": "S_CANALES",
+      "texto": "Usted dijo que la sucursal le parece «Buena».",
+      "preguntas": [
+       {
+        "id": "CANALES",
+        "tipo": "multiple",
+        "texto": "¿Qué canales usó en el último mes?",
+        "opciones": [
+         [
+          "1",
+          "Sucursal de "
+         ],
+         [
+          "2",
+          "Web"
+         ],
+         [
+          "3",
+          "App"
+         ],
+         [
+          "4",
+          "Otro"
+         ],
+         [
+          "9",
+          "Ninguno"
+         ]
+        ]
+       },
+       {
+        "id": "N_CANALES",
+        "tipo": "formula",
+        "texto": ""
+       }
+      ]
+     },
+     {
+      "pantalla": "S_CIERRE",
+      "texto": "",
+      "preguntas": [
+       {
+        "id": "COMENT",
+        "tipo": "texto",
+        "texto": "¿Algún comentario?"
+       },
+       {
+        "id": "FNAC",
+        "tipo": "fecha",
+        "texto": "Fecha de nacimiento"
+       },
+       {
+        "id": "CI",
+        "tipo": "texto",
+        "texto": "Cédula (opcional)"
+       }
+      ]
+     }
+    ],
+    "avisos": {},
+    "pantalla_de": {
+     "F1": "S_FILTRO",
+     "EDAD": "S_FILTRO",
+     "P_SUC": "S_SUC",
+     "CANALES": "S_CANALES",
+     "P_WEB": "S_WEB",
+     "P_APP": "S_APP"
+    },
+    "primera": "S_FILTRO"
+   }
+  },
+  {
+   "nombre": "S_GRILLA: P_APP = 1 guardada y P_WEB = 3, con la grilla",
+   "def": "satisfaccion_grilla",
+   "semilla": 11,
+   "viejo": true,
+   "respuestas": {
+    "F1": "1",
+    "EDAD": 40,
+    "P_SUC": "2",
+    "CANALES": [
+     "2"
+    ],
+    "P_WEB": "3",
+    "P_APP": "1",
+    "G.a": "1",
+    "G.b": "2"
+   },
+   "esperado": {
+    "visitadas": [
+     "S_FILTRO",
+     "S_SUC",
+     "S_WEB",
+     "S_CANALES",
+     "S_CIERRE"
+    ],
+    "fin": 3,
+    "errores": {},
+    "respuestas": {
+     "F1": "1",
+     "EDAD": 40,
+     "P_SUC": "2",
+     "P_WEB": "3",
+     "CANALES": [
+      "2"
+     ],
+     "N_CANALES": 1
+    },
+    "sin_validar": {
+     "visitadas": [
+      "S_FILTRO",
+      "S_SUC",
+      "S_WEB",
+      "S_CANALES",
+      "S_CIERRE"
+     ],
+     "fin": 3,
+     "errores": {}
+    },
+    "fuera_de_recorrido": [
+     "G.a",
+     "G.b",
+     "P_APP"
+    ],
+    "en_recorrido": {
+     "S_FILTRO": {
+      "F1": "1",
+      "EDAD": 40
+     },
+     "S_SUC": {
+      "F1": "1",
+      "EDAD": 40,
+      "P_SUC": "2"
+     },
+     "S_WEB": {
+      "F1": "1",
+      "EDAD": 40,
+      "P_SUC": "2",
+      "P_WEB": "3"
+     },
+     "S_CANALES": {
+      "F1": "1",
+      "EDAD": 40,
+      "P_SUC": "2",
+      "P_WEB": "3",
+      "CANALES": [
+       "2"
+      ]
+     },
+     "S_CIERRE": {
+      "F1": "1",
+      "EDAD": 40,
+      "P_SUC": "2",
+      "P_WEB": "3",
+      "CANALES": [
+       "2"
+      ],
+      "N_CANALES": 1
+     }
+    },
+    "pantallas": [
+     {
+      "pantalla": "S_FILTRO",
+      "texto": "¿Usted es ?",
+      "preguntas": [
+       {
+        "id": "F1",
+        "tipo": "simple",
+        "texto": "¿Habla con el titular?",
+        "opciones": [
+         [
+          "1",
+          "Sí"
+         ],
+         [
+          "2",
+          "No"
+         ]
+        ]
+       },
+       {
+        "id": "EDAD",
+        "tipo": "numero",
+        "texto": "¿Qué edad tiene?"
+       }
+      ]
+     },
+     {
+      "pantalla": "S_SUC",
+      "texto": "",
+      "preguntas": [
+       {
+        "id": "P_SUC",
+        "tipo": "simple",
+        "texto": "¿Cómo califica la atención en sucursal?",
+        "opciones": [
+         [
+          "3",
+          "Regular"
+         ],
+         [
+          "1",
+          "Muy buena"
+         ],
+         [
+          "4",
+          "Mala"
+         ],
+         [
+          "2",
+          "Buena"
+         ],
+         [
+          "99",
+          "No sabe"
+         ]
+        ]
+       }
+      ]
+     },
+     {
+      "pantalla": "S_WEB",
+      "texto": "",
+      "preguntas": [
+       {
+        "id": "P_WEB",
+        "tipo": "simple",
+        "texto": "¿Y la web?",
+        "opciones": [
+         [
+          "1",
+          "Buena"
+         ],
+         [
+          "2",
+          "Mala"
+         ],
+         [
+          "3",
+          "No la usa"
+         ]
+        ]
+       }
+      ]
+     },
+     {
+      "pantalla": "S_CANALES",
+      "texto": "Usted dijo que la sucursal le parece «Buena».",
+      "preguntas": [
+       {
+        "id": "CANALES",
+        "tipo": "multiple",
+        "texto": "¿Qué canales usó en el último mes?",
+        "opciones": [
+         [
+          "1",
+          "Sucursal de "
+         ],
+         [
+          "2",
+          "Web"
+         ],
+         [
+          "3",
+          "App"
+         ],
+         [
+          "4",
+          "Otro"
+         ],
+         [
+          "9",
+          "Ninguno"
+         ]
+        ]
+       },
+       {
+        "id": "N_CANALES",
+        "tipo": "formula",
+        "texto": ""
+       }
+      ]
+     },
+     {
+      "pantalla": "S_CIERRE",
+      "texto": "",
+      "preguntas": [
+       {
+        "id": "COMENT",
+        "tipo": "texto",
+        "texto": "¿Algún comentario?"
+       },
+       {
+        "id": "FNAC",
+        "tipo": "fecha",
+        "texto": "Fecha de nacimiento"
+       },
+       {
+        "id": "CI",
+        "tipo": "texto",
+        "texto": "Cédula (opcional)"
+       }
+      ]
+     }
+    ],
+    "avisos": {},
+    "pantalla_de": {
+     "F1": "S_FILTRO",
+     "EDAD": "S_FILTRO",
+     "P_SUC": "S_SUC",
+     "CANALES": "S_CANALES",
+     "P_WEB": "S_WEB",
+     "P_APP": "S_APP",
+     "G.a": "S_GRILLA",
+     "G.b": "S_GRILLA"
+    },
+    "primera": "S_FILTRO"
+   }
+  },
+  {
+   "nombre": "S_GRILLA: control con P_WEB = 1, visita S_APP y S_GRILLA",
+   "def": "satisfaccion_grilla",
+   "semilla": 11,
+   "viejo": false,
+   "respuestas": {
+    "F1": "1",
+    "EDAD": 40,
+    "P_SUC": "2",
+    "CANALES": [
+     "2"
+    ],
+    "P_WEB": "1",
+    "P_APP": "1",
+    "G.a": "1",
+    "G.b": "2"
+   },
+   "esperado": {
+    "visitadas": [
+     "S_FILTRO",
+     "S_SUC",
+     "S_WEB",
+     "S_APP",
+     "S_CANALES",
+     "S_GRILLA",
+     "S_CIERRE"
+    ],
+    "fin": 3,
+    "errores": {},
+    "respuestas": {
+     "F1": "1",
+     "EDAD": 40,
+     "P_SUC": "2",
+     "P_WEB": "1",
+     "P_APP": "1",
+     "CANALES": [
+      "2"
+     ],
+     "N_CANALES": 1,
+     "G.a": "1",
+     "G.b": "2"
+    },
+    "sin_validar": {
+     "visitadas": [
+      "S_FILTRO",
+      "S_SUC",
+      "S_WEB",
+      "S_APP",
+      "S_CANALES",
+      "S_GRILLA",
+      "S_CIERRE"
+     ],
+     "fin": 3,
+     "errores": {}
+    },
+    "fuera_de_recorrido": [],
+    "en_recorrido": {
+     "S_FILTRO": {
+      "F1": "1",
+      "EDAD": 40
+     },
+     "S_SUC": {
+      "F1": "1",
+      "EDAD": 40,
+      "P_SUC": "2"
+     },
+     "S_WEB": {
+      "F1": "1",
+      "EDAD": 40,
+      "P_SUC": "2",
+      "P_WEB": "1"
+     },
+     "S_APP": {
+      "F1": "1",
+      "EDAD": 40,
+      "P_SUC": "2",
+      "P_WEB": "1",
+      "P_APP": "1"
+     },
+     "S_CANALES": {
+      "F1": "1",
+      "EDAD": 40,
+      "P_SUC": "2",
+      "P_WEB": "1",
+      "P_APP": "1",
+      "CANALES": [
+       "2"
+      ]
+     },
+     "S_GRILLA": {
+      "F1": "1",
+      "EDAD": 40,
+      "P_SUC": "2",
+      "P_WEB": "1",
+      "P_APP": "1",
+      "CANALES": [
+       "2"
+      ],
+      "N_CANALES": 1,
+      "G.a": "1",
+      "G.b": "2"
+     },
+     "S_CIERRE": {
+      "F1": "1",
+      "EDAD": 40,
+      "P_SUC": "2",
+      "P_WEB": "1",
+      "P_APP": "1",
+      "CANALES": [
+       "2"
+      ],
+      "N_CANALES": 1,
+      "G.a": "1",
+      "G.b": "2"
+     }
+    },
+    "pantallas": [
+     {
+      "pantalla": "S_FILTRO",
+      "texto": "¿Usted es ?",
+      "preguntas": [
+       {
+        "id": "F1",
+        "tipo": "simple",
+        "texto": "¿Habla con el titular?",
+        "opciones": [
+         [
+          "1",
+          "Sí"
+         ],
+         [
+          "2",
+          "No"
+         ]
+        ]
+       },
+       {
+        "id": "EDAD",
+        "tipo": "numero",
+        "texto": "¿Qué edad tiene?"
+       }
+      ]
+     },
+     {
+      "pantalla": "S_SUC",
+      "texto": "",
+      "preguntas": [
+       {
+        "id": "P_SUC",
+        "tipo": "simple",
+        "texto": "¿Cómo califica la atención en sucursal?",
+        "opciones": [
+         [
+          "3",
+          "Regular"
+         ],
+         [
+          "1",
+          "Muy buena"
+         ],
+         [
+          "4",
+          "Mala"
+         ],
+         [
+          "2",
+          "Buena"
+         ],
+         [
+          "99",
+          "No sabe"
+         ]
+        ]
+       }
+      ]
+     },
+     {
+      "pantalla": "S_WEB",
+      "texto": "",
+      "preguntas": [
+       {
+        "id": "P_WEB",
+        "tipo": "simple",
+        "texto": "¿Y la web?",
+        "opciones": [
+         [
+          "1",
+          "Buena"
+         ],
+         [
+          "2",
+          "Mala"
+         ],
+         [
+          "3",
+          "No la usa"
+         ]
+        ]
+       }
+      ]
+     },
+     {
+      "pantalla": "S_APP",
+      "texto": "",
+      "preguntas": [
+       {
+        "id": "P_APP",
+        "tipo": "simple",
+        "texto": "¿Y la aplicación?",
+        "opciones": [
+         [
+          "1",
+          "Buena"
+         ],
+         [
+          "2",
+          "Mala"
+         ]
+        ]
+       }
+      ]
+     },
+     {
+      "pantalla": "S_CANALES",
+      "texto": "Usted dijo que la sucursal le parece «Buena».",
+      "preguntas": [
+       {
+        "id": "CANALES",
+        "tipo": "multiple",
+        "texto": "¿Qué canales usó en el último mes?",
+        "opciones": [
+         [
+          "1",
+          "Sucursal de "
+         ],
+         [
+          "2",
+          "Web"
+         ],
+         [
+          "3",
+          "App"
+         ],
+         [
+          "4",
+          "Otro"
+         ],
+         [
+          "9",
+          "Ninguno"
+         ]
+        ]
+       },
+       {
+        "id": "N_CANALES",
+        "tipo": "formula",
+        "texto": ""
+       }
+      ]
+     },
+     {
+      "pantalla": "S_GRILLA",
+      "texto": "",
+      "preguntas": [
+       {
+        "id": "G",
+        "tipo": "grilla",
+        "texto": "¿Qué tan de acuerdo está?",
+        "opciones": [
+         [
+          "1",
+          "De acuerdo"
+         ],
+         [
+          "2",
+          "En desacuerdo"
+         ]
+        ],
+        "filas": [
+         [
+          "b",
+          "Me resuelven"
+         ],
+         [
+          "a",
+          "En  me atienden rápido"
+         ]
+        ]
+       }
+      ]
+     },
+     {
+      "pantalla": "S_CIERRE",
+      "texto": "",
+      "preguntas": [
+       {
+        "id": "COMENT",
+        "tipo": "texto",
+        "texto": "¿Algún comentario?"
+       },
+       {
+        "id": "FNAC",
+        "tipo": "fecha",
+        "texto": "Fecha de nacimiento"
+       },
+       {
+        "id": "CI",
+        "tipo": "texto",
+        "texto": "Cédula (opcional)"
+       }
+      ]
+     }
+    ],
+    "avisos": {},
+    "pantalla_de": {
+     "F1": "S_FILTRO",
+     "EDAD": "S_FILTRO",
+     "P_SUC": "S_SUC",
+     "CANALES": "S_CANALES",
+     "P_WEB": "S_WEB",
+     "P_APP": "S_APP",
+     "G.a": "S_GRILLA",
+     "G.b": "S_GRILLA"
+    },
+    "primera": "S_FILTRO"
+   }
+  },
+  {
+   "nombre": "control: con F = 1 la rama A se lee",
+   "def": "lee",
+   "semilla": 1,
+   "viejo": false,
+   "respuestas": {
+    "F": "1",
+    "A": "2",
+    "C": "1",
+    "D": "1",
+    "E": "1",
+    "K": "1",
+    "W": "1",
+    "IR": "2",
+    "M": [
+     "1",
+     "2"
+    ],
+    "DEP": "2",
+    "N": 2,
+    "TX": "Juan",
+    "PR": "hola"
+   },
+   "esperado": {
+    "visitadas": [
+     "S_F",
+     "S_A",
+     "S_B",
+     "S_C",
+     "S_LISTAS",
+     "S_CASC",
+     "S_R[1]",
+     "S_R[2]",
+     "S_V[1]",
+     "S_V[2]",
+     "S_PRE",
+     "S_SIG",
+     "S_FIN"
+    ],
+    "fin": 3,
+    "errores": {},
+    "respuestas": {
+     "F": "1",
+     "A": "2",
+     "C": "1",
+     "D": "1",
+     "E": "1",
+     "K": "1",
+     "W": "1",
+     "IR": "2",
+     "M": [
+      "1",
+      "2"
+     ],
+     "DEP": "2",
+     "N": 2,
+     "TX": "Juan",
+     "PR": "hola",
+     "QK": true
+    },
+    "sin_validar": {
+     "visitadas": [
+      "S_F",
+      "S_A",
+      "S_B",
+      "S_C",
+      "S_LISTAS",
+      "S_CASC",
+      "S_R[1]",
+      "S_R[2]",
+      "S_V[1]",
+      "S_V[2]",
+      "S_PRE",
+      "S_SIG",
+      "S_FIN"
+     ],
+     "fin": 3,
+     "errores": {}
+    },
+    "fuera_de_recorrido": [],
+    "en_recorrido": {
+     "S_F": {
+      "F": "1"
+     },
+     "S_A": {
+      "F": "1",
+      "A": "2",
+      "C": "1",
+      "D": "1",
+      "E": "1",
+      "K": "1",
+      "W": "1",
+      "IR": "2",
+      "M": [
+       "1",
+       "2"
+      ],
+      "DEP": "2",
+      "N": 2,
+      "TX": "Juan",
+      "PR": "hola"
+     },
+     "S_B": {
+      "F": "1",
+      "A": "2",
+      "C": "1",
+      "D": "1",
+      "E": "1",
+      "K": "1",
+      "W": "1",
+      "IR": "2",
+      "M": [
+       "1",
+       "2"
+      ],
+      "DEP": "2",
+      "N": 2,
+      "TX": "Juan",
+      "PR": "hola"
+     },
+     "S_C": {
+      "F": "1",
+      "A": "2",
+      "C": "1",
+      "D": "1",
+      "E": "1",
+      "K": "1",
+      "W": "1",
+      "IR": "2",
+      "M": [
+       "1",
+       "2"
+      ],
+      "DEP": "2",
+      "N": 2,
+      "TX": "Juan",
+      "PR": "hola",
+      "QK": true
+     },
+     "S_LISTAS": {
+      "F": "1",
+      "A": "2",
+      "C": "1",
+      "D": "1",
+      "E": "1",
+      "K": "1",
+      "W": "1",
+      "IR": "2",
+      "M": [
+       "1",
+       "2"
+      ],
+      "DEP": "2",
+      "N": 2,
+      "TX": "Juan",
+      "PR": "hola",
+      "QK": true
+     },
+     "S_CASC": {
+      "F": "1",
+      "A": "2",
+      "C": "1",
+      "D": "1",
+      "E": "1",
+      "K": "1",
+      "W": "1",
+      "IR": "2",
+      "M": [
+       "1",
+       "2"
+      ],
+      "DEP": "2",
+      "N": 2,
+      "TX": "Juan",
+      "PR": "hola",
+      "QK": true
+     },
+     "S_R[1]": {
+      "F": "1",
+      "A": "2",
+      "C": "1",
+      "D": "1",
+      "E": "1",
+      "K": "1",
+      "W": "1",
+      "IR": "2",
+      "M": [
+       "1",
+       "2"
+      ],
+      "DEP": "2",
+      "N": 2,
+      "TX": "Juan",
+      "PR": "hola",
+      "QK": true
+     },
+     "S_R[2]": {
+      "F": "1",
+      "A": "2",
+      "C": "1",
+      "D": "1",
+      "E": "1",
+      "K": "1",
+      "W": "1",
+      "IR": "2",
+      "M": [
+       "1",
+       "2"
+      ],
+      "DEP": "2",
+      "N": 2,
+      "TX": "Juan",
+      "PR": "hola",
+      "QK": true
+     },
+     "S_V[1]": {
+      "F": "1",
+      "A": "2",
+      "C": "1",
+      "D": "1",
+      "E": "1",
+      "K": "1",
+      "W": "1",
+      "IR": "2",
+      "M": [
+       "1",
+       "2"
+      ],
+      "DEP": "2",
+      "N": 2,
+      "TX": "Juan",
+      "PR": "hola",
+      "QK": true
+     },
+     "S_V[2]": {
+      "F": "1",
+      "A": "2",
+      "C": "1",
+      "D": "1",
+      "E": "1",
+      "K": "1",
+      "W": "1",
+      "IR": "2",
+      "M": [
+       "1",
+       "2"
+      ],
+      "DEP": "2",
+      "N": 2,
+      "TX": "Juan",
+      "PR": "hola",
+      "QK": true
+     },
+     "S_PRE": {
+      "F": "1",
+      "A": "2",
+      "C": "1",
+      "D": "1",
+      "E": "1",
+      "K": "1",
+      "W": "1",
+      "IR": "2",
+      "M": [
+       "1",
+       "2"
+      ],
+      "DEP": "2",
+      "N": 2,
+      "TX": "Juan",
+      "PR": "hola",
+      "QK": true
+     },
+     "S_SIG": {
+      "F": "1",
+      "A": "2",
+      "C": "1",
+      "D": "1",
+      "E": "1",
+      "K": "1",
+      "W": "1",
+      "IR": "2",
+      "M": [
+       "1",
+       "2"
+      ],
+      "DEP": "2",
+      "N": 2,
+      "TX": "Juan",
+      "PR": "hola",
+      "QK": true
+     },
+     "S_FIN": {
+      "F": "1",
+      "A": "2",
+      "C": "1",
+      "D": "1",
+      "E": "1",
+      "K": "1",
+      "W": "1",
+      "IR": "2",
+      "M": [
+       "1",
+       "2"
+      ],
+      "DEP": "2",
+      "N": 2,
+      "TX": "Juan",
+      "PR": "hola",
+      "QK": true
+     }
+    },
+    "pantallas": [
+     {
+      "pantalla": "S_F",
+      "texto": "",
+      "preguntas": [
+       {
+        "id": "F",
+        "tipo": "simple",
+        "texto": "¿Sigue a la rama A?",
+        "opciones": [
+         [
+          "1",
+          "Sí"
+         ],
+         [
+          "2",
+          "No"
+         ]
+        ]
+       }
+      ]
+     },
+     {
+      "pantalla": "S_A",
+      "texto": "Rama A",
+      "preguntas": [
+       {
+        "id": "A",
+        "tipo": "simple",
+        "texto": "¿A?",
+        "opciones": [
+         [
+          "1",
+          "Alfa"
+         ],
+         [
+          "2",
+          "Beta"
+         ],
+         [
+          "3",
+          "Gama"
+         ]
+        ]
+       },
+       {
+        "id": "B",
+        "tipo": "simple",
+        "texto": "¿B?",
+        "opciones": [
+         [
+          "1",
+          "Sí"
+         ],
+         [
+          "2",
+          "No"
+         ]
+        ]
+       },
+       {
+        "id": "C",
+        "tipo": "simple",
+        "texto": "¿C?",
+        "opciones": [
+         [
+          "1",
+          "Sí"
+         ],
+         [
+          "2",
+          "No"
+         ]
+        ]
+       },
+       {
+        "id": "D",
+        "tipo": "simple",
+        "texto": "¿D?",
+        "opciones": [
+         [
+          "1",
+          "Sí"
+         ],
+         [
+          "2",
+          "No"
+         ]
+        ]
+       },
+       {
+        "id": "E",
+        "tipo": "simple",
+        "texto": "¿E?",
+        "opciones": [
+         [
+          "1",
+          "Sí"
+         ],
+         [
+          "2",
+          "No"
+         ]
+        ]
+       },
+       {
+        "id": "K",
+        "tipo": "simple",
+        "texto": "¿K?",
+        "opciones": [
+         [
+          "1",
+          "Sí"
+         ],
+         [
+          "2",
+          "No"
+         ]
+        ]
+       },
+       {
+        "id": "V",
+        "tipo": "simple",
+        "texto": "¿V?",
+        "opciones": [
+         [
+          "1",
+          "Sí"
+         ],
+         [
+          "2",
+          "No"
+         ]
+        ]
+       },
+       {
+        "id": "W",
+        "tipo": "simple",
+        "texto": "¿W?",
+        "opciones": [
+         [
+          "1",
+          "Sí"
+         ],
+         [
+          "2",
+          "No"
+         ]
+        ]
+       },
+       {
+        "id": "IR",
+        "tipo": "simple",
+        "texto": "¿IR?",
+        "opciones": [
+         [
+          "1",
+          "Sí"
+         ],
+         [
+          "2",
+          "No"
+         ]
+        ]
+       },
+       {
+        "id": "M",
+        "tipo": "multiple",
+        "texto": "¿Colores?",
+        "opciones": [
+         [
+          "1",
+          "Rojo"
+         ],
+         [
+          "2",
+          "Verde"
+         ],
+         [
+          "3",
+          "Azul"
+         ]
+        ]
+       },
+       {
+        "id": "DEP",
+        "tipo": "simple",
+        "texto": "¿DEP?",
+        "opciones": [
+         [
+          "1",
+          "Norte"
+         ],
+         [
+          "2",
+          "Sur"
+         ]
+        ]
+       },
+       {
+        "id": "N",
+        "tipo": "numero",
+        "texto": "¿Cuántos?"
+       },
+       {
+        "id": "TX",
+        "tipo": "texto",
+        "texto": "¿TX?"
+       },
+       {
+        "id": "PR",
+        "tipo": "texto",
+        "texto": "¿PR?"
+       }
+      ]
+     },
+     {
+      "pantalla": "S_B",
+      "texto": "Hola Juan, elegiste Beta",
+      "preguntas": [
+       {
+        "id": "QB",
+        "tipo": "simple",
+        "texto": "¿QB?",
+        "opciones": [
+         [
+          "1",
+          "Uno"
+         ],
+         [
+          "2",
+          "Dos"
+         ]
+        ]
+       },
+       {
+        "id": "QD",
+        "tipo": "texto",
+        "texto": "¿QD?"
+       },
+       {
+        "id": "QK",
+        "tipo": "formula",
+        "texto": ""
+       }
+      ]
+     },
+     {
+      "pantalla": "S_C",
+      "texto": "",
+      "preguntas": [
+       {
+        "id": "QC",
+        "tipo": "texto",
+        "texto": "¿QC?"
+       }
+      ]
+     },
+     {
+      "pantalla": "S_LISTAS",
+      "texto": "Listas",
+      "preguntas": [
+       {
+        "id": "OD",
+        "tipo": "simple",
+        "texto": "¿OD?",
+        "opciones": [
+         [
+          "1",
+          "Rojo"
+         ],
+         [
+          "2",
+          "Verde"
+         ],
+         [
+          "9",
+          "Ninguno"
+         ]
+        ]
+       },
+       {
+        "id": "FD",
+        "tipo": "grilla",
+        "texto": "¿Cada color?",
+        "opciones": [
+         [
+          "1",
+          "Sí"
+         ],
+         [
+          "2",
+          "No"
+         ]
+        ],
+        "filas": [
+         [
+          "1",
+          "Rojo"
+         ],
+         [
+          "2",
+          "Verde"
+         ]
+        ]
+       }
+      ]
+     },
+     {
+      "pantalla": "S_CASC",
+      "texto": "Ciudades",
+      "preguntas": [
+       {
+        "id": "CIU",
+        "tipo": "simple",
+        "texto": "¿CIU?",
+        "opciones": [
+         [
+          "21",
+          "Ciudad del sur"
+         ]
+        ]
+       }
+      ]
+     },
+     {
+      "pantalla": "S_R[1]",
+      "texto": "",
+      "preguntas": [
+       {
+        "id": "RQ[1]",
+        "tipo": "texto",
+        "texto": "¿Qué tal el Rojo?"
+       }
+      ],
+      "vuelta": "Rojo (1 de 2)"
+     },
+     {
+      "pantalla": "S_R[2]",
+      "texto": "",
+      "preguntas": [
+       {
+        "id": "RQ[2]",
+        "tipo": "texto",
+        "texto": "¿Qué tal el Verde?"
+       }
+      ],
+      "vuelta": "Verde (2 de 2)"
+     },
+     {
+      "pantalla": "S_V[1]",
+      "texto": "",
+      "preguntas": [
+       {
+        "id": "VQ[1]",
+        "tipo": "texto",
+        "texto": "Persona 1"
+       }
+      ],
+      "vuelta": "1 (1 de 2)"
+     },
+     {
+      "pantalla": "S_V[2]",
+      "texto": "",
+      "preguntas": [
+       {
+        "id": "VQ[2]",
+        "tipo": "texto",
+        "texto": "Persona 2"
+       }
+      ],
+      "vuelta": "2 (2 de 2)"
+     },
+     {
+      "pantalla": "S_PRE",
+      "texto": "",
+      "preguntas": [
+       {
+        "id": "PRQ",
+        "tipo": "texto",
+        "texto": "¿PRQ?",
+        "precarga": "hola"
+       }
+      ]
+     },
+     {
+      "pantalla": "S_SIG",
+      "texto": "Casi terminamos",
+      "preguntas": []
+     },
+     {
+      "pantalla": "S_FIN",
+      "texto": "Gracias",
+      "preguntas": []
+     }
+    ],
+    "avisos": {
+     "S_B": [
+      {
+       "indice": 1,
+       "error": "W vale 1: confirmá"
+      }
+     ]
+    },
+    "pantalla_de": {
+     "F": "S_F",
+     "A": "S_A",
+     "C": "S_A",
+     "D": "S_A",
+     "E": "S_A",
+     "K": "S_A",
+     "W": "S_A",
+     "IR": "S_A",
+     "M": "S_A",
+     "DEP": "S_A",
+     "N": "S_A",
+     "TX": "S_A",
+     "PR": "S_A"
+    },
+    "primera": "S_F"
+   }
+  },
+  {
+   "nombre": "texto con {VAR}",
+   "def": "lee",
+   "semilla": 1,
+   "viejo": true,
+   "respuestas": {
+    "F": "2",
+    "TX": "Juan"
+   },
+   "esperado": {
+    "visitadas": [
+     "S_F",
+     "S_B",
+     "S_PRE",
+     "S_SIG",
+     "S_FIN"
+    ],
+    "fin": 3,
+    "errores": {},
+    "respuestas": {
+     "F": "2",
+     "QK": false
+    },
+    "sin_validar": {
+     "visitadas": [
+      "S_F",
+      "S_B",
+      "S_PRE",
+      "S_SIG",
+      "S_FIN"
+     ],
+     "fin": 3,
+     "errores": {}
+    },
+    "fuera_de_recorrido": [
+     "TX"
+    ],
+    "en_recorrido": {
+     "S_F": {
+      "F": "2"
+     },
+     "S_B": {
+      "F": "2"
+     },
+     "S_PRE": {
+      "F": "2",
+      "QK": false
+     },
+     "S_SIG": {
+      "F": "2",
+      "QK": false
+     },
+     "S_FIN": {
+      "F": "2",
+      "QK": false
+     }
+    },
+    "pantallas": [
+     {
+      "pantalla": "S_F",
+      "texto": "",
+      "preguntas": [
+       {
+        "id": "F",
+        "tipo": "simple",
+        "texto": "¿Sigue a la rama A?",
+        "opciones": [
+         [
+          "1",
+          "Sí"
+         ],
+         [
+          "2",
+          "No"
+         ]
+        ]
+       }
+      ]
+     },
+     {
+      "pantalla": "S_B",
+      "texto": "Hola , elegiste ",
+      "preguntas": [
+       {
+        "id": "QB",
+        "tipo": "simple",
+        "texto": "¿QB?",
+        "opciones": [
+         [
+          "1",
+          "Uno"
+         ]
+        ]
+       },
+       {
+        "id": "QK",
+        "tipo": "formula",
+        "texto": ""
+       }
+      ]
+     },
+     {
+      "pantalla": "S_PRE",
+      "texto": "",
+      "preguntas": [
+       {
+        "id": "PRQ",
+        "tipo": "texto",
+        "texto": "¿PRQ?"
+       }
+      ]
+     },
+     {
+      "pantalla": "S_SIG",
+      "texto": "Casi terminamos",
+      "preguntas": []
+     },
+     {
+      "pantalla": "S_FIN",
+      "texto": "Gracias",
+      "preguntas": []
+     }
+    ],
+    "avisos": {},
+    "pantalla_de": {
+     "F": "S_F",
+     "TX": "S_A"
+    },
+    "primera": "S_F"
+   }
+  },
+  {
+   "nombre": "texto con {VAR.texto}",
+   "def": "lee",
+   "semilla": 1,
+   "viejo": true,
+   "respuestas": {
+    "F": "2",
+    "A": "2"
+   },
+   "esperado": {
+    "visitadas": [
+     "S_F",
+     "S_B",
+     "S_PRE",
+     "S_SIG",
+     "S_FIN"
+    ],
+    "fin": 3,
+    "errores": {},
+    "respuestas": {
+     "F": "2",
+     "QK": false
+    },
+    "sin_validar": {
+     "visitadas": [
+      "S_F",
+      "S_B",
+      "S_PRE",
+      "S_SIG",
+      "S_FIN"
+     ],
+     "fin": 3,
+     "errores": {}
+    },
+    "fuera_de_recorrido": [
+     "A"
+    ],
+    "en_recorrido": {
+     "S_F": {
+      "F": "2"
+     },
+     "S_B": {
+      "F": "2"
+     },
+     "S_PRE": {
+      "F": "2",
+      "QK": false
+     },
+     "S_SIG": {
+      "F": "2",
+      "QK": false
+     },
+     "S_FIN": {
+      "F": "2",
+      "QK": false
+     }
+    },
+    "pantallas": [
+     {
+      "pantalla": "S_F",
+      "texto": "",
+      "preguntas": [
+       {
+        "id": "F",
+        "tipo": "simple",
+        "texto": "¿Sigue a la rama A?",
+        "opciones": [
+         [
+          "1",
+          "Sí"
+         ],
+         [
+          "2",
+          "No"
+         ]
+        ]
+       }
+      ]
+     },
+     {
+      "pantalla": "S_B",
+      "texto": "Hola , elegiste ",
+      "preguntas": [
+       {
+        "id": "QB",
+        "tipo": "simple",
+        "texto": "¿QB?",
+        "opciones": [
+         [
+          "1",
+          "Uno"
+         ]
+        ]
+       },
+       {
+        "id": "QK",
+        "tipo": "formula",
+        "texto": ""
+       }
+      ]
+     },
+     {
+      "pantalla": "S_PRE",
+      "texto": "",
+      "preguntas": [
+       {
+        "id": "PRQ",
+        "tipo": "texto",
+        "texto": "¿PRQ?"
+       }
+      ]
+     },
+     {
+      "pantalla": "S_SIG",
+      "texto": "Casi terminamos",
+      "preguntas": []
+     },
+     {
+      "pantalla": "S_FIN",
+      "texto": "Gracias",
+      "preguntas": []
+     }
+    ],
+    "avisos": {},
+    "pantalla_de": {
+     "F": "S_F",
+     "A": "S_A"
+    },
+    "primera": "S_F"
+   }
+  },
+  {
+   "nombre": "mostrar_si de una opción",
+   "def": "lee",
+   "semilla": 1,
+   "viejo": true,
+   "respuestas": {
+    "F": "2",
+    "E": "1"
+   },
+   "esperado": {
+    "visitadas": [
+     "S_F",
+     "S_B",
+     "S_PRE",
+     "S_SIG",
+     "S_FIN"
+    ],
+    "fin": 3,
+    "errores": {},
+    "respuestas": {
+     "F": "2",
+     "QK": false
+    },
+    "sin_validar": {
+     "visitadas": [
+      "S_F",
+      "S_B",
+      "S_PRE",
+      "S_SIG",
+      "S_FIN"
+     ],
+     "fin": 3,
+     "errores": {}
+    },
+    "fuera_de_recorrido": [
+     "E"
+    ],
+    "en_recorrido": {
+     "S_F": {
+      "F": "2"
+     },
+     "S_B": {
+      "F": "2"
+     },
+     "S_PRE": {
+      "F": "2",
+      "QK": false
+     },
+     "S_SIG": {
+      "F": "2",
+      "QK": false
+     },
+     "S_FIN": {
+      "F": "2",
+      "QK": false
+     }
+    },
+    "pantallas": [
+     {
+      "pantalla": "S_F",
+      "texto": "",
+      "preguntas": [
+       {
+        "id": "F",
+        "tipo": "simple",
+        "texto": "¿Sigue a la rama A?",
+        "opciones": [
+         [
+          "1",
+          "Sí"
+         ],
+         [
+          "2",
+          "No"
+         ]
+        ]
+       }
+      ]
+     },
+     {
+      "pantalla": "S_B",
+      "texto": "Hola , elegiste ",
+      "preguntas": [
+       {
+        "id": "QB",
+        "tipo": "simple",
+        "texto": "¿QB?",
+        "opciones": [
+         [
+          "1",
+          "Uno"
+         ]
+        ]
+       },
+       {
+        "id": "QK",
+        "tipo": "formula",
+        "texto": ""
+       }
+      ]
+     },
+     {
+      "pantalla": "S_PRE",
+      "texto": "",
+      "preguntas": [
+       {
+        "id": "PRQ",
+        "tipo": "texto",
+        "texto": "¿PRQ?"
+       }
+      ]
+     },
+     {
+      "pantalla": "S_SIG",
+      "texto": "Casi terminamos",
+      "preguntas": []
+     },
+     {
+      "pantalla": "S_FIN",
+      "texto": "Gracias",
+      "preguntas": []
+     }
+    ],
+    "avisos": {},
+    "pantalla_de": {
+     "F": "S_F",
+     "E": "S_A"
+    },
+    "primera": "S_F"
+   }
+  },
+  {
+   "nombre": "mostrar_si de una pregunta",
+   "def": "lee",
+   "semilla": 1,
+   "viejo": true,
+   "respuestas": {
+    "F": "2",
+    "D": "1"
+   },
+   "esperado": {
+    "visitadas": [
+     "S_F",
+     "S_B",
+     "S_PRE",
+     "S_SIG",
+     "S_FIN"
+    ],
+    "fin": 3,
+    "errores": {},
+    "respuestas": {
+     "F": "2",
+     "QK": false
+    },
+    "sin_validar": {
+     "visitadas": [
+      "S_F",
+      "S_B",
+      "S_PRE",
+      "S_SIG",
+      "S_FIN"
+     ],
+     "fin": 3,
+     "errores": {}
+    },
+    "fuera_de_recorrido": [
+     "D"
+    ],
+    "en_recorrido": {
+     "S_F": {
+      "F": "2"
+     },
+     "S_B": {
+      "F": "2"
+     },
+     "S_PRE": {
+      "F": "2",
+      "QK": false
+     },
+     "S_SIG": {
+      "F": "2",
+      "QK": false
+     },
+     "S_FIN": {
+      "F": "2",
+      "QK": false
+     }
+    },
+    "pantallas": [
+     {
+      "pantalla": "S_F",
+      "texto": "",
+      "preguntas": [
+       {
+        "id": "F",
+        "tipo": "simple",
+        "texto": "¿Sigue a la rama A?",
+        "opciones": [
+         [
+          "1",
+          "Sí"
+         ],
+         [
+          "2",
+          "No"
+         ]
+        ]
+       }
+      ]
+     },
+     {
+      "pantalla": "S_B",
+      "texto": "Hola , elegiste ",
+      "preguntas": [
+       {
+        "id": "QB",
+        "tipo": "simple",
+        "texto": "¿QB?",
+        "opciones": [
+         [
+          "1",
+          "Uno"
+         ]
+        ]
+       },
+       {
+        "id": "QK",
+        "tipo": "formula",
+        "texto": ""
+       }
+      ]
+     },
+     {
+      "pantalla": "S_PRE",
+      "texto": "",
+      "preguntas": [
+       {
+        "id": "PRQ",
+        "tipo": "texto",
+        "texto": "¿PRQ?"
+       }
+      ]
+     },
+     {
+      "pantalla": "S_SIG",
+      "texto": "Casi terminamos",
+      "preguntas": []
+     },
+     {
+      "pantalla": "S_FIN",
+      "texto": "Gracias",
+      "preguntas": []
+     }
+    ],
+    "avisos": {},
+    "pantalla_de": {
+     "F": "S_F",
+     "D": "S_A"
+    },
+    "primera": "S_F"
+   }
+  },
+  {
+   "nombre": "mostrar_si de una pantalla",
+   "def": "lee",
+   "semilla": 1,
+   "viejo": true,
+   "respuestas": {
+    "F": "2",
+    "C": "1",
+    "QC": "viejo"
+   },
+   "esperado": {
+    "visitadas": [
+     "S_F",
+     "S_B",
+     "S_PRE",
+     "S_SIG",
+     "S_FIN"
+    ],
+    "fin": 3,
+    "errores": {},
+    "respuestas": {
+     "F": "2",
+     "QK": false
+    },
+    "sin_validar": {
+     "visitadas": [
+      "S_F",
+      "S_B",
+      "S_PRE",
+      "S_SIG",
+      "S_FIN"
+     ],
+     "fin": 3,
+     "errores": {}
+    },
+    "fuera_de_recorrido": [
+     "C",
+     "QC"
+    ],
+    "en_recorrido": {
+     "S_F": {
+      "F": "2"
+     },
+     "S_B": {
+      "F": "2"
+     },
+     "S_PRE": {
+      "F": "2",
+      "QK": false
+     },
+     "S_SIG": {
+      "F": "2",
+      "QK": false
+     },
+     "S_FIN": {
+      "F": "2",
+      "QK": false
+     }
+    },
+    "pantallas": [
+     {
+      "pantalla": "S_F",
+      "texto": "",
+      "preguntas": [
+       {
+        "id": "F",
+        "tipo": "simple",
+        "texto": "¿Sigue a la rama A?",
+        "opciones": [
+         [
+          "1",
+          "Sí"
+         ],
+         [
+          "2",
+          "No"
+         ]
+        ]
+       }
+      ]
+     },
+     {
+      "pantalla": "S_B",
+      "texto": "Hola , elegiste ",
+      "preguntas": [
+       {
+        "id": "QB",
+        "tipo": "simple",
+        "texto": "¿QB?",
+        "opciones": [
+         [
+          "1",
+          "Uno"
+         ]
+        ]
+       },
+       {
+        "id": "QK",
+        "tipo": "formula",
+        "texto": ""
+       }
+      ]
+     },
+     {
+      "pantalla": "S_PRE",
+      "texto": "",
+      "preguntas": [
+       {
+        "id": "PRQ",
+        "tipo": "texto",
+        "texto": "¿PRQ?"
+       }
+      ]
+     },
+     {
+      "pantalla": "S_SIG",
+      "texto": "Casi terminamos",
+      "preguntas": []
+     },
+     {
+      "pantalla": "S_FIN",
+      "texto": "Gracias",
+      "preguntas": []
+     }
+    ],
+    "avisos": {},
+    "pantalla_de": {
+     "F": "S_F",
+     "C": "S_A",
+     "QC": "S_C"
+    },
+    "primera": "S_F"
+   }
+  },
+  {
+   "nombre": "salto por opción de una pantalla que habilitaba un valor salteado",
+   "def": "lee",
+   "semilla": 1,
+   "viejo": true,
+   "respuestas": {
+    "F": "2",
+    "IR": "1",
+    "IRQ": "1"
+   },
+   "esperado": {
+    "visitadas": [
+     "S_F",
+     "S_B",
+     "S_PRE",
+     "S_SIG",
+     "S_FIN"
+    ],
+    "fin": 3,
+    "errores": {},
+    "respuestas": {
+     "F": "2",
+     "QK": false
+    },
+    "sin_validar": {
+     "visitadas": [
+      "S_F",
+      "S_B",
+      "S_PRE",
+      "S_SIG",
+      "S_FIN"
+     ],
+     "fin": 3,
+     "errores": {}
+    },
+    "fuera_de_recorrido": [
+     "IR",
+     "IRQ"
+    ],
+    "en_recorrido": {
+     "S_F": {
+      "F": "2"
+     },
+     "S_B": {
+      "F": "2"
+     },
+     "S_PRE": {
+      "F": "2",
+      "QK": false
+     },
+     "S_SIG": {
+      "F": "2",
+      "QK": false
+     },
+     "S_FIN": {
+      "F": "2",
+      "QK": false
+     }
+    },
+    "pantallas": [
+     {
+      "pantalla": "S_F",
+      "texto": "",
+      "preguntas": [
+       {
+        "id": "F",
+        "tipo": "simple",
+        "texto": "¿Sigue a la rama A?",
+        "opciones": [
+         [
+          "1",
+          "Sí"
+         ],
+         [
+          "2",
+          "No"
+         ]
+        ]
+       }
+      ]
+     },
+     {
+      "pantalla": "S_B",
+      "texto": "Hola , elegiste ",
+      "preguntas": [
+       {
+        "id": "QB",
+        "tipo": "simple",
+        "texto": "¿QB?",
+        "opciones": [
+         [
+          "1",
+          "Uno"
+         ]
+        ]
+       },
+       {
+        "id": "QK",
+        "tipo": "formula",
+        "texto": ""
+       }
+      ]
+     },
+     {
+      "pantalla": "S_PRE",
+      "texto": "",
+      "preguntas": [
+       {
+        "id": "PRQ",
+        "tipo": "texto",
+        "texto": "¿PRQ?"
+       }
+      ]
+     },
+     {
+      "pantalla": "S_SIG",
+      "texto": "Casi terminamos",
+      "preguntas": []
+     },
+     {
+      "pantalla": "S_FIN",
+      "texto": "Gracias",
+      "preguntas": []
+     }
+    ],
+    "avisos": {},
+    "pantalla_de": {
+     "F": "S_F",
+     "IR": "S_A",
+     "IRQ": "S_IR"
+    },
+    "primera": "S_F"
+   }
+  },
+  {
+   "nombre": "siguiente.si",
+   "def": "lee",
+   "semilla": 1,
+   "viejo": true,
+   "respuestas": {
+    "F": "2",
+    "B": "1"
+   },
+   "esperado": {
+    "visitadas": [
+     "S_F",
+     "S_B",
+     "S_PRE",
+     "S_SIG",
+     "S_FIN"
+    ],
+    "fin": 3,
+    "errores": {},
+    "respuestas": {
+     "F": "2",
+     "QK": false
+    },
+    "sin_validar": {
+     "visitadas": [
+      "S_F",
+      "S_B",
+      "S_PRE",
+      "S_SIG",
+      "S_FIN"
+     ],
+     "fin": 3,
+     "errores": {}
+    },
+    "fuera_de_recorrido": [
+     "B"
+    ],
+    "en_recorrido": {
+     "S_F": {
+      "F": "2"
+     },
+     "S_B": {
+      "F": "2"
+     },
+     "S_PRE": {
+      "F": "2",
+      "QK": false
+     },
+     "S_SIG": {
+      "F": "2",
+      "QK": false
+     },
+     "S_FIN": {
+      "F": "2",
+      "QK": false
+     }
+    },
+    "pantallas": [
+     {
+      "pantalla": "S_F",
+      "texto": "",
+      "preguntas": [
+       {
+        "id": "F",
+        "tipo": "simple",
+        "texto": "¿Sigue a la rama A?",
+        "opciones": [
+         [
+          "1",
+          "Sí"
+         ],
+         [
+          "2",
+          "No"
+         ]
+        ]
+       }
+      ]
+     },
+     {
+      "pantalla": "S_B",
+      "texto": "Hola , elegiste ",
+      "preguntas": [
+       {
+        "id": "QB",
+        "tipo": "simple",
+        "texto": "¿QB?",
+        "opciones": [
+         [
+          "1",
+          "Uno"
+         ]
+        ]
+       },
+       {
+        "id": "QK",
+        "tipo": "formula",
+        "texto": ""
+       }
+      ]
+     },
+     {
+      "pantalla": "S_PRE",
+      "texto": "",
+      "preguntas": [
+       {
+        "id": "PRQ",
+        "tipo": "texto",
+        "texto": "¿PRQ?"
+       }
+      ]
+     },
+     {
+      "pantalla": "S_SIG",
+      "texto": "Casi terminamos",
+      "preguntas": []
+     },
+     {
+      "pantalla": "S_FIN",
+      "texto": "Gracias",
+      "preguntas": []
+     }
+    ],
+    "avisos": {},
+    "pantalla_de": {
+     "F": "S_F",
+     "B": "S_A"
+    },
+    "primera": "S_F"
+   }
+  },
+  {
+   "nombre": "fórmula",
+   "def": "lee",
+   "semilla": 1,
+   "viejo": true,
+   "respuestas": {
+    "F": "2",
+    "K": "1"
+   },
+   "esperado": {
+    "visitadas": [
+     "S_F",
+     "S_B",
+     "S_PRE",
+     "S_SIG",
+     "S_FIN"
+    ],
+    "fin": 3,
+    "errores": {},
+    "respuestas": {
+     "F": "2",
+     "QK": false
+    },
+    "sin_validar": {
+     "visitadas": [
+      "S_F",
+      "S_B",
+      "S_PRE",
+      "S_SIG",
+      "S_FIN"
+     ],
+     "fin": 3,
+     "errores": {}
+    },
+    "fuera_de_recorrido": [
+     "K"
+    ],
+    "en_recorrido": {
+     "S_F": {
+      "F": "2"
+     },
+     "S_B": {
+      "F": "2"
+     },
+     "S_PRE": {
+      "F": "2",
+      "QK": false
+     },
+     "S_SIG": {
+      "F": "2",
+      "QK": false
+     },
+     "S_FIN": {
+      "F": "2",
+      "QK": false
+     }
+    },
+    "pantallas": [
+     {
+      "pantalla": "S_F",
+      "texto": "",
+      "preguntas": [
+       {
+        "id": "F",
+        "tipo": "simple",
+        "texto": "¿Sigue a la rama A?",
+        "opciones": [
+         [
+          "1",
+          "Sí"
+         ],
+         [
+          "2",
+          "No"
+         ]
+        ]
+       }
+      ]
+     },
+     {
+      "pantalla": "S_B",
+      "texto": "Hola , elegiste ",
+      "preguntas": [
+       {
+        "id": "QB",
+        "tipo": "simple",
+        "texto": "¿QB?",
+        "opciones": [
+         [
+          "1",
+          "Uno"
+         ]
+        ]
+       },
+       {
+        "id": "QK",
+        "tipo": "formula",
+        "texto": ""
+       }
+      ]
+     },
+     {
+      "pantalla": "S_PRE",
+      "texto": "",
+      "preguntas": [
+       {
+        "id": "PRQ",
+        "tipo": "texto",
+        "texto": "¿PRQ?"
+       }
+      ]
+     },
+     {
+      "pantalla": "S_SIG",
+      "texto": "Casi terminamos",
+      "preguntas": []
+     },
+     {
+      "pantalla": "S_FIN",
+      "texto": "Gracias",
+      "preguntas": []
+     }
+    ],
+    "avisos": {},
+    "pantalla_de": {
+     "F": "S_F",
+     "K": "S_A"
+    },
+    "primera": "S_F"
+   }
+  },
+  {
+   "nombre": "validación que bloquea",
+   "def": "lee",
+   "semilla": 1,
+   "viejo": true,
+   "respuestas": {
+    "F": "2",
+    "V": "1"
+   },
+   "esperado": {
+    "visitadas": [
+     "S_F",
+     "S_B",
+     "S_PRE",
+     "S_SIG",
+     "S_FIN"
+    ],
+    "fin": 3,
+    "errores": {},
+    "respuestas": {
+     "F": "2",
+     "QK": false
+    },
+    "sin_validar": {
+     "visitadas": [
+      "S_F",
+      "S_B",
+      "S_PRE",
+      "S_SIG",
+      "S_FIN"
+     ],
+     "fin": 3,
+     "errores": {}
+    },
+    "fuera_de_recorrido": [
+     "V"
+    ],
+    "en_recorrido": {
+     "S_F": {
+      "F": "2"
+     },
+     "S_B": {
+      "F": "2"
+     },
+     "S_PRE": {
+      "F": "2",
+      "QK": false
+     },
+     "S_SIG": {
+      "F": "2",
+      "QK": false
+     },
+     "S_FIN": {
+      "F": "2",
+      "QK": false
+     }
+    },
+    "pantallas": [
+     {
+      "pantalla": "S_F",
+      "texto": "",
+      "preguntas": [
+       {
+        "id": "F",
+        "tipo": "simple",
+        "texto": "¿Sigue a la rama A?",
+        "opciones": [
+         [
+          "1",
+          "Sí"
+         ],
+         [
+          "2",
+          "No"
+         ]
+        ]
+       }
+      ]
+     },
+     {
+      "pantalla": "S_B",
+      "texto": "Hola , elegiste ",
+      "preguntas": [
+       {
+        "id": "QB",
+        "tipo": "simple",
+        "texto": "¿QB?",
+        "opciones": [
+         [
+          "1",
+          "Uno"
+         ]
+        ]
+       },
+       {
+        "id": "QK",
+        "tipo": "formula",
+        "texto": ""
+       }
+      ]
+     },
+     {
+      "pantalla": "S_PRE",
+      "texto": "",
+      "preguntas": [
+       {
+        "id": "PRQ",
+        "tipo": "texto",
+        "texto": "¿PRQ?"
+       }
+      ]
+     },
+     {
+      "pantalla": "S_SIG",
+      "texto": "Casi terminamos",
+      "preguntas": []
+     },
+     {
+      "pantalla": "S_FIN",
+      "texto": "Gracias",
+      "preguntas": []
+     }
+    ],
+    "avisos": {},
+    "pantalla_de": {
+     "F": "S_F",
+     "V": "S_A"
+    },
+    "primera": "S_F"
+   }
+  },
+  {
+   "nombre": "aviso",
+   "def": "lee",
+   "semilla": 1,
+   "viejo": true,
+   "respuestas": {
+    "F": "2",
+    "W": "1"
+   },
+   "esperado": {
+    "visitadas": [
+     "S_F",
+     "S_B",
+     "S_PRE",
+     "S_SIG",
+     "S_FIN"
+    ],
+    "fin": 3,
+    "errores": {},
+    "respuestas": {
+     "F": "2",
+     "QK": false
+    },
+    "sin_validar": {
+     "visitadas": [
+      "S_F",
+      "S_B",
+      "S_PRE",
+      "S_SIG",
+      "S_FIN"
+     ],
+     "fin": 3,
+     "errores": {}
+    },
+    "fuera_de_recorrido": [
+     "W"
+    ],
+    "en_recorrido": {
+     "S_F": {
+      "F": "2"
+     },
+     "S_B": {
+      "F": "2"
+     },
+     "S_PRE": {
+      "F": "2",
+      "QK": false
+     },
+     "S_SIG": {
+      "F": "2",
+      "QK": false
+     },
+     "S_FIN": {
+      "F": "2",
+      "QK": false
+     }
+    },
+    "pantallas": [
+     {
+      "pantalla": "S_F",
+      "texto": "",
+      "preguntas": [
+       {
+        "id": "F",
+        "tipo": "simple",
+        "texto": "¿Sigue a la rama A?",
+        "opciones": [
+         [
+          "1",
+          "Sí"
+         ],
+         [
+          "2",
+          "No"
+         ]
+        ]
+       }
+      ]
+     },
+     {
+      "pantalla": "S_B",
+      "texto": "Hola , elegiste ",
+      "preguntas": [
+       {
+        "id": "QB",
+        "tipo": "simple",
+        "texto": "¿QB?",
+        "opciones": [
+         [
+          "1",
+          "Uno"
+         ]
+        ]
+       },
+       {
+        "id": "QK",
+        "tipo": "formula",
+        "texto": ""
+       }
+      ]
+     },
+     {
+      "pantalla": "S_PRE",
+      "texto": "",
+      "preguntas": [
+       {
+        "id": "PRQ",
+        "tipo": "texto",
+        "texto": "¿PRQ?"
+       }
+      ]
+     },
+     {
+      "pantalla": "S_SIG",
+      "texto": "Casi terminamos",
+      "preguntas": []
+     },
+     {
+      "pantalla": "S_FIN",
+      "texto": "Gracias",
+      "preguntas": []
+     }
+    ],
+    "avisos": {},
+    "pantalla_de": {
+     "F": "S_F",
+     "W": "S_A"
+    },
+    "primera": "S_F"
+   }
+  },
+  {
+   "nombre": "opciones_desde, filas_desde y repetir.por",
+   "def": "lee",
+   "semilla": 1,
+   "viejo": true,
+   "respuestas": {
+    "F": "2",
+    "M": [
+     "1",
+     "3"
+    ],
+    "FD.1": "1",
+    "RQ[1]": "bien",
+    "RQ[3]": "mal"
+   },
+   "esperado": {
+    "visitadas": [
+     "S_F",
+     "S_B",
+     "S_PRE",
+     "S_SIG",
+     "S_FIN"
+    ],
+    "fin": 3,
+    "errores": {},
+    "respuestas": {
+     "F": "2",
+     "QK": false
+    },
+    "sin_validar": {
+     "visitadas": [
+      "S_F",
+      "S_B",
+      "S_PRE",
+      "S_SIG",
+      "S_FIN"
+     ],
+     "fin": 3,
+     "errores": {}
+    },
+    "fuera_de_recorrido": [
+     "FD.1",
+     "M",
+     "RQ[1]",
+     "RQ[3]"
+    ],
+    "en_recorrido": {
+     "S_F": {
+      "F": "2"
+     },
+     "S_B": {
+      "F": "2"
+     },
+     "S_PRE": {
+      "F": "2",
+      "QK": false
+     },
+     "S_SIG": {
+      "F": "2",
+      "QK": false
+     },
+     "S_FIN": {
+      "F": "2",
+      "QK": false
+     }
+    },
+    "pantallas": [
+     {
+      "pantalla": "S_F",
+      "texto": "",
+      "preguntas": [
+       {
+        "id": "F",
+        "tipo": "simple",
+        "texto": "¿Sigue a la rama A?",
+        "opciones": [
+         [
+          "1",
+          "Sí"
+         ],
+         [
+          "2",
+          "No"
+         ]
+        ]
+       }
+      ]
+     },
+     {
+      "pantalla": "S_B",
+      "texto": "Hola , elegiste ",
+      "preguntas": [
+       {
+        "id": "QB",
+        "tipo": "simple",
+        "texto": "¿QB?",
+        "opciones": [
+         [
+          "1",
+          "Uno"
+         ]
+        ]
+       },
+       {
+        "id": "QK",
+        "tipo": "formula",
+        "texto": ""
+       }
+      ]
+     },
+     {
+      "pantalla": "S_PRE",
+      "texto": "",
+      "preguntas": [
+       {
+        "id": "PRQ",
+        "tipo": "texto",
+        "texto": "¿PRQ?"
+       }
+      ]
+     },
+     {
+      "pantalla": "S_SIG",
+      "texto": "Casi terminamos",
+      "preguntas": []
+     },
+     {
+      "pantalla": "S_FIN",
+      "texto": "Gracias",
+      "preguntas": []
+     }
+    ],
+    "avisos": {},
+    "pantalla_de": {
+     "F": "S_F",
+     "M": "S_A",
+     "FD.1": "S_LISTAS",
+     "RQ[1]": "S_R[1]",
+     "RQ[3]": "S_R[3]"
+    },
+    "primera": "S_F"
+   }
+  },
+  {
+   "nombre": "cascada entre pantallas",
+   "def": "lee",
+   "semilla": 1,
+   "viejo": true,
+   "respuestas": {
+    "F": "2",
+    "DEP": "2"
+   },
+   "esperado": {
+    "visitadas": [
+     "S_F",
+     "S_B",
+     "S_PRE",
+     "S_SIG",
+     "S_FIN"
+    ],
+    "fin": 3,
+    "errores": {},
+    "respuestas": {
+     "F": "2",
+     "QK": false
+    },
+    "sin_validar": {
+     "visitadas": [
+      "S_F",
+      "S_B",
+      "S_PRE",
+      "S_SIG",
+      "S_FIN"
+     ],
+     "fin": 3,
+     "errores": {}
+    },
+    "fuera_de_recorrido": [
+     "DEP"
+    ],
+    "en_recorrido": {
+     "S_F": {
+      "F": "2"
+     },
+     "S_B": {
+      "F": "2"
+     },
+     "S_PRE": {
+      "F": "2",
+      "QK": false
+     },
+     "S_SIG": {
+      "F": "2",
+      "QK": false
+     },
+     "S_FIN": {
+      "F": "2",
+      "QK": false
+     }
+    },
+    "pantallas": [
+     {
+      "pantalla": "S_F",
+      "texto": "",
+      "preguntas": [
+       {
+        "id": "F",
+        "tipo": "simple",
+        "texto": "¿Sigue a la rama A?",
+        "opciones": [
+         [
+          "1",
+          "Sí"
+         ],
+         [
+          "2",
+          "No"
+         ]
+        ]
+       }
+      ]
+     },
+     {
+      "pantalla": "S_B",
+      "texto": "Hola , elegiste ",
+      "preguntas": [
+       {
+        "id": "QB",
+        "tipo": "simple",
+        "texto": "¿QB?",
+        "opciones": [
+         [
+          "1",
+          "Uno"
+         ]
+        ]
+       },
+       {
+        "id": "QK",
+        "tipo": "formula",
+        "texto": ""
+       }
+      ]
+     },
+     {
+      "pantalla": "S_PRE",
+      "texto": "",
+      "preguntas": [
+       {
+        "id": "PRQ",
+        "tipo": "texto",
+        "texto": "¿PRQ?"
+       }
+      ]
+     },
+     {
+      "pantalla": "S_SIG",
+      "texto": "Casi terminamos",
+      "preguntas": []
+     },
+     {
+      "pantalla": "S_FIN",
+      "texto": "Gracias",
+      "preguntas": []
+     }
+    ],
+    "avisos": {},
+    "pantalla_de": {
+     "F": "S_F",
+     "DEP": "S_A"
+    },
+    "primera": "S_F"
+   }
+  },
+  {
+   "nombre": "repetir.veces",
+   "def": "lee",
+   "semilla": 1,
+   "viejo": true,
+   "respuestas": {
+    "F": "2",
+    "N": 2,
+    "VQ[1]": "x",
+    "VQ[2]": "y"
+   },
+   "esperado": {
+    "visitadas": [
+     "S_F",
+     "S_B",
+     "S_PRE",
+     "S_SIG",
+     "S_FIN"
+    ],
+    "fin": 3,
+    "errores": {},
+    "respuestas": {
+     "F": "2",
+     "QK": false
+    },
+    "sin_validar": {
+     "visitadas": [
+      "S_F",
+      "S_B",
+      "S_PRE",
+      "S_SIG",
+      "S_FIN"
+     ],
+     "fin": 3,
+     "errores": {}
+    },
+    "fuera_de_recorrido": [
+     "N",
+     "VQ[1]",
+     "VQ[2]"
+    ],
+    "en_recorrido": {
+     "S_F": {
+      "F": "2"
+     },
+     "S_B": {
+      "F": "2"
+     },
+     "S_PRE": {
+      "F": "2",
+      "QK": false
+     },
+     "S_SIG": {
+      "F": "2",
+      "QK": false
+     },
+     "S_FIN": {
+      "F": "2",
+      "QK": false
+     }
+    },
+    "pantallas": [
+     {
+      "pantalla": "S_F",
+      "texto": "",
+      "preguntas": [
+       {
+        "id": "F",
+        "tipo": "simple",
+        "texto": "¿Sigue a la rama A?",
+        "opciones": [
+         [
+          "1",
+          "Sí"
+         ],
+         [
+          "2",
+          "No"
+         ]
+        ]
+       }
+      ]
+     },
+     {
+      "pantalla": "S_B",
+      "texto": "Hola , elegiste ",
+      "preguntas": [
+       {
+        "id": "QB",
+        "tipo": "simple",
+        "texto": "¿QB?",
+        "opciones": [
+         [
+          "1",
+          "Uno"
+         ]
+        ]
+       },
+       {
+        "id": "QK",
+        "tipo": "formula",
+        "texto": ""
+       }
+      ]
+     },
+     {
+      "pantalla": "S_PRE",
+      "texto": "",
+      "preguntas": [
+       {
+        "id": "PRQ",
+        "tipo": "texto",
+        "texto": "¿PRQ?"
+       }
+      ]
+     },
+     {
+      "pantalla": "S_SIG",
+      "texto": "Casi terminamos",
+      "preguntas": []
+     },
+     {
+      "pantalla": "S_FIN",
+      "texto": "Gracias",
+      "preguntas": []
+     }
+    ],
+    "avisos": {},
+    "pantalla_de": {
+     "F": "S_F",
+     "N": "S_A",
+     "VQ[1]": "S_V[1]",
+     "VQ[2]": "S_V[2]"
+    },
+    "primera": "S_F"
+   }
+  },
+  {
+   "nombre": "precarga desde una pregunta",
+   "def": "lee",
+   "semilla": 1,
+   "viejo": true,
+   "respuestas": {
+    "F": "2",
+    "PR": "hola"
+   },
+   "esperado": {
+    "visitadas": [
+     "S_F",
+     "S_B",
+     "S_PRE",
+     "S_SIG",
+     "S_FIN"
+    ],
+    "fin": 3,
+    "errores": {},
+    "respuestas": {
+     "F": "2",
+     "QK": false
+    },
+    "sin_validar": {
+     "visitadas": [
+      "S_F",
+      "S_B",
+      "S_PRE",
+      "S_SIG",
+      "S_FIN"
+     ],
+     "fin": 3,
+     "errores": {}
+    },
+    "fuera_de_recorrido": [
+     "PR"
+    ],
+    "en_recorrido": {
+     "S_F": {
+      "F": "2"
+     },
+     "S_B": {
+      "F": "2"
+     },
+     "S_PRE": {
+      "F": "2",
+      "QK": false
+     },
+     "S_SIG": {
+      "F": "2",
+      "QK": false
+     },
+     "S_FIN": {
+      "F": "2",
+      "QK": false
+     }
+    },
+    "pantallas": [
+     {
+      "pantalla": "S_F",
+      "texto": "",
+      "preguntas": [
+       {
+        "id": "F",
+        "tipo": "simple",
+        "texto": "¿Sigue a la rama A?",
+        "opciones": [
+         [
+          "1",
+          "Sí"
+         ],
+         [
+          "2",
+          "No"
+         ]
+        ]
+       }
+      ]
+     },
+     {
+      "pantalla": "S_B",
+      "texto": "Hola , elegiste ",
+      "preguntas": [
+       {
+        "id": "QB",
+        "tipo": "simple",
+        "texto": "¿QB?",
+        "opciones": [
+         [
+          "1",
+          "Uno"
+         ]
+        ]
+       },
+       {
+        "id": "QK",
+        "tipo": "formula",
+        "texto": ""
+       }
+      ]
+     },
+     {
+      "pantalla": "S_PRE",
+      "texto": "",
+      "preguntas": [
+       {
+        "id": "PRQ",
+        "tipo": "texto",
+        "texto": "¿PRQ?"
+       }
+      ]
+     },
+     {
+      "pantalla": "S_SIG",
+      "texto": "Casi terminamos",
+      "preguntas": []
+     },
+     {
+      "pantalla": "S_FIN",
+      "texto": "Gracias",
+      "preguntas": []
+     }
+    ],
+    "avisos": {},
+    "pantalla_de": {
+     "F": "S_F",
+     "PR": "S_A"
+    },
+    "primera": "S_F"
+   }
+  },
+  {
+   "nombre": "primera: una respuesta guardada no la decide",
+   "def": "lee",
+   "semilla": 1,
+   "viejo": true,
+   "respuestas": {
+    "F": "1",
+    "A": "3"
+   },
+   "esperado": {
+    "visitadas": [
+     "S_F",
+     "S_A",
+     "S_B",
+     "S_PRE",
+     "S_SIG",
+     "S_FIN"
+    ],
+    "fin": 3,
+    "errores": {},
+    "respuestas": {
+     "F": "1",
+     "A": "3",
+     "QK": false
+    },
+    "sin_validar": {
+     "visitadas": [
+      "S_F",
+      "S_A",
+      "S_B",
+      "S_PRE",
+      "S_SIG",
+      "S_FIN"
+     ],
+     "fin": 3,
+     "errores": {}
+    },
+    "fuera_de_recorrido": [],
+    "en_recorrido": {
+     "S_F": {
+      "F": "1"
+     },
+     "S_A": {
+      "F": "1",
+      "A": "3"
+     },
+     "S_B": {
+      "F": "1",
+      "A": "3"
+     },
+     "S_PRE": {
+      "F": "1",
+      "A": "3",
+      "QK": false
+     },
+     "S_SIG": {
+      "F": "1",
+      "A": "3",
+      "QK": false
+     },
+     "S_FIN": {
+      "F": "1",
+      "A": "3",
+      "QK": false
+     }
+    },
+    "pantallas": [
+     {
+      "pantalla": "S_F",
+      "texto": "",
+      "preguntas": [
+       {
+        "id": "F",
+        "tipo": "simple",
+        "texto": "¿Sigue a la rama A?",
+        "opciones": [
+         [
+          "1",
+          "Sí"
+         ],
+         [
+          "2",
+          "No"
+         ]
+        ]
+       }
+      ]
+     },
+     {
+      "pantalla": "S_A",
+      "texto": "Rama A",
+      "preguntas": [
+       {
+        "id": "A",
+        "tipo": "simple",
+        "texto": "¿A?",
+        "opciones": [
+         [
+          "1",
+          "Alfa"
+         ],
+         [
+          "2",
+          "Beta"
+         ],
+         [
+          "3",
+          "Gama"
+         ]
+        ]
+       },
+       {
+        "id": "B",
+        "tipo": "simple",
+        "texto": "¿B?",
+        "opciones": [
+         [
+          "1",
+          "Sí"
+         ],
+         [
+          "2",
+          "No"
+         ]
+        ]
+       },
+       {
+        "id": "C",
+        "tipo": "simple",
+        "texto": "¿C?",
+        "opciones": [
+         [
+          "1",
+          "Sí"
+         ],
+         [
+          "2",
+          "No"
+         ]
+        ]
+       },
+       {
+        "id": "D",
+        "tipo": "simple",
+        "texto": "¿D?",
+        "opciones": [
+         [
+          "1",
+          "Sí"
+         ],
+         [
+          "2",
+          "No"
+         ]
+        ]
+       },
+       {
+        "id": "E",
+        "tipo": "simple",
+        "texto": "¿E?",
+        "opciones": [
+         [
+          "1",
+          "Sí"
+         ],
+         [
+          "2",
+          "No"
+         ]
+        ]
+       },
+       {
+        "id": "K",
+        "tipo": "simple",
+        "texto": "¿K?",
+        "opciones": [
+         [
+          "1",
+          "Sí"
+         ],
+         [
+          "2",
+          "No"
+         ]
+        ]
+       },
+       {
+        "id": "V",
+        "tipo": "simple",
+        "texto": "¿V?",
+        "opciones": [
+         [
+          "1",
+          "Sí"
+         ],
+         [
+          "2",
+          "No"
+         ]
+        ]
+       },
+       {
+        "id": "W",
+        "tipo": "simple",
+        "texto": "¿W?",
+        "opciones": [
+         [
+          "1",
+          "Sí"
+         ],
+         [
+          "2",
+          "No"
+         ]
+        ]
+       },
+       {
+        "id": "IR",
+        "tipo": "simple",
+        "texto": "¿IR?",
+        "opciones": [
+         [
+          "1",
+          "Sí"
+         ],
+         [
+          "2",
+          "No"
+         ]
+        ]
+       },
+       {
+        "id": "M",
+        "tipo": "multiple",
+        "texto": "¿Colores?",
+        "opciones": [
+         [
+          "1",
+          "Rojo"
+         ],
+         [
+          "2",
+          "Verde"
+         ],
+         [
+          "3",
+          "Azul"
+         ]
+        ]
+       },
+       {
+        "id": "DEP",
+        "tipo": "simple",
+        "texto": "¿DEP?",
+        "opciones": [
+         [
+          "1",
+          "Norte"
+         ],
+         [
+          "2",
+          "Sur"
+         ]
+        ]
+       },
+       {
+        "id": "N",
+        "tipo": "numero",
+        "texto": "¿Cuántos?"
+       },
+       {
+        "id": "TX",
+        "tipo": "texto",
+        "texto": "¿TX?"
+       },
+       {
+        "id": "PR",
+        "tipo": "texto",
+        "texto": "¿PR?"
+       }
+      ]
+     },
+     {
+      "pantalla": "S_B",
+      "texto": "Hola , elegiste Gama",
+      "preguntas": [
+       {
+        "id": "QB",
+        "tipo": "simple",
+        "texto": "¿QB?",
+        "opciones": [
+         [
+          "1",
+          "Uno"
+         ]
+        ]
+       },
+       {
+        "id": "QK",
+        "tipo": "formula",
+        "texto": ""
+       }
+      ]
+     },
+     {
+      "pantalla": "S_PRE",
+      "texto": "",
+      "preguntas": [
+       {
+        "id": "PRQ",
+        "tipo": "texto",
+        "texto": "¿PRQ?"
+       }
+      ]
+     },
+     {
+      "pantalla": "S_SIG",
+      "texto": "Casi terminamos",
+      "preguntas": []
+     },
+     {
+      "pantalla": "S_FIN",
+      "texto": "Gracias",
+      "preguntas": []
+     }
+    ],
+    "avisos": {},
+    "pantalla_de": {
+     "F": "S_F",
+     "A": "S_A"
+    },
+    "primera": "S_F"
+   }
+  },
+  {
+   "nombre": "C98: una oculta de una pantalla salteada se conserva",
+   "def": "lee",
+   "semilla": 1,
+   "viejo": true,
+   "respuestas": {
+    "F": "2",
+    "A": "1",
+    "H": "viejo"
+   },
+   "esperado": {
+    "visitadas": [
+     "S_F",
+     "S_B",
+     "S_PRE",
+     "S_SIG",
+     "S_FIN"
+    ],
+    "fin": 3,
+    "errores": {},
+    "respuestas": {
+     "F": "2",
+     "QK": false
+    },
+    "sin_validar": {
+     "visitadas": [
+      "S_F",
+      "S_B",
+      "S_PRE",
+      "S_SIG",
+      "S_FIN"
+     ],
+     "fin": 3,
+     "errores": {}
+    },
+    "fuera_de_recorrido": [
+     "A"
+    ],
+    "en_recorrido": {
+     "S_F": {
+      "F": "2"
+     },
+     "S_B": {
+      "F": "2"
+     },
+     "S_PRE": {
+      "F": "2",
+      "QK": false
+     },
+     "S_SIG": {
+      "F": "2",
+      "QK": false
+     },
+     "S_FIN": {
+      "F": "2",
+      "QK": false
+     }
+    },
+    "pantallas": [
+     {
+      "pantalla": "S_F",
+      "texto": "",
+      "preguntas": [
+       {
+        "id": "F",
+        "tipo": "simple",
+        "texto": "¿Sigue a la rama A?",
+        "opciones": [
+         [
+          "1",
+          "Sí"
+         ],
+         [
+          "2",
+          "No"
+         ]
+        ]
+       }
+      ]
+     },
+     {
+      "pantalla": "S_B",
+      "texto": "Hola , elegiste ",
+      "preguntas": [
+       {
+        "id": "QB",
+        "tipo": "simple",
+        "texto": "¿QB?",
+        "opciones": [
+         [
+          "1",
+          "Uno"
+         ]
+        ]
+       },
+       {
+        "id": "QK",
+        "tipo": "formula",
+        "texto": ""
+       }
+      ]
+     },
+     {
+      "pantalla": "S_PRE",
+      "texto": "",
+      "preguntas": [
+       {
+        "id": "PRQ",
+        "tipo": "texto",
+        "texto": "¿PRQ?"
+       }
+      ]
+     },
+     {
+      "pantalla": "S_SIG",
+      "texto": "Casi terminamos",
+      "preguntas": []
+     },
+     {
+      "pantalla": "S_FIN",
+      "texto": "Gracias",
+      "preguntas": []
+     }
+    ],
+    "avisos": {},
+    "pantalla_de": {
+     "F": "S_F",
+     "A": "S_A",
+     "H": "S_A"
+    },
+    "primera": "S_F"
+   }
+  },
+  {
+   "nombre": "C38: la vuelta de una marca desmarcada queda fuera",
+   "def": "vueltas",
+   "semilla": 1,
+   "viejo": true,
+   "respuestas": {
+    "MM": [
+     "1"
+    ],
+    "RV[1]": "2",
+    "RV[3]": "1",
+    "OK": "1"
+   },
+   "esperado": {
+    "visitadas": [
+     "S_M",
+     "S_R[1]",
+     "S_CUENTA"
+    ],
+    "fin": 3,
+    "errores": {},
+    "respuestas": {
+     "MM": [
+      "1"
+     ],
+     "RV[1]": "2",
+     "OK": "1",
+     "GUSTA_C": false
+    },
+    "sin_validar": {
+     "visitadas": [
+      "S_M",
+      "S_R[1]",
+      "S_CUENTA"
+     ],
+     "fin": 3,
+     "errores": {}
+    },
+    "fuera_de_recorrido": [
+     "RV[3]"
+    ],
+    "en_recorrido": {
+     "S_M": {
+      "MM": [
+       "1"
+      ]
+     },
+     "S_R[1]": {
+      "MM": [
+       "1"
+      ],
+      "RV[1]": "2"
+     },
+     "S_CUENTA": {
+      "MM": [
+       "1"
+      ],
+      "RV[1]": "2",
+      "OK": "1"
+     }
+    },
+    "pantallas": [
+     {
+      "pantalla": "S_M",
+      "texto": "",
+      "preguntas": [
+       {
+        "id": "MM",
+        "tipo": "multiple",
+        "texto": "¿Qué marcas?",
+        "opciones": [
+         [
+          "1",
+          "Marca A"
+         ],
+         [
+          "2",
+          "Marca B"
+         ],
+         [
+          "3",
+          "Marca C"
+         ]
+        ]
+       }
+      ]
+     },
+     {
+      "pantalla": "S_R[1]",
+      "texto": "",
+      "preguntas": [
+       {
+        "id": "RV[1]",
+        "tipo": "simple",
+        "texto": "¿Le gusta Marca A?",
+        "opciones": [
+         [
+          "1",
+          "Sí"
+         ],
+         [
+          "2",
+          "No"
+         ]
+        ]
+       }
+      ],
+      "vuelta": "Marca A (1 de 1)"
+     },
+     {
+      "pantalla": "S_CUENTA",
+      "texto": "A la C: ",
+      "preguntas": [
+       {
+        "id": "GUSTA_C",
+        "tipo": "formula",
+        "texto": ""
+       },
+       {
+        "id": "OK",
+        "tipo": "simple",
+        "texto": "¿Seguimos?",
+        "opciones": [
+         [
+          "1",
+          "Sí"
+         ],
+         [
+          "2",
+          "No"
+         ]
+        ]
+       }
+      ]
+     }
+    ],
+    "avisos": {},
+    "pantalla_de": {
+     "MM": "S_M",
+     "RV[1]": "S_R[1]",
+     "RV[3]": "S_R[3]",
+     "OK": "S_CUENTA"
+    },
+    "primera": "S_M"
+   }
+  }
+ ],
+ "navegacion": {
+  "def": "satisfaccion_grilla",
+  "semilla": 11,
+  "inicio": {
+   "F1": "1",
+   "EDAD": 40,
+   "P_SUC": "2"
+  },
+  "pantalla": "S_WEB",
+  "pasos": [
+   {
+    "responder": {
+     "P_WEB": "1"
+    }
+   },
+   {
+    "responder": {
+     "P_APP": "1"
+    }
+   },
+   {
+    "atras": true
+   },
+   {
+    "atras": true
+   },
+   {
+    "responder": {
+     "P_WEB": "3"
+    }
+   },
+   {
+    "atras": true
+   },
+   {
+    "responder": {
+     "P_WEB": "1"
+    }
+   }
+  ],
+  "esperado": {
+   "pantallas": [
+    "S_APP",
+    "S_CANALES",
+    "S_APP",
+    "S_WEB",
+    "S_CANALES",
+    "S_WEB",
+    "S_APP"
+   ],
+   "almacen": {
+    "F1": "1",
+    "EDAD": 40,
+    "P_SUC": "2",
+    "P_WEB": "1",
+    "P_APP": "1"
+   },
+   "en_recorrido": {
+    "F1": "1",
+    "EDAD": 40,
+    "P_SUC": "2",
+    "P_WEB": "1",
+    "P_APP": "1"
+   }
+  }
+ }
+}
