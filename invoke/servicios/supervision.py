@@ -154,8 +154,11 @@ def promover_parcial(cur, u: Usuario, caso_id: int, motivo: str) -> dict:
 
 
 def aplicar_estado_extendido(cur, u: Usuario, caso_id: int, codigo: int, motivo: str) -> dict:
-    db.evento(cur, "disposicion_encuesta", caso_id=caso_id, autor=u.uid,
-              datos={"codigo": int(codigo), "origen": "supervisor", "motivo": motivo})
+    eid = db.evento(cur, "disposicion_encuesta", caso_id=caso_id, autor=u.uid,
+                    datos={"codigo": int(codigo), "origen": "supervisor", "motivo": motivo})
+    # C101 (R101.4): un estado extendido que cierra el caso descarta como un cierre lo que la regla de tramo había
+    # conservado. Después del hecho: la base ya validó.
+    fdr.descartar_al_corregir(cur, caso_id, eid, int(codigo), autor=u.uid, origen="supervisor")
     return {"ok": True}
 
 
@@ -167,8 +170,10 @@ def cerrar_no_discable(cur, u: Usuario, caso_id: int, motivo: str) -> dict:
     «Filtrada». La base valida que esté en la lista, con autor y motivo (origen `no_discable`)."""
     if not str(motivo or "").strip():
         raise ErrorHttp(400, "contá por qué se cierra el caso")
-    db.evento(cur, "disposicion_encuesta", caso_id=caso_id, autor=u.uid,
-              datos={"codigo": FILTRADA, "origen": "no_discable", "motivo": str(motivo).strip()})
+    eid = db.evento(cur, "disposicion_encuesta", caso_id=caso_id, autor=u.uid,
+                    datos={"codigo": FILTRADA, "origen": "no_discable", "motivo": str(motivo).strip()})
+    # C101 (R101.4): la 20 cierra; si el caso traía respuestas de una entrevista anterior, se descarta como un cierre.
+    fdr.descartar_al_corregir(cur, caso_id, eid, FILTRADA, autor=u.uid, origen="no_discable")
     return {"ok": True}
 
 

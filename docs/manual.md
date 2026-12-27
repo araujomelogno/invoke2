@@ -427,7 +427,7 @@ En **Supervisión → Detalle de llamadas** se baja una fila por cada llamada de
 
 Las listas de esta sección tienen el mismo filtro: en **Parciales** y en la revisión prioritaria se busca por encuestador o por identificador del caso; en **Casos fuera de marco**, por encuestador; en **Teléfonos no discables**, por caso, número o quien lo reportó; en **Agendas y asignación**, como se explica arriba.
 
-**Teléfonos no discables.** Cuando un encuestador devuelve un caso porque el número no se puede discar, el caso aparece en **Teléfonos no discables** con el número, quién lo reportó y su comentario. No es un intento y no entra en ninguna tasa. El caso vuelve a salir solo a las 4 horas, así que conviene resolverlo antes: con **Agregar teléfono** cargás el número correcto (el viejo queda en la muestra, pero el discado ya no lo elige) o con **Cerrar caso** lo cerrás como **20 · Filtrada**, con un motivo. En los dos casos sale de la lista.
+**Teléfonos no discables.** Cuando un encuestador devuelve un caso porque el número no se puede discar, el caso aparece en **Teléfonos no discables** con el número, quién lo reportó y su comentario. No es un intento y no entra en ninguna tasa. El caso vuelve a salir solo a las 4 horas, así que conviene resolverlo antes: con **Agregar teléfono** cargás el número correcto (el viejo queda en la muestra, pero el discado ya no lo elige) o con **Cerrar caso** lo cerrás como **20 · Filtrada**, con un motivo. En los dos casos sale de la lista. Si el caso traía respuestas de una entrevista anterior, al cerrarlo se descarta lo que quedó fuera del recorrido, como en cualquier final.
 
 ### Lista negra
 

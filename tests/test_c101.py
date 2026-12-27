@@ -1548,3 +1548,23 @@ def test_r101_5_conservar_una_completa_tomada_con_c101_no_es_inconsistente(cur, 
         estacion.terminar_encuesta(cur, b, _d(c2, ll2, codigo=COMPLETA))
     assert [(x["caso_id"], x["pantalla"]) for x in fdr.informe(cur, e["id"])["completas_inconsistentes"]] == [(c2["id"], "S_GRILLA")]
 
+
+
+@pytest.mark.usefixtures("dsn_base")
+def test_r101_4_estado_extendido_que_cierra_descarta_como_un_cierre(cur, esc):
+    """R101.4 con la supervisión: en un estudio con el diccionario v1, la 14 «Descargada para presencial» (extendido
+    que cierra) aplicada a la Interrumpida del ejemplo descarta lo que la regla de tramo había conservado (P10), con
+    origen «supervisor». La 18 «Corregir» reabre y no descarta nada más."""
+    from invoke.servicios import supervision
+
+    e = esc.estudio(cuestionario=_diez(), modo_discado="preview", version_formulas=1, version_diccionario=1)
+    a, c, _ = _interrumpida_del_ejemplo(esc, e)
+    antes = len(_descartes(cur, c["id"]))
+    sup = esc.usuario("Sup", ("supervisor",))
+    supervision.aplicar_estado_extendido(cur, sup, c["id"], 18, "corregir")
+    assert len(_descartes(cur, c["id"])) == antes and _vigentes(cur, c["id"])["P10"] == "1"
+    supervision.aplicar_estado_extendido(cur, sup, c["id"], 14, "va a presencial")
+    assert _ultima(cur, c["id"]) == 14 and _vigentes(cur, c["id"])["P10"] is None
+    ultimo = _descartes(cur, c["id"])[-1]
+    assert (ultimo["datos"]["variable"], ultimo["datos"]["regla"], ultimo["datos"]["origen"]) == ("P10", "cierre", "supervisor")
+    assert ultimo["autor"] == sup.uid

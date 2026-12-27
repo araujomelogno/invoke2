@@ -149,18 +149,22 @@ def descartar_sin_frenar(cur, caso_id: int, *, regla: str, **kw) -> list[str]:
         return []
 
 
-def descartar_al_corregir(cur, caso_id: int, evento_id: int, codigo: int, *, autor: str) -> list[str]:
+def descartar_al_corregir(cur, caso_id: int, evento_id: int, codigo: int, *, autor: str,
+                          origen: str = "reclasificacion") -> list[str]:
     """C60 con C101 (R101.4): una corrección que queda como disposición vigente del caso (caso_ultima_disp_enc) con
     regla de cierre (por ejemplo, una Interrumpida corregida a Completa) descarta como un cierre lo que la regla de
     tramo había conservado. Si corrige un intento viejo (la vigente es otra) o hay una entrevista abierta, no toca
-    nada: el caso lo cierra su disposición y lo levanta el informe de R101.5."""
+    nada: el caso lo cierra su disposición y lo levanta el informe de R101.5.
+
+    Lo usan también los cierres de la supervisión (`origen` «supervisor» o «no_discable»): un estado extendido que
+    cierra (en el diccionario v1, 13, 14 y 17) y la 20 «Filtrada» de la lista de no discables."""
     f = db.uno(cur, "SELECT evento_id FROM invoke.caso_ultima_disp_enc WHERE caso_id = %s", (caso_id,))
     if not f or f["evento_id"] != evento_id or en_curso(cur, caso_id):
         return []
     if dominio.regla_de(codigo, efecto(cur, caso_id, codigo)) != dominio.CIERRE:
         return []
     return descartar_sin_frenar(cur, caso_id, regla=dominio.CIERRE, autor=autor,
-                                datos_extra={"origen": "reclasificacion", "disposicion_evento": evento_id})
+                                datos_extra={"origen": origen, "disposicion_evento": evento_id})
 
 
 def cuotas_llenas(cur, caso_id: int, extra: dict[str, Any] | None = None) -> list[dict]:
