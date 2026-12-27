@@ -431,7 +431,7 @@ python3 scripts/verificar_despliegues.py
 - **A supervisión:** que recargue la consola y los tableros (Ctrl+Shift+R, o Cmd+Shift+R en macOS), y que **al empezar el turno la sala recargue cada puesto que haya quedado abierto**. Un puesto con la web vieja puede terminar una completa con un rechazo del servidor («Cuándo y cuánto tarda»).
 - **A administración e investigación:** que recarguen sus pantallas y el editor. Contales:
   - La vista previa y el link de prueba siguen solo el recorrido actual, con la línea del aviso.
-  - En **Exportar** está la tarjeta **Respuestas fuera del recorrido**. Ver «Exportar» en `docs/manual.md`.
+  - En **Exportar** está la tarjeta **Respuestas fuera del recorrido**. Ver «Respuestas fuera del recorrido», después de «Exportar», en el capítulo del investigador de `docs/manual.md`.
 - **A la sala:** que lea «Lo que queda fuera del recorrido» en `docs/manual.md`. Volver atrás y cambiar no pierde nada, y la línea gris del aviso no frena.
 
 **Si algo falla:** si algún número da `0`, es el Hosting viejo o la caché del navegador: recargá forzando, o repetí E1.
@@ -512,8 +512,8 @@ El cuestionario de prueba reproduce la prueba del pedido, en chico. Tiene seis p
 2. Adm, en **Administración → Estudios → Nuevo estudio**: código `PRUEBA-C101`, nombre «Prueba C101» y **Modo de discado** `preview`. Después, en **Parámetros**, tarjeta **Encuestadores asignados**: tildá a Ana y **Guardar asignación**.
 3. **Muestra**, tarjeta **Cargar guía**: una guía con dos casos, identificadores `C1` y `C2`, cada uno con el teléfono de alguien del equipo.
 4. Inés, en el editor del cuestionario de «Prueba C101»: **Importar JSON** y elegí `~/c101-prueba.json`. **Guardar** y **Publicar**.
-5. **Cuotas → Nueva cuota**: nombre «Prueba C101», **Objetivo absoluto** `0` y, en **Qué casos caen en la cuota**, `P_APP` es «Buena» **y** `P_CANAL` es «Web». Abajo dice que «esta se controla durante la entrevista». **Crear**. Con objetivo 0 está llena desde el principio.
-6. **Parámetros → Activar**.
+5. Adm, en **Cuotas → Nueva cuota** (solo la administración crea cuotas): nombre «Prueba C101», **Objetivo absoluto** `0` y, en **Qué casos caen en la cuota**, `P_APP` es «Buena» **y** `P_CANAL` es «Web». Abajo dice que «esta se controla durante la entrevista». **Crear**. Con objetivo 0 está llena desde el principio.
+6. Adm: **Parámetros → Activar**.
 
 ### G2. R101.1, R101.2 y P1 en la vista previa del editor
 
@@ -534,7 +534,7 @@ Ana, en «Prueba C101»: **Pedir caso** y **Llamar**. Que atienda alguien del eq
 1. `P_WEB` **Buena**, **Siguiente**. `P_APP` **Buena**, **Siguiente**.
 2. **Atrás**, **Atrás**. Cambiá `P_WEB` a **No la usa**, **Siguiente**: está la línea «Este cambio deja 1 respuesta fuera del recorrido…».
 3. `P_CANAL` **Web**, **Siguiente**. **No** sale **Fuera de cuota** (R101.3). La cuota pide `P_APP` Buena y `P_CANAL` Web, y `P_APP` Buena quedó fuera del recorrido. Antes de C101 la sacaba.
-4. `P_SINWEB` **Sí**, `P_FIN` **Sí**. **Fin del cuestionario → Terminar como Completa** y **Terminar**. El servidor la acepta (R101.1).
+4. `P_SINWEB` **Sí**, `P_FIN` **Sí**. **Fin del cuestionario → Terminar como Completa**. El servidor la acepta (R101.1).
 
 Anotá cuál de los dos casos le tocó: abajo, `C1`.
 
@@ -554,7 +554,7 @@ sudo docker run --rm --network host postgres:16 psql "$ADMIN_DSN" -Atc \
 Ana: **Pedir caso** (le toca `C2`), **Llamar**, **4 Contesta**, **Acepta**.
 
 1. `P_WEB` **Buena**, `P_APP` **Buena**, `P_CANAL` **Sucursal**, `P_GRILLA` **Sí**, `P_FIN` **Sí**: llega a **Fin del cuestionario**. No termines.
-2. **Atrás** cinco veces, hasta `S_WEB`. Cambiá a **No la usa**, **Siguiente**. La línea dice «Este cambio deja 2 respuestas fuera del recorrido. Si volvés a la opción anterior, se recuperan.» Son `P_APP` y `P_GRILLA`.
+2. **Volver a la última pantalla** (vuelve a `S_CIERRE`) y **Atrás** cuatro veces, hasta `S_WEB`. Cambiá a **No la usa**, **Siguiente**. La línea dice «Este cambio deja 2 respuestas fuera del recorrido. Si volvés a la opción anterior, se recuperan.» Son `P_APP` y `P_GRILLA`.
 3. **Siguiente** en `S_CANALES`: estás en `S_SINWEB`, sin contestar. **Interrumpir**, motivo **Cortó**.
 
 `S_SINWEB` es el punto de corte. Por eso:
@@ -596,9 +596,9 @@ La limpieza se prueba en la parte H, sobre los casos de antes que de verdad la n
 
 ### G7. Dejar todo como estaba
 
-1. **Cuotas**: **Borrar** en la cuota «Prueba C101».
+1. Adm, en **Cuotas**: **Borrar** en la cuota «Prueba C101».
 2. En el editor, **Links de prueba**: **Revocar** el link de G2.
-3. **Parámetros → Cerrar**: «Prueba C101» queda cerrado.
+3. Adm: **Parámetros → Cerrar** y confirmá con **Cerrar**. «Prueba C101» queda cerrado.
 
 ---
 
@@ -621,7 +621,7 @@ Los números coinciden con los de B2, salvo los casos que se tomaron o cerraron 
 **Si tarda más de un minuto.** La tarjeta dice «El informe tarda más de un minuto: se arma en segundo plano. Te avisamos acá cuando esté listo; también queda en «Mis descargas».».
 
 - Cada 10 s mira si está listo. Cuando lo está, avisa y ofrece **📗 Descargar Excel**.
-- El pedido aparece también en **Supervisión → Mis descargas** como «Informe de respuestas fuera del recorrido (C101)».
+- El pedido aparece también en la consola de supervisión, en la tarjeta **Mis descargas** de **Descargar grabaciones** o de **Detalle de llamadas**, como «Informe de respuestas fuera del recorrido (C101)».
 - Un informe que fue a segundo plano no ofrece **Limpiar** desde la tarjeta.
 
 ### H2. Limpiar, si Equipos lo decide
@@ -669,10 +669,10 @@ sudo docker run --rm --network host postgres:16 psql "$ADMIN_DSN" -Atc \
 | Un puesto, al terminar: «la entrevista no está completa: …» o «el flujo del cuestionario termina con la disposición …», o una cuota en vivo que no coincide | Ese puesto tiene la web vieja: que recargue forzando (Ctrl+Shift+R) y que vuelva a terminar la entrevista. Lo contestado ya está guardado |
 | G2: la vista previa visita `S_GRILLA` después de **No la usa**, o no muestra la línea del aviso | El editor tiene la web vieja: recargá forzando |
 | G3: sale **Fuera de cuota** en el paso 3 | El puesto o Functions están en la versión anterior: mirá E2 y D2. Cerrá la entrevista y repetí con el otro caso |
-| G3: al terminar, «la entrevista no está completa: …» | Puesto con la web vieja: recargá forzando y volvé a **Terminar** |
+| G3: al terminar, «la entrevista no está completa: …» | Puesto con la web vieja: recargá forzando y volvé a **Terminar como Completa** |
 | G4: `P_GRILLA` también quedó en nulo con `tramo` | El corte no quedó en `S_SINWEB`, por ejemplo porque contestaste `P_SINWEB` antes de interrumpir. Repetí con otro caso |
 | G6 o H1: «el estudio no tiene cuestionario publicado» | Ese estudio no tiene versión publicada: no hay recorrido que revisar |
-| H1: «No se armó el informe: …» | El trabajo en segundo plano falló: el detalle está en `gcloud run jobs executions list --job=descargas --region=$REGION` y su log. Si dice que el tipo no existe, el trabajo es el viejo: repetí C2 y pedilo de nuevo desde la tarjeta |
+| H1: «No se armó el informe: …» | El trabajo en segundo plano falló: el detalle está en `gcloud run jobs executions list --job=descargas --region=$REGION` y su log. Si la tarjeta dice «No se pudo armar el archivo…» y el log dice «el rango de fechas es obligatorio», lo tomó el trabajo viejo como un pedido de grabaciones: repetí C2 y pedilo de nuevo desde la tarjeta |
 | F: `lock timeout` o una fila que viola el CHECK | Ver F, «Si algo falla» |
 
 ## Volver atrás
