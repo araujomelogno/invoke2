@@ -424,7 +424,7 @@ python3 scripts/verificar_despliegues.py
 **Comprobá:**
 
 - Diez líneas, todas con un número mayor que `0`: el motor, el puesto, el editor, el link de prueba, la administración y la consola de supervisión están publicados.
-- La línea de `DESPLIEGUE - C101 respuestas fuera del recorrido.md` empieza con ✘ y abajo dice **una sola** cosa: `FALTA: restricción evento_tipo_check de invoke.evento validada — sigue NOT VALID: falta el VALIDATE CONSTRAINT de la guía, fuera de horario`. La de `DESPLIEGUE - C90 a C99 …` dice lo mismo. Es la parte F. Si dice algo más, mirá qué: `imagen de descargas con 580c034` es C2, una ruta es D y una marca de `web/js` es E.
+- La línea de `DESPLIEGUE - C101 respuestas fuera del recorrido.md` empieza con ✘ y abajo dice **una sola** cosa: `FALTA: restricción evento_tipo_check de invoke.evento validada — sigue NOT VALID: falta el VALIDATE CONSTRAINT de la guía, fuera de horario`. La de `DESPLIEGUE - C90 a C99 …` dice lo mismo. Es la parte F. Si dice algo más, mirá qué: `imagen de descargas con de698b9` es C2, una ruta es D y una marca de `web/js` es E.
 
 **Que recarguen todos.** Fuera de horario, los puestos están cerrados y abren con la versión nueva. Igual:
 
