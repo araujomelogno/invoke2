@@ -182,7 +182,13 @@ En una lista **en cascada** (por ejemplo, la localidad después del departamento
 
 **Pantallas que pasan solas.** En una pantalla de una sola pregunta de opción única, el cuestionario puede estar armado para pasar a la siguiente apenas marcás la respuesta, sin tocar **Siguiente**. Si te equivocaste, **Atrás** vuelve y corregís. En la última pantalla no pasa sola: confirmás vos.
 
-**Lo que queda fuera del recorrido.** Si volvés atrás y cambiás una respuesta que hace saltear una pantalla que ya habías contestado, esas respuestas se descartan al completar. Solo queda lo que corresponde al recorrido final, y el valor anterior queda registrado.
+**Lo que queda fuera del recorrido.** Si volvés atrás y cambiás una respuesta que hace saltear pantallas que ya habías contestado, lo que contestaste en esas pantallas deja de contar enseguida: no lo leen los saltos, las condiciones, los textos con datos de respuestas anteriores, las fórmulas, las validaciones ni las cuotas. No se pierde:
+
+- En la pantalla siguiente aparece una línea gris: «Este cambio deja 2 respuestas fuera del recorrido. Si volvés a la opción anterior, se recuperan» (con una sola, «deja 1 respuesta… se recupera»). Es solo un aviso: no frena **Siguiente**.
+- Si volvés y elegís otra vez la opción anterior, las pantallas salteadas aparecen de nuevo con lo que habías marcado.
+- Al cerrar la entrevista, con cualquier final (**Completa**, **Fuera de cuota**, un rechazo, el fin del cuestionario, **Interrumpir** o **Agendar**), lo que quedó fuera del recorrido se descarta, y el valor anterior queda registrado. Si la interrumpís o la agendás, se descarta solo lo salteado antes de la pantalla donde quedó; lo de después se guarda, y vuelve si al retomar se elige la rama original.
+
+Si el cuestionario está armado para conservar esas respuestas, no se descarta nada, pero igual dejan de contar.
 
 **Fuera de cuota.** Si una respuesta hace caer el caso en una cuota que ya está completa, aparece el aviso **Fuera de cuota**. Agradecé, despedite y tocá **Cerrar entrevista**: queda clasificada sola.
 
@@ -411,7 +417,7 @@ En **Supervisión → Detalle de llamadas** se baja una fila por cada llamada de
 
 ### Parciales, AMD y casos derivados
 
-**Promover una parcial.** En **Parciales** están las entrevistas interrumpidas, con el motivo frecuente, las observaciones, la última nota del caso y la muestra de la que salió. Se filtran por muestra y por motivo. Muchas de «Problema de audio» no son un problema de campo: mirá la calidad de red de esos puestos. Una parcial nunca cuenta sola como completa: solo vos podés promoverla, con un motivo, y queda registrado quién lo hizo y cuándo.
+**Promover una parcial.** En **Parciales** están las entrevistas interrumpidas, con el motivo frecuente, las observaciones, la última nota del caso y la muestra de la que salió. Se filtran por muestra y por motivo. Muchas de «Problema de audio» no son un problema de campo: mirá la calidad de red de esos puestos. La columna **Respuestas** cuenta las que tienen valor: lo que se descartó por quedar fuera del recorrido no cuenta. Una parcial nunca cuenta sola como completa: solo vos podés promoverla (**Promover a completa**), con un motivo, y queda registrado quién lo hizo y cuándo. Al promoverla se descarta lo que la entrevista había guardado fuera del recorrido para cuando se retomara, con vos como autor: a la completa llega solo lo del recorrido.
 
 **Revisión del detector de contestador (AMD).** El detector a veces confunde a una persona con un contestador y le corta la llamada: es un abandono que no se ve. En **Revisión de AMD** se listan llamadas grabadas que el detector marcó como máquina, con el identificador del caso (se puede buscar por él o por el número, y elegir solo las pendientes o solo las que ya marcaste como persona). Tocá **Escuchar** (la grabación se abre en la consola) y, si era una persona, tocá **Era una persona**. La tasa de error se recalcula y entra en el abandono real. Conviene hacerlo todas las semanas, no una sola vez.
 
@@ -454,7 +460,7 @@ Para corregir **varios a la vez** (un encuestador que clasificó mal toda una ta
 - un caso que un encuestador tiene abierto en este momento: esperá a que lo clasifique;
 - sin motivo.
 
-**Qué cambia.** La corrección cuenta como si el encuestador hubiera puesto ese código en ese intento: la ficha técnica, las tasas, las cuotas, la productividad de ese encuestador ese día y el detalle de llamadas la leen solos. Si el código nuevo cierra el caso, el caso se cierra; si lo devuelve a la cola, vuelve, salvo que se haya cerrado por un tope de intentos. Una corrección se puede volver a corregir; queda la cadena entera.
+**Qué cambia.** La corrección cuenta como si el encuestador hubiera puesto ese código en ese intento: la ficha técnica, las tasas, las cuotas, la productividad de ese encuestador ese día y el detalle de llamadas la leen solos. Si el código nuevo cierra el caso, el caso se cierra; si lo devuelve a la cola, vuelve, salvo que se haya cerrado por un tope de intentos. Si corregís el último intento de una **Interrumpida** a un código que cierra (por ejemplo, **Completa**), se descarta lo que la entrevista había guardado fuera del recorrido para retomarla, igual que al promover una parcial. Una corrección se puede volver a corregir; queda la cadena entera.
 
 **Un estudio cerrado** también se corrige, pero su informe puede estar entregado: la pantalla lo avisa antes de confirmar y el estudio queda marcado, «números cambiados después del cierre», hasta que investigación lo da por revisado en **Reportes**.
 
@@ -899,7 +905,7 @@ No se puede ocultar una pregunta que algo usa: una condición, **Opciones de otr
 | Total por columna | En una tabla, la columna numérica: **Tienen que sumar**. La lista de columnas lo muestra («· suman 100») | El total parcial a la vista, y no deja seguir hasta que dé. Las filas ocultas no cuentan |
 | Buscador y cascada | La pregunta simple: **buscar** (se prende solo con más de 30 opciones) y **cascada de** otra pregunta, con el **padre** de cada opción | Ver «Listas largas» |
 | Formato | Los botones de negrita, cursiva y subrayado de cada texto, con la vista previa al lado | El énfasis |
-| Respuestas fuera del recorrido | Por defecto se descartan al completar. El cuestionario puede pedir conservarlas | Se exportan marcadas |
+| Respuestas fuera del recorrido | Por defecto se descartan al cerrar la entrevista, con cualquier final. El cuestionario puede pedir conservarlas | Nunca cuentan para el flujo ni las cuotas. Conservadas, se exportan marcadas en la columna `fuera_de_recorrido`, también en los casos no completos |
 
 **Aleatorizar o rotar.** Bloques, pantallas, opciones y filas tienen un desplegable de orden con tres valores:
 
@@ -936,6 +942,8 @@ Si al insertar un código ya existe, la copia queda con `_2`, y sus condiciones 
 **Simular con la guía.** En **Simular**, el cuadro **Guía simulada** tiene una fila por cada propiedad de guía que el cuestionario usa (solo esas), con sus valores y «sin valor». Cada propiedad se reparte por separado; si una no suma N, **Simular** se apaga y dice cuál. Al cambiar N, las cantidades se reescalan. **Copiar de la guía del estudio** trae las proporciones de la guía real (categorías, tramos para las numéricas, los textos más frecuentes), nunca un caso. El informe muestra la guía usada, y la exportación lleva una columna `guia.clave` por propiedad. El último cuadro con que simulaste **se guarda con el borrador** al tocar **Guardar**, con su N: vuelve aunque abras el cuestionario otro día o en otra computadora, y una línea del diálogo dice si está guardado, si cambió (se guarda con **Guardar**) o si no hay. Simular con otro cuadro lo reemplaza. **Empezar de cero** vuelve al cuadro inicial en pantalla, sin tocar lo guardado hasta que simules, y **Borrar el cuadro guardado** lo saca del borrador. Si una categoría dejó de estar activa, sale del cuadro con un aviso. Una versión nueva arranca con el cuadro de la anterior.
 
 **La vista previa con una guía.** En la vista previa, **Guía del caso** elige un valor para cada propiedad, y el recorrido, las condiciones y los textos se calculan con esos valores.
+
+**Volver atrás en la vista previa y en el link.** Las dos siguen solo el recorrido actual, como el puesto: si volvés y cambiás una respuesta que saltea pantallas, lo contestado en ellas deja de contar, aparece la misma línea gris del puesto («Este cambio deja N respuestas fuera del recorrido…») y, si elegís otra vez la opción anterior, vuelve con lo que tenía. Sirve para probar los saltos antes del campo. El simulador (**Simular**) no cambia: aplica las respuestas fijadas desde el principio.
 
 **Links de prueba.** El botón dice cuántos links activos tiene el cuestionario. **Links de prueba** los lista con su estado y sus contadores (la casilla suma los de otras versiones del estudio). **Generar otro link** crea uno en un clic (14 días, 200 entrevistas, sin guía fija); **Nuevo link** permite elegir todo. Generar uno nuevo no revoca los anteriores. Comparten el borrador para que lo recorra alguien sin usuario (el cliente, un colega):
 
@@ -979,11 +987,23 @@ Con menos de 30 casos en el denominador, la tasa se muestra como «x de y» y no
 - Al lado de cada pregunta precargada sale `P.corregida` (en el .sav, `P_corregida`): **1** se corrigió, **0** se vio y se dejó como venía (reescribir el mismo valor no es corregir), **2** no se vio (oculta por una condición o la entrevista no llegó). Queda vacía si el caso no traía el dato. En SPSS el 2 es valor perdido, así que la media de la columna es la tasa de corrección.
 - Opcionalmente sale la cantidad de avisos confirmados por caso, con una hoja de detalle. El .sav lleva etiquetas de variable y de valor.
 - `duracion_neta_s`: los segundos que los encuestadores tuvieron el caso en pantalla, sumando todos sus tramos, menos el tiempo que estuvieron quietos (ver «Inactividad»), sin la escucha de la supervisión. Queda **vacía**, no en cero, si nadie trabajó el caso.
+- Si el cuestionario conserva las respuestas fuera del recorrido, la columna `fuera_de_recorrido` lista las variables de cada caso que quedaron afuera, también en los no completos, con la regla de su final: en una Interrumpida o una Agendada, lo salteado antes de la pantalla donde quedó. Si no las conserva, la columna no hace falta: se descartaron al cerrar cada entrevista.
 - Una variable que el caso no tiene (porque no se mostró, o porque la pregunta se ocultó después) queda vacía, también en las columnas 0/1 de una múltiple.
 
 **Abiertas en mayúscula.** **Respuestas abiertas en mayúscula, sin tildes (la Ñ se conserva)** saca en mayúscula y sin tildes ni diéresis las respuestas de texto libre: las preguntas de texto, las celdas de texto de una grilla o una tabla y todo lo especificado en un «otro». «José Muñoz» sale «JOSE MUÑOZ», «pingüino» sale «PINGUINO». Solo cambia el archivo que baja: el dato guardado no se toca, y las etiquetas, los códigos, los nombres de variable, las fechas y las propiedades del caso quedan igual. Se elige en cada exportación.
 
 **Intervenciones.** **Agregar el archivo de intervenciones: una fila por caso y encuestador, con cuántas preguntas respondió y la duración neta de sus tramos** baja un `.zip` con dos archivos en el formato elegido: el de siempre y `…_intervenciones`, con los mismos casos. Columnas: `caso_id`, `identificador`, `participante_id`, `encuestador`, `preguntas_respondidas`, `primera_respuesta`, `ultima_respuesta` y `duracion_neta_s`. Una pregunta corregida por la misma persona cuenta una vez; si dos encuestadores contestaron la misma pregunta, les cuenta a los dos, así que la suma puede pasar las preguntas del cuestionario. Las respuestas vacías y las fórmulas no cuentan; los códigos tipeados sí. Un encuestador que tuvo el caso sin responder nada no tiene fila. Lleva nombres de encuestadores: cuidado al mandarlo afuera.
+
+**Respuestas fuera del recorrido.** Abajo de todo en **Exportar** está la tarjeta **Respuestas fuera del recorrido**. Revisa, con el motor de ahora, los casos ya tomados que guardaron respuestas de una rama que el encuestador abandonó al volver atrás: hasta este cambio, eso se descartaba solo al completar, y una respuesta salteada todavía podía decidir el recorrido. La ven la administración y la investigación. Se calcula a pedido:
+
+1. **Revisar casos**. Arriba dice cuántos casos revisó: solo los que cambiaron alguna respuesta o tienen respuestas de otra versión del cuestionario, porque los demás no pueden tener nada afuera.
+2. **No completos (N)**: el caso, su disposición y cada respuesta fuera del recorrido con su valor (`P_APP = 1`). La última columna dice por qué un caso no se va a limpiar: «entrevista en curso: se limpia cuando termine (R101.4)» o «tiene respuestas de otra versión del cuestionario: no se limpia».
+3. **Completas inconsistentes (N)** *solo se señalan*: la **Pantalla de más** que la completa visitó y la **Respuesta salteada que la habilitó**. No se pueden corregir sin volver a preguntar: sirven para que procesamiento decida qué hacer con esos casos.
+4. **📗 Excel** baja `CODIGO-fuera-de-recorrido.xlsx`, con las hojas **Ficha**, **No completas** y **Completas inconsistentes**.
+
+**Limpiar N casos** aparece solo para la administración, y nunca si el cuestionario conserva las respuestas fuera del recorrido. Aplica a los no completos el mismo descarte que hoy se hace al cerrar una entrevista: cada respuesta queda en blanco con su evento «respuesta_descartada» y el valor anterior. En una Interrumpida se descarta solo lo salteado antes de donde quedó. Antes pide confirmar con el total de casos y respuestas; la limpieza queda registrada con tu nombre, y después el informe se revisa solo. No toca las completas, las entrevistas en curso ni los casos con respuestas de otra versión. Si alguien retomó o cerró uno de los casos entre que revisaste y que limpiaste, dice «los casos cambiaron desde el informe: revisalos de nuevo antes de limpiar» y no cambia nada. Una limpieza se puede revertir desde la base con los eventos que dejó: pedíselo a desarrollo.
+
+Si el informe tarda más de un minuto, la tarjeta dice «El informe tarda más de un minuto: se arma en segundo plano. Te avisamos acá cuando esté listo; también queda en «Mis descargas».». Mira cada 10 segundos, avisa cuando está listo y ofrece **📗 Descargar Excel**. El pedido aparece también en **Mis descargas** de la consola de supervisión como «Informe de respuestas fuera del recorrido (C101)». Un informe armado en segundo plano no ofrece **Limpiar** desde la tarjeta.
 
 ### Detalle de llamadas
 
