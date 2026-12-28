@@ -138,14 +138,27 @@ def escuchar(cur, u: Usuario, participante_id: int, susurro: bool = False) -> di
 def dejar_de_escuchar(cur, u: Usuario, participante_id: int) -> None:
     cur.execute("""INSERT INTO invoke.comando_telefonia (tipo, participante_id, autor) VALUES ('dejar_escuchar', %s, %s)""",
                 (participante_id, u.uid))
-    # C102 y C103 (DI-232): lleva el estudio y la llamada de la escucha que termina, como su escucha_iniciada; así entra
-    # en la auditoría de estudio. Sin una escucha de este supervisor, los del puesto escuchado. Las viejas no cambian.
-    de = db.uno(cur, """SELECT estudio_id, llamada_id FROM invoke.evento
-                        WHERE participante_id = %s AND tipo = 'escucha_iniciada' AND autor = %s
-                        ORDER BY ocurrido_en DESC, id DESC LIMIT 1""", (participante_id, u.uid)) \
-        or db.uno(cur, "SELECT estudio_id, llamada_id FROM invoke.participante_estado WHERE participante_id = %s",
-                  (participante_id,)) or {}
-    db.evento(cur, "escucha_finalizada", estudio_id=de.get("estudio_id"), llamada_id=de.get("llamada_id"),
+    # C102 y C103 (DI-232): lleva el estudio y la llamada del puesto escuchado (participante_estado), como su
+    # escucha_iniciada; así entra en la auditoría de estudio. Si el encuestador ya no está en llamada y este supervisor
+    # tiene una escucha abierta (sin escucha_finalizada posterior suya), la de esa escucha: se cierra con su propia
+    # llamada. Nunca la de una escucha vieja ya cerrada («Dejar» aparece en toda card en llamada). Las viejas no cambian.
+    de = db.uno(cur, """
+        WITH ultima AS (
+          SELECT ei.id, ei.ocurrido_en, ei.estudio_id, ei.llamada_id FROM invoke.evento ei
+          WHERE ei.tipo = 'escucha_iniciada' AND ei.participante_id = %(p)s AND ei.autor = %(a)s
+          ORDER BY ei.ocurrido_en DESC, ei.id DESC LIMIT 1),
+        abierta AS (
+          SELECT ul.estudio_id, ul.llamada_id FROM ultima ul
+          WHERE NOT EXISTS (SELECT 1 FROM invoke.evento ef
+                            WHERE ef.tipo = 'escucha_finalizada' AND ef.participante_id = %(p)s AND ef.autor = %(a)s
+                              AND ef.ocurrido_en >= ul.ocurrido_en AND (ef.ocurrido_en, ef.id) > (ul.ocurrido_en, ul.id)))
+        SELECT CASE WHEN pe.llamada_id IS NOT NULL OR ab.llamada_id IS NULL THEN pe.estudio_id ELSE ab.estudio_id END
+                 AS estudio_id,
+               COALESCE(pe.llamada_id, ab.llamada_id) AS llamada_id
+        FROM (SELECT 1) uno
+        LEFT JOIN invoke.participante_estado pe ON pe.participante_id = %(p)s
+        LEFT JOIN abierta ab ON true""", {"p": participante_id, "a": u.uid})
+    db.evento(cur, "escucha_finalizada", estudio_id=de["estudio_id"], llamada_id=de["llamada_id"],
               participante_id=participante_id, autor=u.uid)
 
 

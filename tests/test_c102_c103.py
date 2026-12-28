@@ -55,7 +55,9 @@ EJEMPLOS = {
     "muestra_cargada": _ev("muestra_cargada", {"guia_id": 3, "nombre": "Base", "casos": 1200, "telefonos": 1500,
                                                "origen": "archivo", "de_suplentes": False, "semilla": 7}, **JUAN),
     "caso_creado": _ev("caso_creado", {"origen": "derivado", "caso_origen": 9, "motivo": "otro integrante del hogar",
-                                       "telefono_id": 5}, caso_id=10, **ANA, autor="uid-ana"),
+                                       "telefono_id": 5}, caso_id=10, autor="uid-ana",
+                       **{k: v for k, v in ANA.items() if k != "participante_id"}),
+    # Sin participante: ENRIQUECER toma como encuestador al participante del autor (desde el puesto).
     "telefono_agregado": _ev("telefono_agregado", {"telefono_id": 9, "numero": "099111222"}, caso_id=10,
                              autor="uid-ana", **{k: v for k, v in ANA.items() if k != "participante_id"}),
     "caso_asignado": _ev("caso_asignado", {"paso": 7, "modo": "preview", "poblacion": "fresco", "sorteo": "fresco"},
@@ -211,7 +213,7 @@ def test_r102_2_tipo_sin_traduccion_se_muestra_con_su_nombre_y_como_tecnico():
         _ev("caso_reservado", {"origen": "supervisor", "hasta": "ayer"}, **ANA, **JUAN),
         _ev("disposicion_encuesta", {"codigo": None}), _ev("caso_nota", {"texto": None}),
         _ev("llamada_originada", ["no", "es", "un", "objeto"], participante_id=3), _ev("pantalla", None),
-        _ev("respuesta_descartada", "texto suelto"), _ev("pacer_ajuste", {"n_anterior": None, "n_nuevo": 2}),
+        _ev("respuesta_descartada", "texto suelto"), _ev("pacer_ajuste", {"n_anterior": 1, "n_nuevo": None}),
     ]
     for ev in raros:
         f = dom.fila(ev, CTX)
@@ -863,7 +865,9 @@ def _plan(cur, sql, params=()):
 @pytest.mark.usefixtures("dsn_base")
 def test_r102_5_el_plan_usa_los_indices(cur, esc):
     """La función se inlina y su expresión coincide con la del índice parcial: con el recorrido secuencial
-    desalentado, el plan llega por telefono_estudio_numero_idx y evento_auditoria_numero_idx, sin Seq Scan."""
+    desalentado, el plan llega por un índice del número en telefono (telefono_estudio_numero_idx o, según las
+    estadísticas que dejaron los tests anteriores, telefono_numero_idx: los dos buscan por el número normalizado) y
+    por evento_auditoria_numero_idx, sin Seq Scan."""
     e = esc.estudio()
     esc.caso(e, telefono="099123456")
     cur.execute("SET LOCAL enable_seqscan = off")
@@ -871,7 +875,8 @@ def test_r102_5_el_plan_usa_los_indices(cur, esc):
         plan = _plan(cur, "SELECT * FROM invoke.auditoria_casos_por_numero(%s, %s)", (e["id"], "099 123 456"))
     finally:
         cur.execute("SET LOCAL enable_seqscan = on")
-    assert "evento_auditoria_numero_idx" in plan and "telefono_estudio_numero_idx" in plan, plan
+    assert "evento_auditoria_numero_idx" in plan, plan
+    assert re.search(r"on telefono_(estudio_)?numero_idx|using telefono_(estudio_)?numero_idx", plan), plan
     assert "Seq Scan" not in plan and "Function Scan" not in plan, plan
 
 
@@ -1589,7 +1594,7 @@ def test_r103_1_el_plan_usa_el_indice(cur, esc):
         cur.execute("SET LOCAL enable_seqscan = off")
         try:
             total = _plan_json(cur, "SELECT count(*) FROM invoke.auditoria_estudio_eventos(%s, %s)", (e["id"], f))
-            vista = _plan_json(cur, auditoria.FUENTE_ESTUDIO + " ORDER BY ev.ocurrido_en, ev.id LIMIT 50", (e["id"], f))
+            vista = _plan_json(cur, auditoria.fuente_tramo(False), (e["id"], f, 50))
         finally:
             cur.execute("SET LOCAL enable_seqscan = on")
         for plan in (total, vista):
@@ -1600,7 +1605,7 @@ def test_r103_1_el_plan_usa_el_indice(cur, esc):
                        or n.get("Index Name") == "evento_auditoria_idx"]
             conds = " ".join(str(n.get("Index Cond", "")) for n in lectura)
             assert lectura and f"estudio_id = '{e['id']}'" in conds, json.dumps(plan, indent=1)
-        assert vista["Node Type"] == "Limit", vista
+        assert any(n["Node Type"] == "Limit" for n in _nodos(vista)), vista
 
 
 def _carga_masiva(k, e, otro, encuestadores, n=1_250_000):
@@ -1636,8 +1641,9 @@ def _carga_masiva(k, e, otro, encuestadores, n=1_250_000):
 def test_r103_1_un_millon_de_eventos_en_menos_de_5_segundos_y_por_el_indice():
     """El criterio: el total y la vista previa de un estudio con un millón de eventos, en menos de 5 segundos. En una
     base propia (se borra al final), con los eventos confirmados y VACUUM ANALYZE, como una base en producción: así se
-    ve también el plan real. El total va por Index Only Scan sobre evento_auditoria_idx y la vista previa sin filtros
-    sale ordenada del índice (Limit sobre el Index Scan, sin Sort). Corre como la aplicación: todo el período solo
+    ve también el plan real. El total va por Index Only Scan sobre evento_auditoria_idx y la vista previa sale ordenada
+    del índice (Limit sobre el Index Only Scan, sin Sort) y lee la tabla solo para sus filas, también con un filtro que
+    deja menos de 50. Corre como la aplicación: todo el período solo
     operativos, con técnicos, los últimos 7 días y el ejemplo de una encuestadora con Asignaciones y Disposiciones."""
     import time
 
@@ -1668,10 +1674,31 @@ def test_r103_1_un_millon_de_eventos_en_menos_de_5_segundos_y_por_el_indice():
             f = db.Jsonb(auditoria._con_corte(k, auditoria.filtro_estudio({"desde": desde, "hasta": hoy})))
             total = list(_nodos(_plan_json(k, "SELECT count(*) FROM invoke.auditoria_estudio_eventos(%s, %s)", (e["id"], f))))
             assert [n.get("Index Name") for n in total if n["Node Type"] == "Index Only Scan"] == ["evento_auditoria_idx"], total
-            vista = _plan_json(k, auditoria.FUENTE_ESTUDIO + " ORDER BY ev.ocurrido_en, ev.id LIMIT 50", (e["id"], f))
-            assert vista["Node Type"] == "Limit", vista
-            assert not any(n["Node Type"] in ("Sort", "Incremental Sort") for n in _nodos(vista)), vista
-            assert any(n.get("Index Name") == "evento_auditoria_idx" for n in _nodos(vista)), vista
+            # La vista previa elige los 50 ids solo por el índice (Index Only Scan, ordenado: Limit sin Sort) y lee la
+            # tabla solo para esas filas (por la clave primaria), también con un filtro que deja menos de 50 eventos
+            # en el rango: si no, recorre todas las páginas del estudio (revisión de C103).
+            raro = db.Jsonb(auditoria._con_corte(k, auditoria.filtro_estudio(
+                {"desde": desde, "hasta": hoy, "categorias": ["Configuración"]})))
+            for filtro in (f, raro):
+                vista = _plan_json(k, auditoria.fuente_tramo(False), (e["id"], filtro, 50))
+                limite = next(n for n in _nodos(vista) if n["Node Type"] == "Limit")
+                debajo = list(_nodos(limite))
+                assert not any(n["Node Type"] in ("Sort", "Incremental Sort") for n in debajo), vista
+                assert [n["Node Type"] for n in debajo if n.get("Index Name") == "evento_auditoria_idx"] == \
+                    ["Index Only Scan"], vista
+                assert not any(n.get("Relation Name") == "evento" and n["Node Type"] != "Index Only Scan"
+                               for n in debajo), vista
+                assert any(n.get("Index Name") == "evento_pkey" for n in _nodos(vista)), vista
+            analisis = db.uno(k, "EXPLAIN (ANALYZE, BUFFERS, FORMAT JSON) " + auditoria.fuente_tramo(False),
+                              (e["id"], raro, 50))["QUERY PLAN"][0]["Plan"]
+            # Recorre el índice y no lee ninguna fila de la tabla (antes: un millón de filas descartadas por el filtro).
+            indice, = [n for n in _nodos(analisis) if n.get("Index Name") == "evento_auditoria_idx"]
+            assert analisis["Actual Rows"] == 0 and indice["Heap Fetches"] == 0, analisis
+            assert all(n.get("Actual Loops", 0) == 0 for n in _nodos(analisis)
+                       if n.get("Index Name") == "evento_pkey"), analisis
+            t0 = time.perf_counter()
+            vacio = auditoria.resumen(k, sup, e["id"], {"desde": desde, "hasta": hoy, "categorias": ["Configuración"]})
+            assert vacio["total"] == 0 and vacio["primeras"] == [] and time.perf_counter() - t0 < 5.0
             tiempos = {}
             for que, d in (("todo, operativos", {"desde": desde, "hasta": hoy}),
                            ("todo, con técnicos", {"desde": desde, "hasta": hoy, "incluir_tecnicos": True}),
@@ -1935,3 +1962,212 @@ def test_r103_la_consola_tiene_la_pantalla_y_la_rama_de_mis_descargas():
     for f in ("export function pedidoDeFormulario", "export function formularioDePedido",
               "export function textoFiltroAuditoria"):
         assert f in reglas, f
+
+
+# ═══════════════════════════ Revisión adversarial ═══════════════════════════
+
+def _predictiva(cur, esc, e, a, caso, amd=None):
+    """Una llamada del pacer: la origina sin participante, ARI deja la atendida (y el detector, si se pide) y la base
+    la conecta con el encuestador libre (tomar_participante_para), como en la sala."""
+    ll = db.todos(cur, "SELECT * FROM invoke.reservar_casos_pacer(%s, 1)", (e["id"],))[0]["llamada_id"]
+    db.evento(cur, "llamada_atendida", caso_id=caso["id"], llamada_id=ll)
+    if amd:
+        db.evento(cur, "amd_resultado", caso_id=caso["id"], llamada_id=ll, datos={"resultado": amd})
+    if a is not None:
+        _conectar(cur, a, caso, ll)
+    return str(ll)
+
+
+def _conectar(cur, a, caso, ll):
+    assert db.uno(cur, "SELECT invoke.tomar_participante_para(%s) AS p", (ll,))["p"] == a.participante_id
+    if not db.uno(cur, "SELECT 1 AS x FROM invoke.evento WHERE llamada_id = %s AND tipo = 'llamada_conectada'", (ll,)):
+        db.evento(cur, "llamada_conectada", caso_id=caso["id"], llamada_id=ll, participante_id=a.participante_id)
+
+
+@pytest.mark.usefixtures("dsn_base")
+def test_r102_1_la_disposicion_que_escribe_el_puesto_por_el_detector_es_del_sistema(cur, esc):
+    """DI-228: la disposición automática se distingue porque el autor dice `sistema`. La que deja el puesto cuando el
+    detector dijo persona (`_asegurar_contesta`, al interrumpir o agendar, P-C29) tiene participante y no tiene autor:
+    igual es del sistema, y el encuestador sigue en su columna. La que pone el encuestador a mano, no."""
+    from invoke.servicios import auditoria, estacion
+
+    e = esc.estudio(modo_discado="predictivo")
+    sup, a = esc.usuario("Sup", roles=("supervisor",)), esc.usuario("Ana Pérez")
+    esc.sesion(a, e)
+    caso = esc.caso(e, telefono="099123456")
+    ll = _predictiva(cur, esc, e, a, caso, amd="HUMAN")
+    estacion.interrumpir(cur, a, {"caso_id": caso["id"], "llamada_id": ll, "motivo_frecuente": "corto"})
+    filas = [f for f in auditoria.buscar_caso(cur, sup, e["id"], "099123456")["lineas"][caso["id"]]
+             if f["evento"] == "disposicion_telefono"]
+    assert len(filas) == 1
+    f = filas[0]
+    assert json.loads(f["detalle"]) == {"automatica": True, "codigo": 4, "por": "amd"}
+    assert (f["descripcion"], f["encuestador"], f["autor"]) == ("Disposición de teléfono: 4 Contesta", "Ana Pérez", "sistema")
+    a_mano = _ev("disposicion_telefono", {"codigo": 4, "automatica": False}, **DE_LLAMADA, **ANA)
+    assert dom.autor(a_mano) == ""
+    assert dom.autor(_ev("disposicion_telefono", {"codigo": 4, "automatica": True, "por": "amd"}, **DE_LLAMADA,
+                         **ANA)) == "sistema"
+
+
+@pytest.mark.usefixtures("dsn_base")
+def test_r102_1_telefono_agregado_y_caso_creado_desde_el_puesto_son_del_encuestador(cur, esc):
+    """R102.1: autor es «quién lo hizo si no fue el encuestador». `agregar_telefono` y `crear_caso_fuera_de_marco` no
+    llevan participante: desde el puesto el encuestador es el autor, y va en su columna. La corrección de teléfono de
+    la supervisión (que también tiene participante, el de su audio) sigue diciendo quién la hizo."""
+    from invoke.servicios import auditoria, estacion, supervision
+
+    e = esc.estudio(fuera_marco_habilitado=True)
+    sup, a = esc.usuario("Sup", roles=("supervisor",)), esc.usuario("Ana Pérez")
+    esc.sesion(a, e)
+    caso = esc.caso(e)
+    assert estacion.siguiente_caso(cur, a)["id"] == caso["id"]
+    tel = estacion.resolver_numero(cur, a, {"opcion": "mismo_caso", "numero": "098111222"})["telefono_id"]
+    _llamar_y_clasificar(cur, a, caso, tel, 6)
+    nuevo = estacion.resolver_numero(cur, a, {"opcion": "derivado", "numero": "098333444", "caso_origen": caso["id"],
+                                             "motivo": "la hija"})["caso_id"]
+    supervision.corregir_telefono(cur, sup, caso["id"], "098555666")
+    ctx = auditoria.contexto(cur, e["id"])
+    filas = [f for f in auditoria.filas(cur, auditoria.FUENTE_CASO, (caso["id"],), ctx)
+             if f["evento"] == "telefono_agregado"]
+    filas += [f for f in auditoria.filas(cur, auditoria.FUENTE_CASO, (nuevo,), ctx) if f["evento"] == "caso_creado"]
+    assert [(f["descripcion"], f["encuestador"], f["autor"]) for f in filas] == [
+        ("Teléfono agregado: 098111222", "Ana Pérez", ""),
+        ("Teléfono agregado: 098555666", "", sup.nombre),
+        (f"Caso creado fuera de marco (derivado) desde el caso {caso['id']}: la hija", "Ana Pérez", "")]
+
+
+def test_r102_1_primer_ajuste_del_pacer_sin_n_anterior():
+    """El primer ajuste automático de un estudio con n_vigente nulo (el valor por defecto) escribe n_anterior nulo
+    (services/pacer/main.py): es la forma real, no un dato raro."""
+    d = lambda datos: dom.describir(_ev("pacer_ajuste", datos, autor="pacer", autor_nombre="pacer"), CTX)  # noqa: E731
+    assert d({"n_anterior": None, "n_nuevo": 2.0, "motivo": "abandono bajo", "origen": "pacer"}) == \
+        "Discador: N a 2 (abandono bajo)"
+    assert d({"n_anterior": None, "n_nuevo": 2}) == "Discador: N a 2"
+    assert d({"n_anterior": 1.5, "n_nuevo": 2.0, "motivo": "abandono bajo"}) == "Discador: N de 1.5 a 2 (abandono bajo)"
+    assert d({"n_anterior": None}) == "pacer_ajuste"
+
+
+@pytest.mark.usefixtures("dsn_base")
+def test_r103_2_el_corte_congela_la_atribucion_del_encuestador(cur, esc, monkeypatch):
+    """R103.2: «el archivo trae exactamente los eventos de la vista previa». La llamada_conectada de una llamada del
+    pacer que llega después de la vista previa no suma filas al filtro de encuestador ni cambia la columna encuestador:
+    ni en la descarga directa ni en el trabajo, con el mismo corte."""
+    import contextlib
+
+    from invoke.servicios import auditoria
+    from services.descargas import main as trabajo
+
+    e = esc.estudio(modo_discado="predictivo")
+    sup = esc.usuario("Sup", roles=("supervisor",))
+    ana, raro = esc.usuario("Ana Pérez"), esc.usuario("Raro")
+    esc.sesion(ana, e)
+    previa = esc.caso(e)
+    _predictiva(cur, esc, e, ana, previa)                     # una llamada ya conectada antes de la vista previa
+    caso_raro = esc.caso(e)
+    esc.sesion(raro, e)
+    ll = _predictiva(cur, esc, e, None, caso_raro)        # timbrando cuando se hace la vista previa
+    hoy = _hoy(cur, e)
+    solo_raro = {"desde": hoy, "hasta": hoy, "encuestadores": [raro.uid], "categorias": ["Llamadas"]}
+    r = auditoria.resumen(cur, sup, e["id"], solo_raro)
+    assert r["total"] == 0 and r["primeras"] == []
+    todas = {"desde": hoy, "hasta": hoy, "categorias": ["Llamadas"]}
+    rt = auditoria.resumen(cur, sup, e["id"], todas)
+    originada = next(f for f in rt["primeras"] if f["llamada"] == ll and f["evento"] == "llamada_originada")
+    assert originada["encuestador"] == ""
+    _conectar(cur, raro, caso_raro, ll)                   # ARI la conecta después de la vista previa
+    with pytest.raises(auditoria.ErrorHttp) as ex:
+        auditoria.descargar(cur, sup, e["id"], {**solo_raro, "corte": r["corte"]})
+    assert ex.value.estado == 409
+    contenido, _, _ = auditoria.descargar(cur, sup, e["id"], {**todas, "corte": rt["corte"]})
+    esperado = [dom.celdas(f) for f in rt["primeras"]]
+    assert _cvs(contenido)[1:] == esperado
+    f = auditoria._con_corte(cur, auditoria.filtro_estudio({**todas, "corte": rt["corte"]}))
+    paginado = [dom.celdas(x) for p in auditoria.paginas(e["id"], f, tamano=2, abrir=lambda: contextlib.nullcontext(cur))
+                for x in p]
+    assert paginado == esperado
+    # Por la cola: el trabajo arma las mismas filas que se contaron al pedir.
+    did = auditoria.pedir(cur, sup, e["id"], {**todas, "corte": rt["corte"]})["id"]
+    monkeypatch.setattr(auditoria, "TRAMO", 2)
+    d = trabajo.tomar()
+    assert d["id"] == did
+    destino = _Destino()
+    trabajo.procesar(d, lector=None, destino=destino)
+    (_, (cola, _)), = destino.guardado.items()
+    assert cola == contenido and db.uno(cur, "SELECT grabaciones FROM invoke.descarga WHERE id = %s",
+                                        (did,))["grabaciones"] == rt["total"]
+
+
+@pytest.mark.usefixtures("dsn_base")
+def test_escucha_finalizada_de_otra_llamada_sin_escucha_abierta(cur, esc):
+    """DI-232: «Dejar» aparece en toda card en llamada. Sin una escucha abierta de ese supervisor, la escucha_finalizada
+    lleva la llamada y el estudio del puesto escuchado, no los de una escucha vieja ya cerrada: la historia del caso
+    anterior no suma un «dejó de escuchar» después de su disposición, y el hecho entra en la auditoría del estudio en
+    que trabaja ahora el encuestador."""
+    from invoke.servicios import estacion, supervision
+
+    e, otro = esc.estudio(), esc.estudio()
+    a, sup = esc.usuario("Ana"), esc.usuario("Sup", roles=("supervisor",))
+    db.evento(cur, "audio_conectado", participante_id=sup.participante_id, datos={"canal": "canal-sup"})
+    esc.sesion(a, e)
+    c1 = esc.caso(e)
+    assert estacion.siguiente_caso(cur, a)["id"] == c1["id"]
+    r1 = estacion.llamar(cur, a, {"caso_id": c1["id"], "telefono_id": c1["telefono_id"]})
+    supervision.escuchar(cur, sup, a.participante_id)
+    supervision.dejar_de_escuchar(cur, sup, a.participante_id)
+    estacion.finalizar(cur, a, {"caso_id": c1["id"], "llamada_id": r1["llamada_id"], "disposicion_telefono": 6})
+    esc.sesion(a, otro)
+    c2 = esc.caso(otro)
+    assert estacion.siguiente_caso(cur, a)["id"] == c2["id"]
+    r2 = estacion.llamar(cur, a, {"caso_id": c2["id"], "telefono_id": c2["telefono_id"]})
+    supervision.dejar_de_escuchar(cur, sup, a.participante_id)          # «Dejar» sin estar escuchando
+    fin = db.todos(cur, """SELECT estudio_id, llamada_id::text AS llamada_id FROM invoke.evento
+                           WHERE tipo = 'escucha_finalizada' AND participante_id = %s ORDER BY id""", (a.participante_id,))
+    assert [(x["estudio_id"], x["llamada_id"]) for x in fin] == [(e["id"], str(r1["llamada_id"])),
+                                                                 (otro["id"], str(r2["llamada_id"]))]
+    tipos = [x["tipo"] for x in db.todos(cur, "SELECT tipo FROM invoke.auditoria_eventos_caso(%s) ORDER BY ocurrido_en, id",
+                                         (c1["id"],))]
+    assert tipos.count("escucha_finalizada") == 1 and tipos[-1] != "escucha_finalizada", tipos
+    # Una escucha abierta cuya llamada ya terminó (el encuestador quedó sin llamada) se cierra con su propia llamada.
+    supervision.escuchar(cur, sup, a.participante_id)
+    estacion.finalizar(cur, a, {"caso_id": c2["id"], "llamada_id": r2["llamada_id"], "disposicion_telefono": 6})
+    supervision.dejar_de_escuchar(cur, sup, a.participante_id)
+    ultima = db.todos(cur, """SELECT estudio_id, llamada_id::text AS llamada_id FROM invoke.evento
+                              WHERE tipo = 'escucha_finalizada' AND participante_id = %s ORDER BY id""",
+                      (a.participante_id,))[-1]
+    assert (ultima["estudio_id"], ultima["llamada_id"]) == (otro["id"], str(r2["llamada_id"]))
+
+
+def test_la_barra_lateral_se_desplaza():
+    """Con los ítems de «Auditoría», la barra lateral (fija, del alto de la ventana) pasa de los 650 px de una notebook
+    con la barra del navegador: tiene que poder desplazarse, si no, «Auditoría de estudio» y «Cerrar sesión» quedan
+    fuera de alcance."""
+    css = (RAIZ / "web" / "css" / "equipos.css").read_text()
+    regla = re.search(r"\n\.sidebar\s*\{([^}]*)\}", css).group(1)
+    assert re.search(r"overflow-y:\s*auto", regla), regla
+    for sel in (r"\.nav-item", r"\.sidebar-section-label"):
+        bloques = re.findall(r"\n" + sel + r"\s*\{([^}]*)\}", css)
+        assert any(re.search(r"flex-shrink:\s*0", b) for b in bloques), sel
+
+
+@pytest.mark.usefixtures("dsn_base")
+def test_r103_1_opciones_ofrece_al_encuestador_que_ya_no_esta_en_el_estudio(cur, esc):
+    """El ejemplo de R103.1 («filtro encuestador Ana Pérez») con una encuestadora de un estudio predictivo que la
+    administración ya quitó del estudio: su llamada la originó el pacer (sin participante), pero inició sesión en el
+    estudio. Sigue en la lista y filtrar por ella trae sus eventos."""
+    from invoke.servicios import auditoria, estacion
+
+    e = esc.estudio(modo_discado="predictivo")
+    sup, a = esc.usuario("Sup", roles=("supervisor",)), esc.usuario("Ana Pérez")
+    esc.sesion(a, e)
+    caso = esc.caso(e)
+    ll = _predictiva(cur, esc, e, a, caso)
+    estacion.finalizar(cur, a, {"caso_id": caso["id"], "llamada_id": ll, "disposicion_telefono": 6})
+    estacion.cerrar_sesion(cur, a)
+    cur.execute("DELETE FROM invoke.estudio_usuario WHERE estudio_id = %s AND usuario_uid = %s", (e["id"], a.uid))
+    op = auditoria.opciones(cur, sup, e["id"])
+    assert a.uid in {u["uid"] for u in op["encuestadores"]}
+    assert sup.uid not in {u["uid"] for u in op["encuestadores"]}
+    hoy = _hoy(cur, e)
+    r = auditoria.resumen(cur, sup, e["id"], {"desde": hoy, "hasta": hoy, "encuestadores": [a.uid],
+                                              "categorias": ["Disposiciones", "Llamadas"]})
+    assert {"llamada_originada", "llamada_conectada", "disposicion_telefono"} <= {f["evento"] for f in r["primeras"]}

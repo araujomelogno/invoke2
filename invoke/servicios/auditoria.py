@@ -37,34 +37,51 @@ FUENTE_CASO = "SELECT * FROM invoke.auditoria_eventos_caso(%s)"
 # El único enriquecimiento de los eventos, para la pantalla, la descarga directa y el trabajo `descargas`:
 #   numero          el de la llamada_originada de su llamada (el de la muestra; si falta, el normalizado);
 #   encuestador     el participante del evento o, si no tiene, el de su llamada (conectada; si no, originada),
-#                   como invoke.llamada (0007): así la disposición automática y lo de ARI dicen de quién son;
+#                   como invoke.llamada (0007): así la disposición automática y lo de ARI dicen de quién son. Sin
+#                   participante ni llamada, el teléfono agregado y el caso creado desde el puesto (agregar_telefono,
+#                   crear_caso_fuera_de_marco) son del participante de su autor: el caso creado siempre (solo se crea
+#                   desde el puesto), el teléfono si ese participante tenía el caso asignado (la corrección de la
+#                   supervisión, cuyo participante es el de su audio, sigue diciendo quién la hizo);
 #   autor_nombre    el nombre del usuario, o el autor tal cual (sistema, pacer, ari);
 #   reserva_*       el caso_reservado que precede a un caso_asignado con reserva (la sala o la agenda propia). La
 #                   condición sobre e va adentro: el plan la hace One-Time Filter y solo cuesta en esos eventos;
 #   del_numero      si la llamada es al número buscado (C102; con %s nulo, nunca).
-# Lleva un %s (el número buscado) antes de los de la fuente. El orden es el del pedido: fecha y hora, y el id para
-# lo simultáneo (un caso_cerrado comparte la hora de su disposición; la inactividad se fecha hacia atrás).
+# Lleva un %s (el número buscado) antes de los de la fuente y uno (el corte de C103, nulo en C102) después: lo que se
+# mira de otras filas (la originada, la conectada) también queda congelado por el corte, así la columna encuestador
+# del archivo es la de la vista previa (R103.2). La reserva ya está acotada: es anterior al evento. El orden es el del
+# pedido: fecha y hora, y el id para lo simultáneo (un caso_cerrado comparte la hora de su disposición; la
+# inactividad se fecha hacia atrás).
 ENRIQUECER = """
 SELECT e.id, e.tipo, e.ocurrido_en, e.estudio_id, e.caso_id, e.llamada_id, e.participante_id, e.autor, e.datos,
        c.identificador,
        COALESCE(o.datos ->> 'numero', o.datos ->> 'numero_normalizado') AS numero,
-       COALESCE(pe.nombre, pl.nombre) AS encuestador,
-       COALESCE(pe.usuario_uid, pl.usuario_uid) AS encuestador_uid,
+       COALESCE(pe.nombre, pl.nombre, pa.nombre) AS encuestador,
+       COALESCE(pe.usuario_uid, pl.usuario_uid, pa.usuario_uid) AS encuestador_uid,
        COALESCE(u.nombre, e.autor) AS autor_nombre,
        r.origen AS reserva_origen, r.autor AS reserva_autor,
        COALESCE(COALESCE(o.datos ->> 'numero_normalizado', invoke.normalizar_telefono(o.datos ->> 'numero'))
                 = invoke.normalizar_telefono(%s::text), false) AS del_numero
 FROM ({fuente}) e
+CROSS JOIN (SELECT %s::bigint AS corte) z
 LEFT JOIN invoke.caso c ON c.id = e.caso_id
 LEFT JOIN LATERAL (SELECT x.datos, x.participante_id FROM invoke.evento x
                    WHERE e.llamada_id IS NOT NULL AND x.llamada_id = e.llamada_id AND x.tipo = 'llamada_originada'
+                     AND (z.corte IS NULL OR x.id <= z.corte)
                    ORDER BY x.id LIMIT 1) o ON true
 LEFT JOIN LATERAL (SELECT x.participante_id FROM invoke.evento x
                    WHERE e.participante_id IS NULL AND e.llamada_id IS NOT NULL
                      AND x.llamada_id = e.llamada_id AND x.tipo = 'llamada_conectada'
+                     AND (z.corte IS NULL OR x.id <= z.corte)
                    ORDER BY x.id DESC LIMIT 1) k ON true
 LEFT JOIN invoke.participante pe ON pe.id = e.participante_id
 LEFT JOIN invoke.participante pl ON pl.id = COALESCE(k.participante_id, o.participante_id)
+LEFT JOIN invoke.participante pa
+       ON e.participante_id IS NULL AND e.llamada_id IS NULL AND pa.usuario_uid = e.autor
+      AND (e.tipo = 'caso_creado'
+           OR e.tipo = 'telefono_agregado'
+              AND EXISTS (SELECT 1 FROM invoke.evento y
+                          WHERE y.caso_id = e.caso_id AND y.tipo = 'caso_asignado' AND y.participante_id = pa.id
+                            AND y.id < e.id))
 LEFT JOIN invoke.usuario u ON u.uid = e.autor
 LEFT JOIN LATERAL (SELECT x.datos ->> 'origen' AS origen, COALESCE(ux.nombre, x.autor) AS autor
                    FROM invoke.evento x LEFT JOIN invoke.usuario ux ON ux.uid = x.autor
@@ -107,9 +124,10 @@ def _estudio(cur, u: Usuario, estudio_id: int) -> dict:
     return e
 
 
-def eventos(cur, fuente: str, params: Sequence[Any], numero: str | None = None) -> list[dict]:
-    """Los eventos enriquecidos de una fuente, en orden de fecha y hora."""
-    return db.todos(cur, consulta(fuente), (numero, *params))
+def eventos(cur, fuente: str, params: Sequence[Any], numero: str | None = None, corte: int | None = None) -> list[dict]:
+    """Los eventos enriquecidos de una fuente, en orden de fecha y hora. Con `corte` (C103), lo que se mira de otras
+    filas tampoco pasa de ese id."""
+    return db.todos(cur, consulta(fuente), (numero, *params, corte))
 
 
 def filas(cur, fuente: str, params: Sequence[Any], ctx: dominio.Contexto, numero: str | None = None) -> list[dict]:
@@ -310,7 +328,22 @@ UMBRAL_DIRECTA = 50_000
 PRIMERAS = 50                    # R103.1: las filas de la vista previa
 TRAMO = 5_000                    # el trabajo lee de a tantos eventos, cada tramo en su transacción corta
 DIAS_POR_DEFECTO = 7             # R103.1: los últimos 7 días, hoy incluido, en la zona del estudio
-FUENTE_ESTUDIO = "SELECT * FROM invoke.auditoria_estudio_eventos(%s, %s) ev"
+
+
+def fuente_tramo(despues: bool) -> str:
+    """La fuente de la vista previa y de cada tramo: los `n` siguientes del filtro por la clave `(ocurrido_en, id)`.
+
+    En dos pasos: primero elige los ids mirando solo columnas de `evento_auditoria_idx` (estudio, fecha, id, tipo,
+    participante, llamada), así el filtro de tipo y de encuestador se resuelve con Index Only Scan; después trae la
+    fila entera, por la clave primaria, solo de esos. Con `SELECT ev.* … LIMIT n` el filtro se evaluaba después de
+    leer cada fila de la tabla: con un filtro que deja menos de n eventos en el rango, la vista previa recorría todas
+    las páginas del estudio en ese rango (DI-233). Parámetros: estudio, filtro, [ocurrido_en, id,] n."""
+    clave = " WHERE (s.ocurrido_en, s.id) > (%s::timestamptz, %s::bigint)" if despues else ""
+    return ("SELECT ev.* FROM invoke.evento ev"
+            " JOIN (SELECT s.id, s.ocurrido_en FROM invoke.auditoria_estudio_eventos(%s, %s) s" + clave +
+            " ORDER BY s.ocurrido_en, s.id LIMIT %s) q ON q.id = ev.id")
+
+
 _TODOS_LOS_TIPOS = dominio.OPERATIVOS | dominio.TECNICOS
 
 
@@ -380,13 +413,10 @@ def _contar(cur, estudio_id: int, f: Mapping) -> int:
 def _tramo(cur, estudio_id: int, f: Mapping, despues: tuple[dt.datetime, int] | None, tamano: int) -> list[dict]:
     """Los siguientes `tamano` eventos enriquecidos después de la clave `(ocurrido_en, id)`, por el índice."""
     if despues is None:
-        fuente = FUENTE_ESTUDIO + " ORDER BY ev.ocurrido_en, ev.id LIMIT %s"
         params: tuple = (estudio_id, db.Jsonb(dict(f)), tamano)
     else:
-        fuente = (FUENTE_ESTUDIO + " WHERE (ev.ocurrido_en, ev.id) > (%s::timestamptz, %s::bigint)"
-                  " ORDER BY ev.ocurrido_en, ev.id LIMIT %s")
         params = (estudio_id, db.Jsonb(dict(f)), despues[0], despues[1], tamano)
-    return eventos(cur, fuente, params)
+    return eventos(cur, fuente_tramo(despues is not None), params, corte=f.get("corte"))
 
 
 def paginas(estudio_id: int, filtro: Mapping, *, tamano: int = TRAMO,
@@ -421,16 +451,30 @@ def _bytes(muestra: list[dict], n: int) -> int:
     return int(por_fila * n) + cabeza
 
 
+# Los encuestadores que se ofrecen: los asignados al estudio y los que tienen eventos en él, también los inactivos y
+# los que la administración ya quitó del estudio. La lista de C20 mira la llamada_originada, que en predictivo y power
+# no tiene participante (la origina el pacer): se suma quien inició sesión en el estudio, que es un tipo poco frecuente.
+_ENCUESTADORES = """
+SELECT u.uid, u.nombre, u.activo FROM invoke.usuario u
+WHERE u.uid IN (SELECT eu.usuario_uid FROM invoke.estudio_usuario eu WHERE eu.estudio_id = %(e)s
+                UNION
+                SELECT p.usuario_uid FROM invoke.evento o JOIN invoke.participante p ON p.id = o.participante_id
+                WHERE o.tipo IN ('llamada_originada', 'sesion_iniciada') AND o.estudio_id = %(e)s
+                  AND p.usuario_uid IS NOT NULL)
+ORDER BY u.activo DESC, u.nombre
+"""
+
+
 def opciones(cur, u: Usuario, estudio_id: int) -> dict:
     """Lo que la pantalla ofrece: los grupos del catálogo con sus tipos (no se repiten en JS), los encuestadores del
-    estudio (los de C20, también los inactivos), el rango por defecto en la zona del estudio y el umbral."""
+    estudio (`_ENCUESTADORES`), el rango por defecto en la zona del estudio y el umbral."""
     e = _estudio(cur, u, estudio_id)
     hoy = db.uno(cur, "SELECT (now() AT TIME ZONE %s)::date AS d", (e["zona_horaria"],))["d"]
     return {
         "estudio": {k: e[k] for k in ("id", "codigo", "nombre", "zona_horaria")},
         "categorias": [{"nombre": nombre, "tipos": list(tipos), "tecnica": nombre == "Técnicos"}
                        for nombre, tipos in dominio.CATEGORIAS.items()],
-        "encuestadores": descargas.opciones(cur, estudio_id)["encuestadores"],
+        "encuestadores": db.todos(cur, _ENCUESTADORES, {"e": estudio_id}),
         "desde": (hoy - dt.timedelta(days=DIAS_POR_DEFECTO - 1)).isoformat(), "hasta": hoy.isoformat(),
         "umbral": UMBRAL_DIRECTA, "primeras": PRIMERAS, "columnas": list(dominio.COLUMNAS),
     }

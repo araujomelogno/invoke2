@@ -182,7 +182,9 @@ $$;
 --   corte         id máximo (opcional): el archivo trae exactamente los eventos de la vista previa;
 --   tipos         lista de tipos (opcional; sin la clave o null, todos);
 --   encuestadores lista de uids (opcional; sin la clave o null, todos): el participante del evento o el de su llamada
---                 (originada o conectada), así entran la disposición automática y lo de ARI sin participante.
+--                 (originada o conectada), así entran la disposición automática y lo de ARI sin participante. La
+--                 llamada también se mira hasta el corte: una llamada_conectada posterior (el pacer origina sin
+--                 participante) no suma al archivo eventos que la vista previa no contó.
 -- Los límites van como subconsultas escalares y no en un CTE: con un CTE el LIMIT de la vista previa no baja.
 CREATE FUNCTION invoke.auditoria_estudio_eventos(p_estudio bigint, p_filtro jsonb) RETURNS SETOF invoke.evento
 LANGUAGE sql STABLE AS $$
@@ -203,6 +205,7 @@ LANGUAGE sql STABLE AS $$
               WHERE x.participante_id IN (SELECT p.id FROM invoke.participante p
                                           WHERE p.usuario_uid IN (SELECT jsonb_array_elements_text(p_filtro -> 'encuestadores')))
                 AND x.tipo IN ('llamada_originada', 'llamada_conectada') AND x.estudio_id = p_estudio
+                AND (p_filtro ->> 'corte' IS NULL OR x.id <= (p_filtro ->> 'corte')::bigint)
                 AND x.ocurrido_en >= (SELECT ((p_filtro ->> 'desde')::date - 1)::timestamp AT TIME ZONE e.zona_horaria
                                       FROM invoke.estudio e WHERE e.id = p_estudio)
                 AND x.ocurrido_en < (SELECT ((p_filtro ->> 'hasta')::date + 1)::timestamp AT TIME ZONE e.zona_horaria

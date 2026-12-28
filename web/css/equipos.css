@@ -108,15 +108,16 @@ button { cursor: pointer; font-family: 'Montserrat', sans-serif; }
 
 /* ══ APP LAYOUT (coordinadora) ══ */
 .app { display: flex; min-height: 100vh; }
-.sidebar { width: 240px; flex-shrink: 0; background: var(--dark); display: flex; flex-direction: column; position: fixed; height: 100vh; z-index: 10; }
-.sidebar-top { padding: 1.5rem 1.2rem 1.3rem; border-bottom: 1px solid rgba(255,255,255,0.08); }
-.sidebar-section-label { font-size: 0.62rem; font-weight: 700; letter-spacing: 0.14em; text-transform: uppercase; color: rgba(255,255,255,0.32); padding: 1.1rem 1.2rem 0.5rem; }
-.nav-item { display: flex; align-items: center; gap: 0.7rem; padding: 0.75rem 1.2rem; width: 100%; text-align: left; border: none; background: none;
+/* Fija y del alto de la ventana: si el menú no entra (una notebook con la barra del navegador), se desplaza. */
+.sidebar { width: 240px; flex-shrink: 0; background: var(--dark); display: flex; flex-direction: column; position: fixed; height: 100vh; overflow-y: auto; z-index: 10; }
+.sidebar-top { flex-shrink: 0; padding: 1.5rem 1.2rem 1.3rem; border-bottom: 1px solid rgba(255,255,255,0.08); }
+.sidebar-section-label { flex-shrink: 0; font-size: 0.62rem; font-weight: 700; letter-spacing: 0.14em; text-transform: uppercase; color: rgba(255,255,255,0.32); padding: 1.1rem 1.2rem 0.5rem; }
+.nav-item { flex-shrink: 0; display: flex; align-items: center; gap: 0.7rem; padding: 0.75rem 1.2rem; width: 100%; text-align: left; border: none; background: none;
   font-family: 'Montserrat', sans-serif; font-size: 0.82rem; font-weight: 600; letter-spacing: 0.02em; color: rgba(255,255,255,0.6); transition: all 0.15s; cursor: pointer; }
 .nav-item:hover { color: var(--white); background: rgba(255,255,255,0.05); }
 .nav-item.active { color: var(--white); background: var(--orange); font-weight: 700; }
 .nav-item .nav-icon { font-size: 1rem; width: 20px; text-align: center; opacity: 0.9; }
-.sidebar-footer { margin-top: auto; padding: 1rem 1.2rem 1.2rem; border-top: 1px solid rgba(255,255,255,0.08); }
+.sidebar-footer { flex-shrink: 0; margin-top: auto; padding: 1rem 1.2rem 1.2rem; border-top: 1px solid rgba(255,255,255,0.08); }
 .user-pill { display: flex; align-items: center; gap: 0.7rem; margin-bottom: 0.9rem; }
 .user-avatar { width: 36px; height: 36px; border-radius: 50%; background: var(--orange); color: var(--white); display: flex; align-items: center; justify-content: center; font-weight: 800; font-size: 0.9rem; flex-shrink: 0; }
 .user-info-wrap { overflow: hidden; min-width: 0; }

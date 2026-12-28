@@ -482,7 +482,10 @@ def _estado_participante(ev, ctx):
 
 def _pacer_ajuste(ev, ctx):
     d = _datos(ev)
-    texto = f"Discador: N de {_num(d.get('n_anterior'))} a {_num(d.get('n_nuevo'))}"
+    # El primer ajuste automático de un estudio con n_vigente nulo (el valor por defecto) no tiene N anterior.
+    nuevo = _num(d.get("n_nuevo"))
+    anterior = d.get("n_anterior")
+    texto = f"Discador: N de {_num(anterior)} a {nuevo}" if anterior is not None else f"Discador: N a {nuevo}"
     return _con(texto, d.get("motivo"), " ({})")
 
 
@@ -603,6 +606,8 @@ def autor(ev: Mapping) -> str:
     if tipo == "caso_asignado" and _datos(ev).get("reserva") and ev.get("reserva_origen") == "supervisor" \
             and ev.get("reserva_autor"):
         return str(ev["reserva_autor"])            # la sala: el supervisor que lo reservó
+    if tipo == "disposicion_telefono" and _datos(ev).get("automatica"):
+        return "sistema"                           # la de ARI y la del puesto por el detector (P-C29), con participante
     if quien:
         if quien == ev.get("encuestador_uid"):
             return ""
