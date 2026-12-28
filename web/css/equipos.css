@@ -688,3 +688,14 @@ input.input-error { border-color: var(--red); outline-color: var(--red); }
 .pr-comentar[open] summary { margin-bottom: 0.5rem; }
 .coment.anterior { border-left-style: dashed; opacity: 0.8; }
 .coment .rev-anterior { font-style: italic; }
+
+/* C102: la línea de tiempo de la auditoría de caso. Resaltadas, las llamadas al número buscado (y el caso elegido
+   en el listado); las técnicas, más tenues. */
+tr.resaltada td { background: var(--orange-light); }
+tr.resaltada td:first-child { box-shadow: inset 3px 0 0 var(--orange); }
+.aud-linea td { vertical-align: top; }
+.aud-linea .aud-c-fecha, .aud-linea .aud-c-hora, .aud-linea .aud-c-numero, .aud-linea .aud-c-evento { white-space: nowrap; }
+.aud-linea .aud-c-descripcion { min-width: 16rem; }
+.aud-nota { padding: 0.6rem 1.2rem; }
+.aud-linea tr.tecnica td { color: var(--gray); }
+.aud-detalle { display: block; max-width: 28rem; white-space: pre-wrap; word-break: break-all; font-size: 0.7rem; }

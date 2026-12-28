@@ -11,7 +11,7 @@ from . import db
 from .auth import autenticar
 from .config import config
 from .enrutador import Enrutador, ErrorHttp, Peticion, Respuesta
-from .servicios import (agendas, cuestionarios, cuotas, descargas, desde_word, detalle_llamadas, diccionario, documento, estacion, estudios, exportacion, fuera_de_recorrido, grabaciones, inactividad, libreria, lista_negra,
+from .servicios import (agendas, auditoria, cuestionarios, cuotas, descargas, desde_word, detalle_llamadas, diccionario, documento, estacion, estudios, exportacion, fuera_de_recorrido, grabaciones, inactividad, libreria, lista_negra,
                         mis_numeros, muestra, observabilidad, parametros, plantilla_documento, propiedades, pruebas, reclasificar, simulacion,
                         reportes, sesiones, supervision, tablero, tablero_excel, telefonia, usuarios)
 
@@ -1038,6 +1038,29 @@ def detalle_pedir(p):
     descargas.lanzar_trabajo()          # después del commit: el trabajo tiene que ver el pedido
     return r
 
+
+
+# ───────────────────────────── C102: auditoría de caso ─────────────────────────────
+# Solo supervisión y administración (R102.4); la base lo vuelve a mirar (invoke.puede_auditar y el disparador del
+# registro de uso). POST porque cada una deja un hecho (R102.3).
+
+@app.ruta("POST", "/api/auditoria/estudios/{id}/caso", *SUPERV)
+def auditoria_buscar_caso(p):
+    with db.transaccion() as cur:
+        return auditoria.buscar_caso(cur, p.usuario, p.entero("id"), (p.json() or {}).get("telefono"))
+
+
+@app.ruta("POST", "/api/auditoria/casos/{id}", *SUPERV)
+def auditoria_caso(p):
+    with db.transaccion() as cur:
+        return auditoria.caso(cur, p.usuario, p.entero("id"))
+
+
+@app.ruta("POST", "/api/auditoria/estudios/{id}/caso/descargar", *SUPERV)
+def auditoria_descargar_caso(p):
+    with db.transaccion() as cur:
+        contenido, tipo, nombre = auditoria.descargar_caso(cur, p.usuario, p.entero("id"), p.json() or {})
+    return Respuesta(200, contenido, tipo, {"Content-Disposition": f'attachment; filename="{nombre}"'})
 
 # ───────────────────────────── puesto del encuestador ─────────────────────────────
 

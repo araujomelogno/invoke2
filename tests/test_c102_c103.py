@@ -3,6 +3,9 @@
 Paso de la base (R102.1 a R102.4): la traducción de cada evento (invoke/dominio/auditoria.py, la única), el
 enriquecimiento (invoke/servicios/auditoria.py), el registro de uso que valida la base, el acceso, la 0047 (forma,
 índices y su guarda) y el arreglo de escucha_finalizada.
+
+C102 (R102.5 a R102.7 y P1): la búsqueda por número en sus tres formatos, la línea de tiempo, sus filtros, la descarga
+y el registro de cada consulta y cada descarga, incluida la medición de 50.000 casos en menos de 3 segundos.
 """
 from __future__ import annotations
 
@@ -640,3 +643,662 @@ def test_escucha_finalizada_lleva_estudio(cur, esc):
     tipos = [x["tipo"] for x in db.todos(cur, "SELECT tipo FROM invoke.auditoria_estudio_eventos(%s, %s)",
                                          (e["id"], db.Jsonb({"desde": hoy, "hasta": hoy})))]
     assert "escucha_iniciada" in tipos and "escucha_finalizada" in tipos
+
+
+# ═══════════════════════════ C102: auditoría de caso (R102.5 a R102.7) ═══════════════════════════
+
+def _api(uid, metodo, ruta, cuerpo=None):
+    import os
+
+    from invoke import api
+    from invoke.enrutador import Peticion
+
+    os.environ["INVOKE_AUTH_DEV"] = "1"
+    r = api.despachar(Peticion(metodo, ruta, {}, json.dumps(cuerpo).encode() if cuerpo is not None else b"",
+                               {"X-Dev-Uid": uid}))
+    if r.tipo.startswith("application/json"):
+        return r.estado, json.loads(r.cuerpo or b"null"), r
+    return r.estado, r.cuerpo, r
+
+
+@pytest.fixture
+def auth_dev(monkeypatch):
+    monkeypatch.setenv("INVOKE_AUTH_DEV", "1")
+
+
+def _consultas(cur, e):
+    return db.todos(cur, """SELECT autor, estudio_id, caso_id, datos FROM invoke.evento
+                            WHERE tipo = 'auditoria_consultada' AND estudio_id = %s ORDER BY id""", (e["id"],))
+
+
+def _descargas(cur, e):
+    return db.todos(cur, """SELECT autor, estudio_id, caso_id, datos FROM invoke.evento
+                            WHERE tipo = 'auditoria_descargada' AND estudio_id = %s ORDER BY id""", (e["id"],))
+
+
+def _de_nuevo(cur, caso):
+    """El caso vuelve a estar disponible ya (el reintento lo había corrido para más tarde)."""
+    cur.execute("RESET ROLE")
+    cur.execute("UPDATE invoke.caso_estado SET disponible_desde = now() - interval '1 min' WHERE caso_id = %s",
+                (caso["id"],))
+    cur.execute("SET ROLE invoke_app")
+
+
+def _llamar_y_clasificar(cur, a, caso, telefono_id, disp=6, timbrando=False):
+    """Un intento desde el puesto: llamar, lo que deja ARI (el timbrado técnico, sin caso, y la finalizada al cortar) y
+    clasificar."""
+    from invoke.servicios import estacion
+
+    r = estacion.llamar(cur, a, {"caso_id": caso["id"], "telefono_id": telefono_id})
+    if timbrando:
+        db.evento(cur, "llamada_timbrando", llamada_id=r["llamada_id"])
+    db.evento(cur, "llamada_finalizada", caso_id=caso["id"], llamada_id=r["llamada_id"],
+              participante_id=a.participante_id, datos={"causa": 16})
+    estacion.finalizar(cur, a, {"caso_id": caso["id"], "llamada_id": r["llamada_id"], "disposicion_telefono": disp})
+    return str(r["llamada_id"])
+
+
+def _cvs(contenido: bytes) -> list[list[str]]:
+    import csv
+    import io
+
+    assert contenido.startswith("\ufeff".encode())
+    return list(csv.reader(io.StringIO(contenido.decode("utf-8-sig"), newline=""), delimiter=";"))
+
+
+@pytest.mark.usefixtures("dsn_base")
+def test_r102_5_mismo_caso_con_099_123_456_099123456_y_mas598(cur, esc):
+    from invoke.servicios import auditoria
+
+    e, sup = esc.estudio(), esc.usuario("Sup", roles=("supervisor",))
+    caso = esc.caso(e, telefono="099123456")
+    esc.caso(e)
+    for tel in ("099 123 456", "099123456", "+598 99 123 456"):
+        r = auditoria.buscar_caso(cur, sup, e["id"], tel)
+        assert [c["caso_id"] for c in r["casos"]] == [caso["id"]], tel
+        assert r["casos"][0]["por_muestra"] and not r["casos"][0]["por_llamada"]
+        assert r["telefono_normalizado"] == "99123456" and r["mensaje"] is None
+    assert [c["datos"]["telefono"] for c in _consultas(cur, e)] == ["99123456"] * 3
+    assert auditoria.nombre_caso(e["codigo"], telefono="099 123 456") == f"{e['codigo']}_auditoria_caso_099123456.csv"
+
+
+@pytest.mark.usefixtures("dsn_base")
+def test_r102_5_numero_llamado_fuera_de_muestra_encuentra_el_caso(cur, esc):
+    """Una llamada de un caso a un número que no está en su muestra lo encuentra (por_llamada). También una llamada
+    vieja, anterior a la 0013, sin numero_normalizado: el índice y la búsqueda normalizan datos.numero."""
+    from invoke.servicios import auditoria
+
+    e, sup, a = esc.estudio(), esc.usuario("Sup", roles=("supervisor",)), esc.usuario("Ana")
+    caso, viejo = esc.caso(e, telefono="099000111"), esc.caso(e, telefono="099000222")
+    db.evento(cur, "llamada_originada", estudio_id=e["id"], caso_id=caso["id"], llamada_id=str(uuid.uuid4()),
+              participante_id=a.participante_id, datos={"numero": "091 555 666", "modo": "preview", "tipo": "encuesta"})
+    cur.execute("RESET ROLE")
+    try:
+        cur.execute("SET LOCAL session_replication_role = replica")   # el disparador de hoy completaría el normalizado
+        db.evento(cur, "llamada_originada", estudio_id=e["id"], caso_id=viejo["id"], llamada_id=str(uuid.uuid4()),
+                  participante_id=a.participante_id, datos={"numero": "+598 92 777 888", "modo": "preview"})
+        cur.execute("SET LOCAL session_replication_role = origin")
+    finally:
+        cur.execute("SET ROLE invoke_app")
+    r = auditoria.buscar_caso(cur, sup, e["id"], "091555666")
+    assert [(c["caso_id"], c["por_muestra"], c["por_llamada"]) for c in r["casos"]] == [(caso["id"], False, True)]
+    assert any(f["evento"] == "llamada_originada" and f["del_numero"] for f in r["lineas"][caso["id"]])
+    r = auditoria.buscar_caso(cur, sup, e["id"], "092 777 888")
+    assert [c["caso_id"] for c in r["casos"]] == [viejo["id"]]
+
+
+@pytest.mark.usefixtures("dsn_base")
+def test_r102_5_numero_agregado_por_el_encuestador_encuentra_el_caso(cur, esc):
+    from invoke.servicios import auditoria, estacion
+
+    e, sup, a = esc.estudio(), esc.usuario("Sup", roles=("supervisor",)), esc.usuario("Ana")
+    esc.sesion(a, e)
+    caso = esc.caso(e, telefono="099000333")
+    assert estacion.siguiente_caso(cur, a)["id"] == caso["id"]
+    tel = estacion.resolver_numero(cur, a, {"opcion": "mismo_caso", "numero": "098 444 555"})
+    assert tel["caso_id"] == caso["id"]
+    r = auditoria.buscar_caso(cur, sup, e["id"], "+598 98 444 555")
+    assert [(c["caso_id"], c["por_muestra"]) for c in r["casos"]] == [(caso["id"], True)]
+    assert any(f["descripcion"] == "Teléfono agregado: 098 444 555" for f in r["lineas"][caso["id"]])
+
+
+@pytest.mark.usefixtures("dsn_base")
+def test_r102_5_numero_sin_casos_da_el_mensaje(cur, esc, auth_dev):
+    from invoke.servicios import auditoria
+
+    e, sup = esc.estudio(), esc.usuario("Sup", roles=("supervisor",))
+    esc.caso(e, telefono="099123456")
+    st, r, _ = _api(sup.uid, "POST", f"/api/auditoria/estudios/{e['id']}/caso", {"telefono": "099 999 888"})
+    assert st == 200 and r["casos"] == [] and r["lineas"] == {}
+    assert r["mensaje"] == auditoria.SIN_CASOS == "Ese número no tiene casos ni llamadas en este estudio"
+    [c] = _consultas(cur, e)
+    assert c["datos"] == {"telefono": "99999888", "casos": 0, "caso_ids": [], "origen": "busqueda"}
+    # Sin dígitos no es un teléfono: 400 y no queda registro.
+    st, r, _ = _api(sup.uid, "POST", f"/api/auditoria/estudios/{e['id']}/caso", {"telefono": "  abc "})
+    assert st == 400 and "teléfono" in r["error"]
+    assert len(_consultas(cur, e)) == 1
+    # Sin casos no hay nada que descargar.
+    st, r, _ = _api(sup.uid, "POST", f"/api/auditoria/estudios/{e['id']}/caso/descargar", {"telefono": "099999888"})
+    assert st == 409 and not _descargas(cur, e)
+
+
+@pytest.mark.usefixtures("dsn_base")
+def test_r102_5_llamada_administrativa_no_es_un_caso(cur, esc):
+    """Una llamada administrativa (sin caso, ADR-008) a ese número no hace aparecer nada."""
+    from invoke.servicios import auditoria, estacion
+
+    e, sup, a = esc.estudio(modo_discado="manual"), esc.usuario("Sup", roles=("supervisor",)), esc.usuario("Ana")
+    esc.sesion(a, e)
+    assert estacion.resolver_numero(cur, a, {"opcion": "administrativa", "numero": "099 777 666"})["administrativa"]
+    estacion.llamar(cur, a, {"administrativa": True, "numero": "099 777 666"})
+    llamadas = db.todos(cur, """SELECT caso_id, datos FROM invoke.evento WHERE tipo = 'llamada_originada'
+                                AND estudio_id = %s""", (e["id"],))
+    assert llamadas and all(x["caso_id"] is None for x in llamadas), llamadas
+    r = auditoria.buscar_caso(cur, sup, e["id"], "099777666")
+    assert r["casos"] == [] and r["mensaje"] == auditoria.SIN_CASOS
+
+
+@pytest.mark.usefixtures("dsn_base")
+def test_r102_5_varios_casos_se_listan_con_identificador_muestra_estado_y_ultima_disposicion(cur, esc):
+    from invoke.servicios import auditoria, estacion
+
+    e, sup, a = esc.estudio(), esc.usuario("Sup", roles=("supervisor",)), esc.usuario("Ana")
+    esc.sesion(a, e)
+    uno = esc.caso(e, telefono="099123456", identificador="A-1")
+    dos = esc.caso(e, telefono="+598 99 123 456", identificador="A-2")
+    llamado = estacion.siguiente_caso(cur, a)["id"]
+    _llamar_y_clasificar(cur, a, uno if llamado == uno["id"] else dos,
+                         uno["telefono_id"] if llamado == uno["id"] else dos["telefono_id"], 6)
+    r = auditoria.buscar_caso(cur, sup, e["id"], "099 123 456")
+    assert [c["caso_id"] for c in r["casos"]] == [uno["id"], dos["id"]] and r["total"] == 2 and not r["truncado"]
+    por_id = {c["caso_id"]: c for c in r["casos"]}
+    c1, c2 = por_id[llamado], por_id[dos["id"] if llamado == uno["id"] else uno["id"]]
+    assert (c1["muestra"], c1["ultima_disposicion"]) == ("base", "6 No contesta")
+    assert [c["identificador"] for c in r["casos"]] == ["A-1", "A-2"]
+    assert c1["estado"] and c2["estado"] and c2["ultima_disposicion"] == ""
+    assert set(r["lineas"]) == {uno["id"], dos["id"]}
+    # Las dos historias, de una vez: un solo registro, con los dos casos.
+    [c] = _consultas(cur, e)
+    assert c["datos"]["casos"] == 2 and c["datos"]["caso_ids"] == [uno["id"], dos["id"]]
+
+
+@pytest.mark.usefixtures("dsn_base")
+def test_r102_5_muchos_casos_se_cortan_en_el_tope(cur, esc, monkeypatch):
+    from invoke.servicios import auditoria
+
+    e, sup = esc.estudio(), esc.usuario("Sup", roles=("supervisor",))
+    casos = [esc.caso(e, telefono="099123456") for _ in range(3)]
+    monkeypatch.setattr(auditoria, "LIMITE_CASOS", 2)
+    r = auditoria.buscar_caso(cur, sup, e["id"], "099123456")
+    assert [c["caso_id"] for c in r["casos"]] == [c["id"] for c in casos[:2]]
+    assert r["total"] == 3 and r["truncado"] and "primeros 2" in r["mensaje"]
+    assert _consultas(cur, e)[-1]["datos"]["casos"] == 3
+
+
+@pytest.mark.usefixtures("dsn_base")
+def test_r102_5_otro_estudio_no_aparece(cur, esc):
+    from invoke.servicios import auditoria
+
+    e, otro, sup = esc.estudio(), esc.estudio(), esc.usuario("Sup", roles=("supervisor",))
+    caso = esc.caso(e, telefono="099123456")
+    esc.caso(otro, telefono="099123456")
+    r = auditoria.buscar_caso(cur, sup, e["id"], "099123456")
+    assert [c["caso_id"] for c in r["casos"]] == [caso["id"]]
+    assert auditoria.buscar_caso(cur, sup, otro["id"], "099123456")["casos"][0]["caso_id"] != caso["id"]
+
+
+def _carga(cur, e, autor, n=1):
+    """La muestra_cargada de la guía base, como la deja la carga (sin ella un caso nuevo no tiene ningún hecho)."""
+    db.evento(cur, "muestra_cargada", estudio_id=e["id"], autor=autor.uid,
+              datos={"guia_id": e["guia_id"], "nombre": "base", "casos": n, "telefonos": n})
+
+
+def _plan(cur, sql, params=()):
+    return "\n".join(r["QUERY PLAN"] for r in db.todos(cur, "EXPLAIN " + sql, params))
+
+
+@pytest.mark.usefixtures("dsn_base")
+def test_r102_5_el_plan_usa_los_indices(cur, esc):
+    """La función se inlina y su expresión coincide con la del índice parcial: con el recorrido secuencial
+    desalentado, el plan llega por telefono_estudio_numero_idx y evento_auditoria_numero_idx, sin Seq Scan."""
+    e = esc.estudio()
+    esc.caso(e, telefono="099123456")
+    cur.execute("SET LOCAL enable_seqscan = off")
+    try:
+        plan = _plan(cur, "SELECT * FROM invoke.auditoria_casos_por_numero(%s, %s)", (e["id"], "099 123 456"))
+    finally:
+        cur.execute("SET LOCAL enable_seqscan = on")
+    assert "evento_auditoria_numero_idx" in plan and "telefono_estudio_numero_idx" in plan, plan
+    assert "Seq Scan" not in plan and "Function Scan" not in plan, plan
+
+
+@pytest.mark.usefixtures("dsn_base")
+def test_r102_5_busqueda_en_menos_de_3_segundos_con_50000_casos(cur, esc):
+    """El criterio: un estudio de 50.000 casos (y otro igual al lado, para que el log no sea solo de este), con tres
+    llamadas por caso, su disposición y su asignación: 900.000 eventos. La carga va como administrador con
+    session_replication_role = replica (sin disparadores, como una base restaurada) dentro de un punto de guardado
+    que se descarta; la búsqueda corre después como la aplicación, con estadísticas al día, y sin Seq Scan."""
+    import time
+
+    from invoke.servicios import auditoria
+
+    e, otro = esc.estudio(), esc.estudio()
+    sup, a = esc.usuario("Sup", roles=("supervisor",)), esc.usuario("Ana")
+    with cur.connection.transaction():
+        cur.execute("RESET ROLE")
+        cur.execute("SET LOCAL session_replication_role = replica")
+        for est in (e, otro):
+            cur.execute("""
+                INSERT INTO invoke.caso (estudio_id, guia_id, identificador, orden_aleatorio)
+                SELECT %(e)s, %(g)s, 'ID' || g, random() FROM generate_series(1, 50000) g""",
+                        {"e": est["id"], "g": est["guia_id"]})
+            cur.execute("""
+                INSERT INTO invoke.caso_estado (caso_id, estudio_id, guia_id)
+                SELECT id, estudio_id, guia_id FROM invoke.caso WHERE estudio_id = %s""", (est["id"],))
+            cur.execute("""
+                INSERT INTO invoke.telefono (caso_id, estudio_id, numero)
+                SELECT id, estudio_id, '09' || lpad((id %% 10000000)::text, 7, '0') FROM invoke.caso WHERE estudio_id = %s""",
+                        (est["id"],))
+            cur.execute("""
+                CREATE TEMP TABLE ll ON COMMIT DROP AS
+                SELECT t.caso_id, t.estudio_id, gen_random_uuid() AS llamada_id, t.numero, t.id AS tel,
+                       clock_timestamp() - interval '10 days' + row_number() OVER (ORDER BY t.id, k) * interval '2 seconds' AS t0
+                FROM invoke.telefono t CROSS JOIN generate_series(1, 3) k WHERE t.estudio_id = %s""", (est["id"],))
+            cur.execute("""
+                INSERT INTO invoke.evento (tipo, ocurrido_en, estudio_id, caso_id, participante_id, datos)
+                SELECT 'caso_asignado', t0 - interval '5 s', estudio_id, caso_id, %s, '{"paso": 7, "poblacion": "fresco"}'
+                FROM ll""", (a.participante_id,))
+            cur.execute("""
+                INSERT INTO invoke.evento (tipo, ocurrido_en, estudio_id, caso_id, llamada_id, participante_id, datos)
+                SELECT 'llamada_originada', t0, estudio_id, caso_id, llamada_id, %s,
+                       jsonb_build_object('telefono_id', tel, 'numero', numero, 'numero_normalizado',
+                                          invoke.normalizar_telefono(numero), 'modo', 'preview', 'tipo', 'encuesta')
+                FROM ll""", (a.participante_id,))
+            cur.execute("""
+                INSERT INTO invoke.evento (tipo, ocurrido_en, estudio_id, caso_id, llamada_id, participante_id, datos)
+                SELECT 'disposicion_telefono', t0 + interval '25 s', estudio_id, caso_id, llamada_id, %s, '{"codigo": 6}'
+                FROM ll""", (a.participante_id,))
+            cur.execute("DROP TABLE ll")
+        cur.execute("SET LOCAL session_replication_role = origin")
+        cur.execute("ANALYZE invoke.evento")
+        cur.execute("ANALYZE invoke.telefono")
+        cur.execute("ANALYZE invoke.caso")
+        cur.execute("SET ROLE invoke_app")
+        buscado = db.uno(cur, """SELECT t.caso_id, t.numero FROM invoke.telefono t WHERE t.estudio_id = %s
+                                 ORDER BY t.id OFFSET 31416 LIMIT 1""", (e["id"],))
+        plan = _plan(cur, "SELECT * FROM invoke.auditoria_casos_por_numero(%s, %s)", (e["id"], buscado["numero"]))
+        assert "Seq Scan" not in plan and "evento_auditoria_numero_idx" in plan, plan
+        tiempos = []
+        for formato in (buscado["numero"], buscado["numero"][1:], "+598 " + buscado["numero"][1:]):
+            t0 = time.perf_counter()
+            r = auditoria.buscar_caso(cur, sup, e["id"], formato)
+            tiempos.append(time.perf_counter() - t0)
+            assert [c["caso_id"] for c in r["casos"]] == [buscado["caso_id"]]
+            assert sum(f["evento"] == "llamada_originada" for f in r["lineas"][buscado["caso_id"]]) == 3
+        tiempos.sort()
+        assert tiempos[1] < 3.0, tiempos
+        print(f"\nR102.5: búsqueda con 2 x 50.000 casos, mediana {tiempos[1] * 1000:.1f} ms ({tiempos})")
+        raise psycopg.Rollback()
+
+
+@pytest.mark.usefixtures("dsn_base")
+def test_r102_6_preview_dos_intentos_en_orden(cur, esc):
+    """El ejemplo del pedido con el flujo real del puesto: dos veces «Seleccionado del estudio y asignado a…»,
+    «Llamada al…» y «Disposición de teléfono: 6 No contesta», en orden, con fecha y hora con segundos en la zona del
+    estudio. Entre la llamada y la disposición va la finalizada que deja ARI al cortar. «Liberado» no aparece: la
+    clasificación suelta el caso en la proyección y no escribe un caso_liberado (DI-229)."""
+    from invoke.servicios import auditoria, estacion
+
+    e, sup, a = esc.estudio(), esc.usuario("Sup", roles=("supervisor",)), esc.usuario("Ana Pérez")
+    esc.sesion(a, e)
+    caso = esc.caso(e, telefono="099123456")
+    for _ in range(2):
+        assert estacion.siguiente_caso(cur, a)["id"] == caso["id"]
+        _llamar_y_clasificar(cur, a, caso, caso["telefono_id"], 6)
+        _de_nuevo(cur, caso)
+    r = auditoria.buscar_caso(cur, sup, e["id"], "099 123 456")
+    linea = [f for f in r["lineas"][caso["id"]] if dom.visible(f, tecnicos=False, solo_numero=False)]
+    # La finalizada la escribe ARI al cortar; el resto es el ejemplo del pedido. La clasificación libera el caso sin
+    # un caso_liberado propio (la proyección lo suelta con la disposición): «Liberado» sale solo cuando hay uno.
+    intento = ["Seleccionado del estudio y asignado a Ana Pérez", "Llamada al 099123456",
+               "Llamada finalizada (causa 16)", "Disposición de teléfono: 6 No contesta"]
+    assert [f["descripcion"] for f in linea] == intento * 2
+    assert [f["evento"] for f in linea] == ["caso_asignado", "llamada_originada", "llamada_finalizada",
+                                            "disposicion_telefono"] * 2
+    assert all(re.fullmatch(r"\d{4}-\d{2}-\d{2}", f["fecha"]) and re.fullmatch(r"\d{2}:\d{2}:\d{2}", f["hora"])
+               for f in linea)
+    crudo = db.todos(cur, "SELECT ocurrido_en FROM invoke.evento WHERE id = ANY(%s) ORDER BY ocurrido_en, id",
+                     ([f["id"] for f in linea],))
+    from zoneinfo import ZoneInfo
+    assert [f["hora"] for f in linea] == [x["ocurrido_en"].astimezone(ZoneInfo(e["zona_horaria"])).strftime("%H:%M:%S")
+                                          for x in crudo]
+    assert [f["encuestador"] for f in linea] == ["Ana Pérez"] * 8 and all(f["autor"] == "" for f in linea)
+    assert [f["llamada"] != "" for f in linea] == [False, True, True, True] * 2
+
+
+@pytest.mark.usefixtures("dsn_base")
+def test_r102_6_predictivo_seleccionado_antes_de_conectado(cur, esc):
+    from invoke.servicios import auditoria
+
+    e = esc.estudio(modo_discado="predictivo")
+    sup, a = esc.usuario("Sup", roles=("supervisor",)), esc.usuario("Ana Pérez")
+    esc.sesion(a, e)
+    caso = esc.caso(e, telefono="099123456")
+    ll = db.todos(cur, "SELECT * FROM invoke.reservar_casos_pacer(%s, 1)", (e["id"],))[0]["llamada_id"]
+    db.evento(cur, "llamada_atendida", caso_id=caso["id"], llamada_id=ll)
+    assert db.uno(cur, "SELECT invoke.tomar_participante_para(%s) AS p", (ll,))["p"] == a.participante_id
+    if not db.uno(cur, "SELECT 1 AS x FROM invoke.evento WHERE llamada_id = %s AND tipo = 'llamada_conectada'", (ll,)):
+        db.evento(cur, "llamada_conectada", caso_id=caso["id"], llamada_id=ll, participante_id=a.participante_id)
+    r = auditoria.buscar_caso(cur, sup, e["id"], "099123456")
+    textos = [f["descripcion"] for f in r["lineas"][caso["id"]]]
+    sel, con = textos.index("Seleccionado del estudio por el discador predictivo"), textos.index("Conectado con Ana Pérez")
+    assert sel < con
+    originada = r["lineas"][caso["id"]][sel]
+    # La del pacer la hizo el discador (autor pacer) y ya dice de quién terminó siendo: el encuestador que conectó.
+    assert originada["autor"] == "pacer" and originada["encuestador"] == "Ana Pérez" and originada["del_numero"]
+
+
+@pytest.mark.usefixtures("dsn_base")
+def test_r102_6_caso_con_300_eventos_completo(cur, esc):
+    from invoke.servicios import auditoria, notas
+
+    e, sup = esc.estudio(), esc.usuario("Sup", roles=("supervisor",))
+    caso = esc.caso(e, telefono="099123456")
+    for i in range(300):
+        notas.escribir(cur, sup, caso["id"], f"nota {i}", participante_id=None)
+    r = auditoria.buscar_caso(cur, sup, e["id"], "099123456")
+    linea = r["lineas"][caso["id"]]
+    assert len(linea) >= 300
+    assert [f["descripcion"] for f in linea if f["evento"] == "caso_nota"] == [f"Nota: nota {i}" for i in range(300)]
+    st, contenido, _ = None, auditoria.descargar_caso(cur, sup, e["id"], {"telefono": "099123456"})[0], None
+    assert len(_cvs(contenido)) == len(linea) + 1
+
+
+def _dos_telefonos(cur, esc):
+    """Un caso con dos teléfonos y un intento a cada uno (más un timbrando técnico sin caso, como lo deja ARI)."""
+    from invoke.servicios import estacion
+
+    e, sup, a = esc.estudio(), esc.usuario("Sup", roles=("supervisor",)), esc.usuario("Ana")
+    esc.sesion(a, e)
+    caso = esc.caso(e, telefono="099123456")
+    otro_tel = db.uno(cur, """INSERT INTO invoke.telefono (caso_id, estudio_id, numero, orden) VALUES (%s, %s, %s, 2)
+                              RETURNING id""", (caso["id"], e["id"], "098 765 432"))["id"]
+    assert estacion.siguiente_caso(cur, a)["id"] == caso["id"]
+    ll1 = _llamar_y_clasificar(cur, a, caso, caso["telefono_id"], 6, timbrando=True)
+    _de_nuevo(cur, caso)
+    assert estacion.siguiente_caso(cur, a)["id"] == caso["id"]
+    ll2 = _llamar_y_clasificar(cur, a, caso, otro_tel, 6, timbrando=True)
+    return e, sup, a, caso, ll1, ll2
+
+
+@pytest.mark.usefixtures("dsn_base")
+def test_r102_6_solo_este_numero_deja_solo_llamadas_a_ese_numero(cur, esc):
+    from invoke.servicios import auditoria
+
+    e, sup, a, caso, ll1, ll2 = _dos_telefonos(cur, esc)
+    r = auditoria.buscar_caso(cur, sup, e["id"], "099 123 456")
+    linea = r["lineas"][caso["id"]]
+    # Todo el caso, con las llamadas a los dos teléfonos; resaltadas, solo las del número buscado.
+    assert {f["llamada"] for f in linea if f["llamada"]} == {ll1, ll2}
+    assert {f["llamada"] for f in linea if f["del_numero"]} == {ll1}
+    solo = [f for f in linea if dom.visible(f, tecnicos=False, solo_numero=True)]
+    assert solo and all(f["llamada"] == ll1 for f in solo)
+    assert [f["evento"] for f in solo] == ["llamada_originada", "llamada_finalizada", "disposicion_telefono"]
+    con_tecnicos = [f["evento"] for f in linea if dom.visible(f, tecnicos=True, solo_numero=True)]
+    assert con_tecnicos == ["llamada_originada", "llamada_timbrando", "llamada_finalizada", "disposicion_telefono"]
+    # Buscado por el otro número, se resalta el otro.
+    r = auditoria.buscar_caso(cur, sup, e["id"], "+598 98 765 432")
+    assert {f["llamada"] for f in r["lineas"][caso["id"]] if f["del_numero"]} == {ll2}
+
+
+@pytest.mark.usefixtures("dsn_base")
+def test_r102_6_tecnicos_ocultos_por_defecto_y_timbrando_sin_caso_con_la_casilla(cur, esc):
+    from invoke.servicios import auditoria
+
+    e, sup, a, caso, ll1, ll2 = _dos_telefonos(cur, esc)
+    linea = auditoria.buscar_caso(cur, sup, e["id"], "099123456")["lineas"][caso["id"]]
+    timbrando = [f for f in linea if f["evento"] == "llamada_timbrando"]
+    # El timbrando no tiene caso en el log (ARI no lo sabe): llega por su llamada y lleva el caso auditado.
+    assert len(timbrando) == 2 and all(f["grupo"] == "tecnico" and f["caso"] == caso["id"] for f in timbrando)
+    assert not db.uno(cur, "SELECT caso_id FROM invoke.evento WHERE id = %s", (timbrando[0]["id"],))["caso_id"]
+    assert not any(f["evento"] == "llamada_timbrando" for f in linea if dom.visible(f, tecnicos=False, solo_numero=False))
+    assert len([f for f in linea if dom.visible(f, tecnicos=True, solo_numero=False)]) == len(linea)
+
+
+@pytest.mark.usefixtures("dsn_base")
+def test_r102_6_pantallas_con_tiempo_y_sin_respuestas(cur, esc):
+    from invoke.servicios import auditoria, estacion
+
+    e, sup, a = esc.estudio(), esc.usuario("Sup", roles=("supervisor",)), esc.usuario("Ana")
+    esc.sesion(a, e)
+    caso = esc.caso(e, telefono="099123456")
+    assert estacion.siguiente_caso(cur, a)["id"] == caso["id"]
+    r = estacion.llamar(cur, a, {"caso_id": caso["id"], "telefono_id": caso["telefono_id"]})
+    ll = r["llamada_id"]
+    db.evento(cur, "pantalla", caso_id=caso["id"], llamada_id=ll, participante_id=a.participante_id,
+              datos={"pantalla": "S_SUC", "segundos": 42})
+    db.evento(cur, "aviso_confirmado", caso_id=caso["id"], llamada_id=ll, participante_id=a.participante_id,
+              datos={"pantalla": "S_EDAD", "validacion": 0, "error": "La edad parece alta",
+                     "respuestas": {"EDAD": "VALOR_SECRETO_99"}})
+    db.evento(cur, "respuesta_descartada", caso_id=caso["id"], participante_id=a.participante_id,
+              datos={"variable": "P3", "valor_anterior": "OTRO_SECRETO", "regla": "cierre", "origen": "puesto"})
+    busqueda = auditoria.buscar_caso(cur, sup, e["id"], "099123456")
+    linea = busqueda["lineas"][caso["id"]]
+    pantalla = next(f for f in linea if f["evento"] == "pantalla")
+    assert pantalla["descripcion"] == "Pantalla S_SUC, 42 s" and re.fullmatch(r"\d{2}:\d{2}:\d{2}", pantalla["hora"])
+    assert json.loads(next(f for f in linea if f["evento"] == "aviso_confirmado")["detalle"])["variables"] == ["EDAD"]
+    texto = json.dumps(busqueda, ensure_ascii=False, default=str)
+    contenido = auditoria.descargar_caso(cur, sup, e["id"], {"telefono": "099123456"})[0]
+    for secreto in ("VALOR_SECRETO_99", "OTRO_SECRETO"):
+        assert secreto not in texto and secreto.encode() not in contenido
+
+
+@pytest.mark.usefixtures("dsn_base")
+def test_r102_6_empieza_con_la_carga_de_su_muestra(cur, esc):
+    """Un caso de muestra no tiene caso_creado: su historia empieza en la carga de su guía. La de otra guía no
+    aparece. Un caso fuera de marco empieza en su caso_creado."""
+    from invoke.servicios import auditoria
+
+    e, sup = esc.estudio(), esc.usuario("Sup", roles=("supervisor",))
+    otra = db.uno(cur, "INSERT INTO invoke.guia (estudio_id, nombre, semilla) VALUES (%s, 'otra', 3) RETURNING id",
+                  (e["id"],))["id"]
+    caso = esc.caso(e, telefono="099123456")
+    db.evento(cur, "muestra_cargada", estudio_id=e["id"], autor=sup.uid,
+              datos={"guia_id": otra, "nombre": "otra", "casos": 5, "telefonos": 5})
+    db.evento(cur, "muestra_cargada", estudio_id=e["id"], autor=sup.uid,
+              datos={"guia_id": e["guia_id"], "nombre": "base", "casos": 1, "telefonos": 1})
+    a = esc.usuario("Ana")
+    esc.sesion(a, e)
+    from invoke.servicios import estacion
+    estacion.siguiente_caso(cur, a)
+    linea = auditoria.buscar_caso(cur, sup, e["id"], "099123456")["lineas"][caso["id"]]
+    assert linea[0]["evento"] == "muestra_cargada" and linea[0]["descripcion"] == "Muestra «base» cargada: 1 caso, 1 teléfono"
+    assert linea[0]["caso"] == caso["id"] and linea[0]["autor"] == sup.nombre
+    assert sum(f["evento"] == "muestra_cargada" for f in linea) == 1
+    assert linea[1]["evento"] == "caso_asignado"
+
+
+@pytest.mark.usefixtures("dsn_base")
+def test_r102_6_correcciones_notas_reservas_cierres_y_suplente(cur, esc):
+    """La reserva del supervisor y su liberación, una nota, la corrección de la clasificación (C60) y el suplente que
+    se activa, en la historia del titular; el suplente empieza con el hecho que lo trajo. Y el cierre por tope, con su
+    motivo, en la de otro caso."""
+    from invoke.servicios import auditoria, estacion, notas, reclasificar
+    from tests.test_c91_c99 import _guia_suplentes
+
+    e = esc.estudio(sustitutos_habilitados=True, tope_intentos_caso=1)
+    sup, a = esc.usuario("Sup", roles=("supervisor",)), esc.usuario("Ana")
+    esc.sesion(a, e)
+    titular = esc.caso(e, telefono="099123456", identificador="T1")
+    suplente = esc.caso(e, telefono="099654321", guia_id=_guia_suplentes(cur, e), sustituto="T1", grupo_sustituto=1)
+    db.uno(cur, "SELECT invoke.reservar_caso(%s, %s, %s, %s)", (titular["id"], a.participante_id, sup.uid, "a la tarde"))
+    db.uno(cur, "SELECT invoke.liberar_reserva(%s, %s)", (titular["id"], sup.uid))
+    notas.escribir(cur, sup, titular["id"], "pidió que lo llamen de tarde", participante_id=None)
+    assert estacion.siguiente_caso(cur, a)["id"] == titular["id"]
+    ll = esc.intento(a, titular, 4, 7, motivo="cortó a la mitad")
+    reclasificar.corregir(cur, sup, str(ll), 4, "en realidad rechazó")
+    linea = auditoria.buscar_caso(cur, sup, e["id"], "099123456")["lineas"][titular["id"]]
+    textos = [f["descripcion"] for f in linea]
+    eventos = [f["evento"] for f in linea]
+    for tipo in ("caso_reservado", "reserva_liberada", "caso_nota", "disposicion_encuesta", "suplente_activado"):
+        assert tipo in eventos, (tipo, eventos)
+    assert any(t.startswith(f"Reservado por el supervisor {sup.nombre} para Ana") for t in textos)
+    assert "Reserva liberada: la liberó el supervisor" in textos
+    assert "Nota: pidió que lo llamen de tarde" in textos
+    correccion = next(f for f in linea if f["descripcion"].startswith("Corrección de disposición de encuesta"))
+    assert correccion["autor"] == sup.nombre and "Motivo: en realidad rechazó" in correccion["descripcion"]
+    activado = next(f for f in linea if f["evento"] == "suplente_activado")
+    assert activado["descripcion"].startswith(f"Suplente activado: entra el caso {suplente['id']} en lugar del caso "
+                                              f"{titular['id']}")
+    assert eventos.index("disposicion_encuesta") < eventos.index("suplente_activado")
+    # El suplente: su historia trae el hecho que lo activó (está en el titular, con este en datos.entrante).
+    linea_s = auditoria.buscar_caso(cur, sup, e["id"], "099654321")["lineas"][suplente["id"]]
+    assert [f["caso"] for f in linea_s if f["evento"] == "suplente_activado"] == [titular["id"]]
+    # El cierre por tope de intentos, con su motivo.
+    otro = esc.caso(e, telefono="099777888")
+    assert estacion.siguiente_caso(cur, a)["id"] == otro["id"]
+    esc.intento(a, otro, 6)
+    linea_o = auditoria.buscar_caso(cur, sup, e["id"], "099777888")["lineas"][otro["id"]]
+    cierre = [f for f in linea_o if f["evento"] == "caso_cerrado"]
+    assert [(f["descripcion"], f["autor"]) for f in cierre] == [("Cerrado: tope de intentos", "sistema")]
+
+
+@pytest.mark.usefixtures("dsn_base")
+def test_r102_7_descarga_respeta_filtros_bom_punto_y_coma_y_nombre(cur, esc, auth_dev):
+    e, sup, a, caso, ll1, ll2 = _dos_telefonos(cur, esc)
+    ruta = f"/api/auditoria/estudios/{e['id']}/caso"
+    st, r, _ = _api(sup.uid, "POST", ruta, {"telefono": "099 123 456"})
+    assert st == 200
+    linea = r["lineas"][str(caso["id"])]
+    for tecnicos in (False, True):
+        for solo in (False, True):
+            st, contenido, resp = _api(sup.uid, "POST", ruta + "/descargar", {"telefono": "099 123 456",
+                                                                            "caso": caso["id"], "tecnicos": tecnicos,
+                                                                            "solo_numero": solo})
+            assert st == 200 and resp.tipo == "text/csv; charset=utf-8"
+            assert resp.cabeceras["Content-Disposition"] == \
+                f'attachment; filename="{e["codigo"]}_auditoria_caso_099123456.csv"'
+            assert b"\r\n" in contenido and contenido.count(b"\r\n") == contenido.count(b"\n")
+            filas = _cvs(contenido)
+            assert filas[0] == list(dom.COLUMNAS)
+            vistas = [f for f in linea if dom.visible(f, tecnicos=tecnicos, solo_numero=solo)]
+            assert [x[dom.COLUMNAS.index("descripcion")] for x in filas[1:]] == [f["descripcion"] for f in vistas]
+            assert [x[dom.COLUMNAS.index("hora")] for x in filas[1:]] == [f["hora"] for f in vistas]
+
+
+@pytest.mark.usefixtures("dsn_base")
+def test_r102_7_varios_casos_uno_o_todos_con_columna_caso(cur, esc, auth_dev):
+    from invoke.servicios import estacion
+
+    e, sup, a = esc.estudio(), esc.usuario("Sup", roles=("supervisor",)), esc.usuario("Ana")
+    esc.sesion(a, e)
+    uno = esc.caso(e, telefono="099123456", identificador="A-1")
+    dos = esc.caso(e, telefono="099123456", identificador="A-2")
+    _carga(cur, e, sup, 2)
+    llamado = uno if estacion.siguiente_caso(cur, a)["id"] == uno["id"] else dos
+    _llamar_y_clasificar(cur, a, llamado, llamado["telefono_id"], 6)
+    ruta = f"/api/auditoria/estudios/{e['id']}/caso/descargar"
+    st, contenido, _ = _api(sup.uid, "POST", ruta, {"telefono": "099123456", "caso": dos["id"], "tecnicos": True})
+    assert st == 200
+    assert {x[dom.COLUMNAS.index("caso")] for x in _cvs(contenido)[1:]} == {str(dos["id"])}
+    st, contenido, _ = _api(sup.uid, "POST", ruta, {"telefono": "099123456", "caso": "todos"})
+    filas = _cvs(contenido)[1:]
+    casos = [x[dom.COLUMNAS.index("caso")] for x in filas]
+    # Uno detrás del otro: primero toda la historia del primero, después la del segundo.
+    assert set(casos) == {str(uno["id"]), str(dos["id"])} and casos == sorted(casos, key=int)
+    assert {x[dom.COLUMNAS.index("identificador")] for x in filas} == {"A-1", "A-2"}
+    # Un caso que no es del número no se baja por esta vía.
+    otro = esc.caso(e)
+    st, r, _ = _api(sup.uid, "POST", ruta, {"telefono": "099123456", "caso": otro["id"]})
+    assert st == 404
+
+
+@pytest.mark.usefixtures("dsn_base")
+def test_r102_7_descarga_deja_auditoria_descargada(cur, esc):
+    from invoke.servicios import auditoria
+
+    e, sup, a, caso, ll1, ll2 = _dos_telefonos(cur, esc)
+    contenido, tipo, nombre = auditoria.descargar_caso(cur, sup, e["id"], {"telefono": "+598 99 123 456",
+                                                                           "caso": "todos", "solo_numero": True})
+    assert nombre == f"{e['codigo']}_auditoria_caso_59899123456.csv"
+    [d] = _descargas(cur, e)
+    assert d["autor"] == sup.uid and d["caso_id"] is None
+    assert d["datos"] == {"alcance": "caso", "via": "directa", "filas": len(_cvs(contenido)) - 1,
+                          "filtro": {"telefono": "99123456", "caso_ids": [caso["id"]], "tecnicos": False,
+                                     "solo_numero": True}}
+    # La descarga no es una consulta: no deja auditoria_consultada.
+    assert not _consultas(cur, e)
+    # Abierta por caso (sin número): el nombre lleva el identificador y el filtro «solo este número» no aplica.
+    contenido, _, nombre = auditoria.descargar_caso(cur, sup, e["id"], {"caso_id": caso["id"], "caso": caso["id"],
+                                                                        "solo_numero": True})
+    assert nombre == f"{e['codigo']}_auditoria_caso_{caso['id']}.csv"
+    assert _descargas(cur, e)[-1]["datos"]["filtro"] == {"telefono": None, "caso_ids": [caso["id"]], "tecnicos": False,
+                                                         "solo_numero": False}
+    assert len(_cvs(contenido)) - 1 == len([f for f in auditoria.caso(cur, sup, caso["id"])["lineas"][caso["id"]]
+                                            if f["grupo"] == "operativo"])
+
+
+@pytest.mark.usefixtures("dsn_base")
+def test_r102_3_cada_busqueda_deja_auditoria_consultada(cur, esc, auth_dev):
+    e, sup, adm = esc.estudio(), esc.usuario("Sup", roles=("supervisor",)), esc.usuario("Adm", roles=("administrador",))
+    caso = esc.caso(e, telefono="099123456")
+    for quien in (sup, adm, sup):
+        assert _api(quien.uid, "POST", f"/api/auditoria/estudios/{e['id']}/caso", {"telefono": "099 123 456"})[0] == 200
+    hechos = _consultas(cur, e)
+    assert [h["autor"] for h in hechos] == [sup.uid, adm.uid, sup.uid]
+    assert all(h["estudio_id"] == e["id"] and h["caso_id"] is None for h in hechos)
+    assert hechos[0]["datos"] == {"telefono": "99123456", "casos": 1, "caso_ids": [caso["id"]], "origen": "busqueda"}
+
+
+@pytest.mark.usefixtures("dsn_base")
+def test_r102_4_investigador_no_accede_a_la_auditoria_de_caso(cur, esc, auth_dev):
+    e = esc.estudio()
+    caso = esc.caso(e, telefono="099123456")
+    cerrado = esc.estudio()
+    caso_cerrado = esc.caso(cerrado, telefono="099123456")
+    cur.execute("UPDATE invoke.estudio SET estado = 'cerrado', cerrado_en = now() WHERE id = %s", (cerrado["id"],))
+    _carga(cur, e, esc.usuario("Adm", roles=("administrador",)))
+    rutas = [("POST", f"/api/auditoria/estudios/{e['id']}/caso", {"telefono": "099123456"}),
+             ("POST", f"/api/auditoria/casos/{caso['id']}", None),
+             ("POST", f"/api/auditoria/estudios/{e['id']}/caso/descargar", {"telefono": "099123456"})]
+    for rol in ("investigador", "encuestador"):
+        u = esc.usuario(rol, roles=(rol,))
+        for metodo, ruta, cuerpo in rutas:
+            assert _api(u.uid, metodo, ruta, cuerpo)[0] == 403, (rol, ruta)
+    # Supervisión y administración, a cualquier estudio, también cerrado (R102.4).
+    for rol in ("supervisor", "administrador"):
+        u = esc.usuario(rol, roles=(rol,))
+        for metodo, ruta, cuerpo in rutas:
+            assert _api(u.uid, metodo, ruta, cuerpo)[0] == 200, (rol, ruta)
+        st, r, _ = _api(u.uid, "POST", f"/api/auditoria/estudios/{cerrado['id']}/caso", {"telefono": "099123456"})
+        assert st == 200 and [c["caso_id"] for c in r["casos"]] == [caso_cerrado["id"]]
+    assert _api(u.uid, "POST", f"/api/auditoria/estudios/{e['id'] + 10_000}/caso", {"telefono": "099123456"})[0] == 404
+    assert _api(u.uid, "POST", f"/api/auditoria/casos/{caso['id'] + 10_000_000}")[0] == 404
+    assert _api(None, "POST", f"/api/auditoria/casos/{caso['id']}")[0] == 401
+
+
+@pytest.mark.usefixtures("dsn_base")
+def test_p1_ver_auditoria_desde_la_ficha(cur, esc, auth_dev):
+    """P1: desde la ficha del caso, «Ver auditoría» abre C102 con ese caso: la misma línea de tiempo, sin número
+    buscado, y deja auditoria_consultada con origen caso."""
+    from invoke.servicios import estacion
+
+    e, sup, a = esc.estudio(), esc.usuario("Sup", roles=("supervisor",)), esc.usuario("Ana")
+    esc.sesion(a, e)
+    caso = esc.caso(e, telefono="099123456", identificador="X/7 ñ")
+    assert estacion.siguiente_caso(cur, a)["id"] == caso["id"]
+    _llamar_y_clasificar(cur, a, caso, caso["telefono_id"], 6)
+    st, ficha, _ = _api(sup.uid, "GET", f"/api/casos/{caso['id']}")
+    assert st == 200 and ficha["estudio_id"] == e["id"]
+    st, r, _ = _api(sup.uid, "POST", f"/api/auditoria/casos/{caso['id']}")
+    assert st == 200 and r["telefono"] is None and r["estudio_id"] == e["id"]
+    assert [c["caso_id"] for c in r["casos"]] == [caso["id"]]
+    _, por_tel, _ = _api(sup.uid, "POST", f"/api/auditoria/estudios/{e['id']}/caso", {"telefono": "099123456"})
+    sin_marca = lambda fs: [{k: v for k, v in f.items() if k != "del_numero"} for f in fs]  # noqa: E731
+    assert sin_marca(r["lineas"][str(caso["id"])]) == sin_marca(por_tel["lineas"][str(caso["id"])])
+    assert not any(f["del_numero"] for f in r["lineas"][str(caso["id"])])
+    assert r["nombre_archivo"] == f"{e['codigo']}_auditoria_caso_X_7.csv"
+    assert _consultas(cur, e)[0]["datos"] == {"telefono": None, "casos": 1, "caso_ids": [caso["id"]], "origen": "caso"}
+    # La web: el botón en la ficha y la pantalla.
+    js = (RAIZ / "web" / "js" / "supervision.js").read_text()
+    assert "Ver auditoría" in js and "function pintarAuditoriaCaso" in js and "/api/auditoria/casos/${id}" in js

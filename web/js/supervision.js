@@ -5,7 +5,7 @@
  * tiempo en ese estado, la calidad de red de cada puesto, la escucha de llamadas
  * y, en power/predictivo, los indicadores del discador con el control de N.
  */
-import { $, $$, api, barraLateral, conectarSala, crearFiltro, descargar, duracion, encabezado, esc, exigir, fechaHora, hora, modal, salir, toast } from './comun.js';
+import { $, $$, api, barraLateral, conectarSala, crearFiltro, descargar, duracion, encabezado, esc, exigir, fechaHora, guardarArchivo, hora, modal, salir, toast } from './comun.js';
 import { GENERAL, NOTA_MAX, OPCIONES_CLASE, OPCIONES_ENTREGA, OPCIONES_FECHA, encuestadorDe, entrega, motivosNoEntrega, rangosDeFecha, situacion,
   textoAlertaHard, textoNoSeEntregan, ventana } from './agendas-reglas.js';
 import { htmlNumeros } from './mis-numeros-reglas.js';
@@ -16,6 +16,7 @@ import { OPCIONES_INACTIVIDAD, errorRango, filasInforme, inactividadDePuesto, in
   textoInactivoHoy } from './inactividad-reglas.js';
 import { LIMITE_PARTE, avisoSinGrabacion, duracionTotal, estadoPedido, hayEnCurso, partesEstimadas, quedan, rangoPorDefecto, tamano, textoFiltro }
   from './descargas-reglas.js';
+import { SIN_CASOS, filasVisibles, pedidoDescargaCaso, textoCuantos, textoEstadoCaso, textoPorQue } from './auditoria-reglas.js';
 
 /** @type {any} */
 const S = { yo: null, estudios: [], estudio: null, foto: null, vista: 'sala', telefono: null, sala: null, vivo: false };
@@ -59,11 +60,13 @@ function pintar() {
     { id: 'disposiciones', icono: '🗂️', texto: 'Disposiciones' },
     { id: 'descargas', icono: '⬇️', texto: 'Descargar grabaciones' },
     { id: 'detalle', icono: '📞', texto: 'Detalle de llamadas' },
+    // C102: la historia completa de los casos de un número (solo supervisión y administración, R102.4).
+    { id: 'auditoria_caso', icono: '🔎', texto: 'Auditoría de caso', seccion: 'Auditoría' },
   ].filter((x) => S.superv || x.id === 'detalle');
   $('#app').innerHTML = barraLateral(S.yo, items, S.vista) + '<main class="main" id="main"></main>';
   $$('[data-nav]').forEach((b) => { b.onclick = () => { S.vista = b.dataset.nav; cerrarPanelPuesto(); pintar(); }; });
   $('#salir').onclick = salir;
-  ({ sala: pintarSala, inactividad: pintarInactividad, agendas: pintarAgendas, parciales: pintarParciales, correcciones: pintarCorrecciones, amd: pintarAmd, fuera: pintarFuera, nodiscables: pintarNoDiscables, listanegra: pintarListaNegra, disposiciones: () => montarDiccionario($('#main'), { puedeEditar: false }), descargas: pintarDescargas, detalle: pintarDetalle })[S.vista]();
+  ({ sala: pintarSala, inactividad: pintarInactividad, agendas: pintarAgendas, parciales: pintarParciales, correcciones: pintarCorrecciones, amd: pintarAmd, fuera: pintarFuera, nodiscables: pintarNoDiscables, listanegra: pintarListaNegra, disposiciones: () => montarDiccionario($('#main'), { puedeEditar: false }), descargas: pintarDescargas, detalle: pintarDetalle, auditoria_caso: pintarAuditoriaCaso })[S.vista]();
 }
 
 function selectorEstudio(lista = S.estudios) {
@@ -983,7 +986,23 @@ async function verCasoCorregido(casoId) {
       ${h.nota ? `<br><span class="muted small">${esc(h.nota)}</span>` : ''}
       ${h.correcciones.length ? `<ul class="correcciones">${h.correcciones.map(corr).join('')}</ul>` : ''}</li>`).join('')}</ul>`
     : '<div class="muted small">Sin intentos.</div>'}`,
-    pie: '<button class="btn btn-dark" data-ok>Cerrar</button>' }, (caja, cerrar) => { $('[data-ok]', caja).onclick = () => cerrar(true); });
+    // C102, P1: desde la ficha, la auditoría de este caso (toda su historia, no solo las llamadas).
+    pie: `${S.superv ? '<button class="btn btn-outline" data-auditoria>Ver auditoría</button>' : ''}<button class="btn btn-dark" data-ok>Cerrar</button>` },
+    (caja, cerrar) => {
+      $('[data-ok]', caja).onclick = () => cerrar(true);
+      const aud = $('[data-auditoria]', caja);
+      if (aud) aud.onclick = () => { cerrar(true); verAuditoriaDeCaso(c.estudio_id, c.id); };
+    });
+}
+
+/** C102, P1: abre la auditoría de caso con ese caso (desde la ficha, y desde una fila de la auditoría de estudio). */
+function verAuditoriaDeCaso(/** @type {number} */ estudioId, /** @type {number} */ casoId) {
+  S.vista = 'auditoria_caso';
+  S.estudio = estudioId;
+  S.audCaso = casoId;
+  S.aud = null;
+  cerrarPanelPuesto();
+  pintar();
 }
 
 // ───────────────────────────── AMD ─────────────────────────────
@@ -1369,4 +1388,124 @@ async function pedirDetalle(pedido, r) {
     await cargarPedidos();
   } catch (e) { toast(/** @type {any} */ (e).message, 'err'); }
   finally { b.disabled = false; }
+}
+
+// ───────────────────────────── C102: auditoría de caso ─────────────────────────────
+
+// R102.5 y R102.6: se elige el estudio (también los cerrados: un reclamo suele llegar después), se escribe el
+// teléfono como sea y la búsqueda trae la línea de tiempo de cada caso de una vez. Los filtros se aplican acá, sin
+// volver a pedir: cada búsqueda deja un solo registro (R102.3). La descarga la rehace el servidor (R102.7).
+async function pintarAuditoriaCaso() {
+  const lista = S.todosEstudios;
+  if (!lista.some((/** @type {any} */ e) => e.id === S.estudio)) S.estudio = lista[0]?.id ?? null;
+  S.audFiltro ??= { tecnicos: false, soloNumero: false };
+  $('#main').innerHTML = encabezado('Auditoría', 'de caso',
+    'Elegí el estudio y escribí un teléfono: la historia completa de cada caso que tiene ese número, con fecha y hora de cada evento. Cada consulta y cada descarga quedan registradas con quién las hizo.') +
+    `<div class="card mb"><div class="card-body"><form class="row" id="aud-buscar">
+      <input type="search" class="finput" id="aud-tel" style="flex:1;min-width:220px" autocomplete="off" value="${esc(S.audTel || '')}"
+        placeholder="Teléfono, como sea: 099 123 456, 099123456 o +598 99 123 456" aria-label="Teléfono" />
+      <button class="btn btn-orange" id="aud-ir">Buscar</button></form></div></div>
+    <div id="aud-resultado" aria-live="polite"></div>`;
+  $('#ph-acciones').innerHTML = lista.length ? selectorEstudio(lista) : '';
+  enlazarSelector(() => { S.aud = null; pintarAuditoriaCaso(); });
+  $('#aud-buscar').onsubmit = (/** @type {Event} */ ev) => { ev.preventDefault(); buscarAuditoriaCaso(); };
+  if (!S.estudio) { $('#aud-resultado').innerHTML = '<div class="empty-state"><span class="ei">🔎</span>No hay estudios.</div>'; return; }
+  if (S.audCaso) {
+    const id = S.audCaso;
+    S.audCaso = null;
+    $('#aud-resultado').innerHTML = '<div class="empty-state">Cargando…</div>';
+    try { S.aud = await api('POST', `/api/auditoria/casos/${id}`); S.audElegido = id; }
+    catch (e) { $('#aud-resultado').innerHTML = `<div class="alert alert-error">${esc(/** @type {any} */ (e).message)}</div>`; return; }
+  }
+  pintarResultadoAuditoria();
+}
+
+async function buscarAuditoriaCaso() {
+  const tel = $('#aud-tel').value.trim();
+  const caja = $('#aud-resultado');
+  if (!/\d/.test(tel)) { caja.innerHTML = '<div class="alert alert-warn">Escribí un teléfono: con 0, con +598 o con espacios, como sea.</div>'; return; }
+  S.audTel = tel;
+  const b = $('#aud-ir');
+  b.disabled = true;
+  caja.innerHTML = '<div class="empty-state">Buscando…</div>';
+  try {
+    S.aud = await api('POST', `/api/auditoria/estudios/${S.estudio}/caso`, { telefono: tel });
+    S.audElegido = S.aud.casos.length === 1 ? S.aud.casos[0].caso_id : null;
+  } catch (e) { S.aud = null; caja.innerHTML = `<div class="alert alert-error">${esc(/** @type {any} */ (e).message)}</div>`; return; }
+  finally { b.disabled = false; }
+  pintarResultadoAuditoria();
+}
+
+function pintarResultadoAuditoria() {
+  const caja = $('#aud-resultado');
+  const r = S.aud;
+  if (!caja || !r) return;
+  if (!r.casos.length) { caja.innerHTML = `<div class="empty-state"><span class="ei">🔎</span>${esc(r.mensaje || SIN_CASOS)}</div>`; return; }
+  const varios = r.casos.length > 1;
+  // R102.5: con más de uno, se listan y el supervisor elige; con uno solo, se abre directo.
+  const listado = varios ? `<div class="card mb"><div class="card-header"><span class="card-header-title">${r.total} casos con ese número</span>
+      <button class="btn btn-outline btn-sm" id="aud-todos">Descargar todos</button></div>
+      ${r.truncado ? `<div class="card-body"><div class="alert alert-warn">${esc(r.mensaje)}</div></div>` : ''}
+      <div class="card-body tight"><div class="table-wrap"><table id="aud-casos"><thead><tr><th>Identificador</th><th>Muestra</th><th>Estado</th>
+      <th>Última disposición</th><th>Por qué aparece</th><th></th></tr></thead><tbody>
+      ${r.casos.map((/** @type {any} */ c) => `<tr class="${c.caso_id === S.audElegido ? 'resaltada' : ''}">
+        <td class="td-strong">${esc(c.identificador || `caso ${c.caso_id}`)}</td><td>${esc(c.muestra || '—')}</td><td>${esc(textoEstadoCaso(c))}</td>
+        <td>${esc(c.ultima_disposicion || '—')}</td><td class="small muted">${esc(textoPorQue(c))}</td>
+        <td><button class="btn btn-dark btn-sm" data-ver-caso="${c.caso_id}">Ver</button></td></tr>`).join('')}
+      </tbody></table></div></div></div>` : '';
+  caja.innerHTML = listado + '<div id="aud-linea"></div>';
+  $$('[data-ver-caso]').forEach((b) => { b.onclick = () => { S.audElegido = Number(b.dataset.verCaso); pintarResultadoAuditoria(); }; });
+  const todos = $('#aud-todos');
+  if (todos) todos.onclick = () => bajarAuditoriaCaso('todos', todos);
+  pintarLineaAuditoria();
+}
+
+function pintarLineaAuditoria() {
+  const caja = $('#aud-linea');
+  const r = S.aud;
+  if (!caja || !r) return;
+  const c = r.casos.find((/** @type {any} */ x) => x.caso_id === S.audElegido);
+  if (!c) { caja.innerHTML = '<div class="muted small">Elegí un caso con «Ver» para ver su historia.</div>'; return; }
+  const filas = r.lineas[String(c.caso_id)] || [];
+  const f = S.audFiltro;
+  const conNumero = !!r.telefono;
+  const vis = filasVisibles(filas, { tecnicos: f.tecnicos, soloNumero: conNumero && f.soloNumero });
+  const cols = /** @type {string[]} */ (r.columnas);
+  const titulo = { fecha: 'Fecha', hora: 'Hora', caso: 'Caso', identificador: 'Identificador', numero: 'Número', evento: 'Evento',
+    descripcion: 'Descripción', encuestador: 'Encuestador', autor: 'Autor', llamada: 'Llamada', detalle: 'Detalle' };
+  const celda = (/** @type {any} */ x, /** @type {string} */ k) => {
+    const v = x[k] == null ? '' : String(x[k]);
+    const c = `aud-c-${k}`;
+    if (k === 'detalle') return `<td class="small ${c}"><details><summary>ver</summary><code class="aud-detalle">${esc(v)}</code></details></td>`;
+    if (k === 'llamada') return `<td class="small mono ${c}" title="${esc(v)}">${esc(v.slice(0, 8))}</td>`;
+    if (k === 'descripcion') return `<td class="td-strong ${c}">${esc(v)}</td>`;
+    if (k === 'evento') return `<td class="small muted mono ${c}">${esc(v)}</td>`;
+    return `<td class="small ${c}">${esc(v)}</td>`;
+  };
+  caja.innerHTML = `<div class="card"><div class="card-header"><span class="card-header-title">Caso ${esc(c.identificador || c.caso_id)}
+      <span class="small muted">${esc(c.muestra || '')}${c.estado ? ` · ${esc(textoEstadoCaso(c))}` : ''}</span></span>
+      <span class="row"><label class="check-inline"><input type="checkbox" id="aud-tecnicos" ${f.tecnicos ? 'checked' : ''} /> Incluir técnicos</label>
+      ${conNumero ? `<label class="check-inline"><input type="checkbox" id="aud-solo" ${f.soloNumero ? 'checked' : ''} /> Solo este número</label>` : ''}
+      <span class="small muted" id="aud-cuantos">${esc(textoCuantos(vis.length, filas.length))}</span>
+      <button class="btn btn-orange btn-sm" id="aud-bajar" ${vis.length ? '' : 'disabled'}>Descargar</button></span></div>
+    <div class="card-body tight">${!vis.length ? `<div class="empty-state">${filas.length ? 'Con estos filtros no queda ningún evento.' : 'Este caso no tiene ningún evento registrado.'}</div>`
+      : `<div class="table-wrap"><table class="aud-linea" id="aud-tabla"><thead><tr>${cols.map((k) => `<th>${esc(titulo[/** @type {keyof typeof titulo} */ (k)] || k)}</th>`).join('')}</tr></thead>
+      <tbody>${vis.map((/** @type {any} */ x) => `<tr class="${x.del_numero ? 'resaltada' : ''}${x.grupo === 'tecnico' ? ' tecnica' : ''}">${cols.map((k) => celda(x, k)).join('')}</tr>`).join('')}</tbody></table></div>`}
+      ${conNumero ? '<div class="small muted aud-nota">Resaltadas, las llamadas al número buscado.</div>' : ''}</div></div>`;
+  $('#aud-tecnicos').onchange = () => { f.tecnicos = $('#aud-tecnicos').checked; pintarLineaAuditoria(); };
+  const solo = $('#aud-solo');
+  if (solo) solo.onchange = () => { f.soloNumero = solo.checked; pintarLineaAuditoria(); };
+  $('#aud-bajar').onclick = () => bajarAuditoriaCaso(c.caso_id, $('#aud-bajar'));
+}
+
+/** R102.7: baja lo que se ve (un caso) o todos los casos del número en un archivo, con los mismos filtros. */
+async function bajarAuditoriaCaso(/** @type {number|'todos'} */ caso, /** @type {HTMLButtonElement} */ boton) {
+  const r = S.aud;
+  boton.disabled = true;
+  try {
+    const blob = await api('POST', `/api/auditoria/estudios/${r.estudio_id}/caso/descargar`, pedidoDescargaCaso(r, { caso, ...S.audFiltro }));
+    guardarArchivo(blob, r.nombre_archivo);
+    toast('Descarga lista: quedó registrada con tu nombre.', 'ok');
+  } catch (e) { toast(/** @type {any} */ (e).message, 'err'); }
+  finally { boton.disabled = false; }
 }
