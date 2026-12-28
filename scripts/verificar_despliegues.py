@@ -345,6 +345,26 @@ GUIAS: tuple[Guia, ...] = (
         Web("fuera-recorrido-reglas.js", "export function pasoASegundoPlano"),
         Validada("invoke.evento", "evento_tipo_check"),
     )),
+    Guia("DESPLIEGUE - C102 y C103 auditoría de caso y de estudio.md", (
+        _migraciones("0047"),
+        # El trabajo arma la auditoría de estudio que pasa de 50.000 eventos (tipo auditoria): el último commit que toca
+        # lo que copia su Dockerfile (invoke/, schemas/, services/descargas, requirements.txt) es el de la revisión.
+        Imagen("descargas", "94c502fbfc58142c7c38e6f4eb81c2c1826a5536", trabajo=True),
+        Ruta("/api/auditoria/estudios/1/caso", "POST"),
+        Ruta("/api/auditoria/casos/1", "POST"),
+        Ruta("/api/auditoria/estudios/1/caso/descargar", "POST"),
+        Ruta("/api/auditoria/estudios/1/eventos/opciones"),
+        Ruta("/api/auditoria/estudios/1/eventos/resumen", "POST"),
+        Ruta("/api/auditoria/estudios/1/eventos/descargar", "POST"),
+        Ruta("/api/auditoria/estudios/1/eventos/pedir", "POST"),
+        Web("supervision.js", "pintarAuditoriaCaso"),
+        Web("supervision.js", "pintarAuditoriaEstudio"),
+        Web("supervision.js", "data-auditoria"),
+        Web("auditoria-reglas.js", "export function filasVisibles"),
+        Web("auditoria-reglas.js", "export function textoFiltroAuditoria"),
+        Web("auditoria-reglas.js", "export function formularioDePedido"),
+        Validada("invoke.evento", "evento_tipo_check"),
+    )),
 )
 
 

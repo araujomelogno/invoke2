@@ -1,7 +1,7 @@
 """C20: trabajo de Cloud Run (Job) que arma los pedidos de descarga de grabaciones.
 
-También arma el detalle de llamadas grande (C32) y el informe de respuestas fuera del recorrido que no entró en el
-presupuesto de la API (C101, R101.5).
+También arma el detalle de llamadas grande (C32), el informe de respuestas fuera del recorrido que no entró en el
+presupuesto de la API (C101, R101.5) y la auditoría de estudio grande (C103, R103.2).
 
 Lo lanza la API cada vez que alguien pide o reintenta una descarga (y «Mis descargas» si ve un
 pedido trabado). Toma pedidos de la cola (`invoke.tomar_descarga`, con SKIP LOCKED: dos
@@ -144,6 +144,42 @@ def armar_fuera_de_recorrido(d: dict, destino) -> tuple[list[dict], int]:
     return [{"bucket": destino.bucket, "objeto": objeto, "nombre": nombre, "grabaciones": n, "bytes": len(contenido)}], n
 
 
+def armar_auditoria(d: dict, destino, *, tamano: int | None = None) -> tuple[list[dict], int]:
+    """C103, R103.2: la auditoría de un estudio por encima del umbral. Un solo CSV con las columnas de R102.1, en orden
+    de fecha y hora, con el filtro y el corte que se contaron al pedir. Lee por tramos (`auditoria.paginas`): cada uno
+    en su transacción corta, así no frena la sala ni el discador ni retiene un candado mientras escribe; escribe de a
+    1 MB y avisa el avance por tramo. `grabaciones` lleva los eventos."""
+    from invoke.dominio import auditoria as dominio
+    from invoke.servicios import auditoria
+
+    with db.transaccion() as cur:
+        e = db.uno(cur, "SELECT codigo FROM invoke.estudio WHERE id = %s", (d["estudio_id"],))
+    nombre = auditoria.nombre_estudio(e["codigo"], d["filtro"])
+    objeto = f"{d['estudio']}/{d['id']}-{secrets.token_hex(4)}.csv"
+    esperados = max(int(d.get("grabaciones") or 0), 1)
+    n = total = 0
+    with destino.escribir(objeto, auditoria.TIPO_CSV) as fp:
+        buf = io.StringIO()
+        w = dominio.escritor_csv(buf)
+        buf.write("\ufeff")
+        w.writerow(dominio.COLUMNAS)
+        for tramo in auditoria.paginas(d["estudio_id"], d["filtro"], tamano=tamano or auditoria.TRAMO):
+            for f in tramo:
+                w.writerow(dominio.celdas(f))
+            n += len(tramo)
+            if buf.tell() > 1 << 20:
+                datos = buf.getvalue().encode("utf-8")
+                fp.write(datos)
+                total += len(datos)
+                buf.seek(0)
+                buf.truncate()
+            avance(d["id"], min(99, n * 100 // esperados))
+        datos = buf.getvalue().encode("utf-8")
+        fp.write(datos)
+        total += len(datos)
+    return [{"bucket": destino.bucket, "objeto": objeto, "nombre": nombre, "grabaciones": n, "bytes": total}], n
+
+
 def procesar(d: dict, lector: armado.Lector, destino: armado.Destino, *, limite_parte: int = armado.LIMITE_PARTE) -> None:
     """Arma un pedido ya tomado y deja el resultado (lista o fallo) en la base."""
     try:
@@ -152,6 +188,12 @@ def procesar(d: dict, lector: armado.Lector, destino: armado.Destino, *, limite_
             with db.transaccion() as cur:
                 cur.execute("SELECT invoke.descarga_lista(%s, %s, %s)", (d["id"], db.Jsonb(partes), n))
             log.info("detalle de llamadas %s listo: %s llamadas", d["id"], n)
+            return
+        if d.get("tipo") == "auditoria":
+            partes, n = armar_auditoria(d, destino)
+            with db.transaccion() as cur:
+                cur.execute("SELECT invoke.descarga_lista(%s, %s, %s)", (d["id"], db.Jsonb(partes), n))
+            log.info("auditoría de estudio %s lista: %s eventos", d["id"], n)
             return
         if d.get("tipo") == "fuera_de_recorrido":
             partes, n = armar_fuera_de_recorrido(d, destino)

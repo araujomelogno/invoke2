@@ -11,7 +11,7 @@ Todos entran a la misma dirección con su correo y contraseña. Cada uno llega d
 | Rol | Pantalla | Qué hace |
 | --- | --- | --- |
 | Encuestador | Puesto | Recibe el caso y el audio juntos, aplica el cuestionario, clasifica y agenda |
-| Supervisor | Sala en vivo | Ve quién está y en qué estado, escucha llamadas, controla el discador, promueve parciales, revisa el AMD y corrige clasificaciones |
+| Supervisor | Sala en vivo | Ve quién está y en qué estado, escucha llamadas, controla el discador, promueve parciales, revisa el AMD, corrige clasificaciones y audita casos y estudios |
 | Administrador | Administración | Crea estudios, elige el modo de discado, carga la muestra, define cuotas y da de alta usuarios |
 | Investigador | Administración y editor | Diseña el cuestionario, sigue el avance de cuotas, lee los reportes, exporta y baja el detalle de llamadas |
 
@@ -466,6 +466,8 @@ Para corregir **varios a la vez** (un encuestador que clasificó mal toda una ta
 
 En la ficha del caso, y en las notas que ve el encuestador, cada intento corregido dice qué decía, qué dice ahora, quién lo corrigió y por qué.
 
+Para ver todo lo que le pasó al caso, no solo sus intentos, la ficha tiene **Ver auditoría**: abre la **Auditoría de caso** con ese caso.
+
 ### Inactividad
 
 **Inactividad**, en la barra lateral de la consola, es el informe por encuestador y día del tiempo quieto con un caso abierto. Lo ven la supervisión y la administración.
@@ -475,6 +477,58 @@ En la ficha del caso, y en las notas que ve el encuestador, cada intento corregi
 3. **Descargar CSV** o **Descargar Excel** bajan lo mismo. El Excel trae además una hoja «Ficha» con el período, los estudios y la hora del corte.
 
 Un tramo inactivo empieza en lo último que tocó el encuestador (no en el aviso) y se cuenta entero: con una tolerancia de 3 minutos, una parada de 10 son 10 minutos inactivos, no 7. Quieto en una llamada o sin caso no es inactividad. Un tramo se cuenta el día en que empieza. Los días son los del sistema; los tableros usan la zona del estudio, así que un tramo cerca de la medianoche puede caer en otro día.
+
+### Auditoría de caso
+
+Para responder un reclamo («me llamaron diez veces», «nunca me llamaron», «me cortaron») sin pedir datos a nadie. En la barra lateral de la consola, sección **Auditoría → Auditoría de caso**. La ven solo la supervisión y la administración, en todos los estudios, también los cerrados; la investigación no la ve.
+
+1. Arriba, elegí el estudio. Escribí el teléfono como sea (`099 123 456`, `099123456` o `+598 99 123 456` son el mismo) y tocá **Buscar**.
+2. Aparecen los casos del estudio que tienen ese número en la muestra y también los que lo llamaron aunque no esté en su muestra (un número que agregó el encuestador). Las llamadas administrativas no son casos y no aparecen. Si el número no está en ningún caso, dice «Ese número no tiene casos ni llamadas en este estudio».
+3. Con un solo caso, su historia se abre directo. Con varios, se listan con **Identificador**, **Muestra**, **Estado**, **Última disposición** y **Por qué aparece** («en la muestra», «llamado desde el caso» o, con las dos, «en la muestra y llamado»), y elegís uno con **Ver**. Se muestran hasta 20; si hay más, lo dice.
+
+**La historia del caso.** Todo lo que le pasó, del más viejo al más nuevo y sin límite de cantidad: desde la carga de su muestra (o desde que el encuestador lo creó), cada asignación, cada llamada a cualquiera de sus teléfonos con lo que pasó en la central, cada disposición, las pantallas de la entrevista con su hora y su tiempo, las correcciones de clasificación, las notas, las reservas y agendas, los cierres con su motivo, la escucha de la supervisión y el suplente que lo trajo. Cada fila tiene **Fecha** y **Hora** (con segundos, en la hora del estudio), **Caso**, **Identificador**, **Número** (el discado, en los eventos de una llamada), **Evento** (el nombre técnico), **Descripción** (el evento en palabras), **Encuestador**, **Autor**, **Llamada** y **Detalle** (**ver** abre los datos crudos del evento). Por ejemplo:
+
+- «Seleccionado del estudio y asignado a Ana Pérez»: el sistema se lo dio a Ana del estudio. En power y predictivo, la primera fila de cada intento es «Seleccionado del estudio por el discador predictivo» (o power), y después «Conectado con Ana Pérez».
+- «Asignado por el supervisor Juan Gómez»: vino de **Agendas y asignación**, y el autor es ese supervisor.
+- «Llamada al 099123456», «Atendida», «Llamada finalizada (causa 16)»: la central anota cómo terminó cada llamada. La causa es el número del código de corte.
+- «Disposición de teléfono: 6 No contesta» con autor `sistema`: la clasificó el sistema solo; el encuestador sigue en su columna.
+- «Pantalla S_SUC, 42 s»: la pantalla y cuánto estuvo en ella.
+
+**Autor** se llena solo cuando no fue el encuestador: un supervisor, la administración, `sistema` o `pacer` (el discador). Al clasificar, el caso se suelta sin una fila propia: no busques un «Liberado» después de cada disposición. «Liberado» aparece cuando el caso se devolvió o se soltó por otra razón (devuelto a la cola, sesión cerrada, inactividad).
+
+**Lo que nunca muestra:** lo que contestó la persona. Ni la descripción ni el detalle traen valores de respuestas: solo qué pantallas, cuándo y cuánto tiempo.
+
+**Las casillas.** Por defecto se ven los eventos operativos. **Incluir técnicos** suma, más tenues, los de la central y el sistema («Timbrando», «Grabación terminada», «Grabación subida»). Las llamadas al número buscado salen resaltadas, y **Solo este número** deja solo las filas de esas llamadas. A la derecha, la cuenta: «4 de 12 eventos». Las casillas filtran lo que ya llegó: no vuelven a consultar.
+
+**Descargar.** **Descargar** baja en CSV lo que estás viendo, con las casillas como están: un archivo que Excel abre con las tildes bien, separado por punto y coma, con las mismas columnas. Se llama `{código del estudio}_auditoria_caso_{el número como lo escribiste}.csv`, por ejemplo `BCO24_auditoria_caso_099123456.csv`. Con varios casos, **Descargar todos** baja la historia de todos en el mismo archivo, una detrás de la otra; la columna `caso` dice de cuál es cada fila.
+
+**Desde la ficha del caso.** En **Corregir clasificaciones**, la ficha de un caso tiene **Ver auditoría**: abre esta pantalla con ese caso, sin escribir el teléfono. Como no hay un número buscado, no hay filas resaltadas ni casilla **Solo este número**.
+
+**Queda registrado.** Cada búsqueda (quién, qué estudio, qué número y cuántos casos encontró), cada apertura de un caso y cada descarga (quién, de qué caso, con qué casillas y cuántas filas) quedan en el log, y se ven en la **Auditoría de estudio**. Los archivos tienen teléfonos y notas de personas: bajá lo que necesites y borralo cuando termines.
+
+### Auditoría de estudio
+
+El registro de todo lo que pasó en un estudio, con filtros: qué casos tomó una encuestadora y cómo los clasificó, quién cambió la configuración, quién bajó qué. En **Auditoría → Auditoría de estudio**, con el estudio elegido arriba (también los cerrados). La ven solo la supervisión y la administración.
+
+**El filtro.**
+
+| Filtro | Qué elige |
+| --- | --- |
+| Desde y Hasta | Los días, los dos incluidos, en la hora del estudio (la pantalla dice cuál). Por defecto, los últimos 7 días |
+| Encuestador | Uno, varios o «todos». Están los asignados al estudio y quienes trabajaron en él, también los inactivos y los que ya no están asignados. Un evento es de una encuestadora si es suyo o de una de sus llamadas: la disposición que puso el sistema en su llamada cuenta para ella |
+| Tipo de evento | Grupos (**Asignaciones**, **Llamadas**, **Disposiciones**, **Entrevista**, **Agenda y cierres**, **Sesiones e inactividad**, **Supervisión**, **Muestra**, **Configuración**, **Lista negra**, **Descargas y auditorías**) y, en **por tipo**, tipos sueltos. Sin marcar nada, entran todos los operativos |
+| Incluir técnicos | Apagada por defecto. Suma los técnicos (estado del puesto, ajustes del discador, descargas listas o fallidas…) |
+
+Entran los eventos del estudio tengan o no caso: asignaciones, llamadas, sesiones e inactividad de sus encuestadores, cambios de configuración, cargas de muestra, descargas y las propias auditorías. Lo que no es de un estudio no entra, aunque marques **Incluir técnicos**: la lista negra de todo el sistema, el timbrado y la subida de grabaciones (están en la auditoría de caso), las pruebas de audio y de discado y los usuarios. Las escuchas que terminaron antes de esta versión tampoco.
+
+**Ver antes de bajar.** **Ver** cuenta y muestra arriba «N eventos», el peso aproximado y el nombre del archivo; abajo, las primeras 50 filas en orden de fecha y hora, con las mismas columnas que la auditoría de caso. Un clic en una fila con caso abre su **Auditoría de caso** (eso queda registrado como una consulta); al volver, el resultado sigue ahí. Si cambiás el filtro, el resultado se borra: tocá **Ver** de nuevo. Mirar el total y las primeras filas no queda registrado.
+
+**Bajar.** El archivo trae exactamente lo que se contó al tocar **Ver**, aunque sigan llegando eventos, con el mismo formato de la auditoría de caso. Se llama `{código del estudio}_auditoria_estudio_{desde}_a_{hasta}.csv`, por ejemplo `BCO24_auditoria_estudio_2026-12-01_a_2026-12-28.csv`.
+
+- Hasta 50.000 eventos, **Descargar** lo baja en el momento.
+- Con más, el botón dice **Pedir la descarga**: se arma aparte, sin frenar la sala ni el discador, y aparece en **Mis descargas**, en la misma pantalla, como «Auditoría de estudio · del … al … · todos los encuestadores · solo operativos» con «N eventos» y «CSV». Pasa por «en cola», «armando» con el porcentaje y «lista». **Descargar** lo baja durante **24 horas**, y solo vos podés usar ese enlace. Vencido, **Pedir de nuevo** abre esta pantalla con el mismo filtro y vuelve a contar. Si falla, **Reintentar**.
+
+**Queda registrado.** Cada descarga, directa o pedida (quién, con qué filtro y cuántas filas), queda en el log y se ve acá mismo, en el grupo **Descargas y auditorías**.
 
 ### Tablero: vista Sala
 

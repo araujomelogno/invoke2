@@ -5,7 +5,7 @@
  * tiempo en ese estado, la calidad de red de cada puesto, la escucha de llamadas
  * y, en power/predictivo, los indicadores del discador con el control de N.
  */
-import { $, $$, api, barraLateral, conectarSala, crearFiltro, descargar, duracion, encabezado, esc, exigir, fechaHora, hora, modal, salir, toast } from './comun.js';
+import { $, $$, api, barraLateral, conectarSala, crearFiltro, descargar, duracion, encabezado, esc, exigir, fechaHora, guardarArchivo, hora, modal, salir, toast } from './comun.js';
 import { GENERAL, NOTA_MAX, OPCIONES_CLASE, OPCIONES_ENTREGA, OPCIONES_FECHA, encuestadorDe, entrega, motivosNoEntrega, rangosDeFecha, situacion,
   textoAlertaHard, textoNoSeEntregan, ventana } from './agendas-reglas.js';
 import { htmlNumeros } from './mis-numeros-reglas.js';
@@ -16,6 +16,8 @@ import { OPCIONES_INACTIVIDAD, errorRango, filasInforme, inactividadDePuesto, in
   textoInactivoHoy } from './inactividad-reglas.js';
 import { LIMITE_PARTE, avisoSinGrabacion, duracionTotal, estadoPedido, hayEnCurso, partesEstimadas, quedan, rangoPorDefecto, tamano, textoFiltro }
   from './descargas-reglas.js';
+import { SIN_CASOS, filasVisibles, formularioDePedido, pedidoDeFormulario, pedidoDescargaCaso, textoCuantos, textoEstadoCaso, textoEventos, textoFiltroAuditoria,
+  textoPorQue } from './auditoria-reglas.js';
 
 /** @type {any} */
 const S = { yo: null, estudios: [], estudio: null, foto: null, vista: 'sala', telefono: null, sala: null, vivo: false };
@@ -41,7 +43,7 @@ setInterval(() => { if (S.vista === 'sala' && S.foto) pintarSala(); }, 1000);
 setInterval(() => { if (S.vista === 'agendas' && !$('.modal-backdrop')) cargarAgendas(); }, 60_000);
 // R20.2: «Mis descargas» se mira cada 5 segundos mientras algo se arma; si no, cada minuto (vencen).
 setInterval(() => {
-  if ((S.vista !== 'descargas' && S.vista !== 'detalle') || $('.modal-backdrop')) return;
+  if (!['descargas', 'detalle', 'auditoria_estudio'].includes(S.vista) || $('.modal-backdrop')) return;
   if (hayEnCurso(S.pedidos || []) || Date.now() - (S.pedidosEn || 0) > 60_000) cargarPedidos();
 }, 5_000);
 
@@ -59,11 +61,15 @@ function pintar() {
     { id: 'disposiciones', icono: '🗂️', texto: 'Disposiciones' },
     { id: 'descargas', icono: '⬇️', texto: 'Descargar grabaciones' },
     { id: 'detalle', icono: '📞', texto: 'Detalle de llamadas' },
+    // C102: la historia completa de los casos de un número (solo supervisión y administración, R102.4).
+    { id: 'auditoria_caso', icono: '🔎', texto: 'Auditoría de caso', seccion: 'Auditoría' },
+    // C103: el registro de todos los eventos de un estudio, con filtros, vista previa y descarga.
+    { id: 'auditoria_estudio', icono: '🧾', texto: 'Auditoría de estudio' },
   ].filter((x) => S.superv || x.id === 'detalle');
   $('#app').innerHTML = barraLateral(S.yo, items, S.vista) + '<main class="main" id="main"></main>';
   $$('[data-nav]').forEach((b) => { b.onclick = () => { S.vista = b.dataset.nav; cerrarPanelPuesto(); pintar(); }; });
   $('#salir').onclick = salir;
-  ({ sala: pintarSala, inactividad: pintarInactividad, agendas: pintarAgendas, parciales: pintarParciales, correcciones: pintarCorrecciones, amd: pintarAmd, fuera: pintarFuera, nodiscables: pintarNoDiscables, listanegra: pintarListaNegra, disposiciones: () => montarDiccionario($('#main'), { puedeEditar: false }), descargas: pintarDescargas, detalle: pintarDetalle })[S.vista]();
+  ({ sala: pintarSala, inactividad: pintarInactividad, agendas: pintarAgendas, parciales: pintarParciales, correcciones: pintarCorrecciones, amd: pintarAmd, fuera: pintarFuera, nodiscables: pintarNoDiscables, listanegra: pintarListaNegra, disposiciones: () => montarDiccionario($('#main'), { puedeEditar: false }), descargas: pintarDescargas, detalle: pintarDetalle, auditoria_caso: pintarAuditoriaCaso, auditoria_estudio: pintarAuditoriaEstudio })[S.vista]();
 }
 
 function selectorEstudio(lista = S.estudios) {
@@ -574,9 +580,19 @@ function muestrasDe(filas, campo = 'guia') {
   return [...new Set((filas || []).map((x) => x[campo]).filter(Boolean))].sort().map((m) => /** @type {[string, string]} */ ([m, m]));
 }
 
+/** El filtro de un pedido en una línea, según su tipo. @param {any} d @param {any} ops */
+function textoPedido(d, ops) {
+  if (d.tipo === 'fuera_de_recorrido') return 'Informe de respuestas fuera del recorrido (C101)';
+  // C103: los nombres de los encuestadores salen de las opciones de la auditoría, si es el estudio elegido.
+  if (d.tipo === 'auditoria') {
+    return `Auditoría de estudio · ${textoFiltroAuditoria(d.filtro, d.estudio_id === S.estudio ? S.opcionesAuditoria || {} : {})}`;
+  }
+  return textoFiltro(d.filtro, ops);
+}
+
 function filtroPedidos() {
   return S.fPedidos ??= crearFiltro({ id: 'sup-descargas', placeholder: 'Buscar por estudio o filtro',
-    buscarEn: (d) => [d.estudio, textoFiltro(d.filtro, S.opcionesDescarga || {})],
+    buscarEn: (d) => [d.estudio, textoPedido(d, S.opcionesDescarga || {})],
     desplegables: [{ clave: 'estado', etiqueta: 'Estado', valor: (d) => estadoPedido(d, new Date()).clave,
       opciones: [['en_cola', 'en cola'], ['armando', 'armando'], ['lista', 'listas'], ['vencida', 'vencidas'], ['fallo', 'fallaron']] }],
     alCambiar: () => tablaPedidos() });
@@ -739,8 +755,8 @@ function tablaPedidos() {
         acciones = `<button class="btn btn-outline btn-sm" data-reintentar="${d.id}">Reintentar</button>`;
       }
       return `<tr><td style="white-space:nowrap"><span class="td-strong">${esc(d.estudio)}</span><div class="small muted">${esc(fechaHora(d.pedido_en))}</div></td>
-        <td class="td-muted">${esc(d.tipo === 'fuera_de_recorrido' ? 'Informe de respuestas fuera del recorrido (C101)' : textoFiltro(d.filtro, ops))}</td>
-        <td style="white-space:nowrap">${d.tipo === 'fuera_de_recorrido' ? (d.partes.length ? `${d.partes[0].grabaciones} ${d.partes[0].grabaciones === 1 ? 'caso' : 'casos'}` : 'Informe') : d.tipo === 'detalle_llamadas' ? `${d.grabaciones} ${d.grabaciones === 1 ? 'llamada' : 'llamadas'}` : `${d.grabaciones} ${d.grabaciones === 1 ? 'grabación' : 'grabaciones'}`}<div class="small muted">${d.tipo === 'detalle_llamadas' ? `CSV ${d.formato === 'cdr' ? 'CDR anterior' : 'INVOKE 2'}` : d.formato.toUpperCase()} · ${esc(tamano(d.partes.length ? d.partes.reduce((/** @type {number} */ a, /** @type {any} */ p) => a + (p.bytes || 0), 0) : d.bytes_estimados))}</div></td>
+        <td class="td-muted">${esc(textoPedido(d, ops))}</td>
+        <td style="white-space:nowrap">${d.tipo === 'auditoria' ? esc(textoEventos(d.grabaciones)) : d.tipo === 'fuera_de_recorrido' ? (d.partes.length ? `${d.partes[0].grabaciones} ${d.partes[0].grabaciones === 1 ? 'caso' : 'casos'}` : 'Informe') : d.tipo === 'detalle_llamadas' ? `${d.grabaciones} ${d.grabaciones === 1 ? 'llamada' : 'llamadas'}` : `${d.grabaciones} ${d.grabaciones === 1 ? 'grabación' : 'grabaciones'}`}<div class="small muted">${d.tipo === 'detalle_llamadas' ? `CSV ${d.formato === 'cdr' ? 'CDR anterior' : 'INVOKE 2'}` : d.formato.toUpperCase()} · ${esc(tamano(d.partes.length ? d.partes.reduce((/** @type {number} */ a, /** @type {any} */ p) => a + (p.bytes || 0), 0) : d.bytes_estimados))}</div></td>
         <td><span class="badge ${st.clase}">${esc(st.texto)}</span>
           ${st.clave === 'armando' ? `<div class="medidor"><div style="width:${d.progreso || 0}%"></div></div>` : ''}
           ${st.clave === 'fallo' && d.error ? `<div class="small text-err">${esc(d.error)}</div>` : ''}</td>
@@ -760,6 +776,8 @@ function tablaPedidos() {
       // C101: el informe fuera del recorrido se vuelve a pedir desde Administración → Exportar.
       if (d.tipo === 'fuera_de_recorrido') { toast('Pedilo de nuevo desde Administración → Exportar → Respuestas fuera del recorrido.'); return; }
       if (d.tipo === 'detalle_llamadas') { S.pedidoInicial = { ...d.filtro, formato: d.formato }; S.detalleSistema = d.estudio_id === null; S.vista = 'detalle'; pintar(); return; }
+      // C103: vuelve a la auditoría de estudio con el mismo filtro (sin el corte: cuenta lo que haya ahora).
+      if (d.tipo === 'auditoria') { S.pedidoInicial = d.filtro; S.vista = 'auditoria_estudio'; pintar(); return; }
       irADescargas({ ...d.filtro, formato: d.formato });
     };
   });
@@ -983,7 +1001,23 @@ async function verCasoCorregido(casoId) {
       ${h.nota ? `<br><span class="muted small">${esc(h.nota)}</span>` : ''}
       ${h.correcciones.length ? `<ul class="correcciones">${h.correcciones.map(corr).join('')}</ul>` : ''}</li>`).join('')}</ul>`
     : '<div class="muted small">Sin intentos.</div>'}`,
-    pie: '<button class="btn btn-dark" data-ok>Cerrar</button>' }, (caja, cerrar) => { $('[data-ok]', caja).onclick = () => cerrar(true); });
+    // C102, P1: desde la ficha, la auditoría de este caso (toda su historia, no solo las llamadas).
+    pie: `${S.superv ? '<button class="btn btn-outline" data-auditoria>Ver auditoría</button>' : ''}<button class="btn btn-dark" data-ok>Cerrar</button>` },
+    (caja, cerrar) => {
+      $('[data-ok]', caja).onclick = () => cerrar(true);
+      const aud = $('[data-auditoria]', caja);
+      if (aud) aud.onclick = () => { cerrar(true); verAuditoriaDeCaso(c.estudio_id, c.id); };
+    });
+}
+
+/** C102, P1: abre la auditoría de caso con ese caso (desde la ficha, y desde una fila de la auditoría de estudio). */
+function verAuditoriaDeCaso(/** @type {number} */ estudioId, /** @type {number} */ casoId) {
+  S.vista = 'auditoria_caso';
+  S.estudio = estudioId;
+  S.audCaso = casoId;
+  S.aud = null;
+  cerrarPanelPuesto();
+  pintar();
 }
 
 // ───────────────────────────── AMD ─────────────────────────────
@@ -1367,6 +1401,283 @@ async function pedirDetalle(pedido, r) {
     await api('POST', `${baseDetalle()}/pedir`, pedido);
     toast(`Pedido en cola: ${r.llamadas} llamadas. Te avisa acá abajo cuando esté listo.`, 'ok');
     await cargarPedidos();
+  } catch (e) { toast(/** @type {any} */ (e).message, 'err'); }
+  finally { b.disabled = false; }
+}
+
+// ───────────────────────────── C102: auditoría de caso ─────────────────────────────
+
+/** Los títulos de las columnas de R102.1 en pantalla (el CSV lleva los nombres técnicos). */
+const TITULOS_AUDITORIA = { fecha: 'Fecha', hora: 'Hora', caso: 'Caso', identificador: 'Identificador', numero: 'Número', evento: 'Evento',
+  descripcion: 'Descripción', encuestador: 'Encuestador', autor: 'Autor', llamada: 'Llamada', detalle: 'Detalle' };
+
+/** @param {string[]} cols */
+const encabezadoAuditoria = (cols) => cols.map((k) => `<th>${esc(TITULOS_AUDITORIA[/** @type {keyof typeof TITULOS_AUDITORIA} */ (k)] || k)}</th>`).join('');
+
+/** Una celda de una fila de R102.1 (auditoría de caso y de estudio). @param {any} x @param {string} k */
+function celdaAuditoria(x, k) {
+  const v = x[k] == null ? '' : String(x[k]);
+  const c = `aud-c-${k}`;
+  if (k === 'detalle') return `<td class="small ${c}"><details><summary>ver</summary><code class="aud-detalle">${esc(v)}</code></details></td>`;
+  if (k === 'llamada') return `<td class="small mono ${c}" title="${esc(v)}">${esc(v.slice(0, 8))}</td>`;
+  if (k === 'descripcion') return `<td class="td-strong ${c}">${esc(v)}</td>`;
+  if (k === 'evento') return `<td class="small muted mono ${c}">${esc(v)}</td>`;
+  return `<td class="small ${c}">${esc(v)}</td>`;
+}
+
+// R102.5 y R102.6: se elige el estudio (también los cerrados: un reclamo suele llegar después), se escribe el
+// teléfono como sea y la búsqueda trae la línea de tiempo de cada caso de una vez. Los filtros se aplican acá, sin
+// volver a pedir: cada búsqueda deja un solo registro (R102.3). La descarga la rehace el servidor (R102.7).
+async function pintarAuditoriaCaso() {
+  const lista = S.todosEstudios;
+  if (!lista.some((/** @type {any} */ e) => e.id === S.estudio)) S.estudio = lista[0]?.id ?? null;
+  S.audFiltro ??= { tecnicos: false, soloNumero: false };
+  $('#main').innerHTML = encabezado('Auditoría', 'de caso',
+    'Elegí el estudio y escribí un teléfono: la historia completa de cada caso que tiene ese número, con fecha y hora de cada evento. Cada consulta y cada descarga quedan registradas con quién las hizo.') +
+    `<div class="card mb"><div class="card-body"><form class="row" id="aud-buscar">
+      <input type="search" class="finput" id="aud-tel" style="flex:1;min-width:220px" autocomplete="off" value="${esc(S.audTel || '')}"
+        placeholder="Teléfono, como sea: 099 123 456, 099123456 o +598 99 123 456" aria-label="Teléfono" />
+      <button class="btn btn-orange" id="aud-ir">Buscar</button></form></div></div>
+    <div id="aud-resultado" aria-live="polite"></div>`;
+  $('#ph-acciones').innerHTML = lista.length ? selectorEstudio(lista) : '';
+  enlazarSelector(() => { S.aud = null; pintarAuditoriaCaso(); });
+  $('#aud-buscar').onsubmit = (/** @type {Event} */ ev) => { ev.preventDefault(); buscarAuditoriaCaso(); };
+  if (!S.estudio) { $('#aud-resultado').innerHTML = '<div class="empty-state"><span class="ei">🔎</span>No hay estudios.</div>'; return; }
+  if (S.audCaso) {
+    const id = S.audCaso;
+    S.audCaso = null;
+    $('#aud-resultado').innerHTML = '<div class="empty-state">Cargando…</div>';
+    try { S.aud = await api('POST', `/api/auditoria/casos/${id}`); S.audElegido = id; }
+    catch (e) { $('#aud-resultado').innerHTML = `<div class="alert alert-error">${esc(/** @type {any} */ (e).message)}</div>`; return; }
+  }
+  pintarResultadoAuditoria();
+}
+
+async function buscarAuditoriaCaso() {
+  const tel = $('#aud-tel').value.trim();
+  const caja = $('#aud-resultado');
+  if (!/\d/.test(tel)) { caja.innerHTML = '<div class="alert alert-warn">Escribí un teléfono: con 0, con +598 o con espacios, como sea.</div>'; return; }
+  S.audTel = tel;
+  const b = $('#aud-ir');
+  b.disabled = true;
+  caja.innerHTML = '<div class="empty-state">Buscando…</div>';
+  try {
+    S.aud = await api('POST', `/api/auditoria/estudios/${S.estudio}/caso`, { telefono: tel });
+    S.audElegido = S.aud.casos.length === 1 ? S.aud.casos[0].caso_id : null;
+  } catch (e) { S.aud = null; caja.innerHTML = `<div class="alert alert-error">${esc(/** @type {any} */ (e).message)}</div>`; return; }
+  finally { b.disabled = false; }
+  pintarResultadoAuditoria();
+}
+
+function pintarResultadoAuditoria() {
+  const caja = $('#aud-resultado');
+  const r = S.aud;
+  if (!caja || !r) return;
+  if (!r.casos.length) { caja.innerHTML = `<div class="empty-state"><span class="ei">🔎</span>${esc(r.mensaje || SIN_CASOS)}</div>`; return; }
+  const varios = r.casos.length > 1;
+  // R102.5: con más de uno, se listan y el supervisor elige; con uno solo, se abre directo.
+  const listado = varios ? `<div class="card mb"><div class="card-header"><span class="card-header-title">${r.total} casos con ese número</span>
+      <button class="btn btn-outline btn-sm" id="aud-todos">Descargar todos</button></div>
+      ${r.truncado ? `<div class="card-body"><div class="alert alert-warn">${esc(r.mensaje)}</div></div>` : ''}
+      <div class="card-body tight"><div class="table-wrap"><table id="aud-casos"><thead><tr><th>Identificador</th><th>Muestra</th><th>Estado</th>
+      <th>Última disposición</th><th>Por qué aparece</th><th></th></tr></thead><tbody>
+      ${r.casos.map((/** @type {any} */ c) => `<tr class="${c.caso_id === S.audElegido ? 'resaltada' : ''}">
+        <td class="td-strong">${esc(c.identificador || `caso ${c.caso_id}`)}</td><td>${esc(c.muestra || '—')}</td><td>${esc(textoEstadoCaso(c))}</td>
+        <td>${esc(c.ultima_disposicion || '—')}</td><td class="small muted">${esc(textoPorQue(c))}</td>
+        <td><button class="btn btn-dark btn-sm" data-ver-caso="${c.caso_id}">Ver</button></td></tr>`).join('')}
+      </tbody></table></div></div></div>` : '';
+  caja.innerHTML = listado + '<div id="aud-linea"></div>';
+  $$('[data-ver-caso]').forEach((b) => { b.onclick = () => { S.audElegido = Number(b.dataset.verCaso); pintarResultadoAuditoria(); }; });
+  const todos = $('#aud-todos');
+  if (todos) todos.onclick = () => bajarAuditoriaCaso('todos', todos);
+  pintarLineaAuditoria();
+}
+
+function pintarLineaAuditoria() {
+  const caja = $('#aud-linea');
+  const r = S.aud;
+  if (!caja || !r) return;
+  const c = r.casos.find((/** @type {any} */ x) => x.caso_id === S.audElegido);
+  if (!c) { caja.innerHTML = '<div class="muted small">Elegí un caso con «Ver» para ver su historia.</div>'; return; }
+  const filas = r.lineas[String(c.caso_id)] || [];
+  const f = S.audFiltro;
+  const conNumero = !!r.telefono;
+  const vis = filasVisibles(filas, { tecnicos: f.tecnicos, soloNumero: conNumero && f.soloNumero });
+  const cols = /** @type {string[]} */ (r.columnas);
+  caja.innerHTML = `<div class="card"><div class="card-header"><span class="card-header-title">Caso ${esc(c.identificador || c.caso_id)}
+      <span class="small muted">${esc(c.muestra || '')}${c.estado ? ` · ${esc(textoEstadoCaso(c))}` : ''}</span></span>
+      <span class="row"><label class="check-inline"><input type="checkbox" id="aud-tecnicos" ${f.tecnicos ? 'checked' : ''} /> Incluir técnicos</label>
+      ${conNumero ? `<label class="check-inline"><input type="checkbox" id="aud-solo" ${f.soloNumero ? 'checked' : ''} /> Solo este número</label>` : ''}
+      <span class="small muted" id="aud-cuantos">${esc(textoCuantos(vis.length, filas.length))}</span>
+      <button class="btn btn-orange btn-sm" id="aud-bajar" ${vis.length ? '' : 'disabled'}>Descargar</button></span></div>
+    <div class="card-body tight">${!vis.length ? `<div class="empty-state">${filas.length ? 'Con estos filtros no queda ningún evento.' : 'Este caso no tiene ningún evento registrado.'}</div>`
+      : `<div class="table-wrap"><table class="aud-linea" id="aud-tabla"><thead><tr>${encabezadoAuditoria(cols)}</tr></thead>
+      <tbody>${vis.map((/** @type {any} */ x) => `<tr class="${x.del_numero ? 'resaltada' : ''}${x.grupo === 'tecnico' ? ' tecnica' : ''}">${cols.map((k) => celdaAuditoria(x, k)).join('')}</tr>`).join('')}</tbody></table></div>`}
+      ${conNumero ? '<div class="small muted aud-nota">Resaltadas, las llamadas al número buscado.</div>' : ''}</div></div>`;
+  $('#aud-tecnicos').onchange = () => { f.tecnicos = $('#aud-tecnicos').checked; pintarLineaAuditoria(); };
+  const solo = $('#aud-solo');
+  if (solo) solo.onchange = () => { f.soloNumero = solo.checked; pintarLineaAuditoria(); };
+  $('#aud-bajar').onclick = () => bajarAuditoriaCaso(c.caso_id, $('#aud-bajar'));
+}
+
+/** R102.7: baja lo que se ve (un caso) o todos los casos del número en un archivo, con los mismos filtros. */
+async function bajarAuditoriaCaso(/** @type {number|'todos'} */ caso, /** @type {HTMLButtonElement} */ boton) {
+  const r = S.aud;
+  boton.disabled = true;
+  try {
+    const blob = await api('POST', `/api/auditoria/estudios/${r.estudio_id}/caso/descargar`, pedidoDescargaCaso(r, { caso, ...S.audFiltro }));
+    guardarArchivo(blob, r.nombre_archivo);
+    toast('Descarga lista: quedó registrada con tu nombre.', 'ok');
+  } catch (e) { toast(/** @type {any} */ (e).message, 'err'); }
+  finally { boton.disabled = false; }
+}
+
+// ───────────────────────────── C103: auditoría de estudio ─────────────────────────────
+
+// R103.1 y R103.2: el registro de todos los eventos de un estudio. No es una pantalla con todo (un estudio grande tiene
+// cientos de miles): «Ver» trae el total y las primeras 50 filas; «Descargar» baja directo hasta el umbral y, por
+// encima, lo pide a la cola de C20 y queda en «Mis descargas», acá abajo. Los grupos de tipos los da el servidor.
+async function pintarAuditoriaEstudio() {
+  const lista = S.todosEstudios;
+  if (!lista.some((/** @type {any} */ e) => e.id === S.estudio)) S.estudio = lista[0]?.id ?? null;
+  $('#main').innerHTML = encabezado('Auditoría', 'de estudio',
+    'Todos los eventos de un estudio, con filtros: el total y las primeras 50 filas antes de bajar. Un clic en una fila con caso abre su auditoría de caso. Cada descarga queda registrada con quién la hizo.') +
+    `<div class="card mb"><div class="card-header"><span class="card-header-title">Qué eventos</span></div><div class="card-body" id="form-aud-est">
+      <div class="empty-state">Cargando…</div></div></div>
+    <div id="aud-est-resultado" aria-live="polite"></div>
+    <div class="card"><div class="card-header"><span class="card-header-title">Mis descargas</span></div><div id="barra-pedidos"></div>
+      <div class="card-body tight" id="tabla-pedidos"></div></div>`;
+  $('#ph-acciones').innerHTML = lista.length ? selectorEstudio(lista) : '';
+  enlazarSelector(() => { S.pedidoInicial = null; S.audEstForm = null; S.audEst = null; pintarAuditoriaEstudio(); });
+  const inicial = S.pedidoInicial;
+  S.pedidoInicial = null;
+  if (!S.estudio) { $('#form-aud-est').innerHTML = '<div class="empty-state"><span class="ei">🧾</span>No hay estudios.</div>'; return; }
+  try { S.opcionesAuditoria = await api('GET', `/api/auditoria/estudios/${S.estudio}/eventos/opciones`); }
+  catch (e) { $('#form-aud-est').innerHTML = `<div class="alert alert-error">${esc(/** @type {any} */ (e).message)}</div>`; return; }
+  const op = S.opcionesAuditoria;
+  const f = inicial ? formularioDePedido(inicial)
+    : S.audEstForm?.estudio === S.estudio ? S.audEstForm
+      : { desde: op.desde, hasta: op.hasta, encuestadores: [], categorias: [], elegidos: [], incluirTecnicos: false };
+  formularioAuditoriaEstudio(f);
+  $('#barra-pedidos').innerHTML = `<div class="card-header">${filtroPedidos().barra()}</div>`;
+  // «Pedir de nuevo» cuenta enseguida; al volver de un caso, queda lo que se estaba viendo.
+  if (inicial) verAuditoriaEstudio();
+  else if (S.audEst?.estudio_id === S.estudio) pintarResumenAuditoria();
+  await cargarPedidos();
+}
+
+/** @param {import('./auditoria-reglas.js').FormularioAuditoria} f */
+function formularioAuditoriaEstudio(f) {
+  const op = S.opcionesAuditoria;
+  const grupos = new Set(f.categorias || []), elegidos = new Set(f.elegidos || []);
+  // «Técnicos» no se elige como grupo: lo suma la casilla.
+  const cats = op.categorias.filter((/** @type {any} */ c) => !c.tecnica);
+  $('#form-aud-est').innerHTML = `<div class="grid-3">
+      <div class="form-group"><label>Desde</label><input type="date" class="finput" id="ae-desde" value="${esc(f.desde)}" required /></div>
+      <div class="form-group"><label>Hasta</label><input type="date" class="finput" id="ae-hasta" value="${esc(f.hasta)}" required />
+        <div class="field-hint">Los dos días incluidos, en la hora del estudio (${esc(op.estudio.zona_horaria)}).</div></div>
+      ${multiple('ae-quien', 'Encuestador', op.encuestadores.map((/** @type {any} */ u) => [u.uid, `${u.nombre}${u.activo ? '' : ' (inactivo)'}`]), f.encuestadores, 'todos')}
+    </div>
+    <div class="form-group"><label>Tipo de evento</label>
+      <div class="aud-grupos" id="ae-grupos">${cats.map((/** @type {any} */ c) => `<div class="aud-grupo">
+        <label class="check-inline td-strong"><input type="checkbox" data-grupo="${esc(c.nombre)}" ${grupos.has(c.nombre) ? 'checked' : ''} /> ${esc(c.nombre)}</label>
+        <details class="aud-tipos"><summary class="small muted">por tipo</summary><div class="column">${c.tipos.map((/** @type {string} */ t) =>
+          `<label class="check-inline small"><input type="checkbox" data-tipo="${esc(t)}" ${elegidos.has(t) ? 'checked' : ''} /> <span class="mono">${esc(t)}</span></label>`).join('')}
+        </div></details></div>`).join('')}</div>
+      <div class="field-hint">Sin elegir ningún grupo ni tipo, entran todos los operativos. Un grupo marcado trae todos sus tipos.</div></div>
+    <div class="row between"><label class="check-inline"><input type="checkbox" id="ae-tecnicos" ${f.incluirTecnicos ? 'checked' : ''} /> Incluir técnicos</label>
+      <button class="btn btn-dark" id="ae-ver">Ver</button></div>`;
+  // Un grupo marcado ya trae sus tipos: se ven marcados y no se tocan sueltos; al desmarcarlo vuelven como estaban.
+  const sincronizar = () => $$('.aud-grupo').forEach((/** @type {any} */ g) => {
+    const todo = $('[data-grupo]', g).checked;
+    $$('[data-tipo]', g).forEach((/** @type {any} */ t) => {
+      if (todo && t.dataset.antes === undefined) { t.dataset.antes = t.checked ? '1' : '0'; t.checked = true; }
+      if (!todo && t.dataset.antes !== undefined) { t.checked = t.dataset.antes === '1'; delete t.dataset.antes; }
+      t.disabled = todo;
+    });
+  });
+  const cambio = () => {
+    resumirMultiple('ae-quien');
+    sincronizar();
+    S.audEstForm = leerFormularioAuditoria();
+    if (S.audEst) { S.audEst = null; $('#aud-est-resultado').innerHTML = '<div class="alert alert-info mb">Cambió el filtro: tocá «Ver» para contar de nuevo.</div>'; }
+  };
+  $$('#form-aud-est input').forEach((/** @type {any} */ i) => { i.addEventListener('change', cambio); });
+  resumirMultiple('ae-quien');
+  sincronizar();
+  S.audEstForm = leerFormularioAuditoria();
+  $('#ae-ver').onclick = verAuditoriaEstudio;
+}
+
+/** @returns {import('./auditoria-reglas.js').FormularioAuditoria & {estudio: number}} */
+function leerFormularioAuditoria() {
+  const grupos = $$('[data-grupo]:checked').map((/** @type {any} */ g) => g.dataset.grupo);
+  return {
+    estudio: S.estudio, desde: $('#ae-desde').value, hasta: $('#ae-hasta').value, encuestadores: marcadasDe('ae-quien'),
+    categorias: grupos,
+    // Los tipos de un grupo marcado no van sueltos: ya los trae el grupo.
+    elegidos: $$('[data-tipo]:checked:not(:disabled)').map((/** @type {any} */ t) => t.dataset.tipo),
+    incluirTecnicos: $('#ae-tecnicos').checked,
+  };
+}
+
+/** R103.1: el total y las primeras 50 filas. El corte que devuelve viaja al bajar o pedir. */
+async function verAuditoriaEstudio() {
+  const f = S.audEstForm = leerFormularioAuditoria();
+  const caja = $('#aud-est-resultado');
+  if (!f.desde || !f.hasta) {
+    caja.innerHTML = '<div class="alert alert-warn mb">Elegí el rango de fechas: es obligatorio.</div>';
+    return;
+  }
+  const b = $('#ae-ver');
+  b.disabled = true;
+  caja.innerHTML = '<div class="empty-state">Contando…</div>';
+  try {
+    const r = await api('POST', `/api/auditoria/estudios/${S.estudio}/eventos/resumen`, pedidoDeFormulario(f));
+    S.audEst = { ...r, pedido: pedidoDeFormulario({ ...f, corte: r.corte }) };
+  } catch (e) { S.audEst = null; caja.innerHTML = `<div class="alert alert-error mb">${esc(/** @type {any} */ (e).message)}</div>`; return; }
+  finally { b.disabled = false; }
+  pintarResumenAuditoria();
+}
+
+function pintarResumenAuditoria() {
+  const r = S.audEst, caja = $('#aud-est-resultado');
+  if (!r || !caja) return;
+  const n = r.total, cols = /** @type {string[]} */ (r.columnas);
+  const filas = /** @type {any[]} */ (r.primeras);
+  caja.innerHTML = `<div class="card mb"><div class="card-header"><span class="card-header-title" id="ae-total">${esc(textoEventos(n))}</span>
+      <span class="row"><span class="small muted">${n ? `${esc(tamano(r.bytes))} aprox. · ` : ''}${esc(r.nombre)}</span>
+      <button class="btn btn-orange btn-sm" id="ae-bajar" ${n ? '' : 'disabled'}>${!n || r.directa ? 'Descargar' : 'Pedir la descarga'}</button></span></div>
+    ${n && !r.directa ? `<div class="card-body"><div class="alert alert-info">Son más de ${Number(r.umbral).toLocaleString('es-UY')} eventos: se arma aparte, sin frenar la sala, y lo bajás desde «Mis descargas», acá abajo.</div></div>` : ''}
+    <div class="card-body tight">${!n ? '<div class="empty-state">Con este filtro no hay ningún evento.</div>'
+      : `<div class="table-wrap"><table class="aud-linea" id="ae-tabla"><thead><tr>${encabezadoAuditoria(cols)}</tr></thead>
+      <tbody>${filas.map((x) => `<tr class="${x.caso ? 'aud-con-caso' : ''}${x.grupo === 'tecnico' ? ' tecnica' : ''}"${x.caso ? ` data-caso="${x.caso}" title="Ver la auditoría del caso"` : ''}>${cols.map((k) => celdaAuditoria(x, k)).join('')}</tr>`).join('')}</tbody></table></div>`}
+      ${n ? `<div class="small muted aud-nota">${n > filas.length ? `Las primeras ${filas.length} de ${esc(textoEventos(n))}` : 'Todos'}, en orden de fecha y hora. Un clic en una fila con caso abre su auditoría de caso.</div>` : ''}</div></div>`;
+  $$('#ae-tabla [data-caso]').forEach((/** @type {any} */ tr) => {
+    tr.onclick = (/** @type {MouseEvent} */ ev) => {
+      if (/** @type {HTMLElement} */ (ev.target).closest('details')) return;      // abrir el detalle no navega
+      S.vista = 'auditoria_caso'; S.audCaso = Number(tr.dataset.caso); pintar();
+    };
+  });
+  $('#ae-bajar').onclick = bajarAuditoriaEstudio;
+}
+
+/** R103.2: directa hasta el umbral; por encima, a la cola de C20 y a «Mis descargas». */
+async function bajarAuditoriaEstudio() {
+  const r = S.audEst;
+  const b = $('#ae-bajar');
+  b.disabled = true;
+  try {
+    if (r.directa) {
+      const blob = await api('POST', `/api/auditoria/estudios/${r.estudio_id}/eventos/descargar`, r.pedido);
+      guardarArchivo(blob, r.nombre);
+      toast(`Bajaste ${textoEventos(r.total)}: quedó registrado con tu nombre.`, 'ok');
+    } else {
+      await api('POST', `/api/auditoria/estudios/${r.estudio_id}/eventos/pedir`, r.pedido);
+      toast(`Pedido en cola: ${textoEventos(r.total)}. Te avisa en «Mis descargas» cuando esté listo.`, 'ok');
+      await cargarPedidos();
+      $('#tabla-pedidos')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    }
   } catch (e) { toast(/** @type {any} */ (e).message, 'err'); }
   finally { b.disabled = false; }
 }
