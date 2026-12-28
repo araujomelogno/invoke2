@@ -588,8 +588,11 @@ def evaluar_cuotas(cur, u: Usuario, caso_id: int, respuestas: dict) -> list[dict
     return fdr.cuotas_llenas(cur, caso_id, respuestas)
 
 
-def finalizar(cur, u: Usuario, datos: dict) -> dict:
+def finalizar(cur, u: Usuario, datos: dict, cuotas: list[int] | None = None) -> dict:
     """Clasificación del intento: disposición de teléfono y, si contestó, de encuesta.
+
+    C100, R100.7: `cuotas` son las cuotas llenas que sacaron al caso Fuera de Cuota (las calcula
+    `terminar_encuesta`; nunca vienen del cuerpo de la ruta) y quedan en la disposición 6.
 
     C101, R101.4: todas las salidas del puesto con disposición de encuesta pasan por acá (terminar, interrumpir,
     agendar, calificar la encuesta), así que acá corre el descarte de lo que quedó fuera del recorrido: Completa lo
@@ -630,6 +633,8 @@ def finalizar(cur, u: Usuario, datos: dict) -> dict:
         d = {"codigo": disp_enc, "origen": datos.get("origen", "encuestador"), **fdr.MARCA_RECORRIDO}
         if d["origen"] not in ("encuestador", "sistema"):
             raise ErrorHttp(400, "origen inválido")
+        if cuotas and disp_enc == FUERA_DE_CUOTA and d["origen"] == "sistema":
+            d["cuotas"] = sorted({int(x) for x in cuotas})
         if datos.get("motivo"):
             d["motivo"] = str(datos["motivo"]).strip()
         # C27: el motivo frecuente y las observaciones de una interrupción, aparte del texto.
@@ -732,12 +737,12 @@ def _asegurar_contesta(cur, pid: int, caso_id: int, llamada_id: str, it: dict) -
     db.evento(cur, "disposicion_telefono", caso_id=caso_id, llamada_id=llamada_id, participante_id=pid, datos=datos)
 
 
-def _cierre(cur, u: Usuario, datos: dict, **disp) -> dict:
+def _cierre(cur, u: Usuario, datos: dict, cuotas: list[int] | None = None, **disp) -> dict:
     """Las salidas que cierran el intento pasan por `finalizar` (C11, liberar, pausa al terminar)."""
     d = {"caso_id": datos["caso_id"], "llamada_id": datos["llamada_id"], **disp}
     if datos.get("siguiente_estado"):
         d["siguiente_estado"] = datos["siguiente_estado"]
-    return finalizar(cur, u, d)
+    return finalizar(cur, u, d, cuotas=cuotas)
 
 
 def calificar_llamada(cur, u: Usuario, datos: dict) -> dict:
@@ -832,13 +837,16 @@ def terminar_encuesta(cur, u: Usuario, datos: dict) -> dict:
     """R29.3: cierra con la disposición que decidió el cuestionario, no con Completa fija. El
     servidor rehace el recorrido con el motor Python y exige que termine ahí. «Fuera de cuota» lo
     decide la cuota: se vuelve a mirar que haya una llena, con las respuestas del recorrido actual
-    (C101, R101.3). El descarte de lo que quedó fuera lo hace `finalizar` (R101.4)."""
+    (C101, R101.3). El descarte de lo que quedó fuera lo hace `finalizar` (R101.4). C100, R100.7: las cuotas
+    llenas que lo sacaron quedan en la disposición 6 (son las que vuelven a mirarse para reabrirlo)."""
     pid = _participante(cur, u)
     caso_id, llamada_id, it = _en_curso(cur, pid, datos, "terminar la encuesta")
     if not it["encuesta_iniciada"]:
         raise ErrorHttp(409, "la entrevista no empezó: calificá la encuesta primero")
+    llenas = None
     if datos.get("fuera_de_cuota"):
-        if not fdr.cuotas_llenas(cur, caso_id, {}):
+        llenas = [q["cuota_id"] for q in fdr.cuotas_llenas(cur, caso_id, {})]
+        if not llenas:
             raise ErrorHttp(409, "ninguna cuota del caso está completa")
         codigo, origen = FUERA_DE_CUOTA, "sistema"
     else:
@@ -851,8 +859,8 @@ def terminar_encuesta(cur, u: Usuario, datos: dict) -> dict:
             _validar_fin(cur, caso_id, codigo)
         _exigir_motivo(cur, caso_id, codigo, datos.get("motivo"))
     _asegurar_contesta(cur, pid, caso_id, llamada_id, it)
-    return _cierre(cur, u, datos, disposicion_telefono=CONTESTA, disposicion_encuesta=codigo, origen=origen,
-                   motivo=(datos.get("motivo") or "").strip() or None)
+    return _cierre(cur, u, datos, cuotas=llenas, disposicion_telefono=CONTESTA, disposicion_encuesta=codigo,
+                   origen=origen, motivo=(datos.get("motivo") or "").strip() or None)
 
 
 # ─────────────────────────────── C31: notas ───────────────────────────────

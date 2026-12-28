@@ -2373,3 +2373,580 @@ def test_r100_6_con_la_llamada_originada_o_conectada_no_se_saca(cur, esc):
             assert esc.caso_estado(caso["id"])["estado"] == "en_llamada" and _recalculados(cur, est, caso) == []
     assert esc.caso_estado(c["id"])["asignado_a"] == a.participante_id
     assert esc.caso_estado(z["id"])["asignado_a"] == b.participante_id
+
+
+# ═════════════════════════════ R100.7 cuotas de entrevista: reabrir los Fuera de Cuota ═════════════════════════════
+# La 6 guarda las cuotas que lo sacaron; el núcleo del recálculo lo reabre si ninguna sigue llena y no supera un tope,
+# y descarta sus respuestas (DI-241). El ejemplo de la especificación, en chico: «Mujeres 18–29» de 2 a 3 con 2
+# logradas y 3 Fuera de Cuota.
+
+MUJERES = {"op": "==", "args": [{"var": "SEXO"}, "2"]}
+VARONES = {"op": "==", "args": [{"var": "SEXO"}, "1"]}
+
+
+def _con_cuota_de_entrevista(cur, esc, objetivo=2, condicion=MUJERES, nombre="Mujeres 18–29", **params):
+    """Un estudio en preview, todo el día, con una cuota de entrevista; el administrador y un encuestador en sesión."""
+    from invoke.servicios import cuotas
+
+    e = _estudio(esc, franjas=TODO_EL_DIA, modo_discado="preview", **params)
+    adm, a = _admin(esc), esc.usuario()
+    esc.sesion(a, e)
+    q = cuotas.crear(cur, e["id"], {"nombre": nombre, "objetivo": objetivo, "condicion": condicion}, adm.uid)
+    return e, adm, a, q
+
+
+def _entrevistar(esc, e, a, caso=None, **respuestas):
+    """Una entrevista en curso (la llamada conectada, Contesta, encuesta aceptada) con esas respuestas guardadas."""
+    from tests.test_c101 import _entrevista, _guardar
+
+    _, c, ll = _entrevista(esc, e, u=a, caso=caso)
+    if respuestas:
+        _guardar(esc, a, c, ll, respuestas)
+    return c, ll
+
+
+def _colgar(cur, a, c, ll):
+    db.evento(cur, "llamada_finalizada", caso_id=c["id"], llamada_id=ll, participante_id=a.participante_id,
+              datos={"causa": 16})
+
+
+def _completa(cur, esc, e, a, caso=None, sexo="2"):
+    from tests.test_c24_c33 import _d
+
+    c, ll = _entrevistar(esc, e, a, caso, SEXO=sexo, NOTA=7)
+    estacion.terminar_encuesta(cur, a, _d(c, ll, codigo=3))
+    _colgar(cur, a, c, ll)
+    return c, ll
+
+
+def _fuera_de_cuota(cur, esc, e, a, caso=None, sexo="2"):
+    from tests.test_c24_c33 import _d
+
+    c, ll = _entrevistar(esc, e, a, caso, SEXO=sexo)
+    estacion.terminar_encuesta(cur, a, _d(c, ll, fuera_de_cuota=True))
+    _colgar(cur, a, c, ll)
+    ce = esc.caso_estado(c["id"])
+    assert (ce["estado"], ce["motivo_cierre"], ce["ultima_disp_enc"]) == ("cerrado", "disposicion_final", 6)
+    return c
+
+
+def _la_6(cur, caso):
+    return db.uno(cur, """SELECT datos FROM invoke.evento WHERE caso_id = %s AND tipo = 'disposicion_encuesta'
+                          AND (datos ->> 'codigo')::int = 6 ORDER BY id DESC LIMIT 1""", (caso["id"],))["datos"]
+
+
+def _correr(cur, rid):
+    from invoke.servicios import recalculo
+
+    assert rid, "el cambio tenía que dejar un recálculo"
+    r = recalculo.correr(cur, rid)
+    assert r["estado"] == "terminado"
+    return r
+
+
+def _ahora(cur):
+    return db.uno(cur, "SELECT clock_timestamp() AS t")["t"]
+
+
+def _en_pool(cur, e, caso):
+    return caso["id"] in {x["caso_id"] for x in db.todos(cur, "SELECT caso_id FROM invoke.pool_elegible(%s, clock_timestamp())",
+                                                          (e["id"],))}
+
+
+def _reabiertos(cur, e):
+    return {x["caso_id"]: x["datos"] for x in _recalculados(cur, e) if x["datos"]["accion"] == "reabierto"}
+
+
+def _subir(cur, q, adm, **cambio):
+    from invoke.servicios import cuotas
+
+    return cuotas.actualizar(cur, q["id"], cambio, adm.uid)["recalculo_iniciado"]
+
+
+def test_r100_7_fuera_de_cuota_guarda_las_cuotas_que_lo_sacaron(monkeypatch, cur, esc):
+    """Criterio: desde C100, el evento de la 6 guarda los ids de las cuotas llenas que lo sacaron (las que devuelve
+    `cuotas.evaluar` en `estacion.terminar`). Con dos cuotas llenas, las dos; una en la que no cae, no. También por la
+    ruta. La base solo los acepta en la 6 y si son cuotas del estudio del caso."""
+    from invoke.servicios import cuotas
+    from tests.test_c24_c33 import _d
+    from tests.test_c54_c59 import _pedir
+
+    e, adm, a, q1 = _con_cuota_de_entrevista(cur, esc, objetivo=0)
+    q2 = cuotas.crear(cur, e["id"], {"nombre": "Todas las mujeres", "objetivo": 0, "condicion": MUJERES}, adm.uid)
+    cuotas.crear(cur, e["id"], {"nombre": "Varones", "objetivo": 0, "condicion": VARONES}, adm.uid)
+    c = _fuera_de_cuota(cur, esc, e, a)
+    d = _la_6(cur, c)
+    assert d["cuotas"] == sorted([q1["id"], q2["id"]]) and d["origen"] == "sistema"
+    # Por la ruta del puesto.
+    monkeypatch.setenv("INVOKE_AUTH_DEV", "1")
+    c2, ll = _entrevistar(esc, e, a, SEXO="2")
+    st, r = _pedir(a.uid, "POST", "/api/estacion/terminar", _d(c2, ll, fuera_de_cuota=True))
+    assert st == 200, r
+    _colgar(cur, a, c2, ll)
+    assert _la_6(cur, c2)["cuotas"] == sorted([q1["id"], q2["id"]])
+    # El cuerpo de la ruta no las puede inventar: finalizar no las lee del cuerpo.
+    c3, ll3 = _entrevistar(esc, e, a, SEXO="2")
+    estacion.finalizar(cur, a, {**_d(c3, ll3), "disposicion_encuesta": 6, "origen": "sistema", "cuotas": [999999]})
+    _colgar(cur, a, c3, ll3)
+    assert "cuotas" not in _la_6(cur, c3)
+    # La base: una cuota de otro estudio, o cuotas en otra disposición, no.
+    otro, _, _, q_otro = _con_cuota_de_entrevista(cur, esc, objetivo=0)
+    c4, ll4 = _entrevistar(esc, e, a, SEXO="2")
+    for codigo, ids in ((6, [q_otro["id"]]), (6, []), (6, ["x"]), (4, [q1["id"]])):
+        with pytest.raises(psycopg.errors.RaiseException, match="cuotas"), cur.connection.transaction():
+            db.evento(cur, "disposicion_encuesta", caso_id=c4["id"], llamada_id=ll4, participante_id=a.participante_id,
+                      datos={"codigo": codigo, "origen": "sistema", "cuotas": ids})
+
+
+def test_r100_7_mujeres_18_29_de_50_a_60_reabre_los_12(cur, esc):
+    """Ejemplo de la especificación, en chico: cuota «Mujeres 18–29» de 2 a 3, con 2 logradas y 3 Fuera de Cuota por
+    esa cuota. Los 3 vuelven al pool, pendientes y disponibles ya, sin perder intentos ni historial. Cuando se logra la
+    3, los siguientes que caen vuelven a terminar como Fuera de Cuota."""
+    e, adm, a, q = _con_cuota_de_entrevista(cur, esc, objetivo=2)
+    for _ in range(2):
+        _completa(cur, esc, e, a)
+    fuera = [_fuera_de_cuota(cur, esc, e, a) for _ in range(3)]
+    assert all(_la_6(cur, c)["cuotas"] == [q["id"]] for c in fuera)
+    antes = {c["id"]: esc.caso_estado(c["id"]) for c in fuera}
+    historia = {c["id"]: db.todos(cur, "SELECT id FROM invoke.evento WHERE caso_id = %s ORDER BY id", (c["id"],)) for c in fuera}
+    desde = _ahora(cur)
+    rid = _subir(cur, q, adm, objetivo=3)
+    r = _correr(cur, rid)
+    reab = _reabiertos(cur, e)
+    assert set(reab) == {c["id"] for c in fuera}
+    for c in fuera:
+        ce, d = esc.caso_estado(c["id"]), reab[c["id"]]
+        assert (d["recalculo"], d["motivo"], d["estado"], d["cuotas"]) == (rid, "fuera_de_cuota", "pendiente", [q["id"]])
+        assert d["antes"] == {"estado": "cerrado", "disponible_desde": d["antes"]["disponible_desde"],
+                              "motivo_cierre": "disposicion_final"}
+        assert ce["estado"] == "pendiente" and ce["motivo_cierre"] is None and ce["cerrado_en"] is None
+        assert desde <= ce["disponible_desde"] <= _ahora(cur)                  # disponible ya
+        assert (ce["intentos"], ce["intentos_por_disposicion"]) == (antes[c["id"]]["intentos"], antes[c["id"]]["intentos_por_disposicion"])
+        evs = db.todos(cur, "SELECT id FROM invoke.evento WHERE caso_id = %s ORDER BY id", (c["id"],))
+        assert evs[:len(historia[c["id"]])] == historia[c["id"]]
+        assert _en_pool(cur, e, c)
+    fin = db.uno(cur, """SELECT datos FROM invoke.evento WHERE estudio_id = %s AND tipo = 'recalculo_terminado'
+                         AND datos ->> 'recalculo' = %s""", (e["id"], str(rid)))["datos"]
+    assert fin["totales"]["reabierto"] == {"tope": 0, "fuera_de_cuota": 3} and r["cambios"] == 3
+    # Se logra la 3: el siguiente que cae vuelve a terminar Fuera de Cuota, con la cuota en el evento.
+    _completa(cur, esc, e, a, caso=fuera[0])
+    otra_vez = _fuera_de_cuota(cur, esc, e, a, caso=fuera[1])
+    assert _la_6(cur, otra_vez)["cuotas"] == [q["id"]]
+    # Y un recálculo con la cuota llena no lo vuelve a abrir.
+    _recalcular(cur, e, adm)
+    assert esc.caso_estado(fuera[1]["id"])["estado"] == "cerrado"
+
+
+@pytest.mark.parametrize("cambio", ["objetivo", "porcentaje", "objetivo_completas", "desactivar", "condicion", "borrar"])
+def test_r100_7_desactivar_cambiar_condicion_subir_porcentaje_y_objetivo_completas_reabren(cur, esc, cambio):
+    """Criterio: cuando una cuota de entrevista deja de estar llena (sube el objetivo o el porcentaje, sube
+    `objetivo_completas`, se desactiva, cambia su condición; también si se borra), sus Fuera de Cuota se reabren."""
+    from invoke.servicios import cuotas
+
+    e = _estudio(esc, franjas=TODO_EL_DIA, modo_discado="preview", objetivo_completas=10)
+    adm, a = _admin(esc), esc.usuario()
+    esc.sesion(a, e)
+    por_porcentaje = cambio in ("porcentaje", "objetivo_completas")
+    datos = {"porcentaje": 10} if por_porcentaje else {"objetivo": 1}
+    q = cuotas.crear(cur, e["id"], {"nombre": "Mujeres 18–29", "condicion": MUJERES, **datos}, adm.uid)
+    _completa(cur, esc, e, a)
+    c = _fuera_de_cuota(cur, esc, e, a)
+    if cambio == "objetivo_completas":
+        rid = estudios.actualizar(cur, e["id"], {"objetivo_completas": 20}, adm.uid)["recalculo_iniciado"]
+    elif cambio == "borrar":
+        rid = cuotas.borrar(cur, q["id"], adm.uid)["recalculo_iniciado"]
+    else:
+        nuevo = {"objetivo": {"objetivo": 2}, "porcentaje": {"porcentaje": 20}, "desactivar": {"activa": False},
+                 "condicion": {"condicion": {"op": "in", "args": [{"var": "SEXO"}, "1"]}}}[cambio]
+        rid = _subir(cur, q, adm, **nuevo)
+    _correr(cur, rid)
+    assert esc.caso_estado(c["id"])["estado"] == "pendiente"
+    assert _reabiertos(cur, e)[c["id"]]["motivo"] == "fuera_de_cuota"
+
+
+def test_r100_7_reclasificacion_que_baja_las_logradas_reabre(cur, esc):
+    """Criterio: bajan sus logradas. Una Completa corregida (C60) deja la cuota sin llenar: la base pide el recálculo
+    (motivo «logradas», a nombre de quien corrigió) y el Fuera de Cuota se reabre. Sin Fuera de Cuota no pide nada."""
+    from invoke.servicios import reclasificar
+
+    e, adm, a, q = _con_cuota_de_entrevista(cur, esc, objetivo=1)
+    _, ll = _completa(cur, esc, e, a)
+    sup = esc.usuario("Sup", ("supervisor",))
+    sin_fuera, _, b, _ = _con_cuota_de_entrevista(cur, esc, objetivo=1)
+    _, ll_sin = _completa(cur, esc, sin_fuera, b)
+    reclasificar.corregir(cur, sup, ll_sin, 4, "en realidad rechazó")
+    assert _iniciados(cur, sin_fuera) == []
+    c = _fuera_de_cuota(cur, esc, e, a)
+    reclasificar.corregir(cur, sup, ll, 4, "en realidad rechazó")
+    (ini,) = _iniciados(cur, e)[-1:]
+    assert ini["datos"]["motivo"] == "logradas" and ini["autor"] == sup.uid and ini["datos"]["cambios"] == {}
+    _correr(cur, ini["datos"]["recalculo"])
+    assert esc.caso_estado(c["id"])["estado"] == "pendiente"
+
+
+def test_r100_7_estado_extendido_sobre_completa_dispara(cur, esc):
+    from invoke.servicios import supervision
+
+    e, adm, a, q = _con_cuota_de_entrevista(cur, esc, objetivo=1, version_diccionario=1)
+    completa, _ = _completa(cur, esc, e, a)
+    c = _fuera_de_cuota(cur, esc, e, a)
+    sup = esc.usuario("Sup", ("supervisor",))
+    supervision.aplicar_estado_extendido(cur, sup, completa["id"], 14, "va a presencial")
+    ini = _iniciados(cur, e)[-1]
+    assert ini["datos"]["motivo"] == "logradas" and ini["autor"] == sup.uid
+    _correr(cur, ini["datos"]["recalculo"])
+    assert esc.caso_estado(c["id"])["estado"] == "pendiente"
+
+
+def test_r100_7_se_reabre_solo_si_ninguna_de_sus_cuotas_sigue_llena(cur, esc):
+    from invoke.servicios import cuotas
+
+    e, adm, a, q1 = _con_cuota_de_entrevista(cur, esc, objetivo=0)
+    q2 = cuotas.crear(cur, e["id"], {"nombre": "Todas las mujeres", "objetivo": 0, "condicion": MUJERES}, adm.uid)
+    c = _fuera_de_cuota(cur, esc, e, a)
+    assert _la_6(cur, c)["cuotas"] == sorted([q1["id"], q2["id"]])
+    _correr(cur, _subir(cur, q1, adm, objetivo=5))
+    assert esc.caso_estado(c["id"])["estado"] == "cerrado" and _recalculados(cur, e, c) == []
+    _correr(cur, _subir(cur, q2, adm, objetivo=5))
+    assert esc.caso_estado(c["id"])["estado"] == "pendiente"
+    assert _reabiertos(cur, e)[c["id"]]["cuotas"] == sorted([q1["id"], q2["id"]])
+
+
+def test_r100_7_caso_anterior_a_c100_se_deduce_por_sus_respuestas(cur, esc):
+    """Criterio: para los casos anteriores a C100 (la 6 sin cuotas) se deduce: las cuotas de entrevista en que caen sus
+    respuestas. Una condición negada no lo retiene por una pregunta sin responder (como en la entrevista)."""
+    from invoke.servicios import cuotas
+    from tests.test_c24_c33 import _d
+
+    e, adm, a, q = _con_cuota_de_entrevista(cur, esc, objetivo=0)
+    neg = cuotas.crear(cur, e["id"], {"nombre": "Nota distinta de 5", "objetivo": 0,
+                                      "condicion": {"op": "!=", "args": [{"var": "NOTA"}, 5]}}, adm.uid)
+    c, ll = _entrevistar(esc, e, a, SEXO="2")
+    estacion.finalizar(cur, a, {**_d(c, ll), "disposicion_encuesta": 6, "origen": "sistema"})   # como antes de C100
+    _colgar(cur, a, c, ll)
+    assert "cuotas" not in _la_6(cur, c)
+    _recalcular(cur, e, adm)
+    assert esc.caso_estado(c["id"])["estado"] == "cerrado"               # cae en «Mujeres», que sigue llena
+    _correr(cur, _subir(cur, q, adm, objetivo=5))
+    assert esc.caso_estado(c["id"])["estado"] == "pendiente"             # la negada no lo retiene: NOTA sin responder
+    # Las cuotas que lo sacaron, deducidas: las de entrevista en que caía.
+    assert _reabiertos(cur, e)[c["id"]]["cuotas"] == [q["id"]]
+    assert neg["id"] not in _reabiertos(cur, e)[c["id"]]["cuotas"]
+
+
+def test_r100_7_con_suplente_no_se_reabre(cur, esc):
+    """Criterio: un caso Fuera de Cuota que ya activó un suplente no se reabre; el aviso y el fin lo cuentan aparte."""
+    e, adm, a, q = _con_cuota_de_entrevista(cur, esc, objetivo=0, sustitutos_habilitados=True)
+    cur.execute("INSERT INTO invoke.estudio_condicion_suplente VALUES (%s, 'encuesta', 6, true)", (e["id"],))
+    t, s = _titular_y_suplente(cur, esc, e)
+    _fuera_de_cuota(cur, esc, e, a, caso=t)
+    assert [x["caso_id"] for x in _suplentes(cur, e)] == [t["id"]]
+    consec = db.uno(cur, "SELECT invoke.consecuencias_recalculo(%s, invoke.config_propuesta(%s, %s)) AS c",
+                    (e["id"], e["id"], db.Jsonb({"cuota": {"id": q["id"], "datos": {"objetivo": 5}}})))["c"]
+    assert consec["no_reabre_suplente"] == 1 and consec["reabierto"]["fuera_de_cuota"] == 0
+    rid = _subir(cur, q, adm, objetivo=5)
+    _correr(cur, rid)
+    assert esc.caso_estado(t["id"])["estado"] == "cerrado" and _recalculados(cur, e, t) == []
+    fin = db.uno(cur, """SELECT datos FROM invoke.evento WHERE estudio_id = %s AND tipo = 'recalculo_terminado'
+                         ORDER BY id DESC LIMIT 1""", (e["id"],))["datos"]
+    assert fin["recalculo"] == rid and fin["totales"]["no_reabre_suplente"] == 1
+
+
+def test_r100_7_topes_al_reabrir(cur, esc):
+    """Criterio: al reabrirse se le aplican los topes como a cualquier caso (R100.3). Con tantos intentos como el tope
+    por caso no se reabre, no se toca y no se descarta nada; el próximo recálculo lo vuelve a mirar (sube el tope:
+    vuelve)."""
+    e, adm, a, q = _con_cuota_de_entrevista(cur, esc, objetivo=0, tope_intentos_caso=2)
+    _regla(cur, e, 6, ventana="cualquiera", espera_min=0)
+    c = esc.caso(e)
+    _intento(cur, e, c, a, dt.datetime.now(MVD) - dt.timedelta(hours=2), 6)
+    _fuera_de_cuota(cur, esc, e, a, caso=c)
+    assert esc.caso_estado(c["id"])["intentos"] == 2
+    _correr(cur, _subir(cur, q, adm, objetivo=5))
+    assert esc.caso_estado(c["id"])["estado"] == "cerrado" and _recalculados(cur, e, c) == []
+    assert db.uno(cur, "SELECT count(*) AS n FROM invoke.evento WHERE caso_id = %s AND tipo = 'respuesta_descartada'",
+                  (c["id"],))["n"] == 0
+    _correr(cur, estudios.actualizar(cur, e["id"], {"tope_intentos_caso": 3}, adm.uid)["recalculo_iniciado"])
+    assert esc.caso_estado(c["id"])["estado"] == "pendiente"
+    # Y el de franjas: sin franja con intentos en los próximos 15 días, tampoco.
+    e2, adm2, b, q2 = _con_cuota_de_entrevista(cur, esc, objetivo=0, tope_intentos_franja=1)
+    c2 = _fuera_de_cuota(cur, esc, e2, b)
+    _correr(cur, _subir(cur, q2, adm2, objetivo=5))
+    assert esc.caso_estado(c2["id"])["estado"] == "cerrado" and _recalculados(cur, e2, c2) == []
+
+
+def test_r100_7_la_entrevista_empieza_de_cero(monkeypatch, cur, esc):
+    """Criterio: la próxima entrevista arranca desde la primera pregunta, sin respuestas precargadas. Las respuestas
+    anteriores quedan en el historial del caso; no cuentan para cuotas, flujos ni exportación de vigentes."""
+    from invoke.dominio import auditoria as dom
+    from invoke.dominio.cuestionario import Motor
+    from invoke.servicios import auditoria, exportacion
+    from tests.datos import CUESTIONARIO_MINIMO
+    from tests.test_c54_c59 import _pedir
+
+    e, adm, a, q = _con_cuota_de_entrevista(cur, esc, objetivo=0)
+    from tests.test_c24_c33 import _d
+    c, ll = _entrevistar(esc, e, a, SEXO="2", NOTA=4)
+    estacion.terminar_encuesta(cur, a, _d(c, ll, fuera_de_cuota=True))
+    _colgar(cur, a, c, ll)
+    rid = _subir(cur, q, adm, objetivo=5)
+    _correr(cur, rid)
+    assert esc.caso_estado(c["id"])["estado"] == "pendiente"
+    # Vigentes nulas, cada una con su respuesta_descartada (regla reapertura), a nombre de quien cambió la cuota.
+    assert estacion.respuestas_vigentes(cur, c["id"]) == {"SEXO": None, "NOTA": None}
+    desc = db.todos(cur, "SELECT autor, datos FROM invoke.evento WHERE caso_id = %s AND tipo = 'respuesta_descartada' ORDER BY id",
+                    (c["id"],))
+    assert [d["datos"] for d in desc] == [
+        {"variable": "NOTA", "valor_anterior": 4, "regla": "reapertura", "origen": "recalculo", "recalculo": rid},
+        {"variable": "SEXO", "valor_anterior": "2", "regla": "reapertura", "origen": "recalculo", "recalculo": rid}]
+    assert {d["autor"] for d in desc} == {adm.uid}
+    # No cuenta para cuotas.
+    assert db.todos(cur, "SELECT * FROM invoke.evaluar_cuotas(%s, '{}')", (c["id"],)) == []
+    # El puesto: GET respuestas sin nada que precargar; el motor arranca en la primera pantalla.
+    monkeypatch.setenv("INVOKE_AUTH_DEV", "1")
+    db.evento(cur, "caso_asignado", caso_id=c["id"], participante_id=a.participante_id)
+    st, r = _pedir(a.uid, "GET", f"/api/estacion/casos/{c['id']}/respuestas")
+    assert st == 200 and all(v is None for v in r.values())
+    assert Motor(CUESTIONARIO_MINIMO, {}, 7).primera(r).pantalla == "S1"
+    # Exportación de vigentes: celdas vacías; intervenciones conserva al encuestador anterior.
+    _, filas, _ = exportacion.datos(cur, e["id"], solo_completas=False)
+    (fila,) = [f for f in filas if f["caso_id"] == c["id"]]
+    assert fila.get("SEXO") in (None, "") and fila.get("NOTA") in (None, "")
+    inter = exportacion.intervenciones_de(cur, e["id"], [c["id"]])
+    assert [(x["participante_id"], x["preguntas_respondidas"]) for x in inter] == [(a.participante_id, 2)]
+    # La auditoría lo dice.
+    ctx = auditoria.contexto(cur, e["id"])
+    textos = [dom.describir(x, ctx) for x in auditoria.eventos(
+        cur, "SELECT * FROM invoke.evento WHERE caso_id = %s AND tipo IN ('disposicion_encuesta', 'caso_recalculado', "
+             "'respuesta_descartada')", (c["id"],))]
+    assert "Disposición de encuesta: 6 Fuera de Cuota (cuotas llenas: Mujeres 18–29)" in textos
+    assert any(t.endswith(": reabierto (su cuota ya no está llena: Mujeres 18–29)") for t in textos), textos
+    assert "Respuesta descartada: SEXO (el caso volvió por cuota y la entrevista empieza de cero)" in textos
+
+
+def test_r100_7_bajar_el_objetivo_no_cierra_a_nadie(cur, esc):
+    """Criterio: bajar el objetivo de una cuota de entrevista no cierra a nadie por adelantado: se sigue controlando
+    durante la entrevista, como hoy."""
+    from tests.test_c24_c33 import _d
+
+    e, adm, a, q = _con_cuota_de_entrevista(cur, esc, objetivo=5)
+    c, ll = _entrevistar(esc, e, a, SEXO="2")                # la mujer que agendó, a medio responder
+    manana = dt.datetime.now(MVD) + dt.timedelta(days=1)
+    estacion.agendar(cur, a, _d(c, ll, agenda={"desde": manana.isoformat(),
+                                                "hasta": (manana + dt.timedelta(hours=2)).isoformat(), "clase": "soft"}))
+    _colgar(cur, a, c, ll)
+    antes = esc.caso_estado(c["id"])
+    assert antes["estado"] == "agendado"
+    _correr(cur, _subir(cur, q, adm, objetivo=0))
+    assert esc.caso_estado(c["id"])["estado"] == antes["estado"] != "cerrado"
+    assert _recalculados(cur, e) == []
+    # En la entrevista sí: la cuota está llena y el caso cae en ella.
+    from invoke.servicios import cuotas
+
+    assert [x["cuota_id"] for x in cuotas.evaluar(cur, c["id"], {})] == [q["id"]]
+
+
+def test_r100_7_simulacion_no_escribe(cur, esc):
+    """R100.2 con R100.7: el aviso de una cuota cuenta los Fuera de Cuota que se reabrirían, con la cuota propuesta,
+    sin escribir nada (ni eventos ni respuestas)."""
+    from invoke.servicios import cuotas
+
+    e, adm, a, q = _con_cuota_de_entrevista(cur, esc, objetivo=0)
+    for _ in range(2):
+        _fuera_de_cuota(cur, esc, e, a)
+
+    def cuenta():
+        return db.uno(cur, """SELECT (SELECT count(*) FROM invoke.evento WHERE estudio_id = %s) AS ev,
+                                     (SELECT count(*) FROM invoke.respuesta r JOIN invoke.caso c ON c.id = r.caso_id
+                                      WHERE c.estudio_id = %s) AS resp,
+                                     (SELECT count(*) FROM invoke.recalculo WHERE estudio_id = %s) AS rec""",
+                      (e["id"], e["id"], e["id"]))
+
+    n0 = cuenta()
+    a1 = cuotas.consecuencias(cur, e["id"], q["id"], {"objetivo": 5})
+    assert a1["dispara"] and a1["totales"]["reabierto"] == {"tope": 0, "fuera_de_cuota": 2}
+    assert "2 casos se reabren (2 por Fuera de Cuota)" in a1["texto"]
+    a2 = cuotas.consecuencias(cur, e["id"], q["id"], {"objetivo": 0, "nombre": "otro"})
+    assert not a2["dispara"]
+    a3 = cuotas.consecuencias(cur, e["id"], q["id"], None, borrar=True)
+    assert a3["totales"]["reabierto"]["fuera_de_cuota"] == 2
+    assert cuenta() == n0
+    assert all(esc.caso_estado(x["caso_id"])["estado"] == "cerrado"
+               for x in db.todos(cur, "SELECT caso_id FROM invoke.caso_estado WHERE estudio_id = %s AND ultima_disp_enc = 6",
+                                 (e["id"],)))
+
+
+def test_r100_7_reconstruir_da_lo_mismo(cur, esc):
+    """R100.4 con R100.7: reconstruir el caso reabierto da la misma fila aunque la cuota y los topes cambien después."""
+    e, adm, a, q = _con_cuota_de_entrevista(cur, esc, objetivo=0)
+    c = _fuera_de_cuota(cur, esc, e, a)
+    _correr(cur, _subir(cur, q, adm, objetivo=5))
+    vivo = _fila(cur, c["id"])
+    assert vivo["estado"] == "pendiente"
+    _correr(cur, _subir(cur, q, adm, objetivo=0))
+    _correr(cur, estudios.actualizar(cur, e["id"], {"tope_intentos_caso": 1}, adm.uid)["recalculo_iniciado"])
+    vivo2 = _fila(cur, c["id"])
+    with _como_superusuario(cur):
+        cur.execute("SELECT invoke.reconstruir_caso_estado(%s)", (c["id"],))
+    assert _fila(cur, c["id"]) == vivo2
+    cerrados = db.uno(cur, "SELECT count(*) AS n FROM invoke.evento WHERE caso_id = %s AND tipo = 'caso_cerrado'", (c["id"],))["n"]
+    with _como_superusuario(cur):
+        cur.execute("SELECT invoke.reconstruir_caso_estado(%s)", (c["id"],))
+    assert _fila(cur, c["id"]) == vivo2
+    assert db.uno(cur, "SELECT count(*) AS n FROM invoke.evento WHERE caso_id = %s AND tipo = 'caso_cerrado'", (c["id"],))["n"] == cerrados
+
+
+# ═════════════════════════════ La migración 0048: forma y despliegue ═════════════════════════════
+
+def _migracion(nombre):
+    import pathlib
+
+    return next((pathlib.Path(__file__).resolve().parent.parent / "db" / "migrations").glob(f"{nombre}_*.sql"))
+
+
+def test_despliegue_0048_forma():
+    """Candados primero (evento esperando sin tener nada; estudio, franja, regla_reintento y cuota con NOWAIT), los
+    GRANT exactos (ninguno a PUBLIC), y el CHECK al final NOT VALID con la lista de la 0047 más los tres tipos del
+    recálculo, sin VALIDATE."""
+    import re
+
+    from tests.test_c91_c99 import _sentencias
+    from tests.test_c102_c103 import _tipos_en
+
+    m48 = _migracion("0048")
+    sentencias, bloques = _sentencias(m48)
+    assert sentencias[:2] == ["SET LOCAL lock_timeout = '5s'", "DO_CANDADOS"] and "LOCK TABLE" not in "".join(bloques[1:])
+    locks = re.findall(r"LOCK TABLE ([^;]*?) IN ([A-Z ]+?) MODE( NOWAIT)?;", bloques[0])
+    assert locks == [("invoke.evento", "ACCESS EXCLUSIVE", ""), ("invoke.estudio", "ACCESS EXCLUSIVE", " NOWAIT"),
+                     ("invoke.franja", "ACCESS EXCLUSIVE", " NOWAIT"),
+                     ("invoke.regla_reintento", "SHARE ROW EXCLUSIVE", " NOWAIT"),
+                     ("invoke.cuota", "SHARE ROW EXCLUSIVE", " NOWAIT")]
+    assert "EXCEPTION WHEN lock_not_available" in bloques[0]
+    assert sentencias[-2] == "ALTER TABLE invoke.evento DROP CONSTRAINT evento_tipo_check"
+    assert sentencias[-1].startswith("ALTER TABLE invoke.evento ADD CONSTRAINT evento_tipo_check")
+    assert sentencias[-1].endswith("NOT VALID")
+    texto = "\n".join(sentencias)
+    assert not re.search(r"\bVALIDATE\b|\bCONCURRENTLY\b|\bPUBLIC\b", texto)
+    assert re.findall(r"GRANT [^\n]*", texto) == [
+        "GRANT SELECT ON invoke.evento_franja_previa TO invoke_app, invoke_lectura",
+        "GRANT EXECUTE ON FUNCTION invoke.franja_del_evento(bigint, jsonb) TO invoke_app, invoke_lectura",
+        "GRANT EXECUTE ON FUNCTION invoke.config_recalculo(bigint) TO invoke_app",
+        "GRANT EXECUTE ON FUNCTION invoke.franja_en(jsonb, timestamptz) TO invoke_app",
+        "GRANT EXECUTE ON FUNCTION invoke.proximo_intento_cfg(jsonb, timestamptz, text, text, jsonb) TO invoke_app",
+        "GRANT EXECUTE ON FUNCTION invoke.recuento_por_franja(bigint, jsonb, bigint) TO invoke_app",
+        "GRANT SELECT ON invoke.recalculo TO invoke_app",
+        "GRANT EXECUTE ON FUNCTION invoke.diferencias_config(jsonb, jsonb) TO invoke_app",
+        "GRANT EXECUTE ON FUNCTION invoke.recalculo_objetivos(bigint, jsonb, timestamptz, bigint[], jsonb) TO invoke_app",
+        "GRANT EXECUTE ON FUNCTION invoke.consecuencias_recalculo(bigint, jsonb) TO invoke_app",
+        "GRANT EXECUTE ON FUNCTION invoke.pedir_recalculo(bigint, text, text) TO invoke_app",
+        "GRANT EXECUTE ON FUNCTION invoke.recalcular_tanda(bigint, integer) TO invoke_app",
+        "GRANT EXECUTE ON FUNCTION invoke.armar_config(jsonb, jsonb, jsonb, jsonb) TO invoke_app",
+        "GRANT EXECUTE ON FUNCTION invoke.confirmar_recalculos() TO invoke_app",
+        "GRANT EXECUTE ON FUNCTION invoke.config_propuesta(bigint, jsonb) TO invoke_app",
+        "GRANT EXECUTE ON FUNCTION invoke.aviso_recalculo(bigint, jsonb) TO invoke_app",
+        "GRANT EXECUTE ON FUNCTION invoke.tomar_recalculo() TO invoke_app",
+        "GRANT EXECUTE ON FUNCTION invoke.fallar_recalculo(bigint, text) TO invoke_app",
+        "GRANT EXECUTE ON FUNCTION invoke.reintentar_recalculo(bigint, text) TO invoke_app",
+        "GRANT SELECT ON invoke.discado_rechazado TO invoke_app",
+        "GRANT EXECUTE ON FUNCTION invoke.registrar_discado_rechazado(text, bigint, bigint, bigint, text) TO invoke_app",
+        "GRANT EXECUTE ON FUNCTION invoke.caso_no_discable(bigint, bigint) TO invoke_app"]
+    # Los GRANT van todos juntos (sección F), antes del CHECK.
+    assert texto.index("GRANT ") > texto.index("CREATE FUNCTION invoke.tg_evento_logradas_recalculo")
+    assert _tipos_en(m48.read_text()) == _tipos_en(_migracion("0047").read_text()) | {
+        "recalculo_iniciado", "caso_recalculado", "recalculo_terminado"}
+
+
+@pytest.mark.usefixtures("dsn_base")
+def test_despliegue_0048_el_check_queda_not_valid_y_validarlo_pasa(cur, esc):
+    from tests.test_c91_c99 import _tipos_del_check
+
+    tipos, validada = _tipos_del_check(cur)
+    assert {"recalculo_iniciado", "caso_recalculado", "recalculo_terminado"} <= tipos and validada is False
+    e = esc.estudio()
+    with pytest.raises(psycopg.errors.CheckViolation), cur.connection.transaction():
+        db.evento(cur, "recalculo_inventado", estudio_id=e["id"], autor="sistema")
+    with _como_superusuario(cur):
+        with cur.connection.transaction():
+            cur.execute("ALTER TABLE invoke.evento VALIDATE CONSTRAINT evento_tipo_check")
+            assert _tipos_del_check(cur)[1] is True
+            raise psycopg.Rollback()
+    assert _tipos_del_check(cur)[1] is False
+
+
+def test_despliegue_0048_no_le_aborta_una_escritura_a_la_sala():
+    """Como en la 0043 y la 0044 (test_c91_c99): con otra transacción que tiene el estudio, la 0048 espera sus
+    candados sin tener ninguno que la sala necesite; la sala inserta un evento de un caso un momento antes de que se
+    suelte y entra (antes o después de la migración), nunca la aborta el detector de deadlocks. Si la migración no
+    consigue sus candados en 5 s falla limpia (lock_not_available) y se vuelve a correr."""
+    import threading
+    import time
+
+    from migrar import migraciones
+
+    from tests.conftest import Escenario
+
+    admin = os.environ.get("INVOKE_TEST_DSN")
+    if not admin:
+        pytest.skip("INVOKE_TEST_DSN no definido")
+    nombre = f"invoke_c100_lock_{uuid.uuid4().hex[:8]}"
+    with psycopg.connect(admin, autocommit=True) as c:
+        c.execute(f'CREATE DATABASE "{nombre}"')
+    dsn = admin.rsplit("/", 1)[0] + "/" + nombre
+    try:
+        todas = migraciones()
+        with psycopg.connect(dsn, autocommit=True) as c:
+            for r in todas:
+                if r.name[:4] < "0048":
+                    c.execute(r.read_text(encoding="utf-8"))
+        from psycopg.rows import dict_row
+        with psycopg.connect(dsn, row_factory=dict_row) as c:
+            with c.cursor() as k:
+                esc0 = Escenario(k)
+                e, u = esc0.estudio(), esc0.usuario()
+                caso = esc0.caso(e)
+                db.evento(k, "sesion_iniciada", estudio_id=e["id"], participante_id=u.participante_id,
+                          datos={"sesion_id": str(uuid.uuid4())})
+            c.commit()
+        sql = next(r for r in todas if r.name.startswith("0048")).read_text(encoding="utf-8")
+        res = {}
+
+        def migrar():
+            try:
+                with psycopg.connect(dsn, autocommit=True) as c:
+                    c.execute(sql)
+                res["migracion"] = "ok"
+            except psycopg.errors.LockNotAvailable:
+                res["migracion"] = "lock_timeout"
+
+        def sala():
+            try:
+                with psycopg.connect(dsn) as c:
+                    c.execute("INSERT INTO invoke.evento (tipo, caso_id, estudio_id, autor, datos) "
+                              "VALUES ('caso_nota', %s, %s, 'sup', '{\"texto\": \"x\"}')", (caso["id"], e["id"]))
+                res["sala"] = "ok"
+            except psycopg.Error as ex:
+                res["sala"] = f"{type(ex).__name__}: {ex}"
+
+        with psycopg.connect(dsn) as bloqueo:
+            bloqueo.execute(f"UPDATE invoke.estudio SET nombre = nombre WHERE id = {e['id']}")
+            hilos = [threading.Thread(target=migrar)]
+            hilos[0].start()
+            time.sleep(1.0)                       # la migración ya espera el estudio
+            hilos.append(threading.Thread(target=sala))
+            hilos[1].start()
+            time.sleep(0.3)                       # la sala ya espera (o ya entró)
+            bloqueo.commit()
+            for h in hilos:
+                h.join(30)
+        assert res.get("sala") == "ok", res
+        if res.get("migracion") == "lock_timeout":
+            with psycopg.connect(dsn, autocommit=True) as c:
+                c.execute(sql)
+        else:
+            assert res.get("migracion") == "ok", res
+        with psycopg.connect(dsn) as c:
+            assert c.execute("SELECT count(*) FROM invoke.evento WHERE tipo = 'caso_nota'").fetchone()[0] == 1
+            assert c.execute("SELECT to_regproc('invoke.cuotas_que_retienen') IS NOT NULL").fetchone()[0]
+    finally:
+        with psycopg.connect(admin, autocommit=True) as c:
+            c.execute(f'DROP DATABASE IF EXISTS "{nombre}" WITH (FORCE)')

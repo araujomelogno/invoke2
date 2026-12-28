@@ -79,6 +79,8 @@ class Contexto:
     zona: str = "America/Montevideo"
     etiquetas_tel: dict[int, str] = field(default_factory=dict)
     etiquetas_enc: dict[int, str] = field(default_factory=dict)
+    # C100 (R100.7): los nombres de las cuotas del estudio, para la 6 que las nombra y su reapertura.
+    cuotas: dict[int, str] = field(default_factory=dict)
 
 
 def grupo(tipo: str) -> str:
@@ -313,6 +315,13 @@ def _aviso_confirmado(ev, ctx):
 _ORIGEN_DISP_ENC = {"promocion": None, "supervisor": " (estado extendido)", "no_discable": " (teléfono no discable)"}
 
 
+def _cuotas(ids: Any, ctx: Contexto) -> str | None:
+    """C100 (R100.7): «Mujeres 18–29, Norte» con los nombres de hoy; una cuota borrada, por su número."""
+    if not isinstance(ids, list) or not ids:
+        return None
+    return ", ".join(ctx.cuotas.get(int(i), f"cuota {i}") if str(i).isdigit() else str(i) for i in ids)
+
+
 def _disposicion_encuesta(ev, ctx):
     d = _datos(ev)
     codigo = _codigo(ctx.etiquetas_enc, d.get("codigo"))
@@ -328,6 +337,7 @@ def _disposicion_encuesta(ev, ctx):
         if d.get("agenda_desde") and d.get("agenda_hasta"):
             texto += f", agendada del {_cuando(d['agenda_desde'], ctx)} al {_cuando(d['agenda_hasta'], ctx)}"
             texto = _con(texto, d.get("clase"), " ({})")
+        texto = _con(texto, _cuotas(d.get("cuotas"), ctx), " (cuotas llenas: {})")
     return _con(texto, d.get("motivo"), ". Motivo: {}")
 
 
@@ -336,6 +346,8 @@ def _respuesta_descartada(ev, ctx):
     variable = _req(d.get("variable"))
     if "valor_recalculado" in d:
         return f"Fórmula recalculada: {variable}"
+    if d.get("regla") == "reapertura":
+        return f"Respuesta descartada: {variable} (el caso volvió por cuota y la entrevista empieza de cero)"
     return _con(f"Respuesta descartada: {variable} (fuera del recorrido", d.get("regla"), ", regla {}") + ")"
 
 
@@ -370,7 +382,8 @@ def _accion_recalculo(d: Mapping, ctx: Contexto) -> str:
     if accion == "cerrado":
         return f"cerrado ({_TOPE_RECALCULO[motivo]})"
     if accion == "reabierto":
-        return f"reabierto ({_REABIERTO[motivo]})"
+        texto = f"reabierto ({_REABIERTO[motivo]}"
+        return _con(texto, _cuotas(d.get("cuotas"), ctx), ": {}") + ")"
     if accion == "sacado_de_pantalla":
         if motivo in _TOPE_RECALCULO:
             return f"sacado de la pantalla del encuestador y cerrado ({_TOPE_RECALCULO[motivo]})"

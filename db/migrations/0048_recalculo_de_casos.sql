@@ -48,6 +48,14 @@
 -- * Cada rechazo queda en `invoke.discado_rechazado` (operativa, como `rechazo_por_tope`: no hubo llamada ni hecho
 --   del caso); el pacer saltea el caso y sigue.
 --
+-- Sección E, cuotas de entrevista (R100.7):
+--
+-- * La disposición 6 Fuera de Cuota guarda los ids de las cuotas llenas que sacaron al caso (`datos.cuotas`).
+-- * Un Fuera de Cuota se reabre (recálculo, sección B) solo si ninguna de sus cuotas sigue llena y no supera ningún
+--   tope; para los anteriores a C100, sus cuotas se deducen por sus respuestas. Queda pendiente, disponible ya, y la
+--   entrevista empieza de cero: sus respuestas se descartan con la regla `reapertura` (DI-241).
+-- * Una completa que deja de serlo, en un estudio con cuotas de entrevista y algún Fuera de Cuota, recalcula.
+--
 -- Sección G: el CHECK de tipos de evento con los tres nuevos, NOT VALID y como última sentencia (como 0046 y 0047).
 --
 -- Candados como en la 0046 y la 0047: evento primero, esperándolo sin tener nada; después estudio, franja,
@@ -766,12 +774,21 @@ LANGUAGE sql IMMUTABLE AS $$
     ELSE p_motivo END
 $$;
 
+-- Los candidatos del recálculo (el núcleo, la cuenta del `total` y la tanda los eligen igual): con intentos y
+-- pendientes, agendados o asignados sin llamada, o cerrados por un tope; y (R100.7, sección E) los cerrados con la 6
+-- Fuera de Cuota. Nunca en llamada, frescos ni cerrados por otro motivo. SQL simple: se inlina en cada consulta.
+CREATE FUNCTION invoke.candidato_recalculo(ce invoke.caso_estado) RETURNS boolean
+LANGUAGE sql IMMUTABLE AS $$
+  SELECT (ce.intentos > 0
+          AND (ce.estado IN ('pendiente', 'agendado', 'asignado')
+               OR (ce.estado = 'cerrado' AND ce.motivo_cierre IN ('tope_intentos', 'tope_disposicion', 'tope_franjas'))))
+      OR (ce.estado = 'cerrado' AND ce.motivo_cierre = 'disposicion_final' AND ce.ultima_disp_enc = 6)
+$$;
+
 -- El núcleo (R100.3): para cada caso del estudio (o de `p_casos`), qué haría el recálculo con la foto `p_cfg`. No
 -- escribe: lo usan el aviso (R100.2, con todos los casos) y cada tanda (con los casos que tomó). Una fila por
--- candidato; `accion` NULL es «no cambia» (R100.4: no genera evento).
+-- candidato (`candidato_recalculo`); `accion` NULL es «no cambia» (R100.4: no genera evento).
 --
--- Candidatos: con intentos y pendientes, agendados o asignados sin llamada, o cerrados por un tope. Nunca en llamada,
--- frescos ni cerrados por otro motivo.
 -- * Intentos por franja: recontados por la hora de cada disposición de teléfono que cuenta intento, con las franjas de
 --   la foto (como la proyección desde la sección A, DI-239).
 -- * Con base: la última disposición de teléfono es reintentable y no hubo después una agenda ni una reapertura de
@@ -786,15 +803,23 @@ $$;
 --   futuro, se saca de la pantalla (R100.6: lo mismo que el rechazo de un discado, `no_disponible_para_discar`; las
 --   excepciones de esa regla están todas dentro de «fija»); cerrado por tope → reabierto si ya no supera ninguno, salvo que haya activado un
 --   suplente (`por_suplente`). Un cerrado que sigue superando un tope (aunque sea otro) no cambia.
+-- * R100.7 (sección E, DI-241): un Fuera de Cuota se reabre si ninguna de sus cuotas sigue llena
+--   (`cuotas_que_retienen`, con las cuotas de entrevista de la foto llenas según las logradas de ahora, contadas una
+--   sola vez por llamada) y no supera ningún tope, mirados como en un pendiente con intentos: por caso, de su última
+--   disposición reintentable y por franja (alguna franja con intentos en 15 días desde ahora). Queda pendiente y
+--   disponible ya (`p_ahora`, guardado en el evento: reconstruir da lo mismo), con las cuotas que lo habían sacado.
+--   Si supera un tope no se reabre ni se toca: lo vuelve a mirar el próximo recálculo. Con suplente, `por_suplente`.
+--   Bajar un objetivo no cierra a nadie: el núcleo nunca cierra por cuota (se controla en la entrevista, como antes).
 -- * Una hora ya pasada se guarda tal cual: el pool la toma por <= ahora (guardar «ahora» rompería la igualdad entre
---   dos corridas con la misma configuración).
+--   dos corridas con la misma configuración). El Fuera de Cuota reabierto deja de ser candidato de ese tipo: su «ya»
+--   no se vuelve a calcular.
 -- plpgsql con RETURN QUERY y plan a medida: escrita en SQL, el plan genérico con el jsonb tardaba diez veces más.
 CREATE FUNCTION invoke.recalculo_objetivos(
   p_estudio bigint, p_cfg jsonb, p_ahora timestamptz, p_casos bigint[] DEFAULT NULL, p_base jsonb DEFAULT NULL
 ) RETURNS TABLE (caso_id bigint, estado text, accion text, motivo text, sacar boolean, por_suplente boolean,
                  estado_nuevo text, disponible_desde timestamptz, intentos_por_franja jsonb, ultima_franja text,
                  agenda_desde timestamptz, agenda_hasta timestamptz, agenda_participante bigint, agenda_clase text,
-                 disponible_antes timestamptz, motivo_cierre_antes text)
+                 disponible_antes timestamptz, motivo_cierre_antes text, cuotas bigint[])
 LANGUAGE plpgsql STABLE SET plan_cache_mode = force_custom_plan AS $$
 #variable_conflict use_column
 DECLARE
@@ -802,14 +827,19 @@ DECLARE
   v_zona     text := p_cfg ->> 'zona';
   v_tope     integer := (p_cfg ->> 'tope_caso')::int;
   v_tope_bajo boolean := p_base IS NOT NULL AND (p_cfg ->> 'tope_caso')::int < (p_base ->> 'tope_caso')::int;
+  v_llenas   jsonb := '[]';
 BEGIN
+  -- Las cuotas llenas solo si hay algún Fuera de Cuota entre los candidatos: contarlas es lo caro.
+  IF EXISTS (SELECT 1 FROM invoke.caso_estado ce
+             WHERE ce.estudio_id = p_estudio AND (p_casos IS NULL OR ce.caso_id = ANY (p_casos))
+               AND ce.estado = 'cerrado' AND ce.motivo_cierre = 'disposicion_final' AND ce.ultima_disp_enc = 6) THEN
+    v_llenas := invoke.cuotas_llenas_cfg(p_estudio, p_cfg);
+  END IF;
   RETURN QUERY
   WITH cand AS MATERIALIZED (
     SELECT ce.* FROM invoke.caso_estado ce
     WHERE ce.estudio_id = p_estudio AND (p_casos IS NULL OR ce.caso_id = ANY (p_casos))
-      AND ce.intentos > 0
-      AND (ce.estado IN ('pendiente', 'agendado', 'asignado')
-           OR (ce.estado = 'cerrado' AND ce.motivo_cierre IN ('tope_intentos', 'tope_disposicion', 'tope_franjas')))
+      AND invoke.candidato_recalculo(ce)
   ),
   ev AS MATERIALIZED (
     SELECT e.caso_id, e.id, e.tipo, e.ocurrido_en, e.datos
@@ -858,6 +888,7 @@ BEGIN
            COALESCE(p.por_franja, '{}'::jsonb) AS pf_nuevo,
            p_cfg -> 'reglas' -> u.codigo::text AS regla,
            r.codigo AS r_cod,
+           (c.estado = 'cerrado' AND c.motivo_cierre = 'disposicion_final') AS fdc,
            (u.d_estado = 'reintentable' AND (o.agenda_id IS NULL OR o.agenda_id < u.id)) AS con_base,
            CASE WHEN o.no_discable THEN (
              SELECT max(x.ocurrido_en) + invoke.espera_no_discable() FROM invoke.evento x
@@ -874,9 +905,12 @@ BEGIN
     LEFT JOIN otros o ON o.caso_id = c.caso_id
   ),
   k AS MATERIALIZED (
-    SELECT b.*, CASE WHEN b.con_base THEN invoke.proximo_intento_cfg(p_cfg,
+    SELECT b.*, CASE WHEN b.con_base AND NOT b.fdc THEN invoke.proximo_intento_cfg(p_cfg,
                        b.u_t + make_interval(mins => COALESCE((b.regla ->> 'espera')::int, 0)),
                        COALESCE(b.regla ->> 'ventana', 'cualquiera'), b.u_franja, b.pf_nuevo) END AS prox_cfg,
+           -- R100.7: ¿le queda alguna franja con intentos desde ahora? y ¿alguna de sus cuotas sigue llena?
+           CASE WHEN b.fdc THEN invoke.proximo_intento_cfg(p_cfg, p_ahora, 'cualquiera', NULL, b.pf_nuevo) END AS prox_fdc,
+           CASE WHEN b.fdc THEN invoke.cuotas_que_retienen(b.caso_id, v_llenas) END AS retiene,
            (p_cfg -> 'reglas' -> b.r_cod::text ->> 'tope')::int AS d_tope,
            COALESCE((b.intentos_por_disposicion ->> b.r_cod::text)::int, 0) AS n_disp,
            (p_base IS NOT NULL AND (p_cfg -> 'reglas' -> b.r_cod::text ->> 'tope') IS NOT NULL
@@ -890,6 +924,10 @@ BEGIN
            -- GREATEST ignora los NULL: el empuje no tapa un «sin franja posible».
            CASE WHEN k.prox_cfg IS NOT NULL THEN GREATEST(k.prox_cfg, k.empuje) END AS prox,
            CASE
+             WHEN k.fdc THEN
+               CASE WHEN k.intentos >= v_tope THEN 'tope_intentos'
+                    WHEN k.d_tope IS NOT NULL AND k.n_disp >= k.d_tope THEN 'tope_disposicion'
+                    WHEN k.prox_fdc IS NULL THEN 'tope_franjas' END
              WHEN k.estado = 'cerrado' OR k.con_base THEN
                CASE WHEN k.intentos >= v_tope THEN 'tope_intentos'
                     WHEN k.d_tope IS NOT NULL AND k.n_disp >= k.d_tope THEN 'tope_disposicion'
@@ -897,12 +935,14 @@ BEGIN
              ELSE
                CASE WHEN k.intentos >= v_tope AND v_tope_bajo THEN 'tope_intentos'
                     WHEN k.d_tope IS NOT NULL AND k.n_disp >= k.d_tope AND k.d_tope_bajo THEN 'tope_disposicion' END
-           END AS tope
+           END AS tope,
+           COALESCE(cardinality(k.retiene), 0) = 0 AS libre
     FROM k
   ),
   a AS (
     SELECT t.*,
            CASE
+             WHEN t.fdc THEN CASE WHEN t.libre AND t.tope IS NULL AND NOT t.supl THEN 'reabierto' END
              WHEN t.estado = 'cerrado' THEN CASE WHEN t.tope IS NULL AND NOT t.supl THEN 'reabierto' END
              WHEN t.tope IS NOT NULL THEN CASE WHEN t.estado = 'asignado' THEN 'sacado_de_pantalla' ELSE 'cerrado' END
              WHEN t.fija OR NOT t.con_base THEN NULL
@@ -917,16 +957,17 @@ BEGIN
   )
   SELECT a.caso_id, a.estado, a.acc,
          CASE WHEN a.acc IS NULL THEN NULL
-              WHEN a.acc = 'reabierto' THEN 'tope'
+              WHEN a.acc = 'reabierto' THEN CASE WHEN a.fdc THEN 'fuera_de_cuota' ELSE 'tope' END
               WHEN a.tope IS NOT NULL THEN a.tope
               ELSE 'proximo_intento' END,
          a.acc = 'sacado_de_pantalla',
-         a.estado = 'cerrado' AND a.tope IS NULL AND a.supl,
+         a.estado = 'cerrado' AND a.tope IS NULL AND a.supl AND a.libre,
          CASE WHEN a.acc IS NULL THEN a.estado
               WHEN a.acc = 'reabierto' OR (a.acc = 'sacado_de_pantalla' AND a.tope IS NULL) THEN 'pendiente'
               WHEN a.tope IS NOT NULL THEN 'cerrado'
               ELSE a.estado END,
          CASE WHEN a.acc = 'reprogramado' OR (a.acc = 'sacado_de_pantalla' AND a.tope IS NULL) THEN a.prox
+              WHEN a.acc = 'reabierto' AND a.fdc THEN p_ahora
               WHEN a.acc = 'reabierto' THEN COALESCE(a.prox, a.disponible_desde)
               ELSE a.disponible_desde END,
          CASE WHEN a.acc IS NULL THEN a.intentos_por_franja ELSE a.pf_nuevo END,
@@ -935,7 +976,8 @@ BEGIN
          CASE WHEN a.tope IS NULL THEN a.agenda_hasta END,
          CASE WHEN a.tope IS NULL THEN a.agenda_participante END,
          CASE WHEN a.tope IS NULL THEN a.agenda_clase END,
-         a.disponible_desde, a.motivo_cierre
+         a.disponible_desde, a.motivo_cierre,
+         CASE WHEN a.acc = 'reabierto' AND a.fdc THEN invoke.cuotas_que_lo_sacaron(a.caso_id, p_cfg) END
   FROM a;
 END $$;
 
@@ -991,8 +1033,8 @@ LANGUAGE sql STABLE AS $$
 $$;
 
 -- El fin de un recálculo: su `recalculo_terminado` (exactamente uno por recálculo) y la fila. Terminado: los totales
--- de sus hechos, y los cerrados por tope que no se reabren porque ya activaron un suplente (no dejan hecho: un caso que
--- no cambia no genera evento; se cuentan con el núcleo sobre esos pocos casos). Abandonado: quién lo reemplazó.
+-- de sus hechos, y los cerrados por tope o Fuera de Cuota que no se reabren porque ya activaron un suplente (no dejan
+-- hecho: un caso que no cambia no genera evento; se cuentan con el núcleo sobre esos pocos casos). Abandonado: quién lo reemplazó.
 CREATE FUNCTION invoke._terminar_recalculo(p_recalculo bigint, p_resultado text, p_reemplazado_por bigint) RETURNS void
 LANGUAGE plpgsql AS $$
 DECLARE
@@ -1007,8 +1049,7 @@ BEGIN
     SELECT count(*) INTO v_supl
     FROM invoke.recalculo_objetivos(r.estudio_id, r.despues, clock_timestamp(),
            ARRAY(SELECT ce.caso_id FROM invoke.caso_estado ce
-                 WHERE ce.estudio_id = r.estudio_id AND ce.estado = 'cerrado'
-                   AND ce.motivo_cierre IN ('tope_intentos', 'tope_disposicion', 'tope_franjas')
+                 WHERE ce.estudio_id = r.estudio_id AND ce.estado = 'cerrado' AND invoke.candidato_recalculo(ce)
                    AND EXISTS (SELECT 1 FROM invoke.evento x WHERE x.caso_id = ce.caso_id AND x.tipo = 'suplente_activado')),
            r.base) o
     WHERE o.por_suplente;
@@ -1045,9 +1086,7 @@ BEGIN
     PERFORM invoke._terminar_recalculo(v_viejo, 'abandonado', r.id);
   END LOOP;
   SELECT count(*) INTO v_total FROM invoke.caso_estado ce
-  WHERE ce.estudio_id = r.estudio_id AND ce.intentos > 0
-    AND (ce.estado IN ('pendiente', 'agendado', 'asignado')
-         OR (ce.estado = 'cerrado' AND ce.motivo_cierre IN ('tope_intentos', 'tope_disposicion', 'tope_franjas')));
+  WHERE ce.estudio_id = r.estudio_id AND invoke.candidato_recalculo(ce);
   PERFORM set_config('invoke.recalculando', r.id::text, true);
   INSERT INTO invoke.evento (tipo, estudio_id, autor, datos)
   VALUES ('recalculo_iniciado', r.estudio_id, r.pedido_por, jsonb_build_object(
@@ -1110,7 +1149,8 @@ END $$;
 -- vuelo) queda en `pendientes` y se reintenta al final, con la configuración del recálculo; la última vuelta lo
 -- espera (`lock_timeout` de 2 s: si no llega, la tanda falla entera y se reintenta). Por cada caso que cambia escribe,
 -- en este orden: `caso_liberado` (si sale de la pantalla: mueve al participante, el reloj y la sala), `caso_recalculado`
--- (autor: quien pidió el cambio) y `caso_cerrado` (si queda cerrado, como todo cierre por tope). Gana el último: si el
+-- (autor: quien pidió el cambio), las respuestas descartadas de un Fuera de Cuota reabierto (R100.7) y `caso_cerrado`
+-- (si queda cerrado, como todo cierre por tope). Gana el último: si el
 -- recálculo ya no es el vivo, o el estudio se cerró, sale sin tocar casos.
 CREATE FUNCTION invoke.recalcular_tanda(p_recalculo bigint, p_limite integer DEFAULT 500) RETURNS jsonb
 LANGUAGE plpgsql AS $$
@@ -1150,18 +1190,12 @@ BEGIN
   IF v_cursor IS NOT NULL THEN
     SELECT array_agg(x.caso_id ORDER BY x.caso_id) INTO v_ids FROM (
       SELECT ce2.caso_id FROM invoke.caso_estado ce2
-      WHERE ce2.estudio_id = r.estudio_id AND ce2.caso_id > v_cursor
-        AND ce2.intentos > 0
-        AND (ce2.estado IN ('pendiente', 'agendado', 'asignado')
-             OR (ce2.estado = 'cerrado' AND ce2.motivo_cierre IN ('tope_intentos', 'tope_disposicion', 'tope_franjas')))
+      WHERE ce2.estudio_id = r.estudio_id AND ce2.caso_id > v_cursor AND invoke.candidato_recalculo(ce2)
       ORDER BY ce2.caso_id LIMIT p_limite FOR UPDATE SKIP LOCKED) x;
     v_hasta := CASE WHEN COALESCE(cardinality(v_ids), 0) = p_limite THEN v_ids[p_limite] END;
     SELECT COALESCE(array_agg(ce2.caso_id ORDER BY ce2.caso_id), '{}') INTO v_salt FROM invoke.caso_estado ce2
     WHERE ce2.estudio_id = r.estudio_id AND ce2.caso_id > v_cursor AND (v_hasta IS NULL OR ce2.caso_id <= v_hasta)
-      AND ce2.caso_id <> ALL (COALESCE(v_ids, '{}'))
-      AND ce2.intentos > 0
-      AND (ce2.estado IN ('pendiente', 'agendado', 'asignado')
-           OR (ce2.estado = 'cerrado' AND ce2.motivo_cierre IN ('tope_intentos', 'tope_disposicion', 'tope_franjas')));
+      AND ce2.caso_id <> ALL (COALESCE(v_ids, '{}')) AND invoke.candidato_recalculo(ce2);
     v_resto := v_resto || v_salt;
     v_cursor := v_hasta;          -- NULL: el recorrido terminó
   ELSIF cardinality(v_resto) > 0 THEN
@@ -1194,8 +1228,13 @@ BEGIN
         'ultima_franja', o.ultima_franja, 'agenda_desde', o.agenda_desde, 'agenda_hasta', o.agenda_hasta,
         'agenda_participante', o.agenda_participante, 'agenda_clase', o.agenda_clase,
         'antes', jsonb_build_object('estado', o.estado, 'disponible_desde', o.disponible_antes,
-                                    'motivo_cierre', o.motivo_cierre_antes)))
+                                    'motivo_cierre', o.motivo_cierre_antes))
+        || CASE WHEN o.cuotas IS NOT NULL THEN jsonb_build_object('cuotas', to_jsonb(o.cuotas)) ELSE '{}' END)
       RETURNING id INTO v_ev;
+      -- R100.7: el Fuera de Cuota reabierto empieza la entrevista de cero (sección E).
+      IF o.accion = 'reabierto' AND o.motivo = 'fuera_de_cuota' THEN
+        PERFORM invoke.descartar_para_reabrir(o.caso_id, r.id, r.pedido_por);
+      END IF;
       IF o.estado_nuevo = 'cerrado' THEN
         INSERT INTO invoke.evento (tipo, estudio_id, caso_id, autor, datos)
         VALUES ('caso_cerrado', r.estudio_id, o.caso_id, 'sistema',
@@ -1749,6 +1788,178 @@ BEGIN
 END $$;
 -- CREATE OR REPLACE la deja SECURITY INVOKER: se repone como en la 0022 y la 0042.
 ALTER FUNCTION invoke.reservar_casos_pacer(bigint, integer) SECURITY DEFINER SET search_path = invoke, pg_temp;
+
+-- ═════════════════════════════ E. Cuotas de entrevista: los Fuera de Cuota vuelven (R100.7) ═════════════════════════════
+
+-- ─────────────────────────── E1. La 6 nombra las cuotas que lo sacaron ───────────────────────────
+-- Desde C100 el puesto guarda en la disposición 6 Fuera de Cuota los ids de las cuotas llenas en que cayó
+-- (`estacion.terminar_encuesta`, las que devuelve `cuotas.evaluar`): `datos.cuotas`. Solo la 6 los lleva, y tienen
+-- que ser cuotas del estudio del caso. Corre después de `evento_validar` (por nombre), que ya completó el estudio.
+CREATE FUNCTION invoke.tg_evento_validar_fuera_de_cuota() RETURNS trigger LANGUAGE plpgsql AS $$
+DECLARE
+  v_cuotas jsonb := NEW.datos -> 'cuotas';
+BEGIN
+  IF (NEW.datos ->> 'codigo')::int IS DISTINCT FROM 6 THEN
+    RAISE EXCEPTION 'solo la disposición 6 Fuera de Cuota nombra las cuotas que sacaron al caso';
+  END IF;
+  IF jsonb_typeof(v_cuotas) IS DISTINCT FROM 'array' OR jsonb_array_length(v_cuotas) = 0
+     OR EXISTS (SELECT 1 FROM jsonb_array_elements(v_cuotas) x
+                WHERE jsonb_typeof(x) <> 'number' OR x::text !~ '^[0-9]+$'
+                   OR NOT EXISTS (SELECT 1 FROM invoke.cuota q WHERE q.id = x::text::bigint AND q.estudio_id = NEW.estudio_id)) THEN
+    RAISE EXCEPTION 'las cuotas de un Fuera de Cuota tienen que ser ids de cuotas del estudio del caso: %', v_cuotas;
+  END IF;
+  RETURN NEW;
+END $$;
+ALTER FUNCTION invoke.tg_evento_validar_fuera_de_cuota() SECURITY DEFINER SET search_path = invoke, pg_temp;
+CREATE TRIGGER evento_validar_fuera_de_cuota BEFORE INSERT ON invoke.evento
+  FOR EACH ROW WHEN (NEW.tipo = 'disposicion_encuesta' AND NEW.datos ? 'cuotas')
+  EXECUTE FUNCTION invoke.tg_evento_validar_fuera_de_cuota();
+
+-- ─────────────────────────── E2. Cuáles siguen llenas y cuáles retienen a un caso ───────────────────────────
+-- Las cuotas de entrevista de la foto que están llenas: activas, con objetivo, y con tantas logradas como su objetivo
+-- (las logradas como en `cuota_avance`: casos cuya disposición de encuesta vigente es 3 y que cumplen la condición,
+-- contadas ahora, sobre hechos). La foto es la de la corrida o la propuesta del aviso: así cuentan el objetivo, la
+-- condición y el estado que se van a guardar. Cara (la condición por completa y por cuota): una vez por llamada al
+-- núcleo, y solo si hay algún Fuera de Cuota. [{id, condicion, variables}], con el id como lo nombra la foto.
+CREATE FUNCTION invoke.cuotas_llenas_cfg(p_estudio bigint, p_cfg jsonb) RETURNS jsonb
+LANGUAGE sql STABLE AS $$
+  WITH q AS (
+    SELECT x.key AS id, x.value AS v FROM jsonb_each(COALESCE(p_cfg -> 'cuotas', '{}')) x
+    WHERE COALESCE((x.value ->> 'activa')::boolean, true) AND x.value ->> 'objetivo' IS NOT NULL
+  ),
+  comp AS MATERIALIZED (
+    SELECT u.caso_id, invoke.caso_respuestas(u.caso_id) AS resp
+    FROM (SELECT DISTINCT ON (e.caso_id) e.caso_id, (e.datos ->> 'codigo')::smallint AS codigo
+          FROM invoke.evento e
+          WHERE e.estudio_id = p_estudio AND e.tipo = 'disposicion_encuesta'
+          ORDER BY e.caso_id, invoke.posicion_disp_enc(e.id, e.datos) DESC, e.id DESC) u
+    WHERE u.codigo = 3 AND EXISTS (SELECT 1 FROM q)
+  )
+  SELECT COALESCE(jsonb_agg(jsonb_build_object('id', q.id, 'condicion', q.v -> 'condicion', 'variables', q.v -> 'variables')
+                            ORDER BY q.id), '[]'::jsonb)
+  FROM q
+  WHERE (SELECT count(*) FROM comp WHERE invoke.caso_cumple(q.v -> 'condicion', comp.caso_id, comp.resp))
+        >= (q.v ->> 'objetivo')::int
+$$;
+
+-- Las cuotas que retienen a un Fuera de Cuota (vacío: se puede reabrir): de las llenas, las que lo sacaron y en las
+-- que sigue cayendo. Las que lo sacaron son las que nombra su disposición de encuesta vigente (desde C100); sin ese
+-- dato (antes de C100) se deduce: cualquiera de las llenas en que caen sus respuestas. «Cae» como en
+-- `evaluar_cuotas`: con las respuestas vigentes sin nulos y todas las variables de la condición respondidas (sin el
+-- strip, una condición negada da verdadero con una respuesta nula). Solo retienen las de entrevista (las de pool no
+-- están en la foto: se controlan en cada entrega). Devuelve los ids como los nombra la foto.
+CREATE FUNCTION invoke.cuotas_que_retienen(p_caso bigint, p_llenas jsonb) RETURNS text[]
+LANGUAGE plpgsql STABLE AS $$
+DECLARE
+  v_disp jsonb;
+  v_resp jsonb;
+  v_ids  text[];
+BEGIN
+  IF COALESCE(jsonb_array_length(p_llenas), 0) = 0 THEN
+    RETURN '{}';
+  END IF;
+  SELECT e.datos INTO v_disp FROM invoke.evento e
+  WHERE e.caso_id = p_caso AND e.tipo = 'disposicion_encuesta'
+  ORDER BY invoke.posicion_disp_enc(e.id, e.datos) DESC, e.id DESC LIMIT 1;
+  v_resp := jsonb_strip_nulls(invoke.caso_respuestas(p_caso));
+  SELECT COALESCE(array_agg(l ->> 'id' ORDER BY l ->> 'id'), '{}') INTO v_ids
+  FROM jsonb_array_elements(p_llenas) l
+  WHERE (NOT COALESCE(v_disp ? 'cuotas', false)
+         OR EXISTS (SELECT 1 FROM jsonb_array_elements_text(v_disp -> 'cuotas') x WHERE x = l ->> 'id'))
+    AND v_resp ?& ARRAY(SELECT jsonb_array_elements_text(l -> 'variables'))
+    AND invoke.caso_cumple(l -> 'condicion', p_caso, v_resp);
+  RETURN v_ids;
+END $$;
+
+-- Las cuotas que sacaron a un Fuera de Cuota, para su `caso_recalculado`: las que nombra la 6; antes de C100, las
+-- cuotas de entrevista de la foto en que caen sus respuestas (llenas o no).
+CREATE FUNCTION invoke.cuotas_que_lo_sacaron(p_caso bigint, p_cfg jsonb) RETURNS bigint[]
+LANGUAGE plpgsql STABLE AS $$
+DECLARE
+  v_disp jsonb;
+  v_resp jsonb;
+BEGIN
+  SELECT e.datos INTO v_disp FROM invoke.evento e
+  WHERE e.caso_id = p_caso AND e.tipo = 'disposicion_encuesta'
+  ORDER BY invoke.posicion_disp_enc(e.id, e.datos) DESC, e.id DESC LIMIT 1;
+  IF v_disp ? 'cuotas' THEN
+    RETURN ARRAY(SELECT x::bigint FROM jsonb_array_elements_text(v_disp -> 'cuotas') x ORDER BY 1);
+  END IF;
+  v_resp := jsonb_strip_nulls(invoke.caso_respuestas(p_caso));
+  RETURN ARRAY(SELECT q.key::bigint FROM jsonb_each(COALESCE(p_cfg -> 'cuotas', '{}')) q
+               WHERE q.key ~ '^[0-9]+$'
+                 AND v_resp ?& ARRAY(SELECT jsonb_array_elements_text(q.value -> 'variables'))
+                 AND invoke.caso_cumple(q.value -> 'condicion', p_caso, v_resp)
+               ORDER BY 1);
+END $$;
+
+-- ─────────────────────────── E3. La entrevista empieza de cero ───────────────────────────
+-- DI-241. Al reabrir un Fuera de Cuota, cada respuesta vigente no nula queda tapada por un nulo (la respuesta es
+-- inmutable: se agrega, como el descarte de C52 y C101) con su `respuesta_descartada` (regla `reapertura`, origen
+-- `recalculo`), aunque el cuestionario diga «conservar»: la próxima entrevista no precarga nada, las respuestas viejas
+-- no cuentan para cuotas, flujos ni la exportación de vigentes, y quedan en el historial del caso. La llama la tanda,
+-- en la transacción del `caso_recalculado`. Devuelve cuántas descartó.
+CREATE FUNCTION invoke.descartar_para_reabrir(p_caso bigint, p_recalculo bigint, p_autor text) RETURNS integer
+LANGUAGE plpgsql AS $$
+DECLARE
+  v record;
+  n integer := 0;
+BEGIN
+  FOR v IN SELECT r.variable, r.valor, r.cuestionario_id FROM invoke.respuesta_vigente r
+           WHERE r.caso_id = p_caso AND r.valor IS NOT NULL AND r.valor <> 'null'::jsonb ORDER BY r.variable LOOP
+    INSERT INTO invoke.respuesta (caso_id, cuestionario_id, variable, valor)
+    VALUES (p_caso, v.cuestionario_id, v.variable, NULL);
+    INSERT INTO invoke.evento (tipo, caso_id, autor, datos)
+    VALUES ('respuesta_descartada', p_caso, p_autor, jsonb_build_object(
+      'variable', v.variable, 'valor_anterior', v.valor, 'regla', 'reapertura', 'origen', 'recalculo',
+      'recalculo', p_recalculo));
+    n := n + 1;
+  END LOOP;
+  RETURN n;
+END $$;
+
+-- ─────────────────────────── E4. Bajaron las logradas ───────────────────────────
+-- R100.7: una cuota también se desocupa cuando baja su cantidad de logradas: una completa que deja de serlo (una
+-- corrección de C60, un estado extendido o un cierre de la supervisión). Cuando la disposición de encuesta vigente de
+-- un caso pasa de 3 a otra, en un estudio que tiene cuotas de entrevista activas y algún Fuera de Cuota, se anota un
+-- recálculo forzado (motivo `logradas`): se confirma como los de configuración (sección C) y es el que reabre. No se
+-- mira si la cuota estaba llena: sale más caro que un recálculo de más, y gana el último. Cubre cualquier camino,
+-- también sin Python. Quien lo pidió es el autor de la disposición (si la transacción no había anotado ya otro).
+CREATE FUNCTION invoke.tg_evento_logradas_recalculo() RETURNS trigger LANGUAGE plpgsql AS $$
+DECLARE
+  v_previa record;
+  v_habia  boolean;
+BEGIN
+  IF (NEW.datos ->> 'codigo')::int IS NOT DISTINCT FROM 3 THEN
+    RETURN NULL;
+  END IF;
+  SELECT (e.datos ->> 'codigo')::int AS codigo, invoke.posicion_disp_enc(e.id, e.datos) AS pos INTO v_previa
+  FROM invoke.evento e
+  WHERE e.caso_id = NEW.caso_id AND e.tipo = 'disposicion_encuesta' AND e.id <> NEW.id
+  ORDER BY invoke.posicion_disp_enc(e.id, e.datos) DESC, e.id DESC LIMIT 1;
+  IF NOT FOUND OR v_previa.codigo <> 3 OR invoke.posicion_disp_enc(NEW.id, NEW.datos) < v_previa.pos THEN
+    RETURN NULL;
+  END IF;
+  IF (SELECT estado FROM invoke.estudio WHERE id = NEW.estudio_id) = 'cerrado'
+     OR NOT EXISTS (SELECT 1 FROM invoke.cuota q WHERE q.estudio_id = NEW.estudio_id AND q.activa AND q.momento = 'entrevista')
+     OR NOT EXISTS (SELECT 1 FROM invoke.caso_estado ce
+                    WHERE ce.estudio_id = NEW.estudio_id AND ce.estado = 'cerrado'
+                      AND ce.motivo_cierre = 'disposicion_final' AND ce.ultima_disp_enc = 6) THEN
+    RETURN NULL;
+  END IF;
+  v_habia := EXISTS (SELECT 1 FROM invoke.recalculo
+                     WHERE estudio_id = NEW.estudio_id AND xid = pg_current_xact_id() AND estado = 'anotado');
+  PERFORM invoke.anotar_recalculo(NEW.estudio_id, 'logradas', true);
+  IF NOT v_habia AND COALESCE(btrim(NEW.autor), '') <> '' THEN
+    UPDATE invoke.recalculo SET pedido_por = NEW.autor
+    WHERE estudio_id = NEW.estudio_id AND xid = pg_current_xact_id() AND estado = 'anotado';
+  END IF;
+  RETURN NULL;
+END $$;
+ALTER FUNCTION invoke.tg_evento_logradas_recalculo() SECURITY DEFINER SET search_path = invoke, pg_temp;
+CREATE TRIGGER evento_logradas_recalculo AFTER INSERT ON invoke.evento
+  FOR EACH ROW WHEN (NEW.tipo = 'disposicion_encuesta' AND NEW.caso_id IS NOT NULL)
+  EXECUTE FUNCTION invoke.tg_evento_logradas_recalculo();
 
 -- ═════════════════════════════ F. Accesos (también en db/accesos_esperados.txt) ═════════════════════════════
 -- `evento_franja_previa` es de solo lectura para todos (la escribe esta migración); la leen los reportes que corren
