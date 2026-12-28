@@ -11,6 +11,8 @@ Esta guía lleva el entorno ya desplegado (`invoke-equipos`) a la versión del p
 - **C68. El editor ofrece las disposiciones por nombre** en «terminar con la disposición», de la versión del diccionario del estudio, y no un número libre con un 20 precargado.
 - **C69. «Aleatorizar» es el único término** del editor (antes había «barajar», «rotar» y «randomizar»).
 
+> **Después de C100.** Desde C100 (`docs/DESPLIEGUE - C100 recálculo de casos al cambiar reintentos, franjas, topes y cuota.md`) las franjas ya no quedan fijas: se cambian con el estudio en campo y cada llamada conserva la suya (R100.5, que reemplaza a R67.4 y R67.5). En un entorno con C100 aplicado, lo de esta guía sobre franjas fijas ya no se cumple y no se comprueba: la consulta 8 de B3 solo cuenta estudios con llamadas, `franjas.js` ya no tiene `avisoFijas` (en E2 su línea da `0`) y los pasos 15, 17 y 18 de la prueba muestran el aviso de C100 («Las franjas se pueden cambiar con el estudio en campo…») y las franjas editables. Lo demás de C67 sigue igual.
+
 Los seis van en una sola versión y en esta guía. Para un despliegue nuevo, de cero, `docs/despliegue.md` instala esta versión y no hace falta este documento.
 
 La guía supone aplicado C63 (`docs/DESPLIEGUE - C63 orden de códecs alaw.md`), es decir, la base en la migración `0032`.
@@ -191,7 +193,7 @@ sudo docker run --rm --network host postgres:16 psql "$ADMIN_DSN" -Atc \
 5. Tres líneas, `domingo`, `sabado` y `semana`, cada una con el número de `antes`: cada franja se copió a los tres tipos de día (R67.6).
 6. `los conteos no cambiaron`, sin ninguna línea de `diff` antes.
 7. `las franjas de las llamadas no cambiaron`: cada llamada hecha cae en la misma franja que antes, y con eso el CDR de compatibilidad (`intentos_manana`, `intentos_tarde`) y el tablero.
-8. Un número: los estudios que ya hicieron alguna llamada. **Sus franjas quedaron fijas** (R67.4): desde ahora, Parámetros no las deja cambiar.
+8. Un número: los estudios que ya hicieron alguna llamada. **Sus franjas quedaron fijas** (R67.4): desde ahora, Parámetros no las deja cambiar. (Desde C100 ya no: ver la nota del principio.)
 
 **Si algo falla:**
 
@@ -250,7 +252,7 @@ Lo que tiene que dar, en orden:
 1. `{"ok": true}`.
 2. Dos líneas con `401` (falta el token de sesión): las rutas nuevas existen. Si alguna da `404`, Functions quedó en la versión anterior.
 3. `PUT tipos-numero 401`.
-4. Cuatro números mayores que `0`: Parámetros (tipos y franjas), el puesto y el editor están publicados.
+4. Cuatro números mayores que `0`: Parámetros (tipos y franjas), el puesto y el editor están publicados. Con C100 aplicado, el segundo (`franjas.js:avisoFijas`) da `0`: es lo esperado (ver la nota del principio).
 
 **Avisale a la sala** que recarguen el puesto (Ctrl+Shift+R, o Cmd+Shift+R en macOS), y a administración e investigación que recarguen sus pantallas.
 
@@ -311,7 +313,7 @@ sudo docker run --rm --network host postgres:16 psql "$ADMIN_DSN" -Atc \
 
 15. El administrador abre **Prueba A → Parámetros** (sin llamadas todavía): las franjas aparecen en tres bloques, **Lunes a viernes**, **Sábado** y **Domingo**, con el aviso «Las franjas quedan fijas en cuanto se disque la primera llamada del estudio…» (R67.5).
 16. En **Domingo**, quitá las franjas (✕) y guardá: el bloque dice «Sin franjas: ese día no se llama.». Volvé a agregarlas con **Agregar** y guardá, para dejarlo como estaba.
-17. Abrí **Prueba B → Parámetros** (con llamadas): las franjas se ven pero no se editan, con «Las franjas quedaron fijas con la primera llamada (fecha y hora)…» (R67.4).
+17. Abrí **Prueba B → Parámetros** (con llamadas): las franjas se ven pero no se editan, con «Las franjas quedaron fijas con la primera llamada (fecha y hora)…» (R67.4). Con C100 aplicado, se editan: ver la nota del principio.
 18. Si Ana hizo alguna llamada en Prueba A en los pasos anteriores, Prueba A ya quedó fija también: es lo esperado.
 
 ### C68 y C69. El editor
