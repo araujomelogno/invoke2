@@ -131,6 +131,17 @@ EJEMPLOS = {
                                                          "origen": "busqueda"}, **JUAN),
     "auditoria_descargada": _ev("auditoria_descargada", {"alcance": "caso", "via": "directa", "filtro": {},
                                                          "filas": 12}, **JUAN),
+    # C100 (R100.1 y R100.4): el recálculo de casos.
+    "recalculo_iniciado": _ev("recalculo_iniciado", {"recalculo": 7, "motivo": "configuracion", "total": 1200,
+                                                     "cambios": {"tope_caso": {"antes": 8, "despues": 5}}}, **JUAN),
+    "caso_recalculado": _ev("caso_recalculado", {"recalculo": 7, "accion": "cerrado", "motivo": "tope_intentos",
+                                                 "estado": "cerrado", "disponible_desde": "2026-03-10T15:00:00Z",
+                                                 "intentos_por_franja": {"manana": 6}}, caso_id=10, **JUAN),
+    "recalculo_terminado": _ev("recalculo_terminado", {
+        "recalculo": 7, "resultado": "terminado", "casos": 1200, "segundos": 4.2,
+        "totales": {"reprogramado": 30, "cerrado": {"tope_intentos": 12, "tope_disposicion": 0, "tope_franjas": 1},
+                    "reabierto": {"tope": 0, "fuera_de_cuota": 0}, "sacado_de_pantalla": 2, "no_reabre_suplente": 0}},
+        autor="sistema", autor_nombre="sistema"),
     "llamada_timbrando": _ev("llamada_timbrando", llamada_id=LLAMADA, estudio_id=None),
     "grabacion": _ev("grabacion", {"archivo": "llamada.wav"}, **DE_LLAMADA),
     "grabacion_subida": _ev("grabacion_subida", {"uri": "gs://b/o", "bytes": 10}, llamada_id=LLAMADA, autor="ari",
@@ -170,7 +181,7 @@ def test_r102_2_cada_tipo_del_check_tiene_traduccion_y_grupo(cur):
     """Igualdad, no inclusión: un tipo que agregue un pedido futuro hace fallar este test hasta que se traduce y se
     clasifica (criterio 1 de R102.2), y un sobrante (una errata) también."""
     tipos, _ = _tipos_del_check(cur)
-    assert len(tipos) == 62
+    assert len(tipos) == 65   # C100: recalculo_iniciado, caso_recalculado, recalculo_terminado
     assert tipos == dom.OPERATIVOS | dom.TECNICOS == set(dom.PLANTILLAS)
     assert not dom.OPERATIVOS & dom.TECNICOS
     # C103 «por grupo»: cada tipo en exactamente una categoría; los técnicos son la suya.
@@ -194,7 +205,9 @@ def test_r102_2_grupos_como_la_tabla_del_pedido():
         prueba_audio pacer_ajuste prueba_discado prueba_discado_resultado descarga_reintentada descarga_lista
         descarga_fallida usuario_desactivado usuario_reactivado""".split()
     assert len(operativos) == 45 and len(tecnicos) == 15
-    assert dom.OPERATIVOS == set(operativos) | {"auditoria_consultada", "auditoria_descargada"}
+    # Más los dos de R102.3 y los tres del recálculo de casos (C100, R100.1 y R100.4).
+    assert dom.OPERATIVOS == set(operativos) | {"auditoria_consultada", "auditoria_descargada", "recalculo_iniciado",
+                                                "caso_recalculado", "recalculo_terminado"}
     assert dom.TECNICOS == set(tecnicos)
     assert all(dom.grupo(t) == "operativo" for t in operativos) and all(dom.grupo(t) == "tecnico" for t in tecnicos)
 

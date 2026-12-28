@@ -579,3 +579,684 @@ def test_r100_8_apagado_las_llamadas_guardan_su_franja_igual(cur, esc):
     assert _datos_originada(cur, lid)["datos"]["franja"] == "tarde"
     assert db.uno(cur, "SELECT franja FROM invoke.llamada WHERE llamada_id = %s", (lid,))["franja"] == "tarde"
     assert esc.caso_estado(c["id"])["intentos_por_franja"] == {"tarde": 1}
+
+
+# ═════════════════════════════ R100.3 qué hace el recálculo con cada caso ═════════════════════════════
+
+TODO_EL_DIA = (("todo", "00:00", "23:59:59"),)
+JUEVES = MARTES + dt.timedelta(days=2)
+MIERCOLES = MARTES + dt.timedelta(days=1)
+
+
+def _regla(cur, e, codigo, **cols):
+    sets = ", ".join(f"{k} = %s" for k in cols)
+    cur.execute(f"UPDATE invoke.regla_reintento SET {sets} WHERE estudio_id = %s AND codigo_telefono = %s",
+                (*cols.values(), e["id"], codigo))
+
+
+def _tope(cur, e, n):
+    cur.execute("UPDATE invoke.estudio SET tope_intentos_caso = %s WHERE id = %s", (n, e["id"]))
+
+
+def _recalcular(cur, e, quien, limite=500):
+    from invoke.servicios import recalculo
+
+    rid = recalculo.pedir(cur, e["id"], quien.uid)
+    return rid, recalculo.correr(cur, rid, limite)
+
+
+def _recalculados(cur, e, caso=None):
+    return db.todos(cur, """SELECT * FROM invoke.evento WHERE estudio_id = %s AND tipo = 'caso_recalculado'
+                            AND (%s::bigint IS NULL OR caso_id = %s) ORDER BY id""",
+                    (e["id"], caso and caso["id"], caso and caso["id"]))
+
+
+def _intentos(cur, e, caso, quien, horarios, codigo=6):
+    for t in horarios:
+        _intento(cur, e, caso, quien, t, codigo)
+
+
+SEIS = [_local(MARTES, 10), _local(MARTES, 13), _local(MARTES, 17), _local(MARTES, 19), _local(MIERCOLES, 10),
+        _local(MIERCOLES, 13)]
+
+
+def _agendar(cur, e, caso, quien, t, agenda, clase="hard"):
+    """Un intento con «4 Contesta» y la encuesta agendada (5) para `agenda`."""
+    lid = _intento(cur, e, caso, quien, t, 4)
+    _ev(cur, e, "disposicion_encuesta", t + dt.timedelta(seconds=1), caso_id=caso["id"], llamada_id=lid,
+        participante_id=quien.participante_id,
+        datos={"codigo": 5, "origen": "encuestador", "agenda_desde": agenda.isoformat(), "clase": clase})
+
+
+@pytest.mark.parametrize("ventana,antes,despues", [("rotar", _local(MARTES, 16, 30), None),
+                                                   ("cualquiera", _local(MARTES, 12), _local(MARTES, 14))])
+def test_r100_3_espera_de_no_contesta_120_a_240_toma_14_como_base(cur, esc, ventana, antes, despues):
+    """Criterio: espera de «6 No contesta» de 120 a 240 min. Un caso con «No contesta» a las 10:00 pasa a la hora que da
+    calcular_proximo_intento con 14:00 como base. Con la ventana «rotar» (la del diccionario) las 14:00 siguen en la
+    mañana y la próxima franja sigue siendo la tarde de las 16:30: no cambia y no deja evento (R100.4); con
+    «cualquiera», 14:00."""
+    e = _estudio(esc)
+    adm, a = _admin(esc), esc.usuario()
+    _regla(cur, e, 6, ventana=ventana)
+    c = esc.caso(e)
+    _intento(cur, e, c, a, _local(MARTES, 10), 6)
+    assert esc.caso_estado(c["id"])["disponible_desde"] == antes
+    _regla(cur, e, 6, espera_min=240)
+    esperado = _proximo(cur, e, _local(MARTES, 14), ventana, "manana", {"manana": 1})
+    _, r = _recalcular(cur, e, adm)
+    assert r["estado"] == "terminado"
+    ce = esc.caso_estado(c["id"])
+    assert (ce["estado"], ce["disponible_desde"]) == ("pendiente", esperado)
+    evs = _recalculados(cur, e, c)
+    if despues is None:
+        assert esperado == antes and evs == []
+    else:
+        assert esperado == despues and [x["datos"]["accion"] for x in evs] == ["reprogramado"]
+        assert evs[0]["datos"]["motivo"] == "proximo_intento"
+
+
+def test_r100_3_hora_pasada_queda_disponible_ya(cur, esc):
+    # «Si la hora resultante ya pasó, el caso queda disponible ya»: se guarda la hora calculada (pasada) y el pool la
+    # entrega por <= ahora.
+    e = _estudio(esc, franjas=TODO_EL_DIA)
+    adm, a = _admin(esc), esc.usuario()
+    _regla(cur, e, 6, ventana="cualquiera", espera_min=60 * 24 * 365)
+    c = esc.caso(e)
+    _intento(cur, e, c, a, _local(MARTES, 10), 6)
+    assert esc.caso_estado(c["id"])["disponible_desde"] > dt.datetime.now(MVD)
+    _regla(cur, e, 6, espera_min=30)
+    _recalcular(cur, e, adm)
+    assert esc.caso_estado(c["id"])["disponible_desde"] == _local(MARTES, 10, 30)
+    assert c["id"] in {x["caso_id"] for x in db.todos(cur, "SELECT caso_id FROM invoke.pool_elegible(%s, now())", (e["id"],))}
+
+
+def test_r100_3_tope_por_caso_8_a_5_cierra_el_pendiente_con_6(cur, esc):
+    e = _estudio(esc, tope_intentos_franja=10)
+    adm, a = _admin(esc), esc.usuario()
+    c, cinco, fresco = esc.caso(e), esc.caso(e), esc.caso(e)
+    _intentos(cur, e, c, a, SEIS)
+    _intentos(cur, e, cinco, a, SEIS[:4])
+    assert (esc.caso_estado(c["id"])["estado"], esc.caso_estado(c["id"])["intentos"]) == ("pendiente", 6)
+    _tope(cur, e, 5)
+    _recalcular(cur, e, adm)
+    ce = esc.caso_estado(c["id"])
+    assert (ce["estado"], ce["motivo_cierre"], ce["intentos"]) == ("cerrado", "tope_intentos", 6)
+    assert [x["datos"]["accion"] for x in _recalculados(cur, e, c)] == ["cerrado"]
+    cierre = db.uno(cur, "SELECT autor, datos FROM invoke.evento WHERE caso_id = %s AND tipo = 'caso_cerrado'", (c["id"],))
+    assert cierre["autor"] == "sistema" and cierre["datos"]["motivo"] == "tope_intentos" and cierre["datos"]["recalculo"]
+    # No se vuelve a entregar; el de 4 intentos y el fresco siguen.
+    pool = {x["caso_id"] for x in db.todos(cur, "SELECT caso_id FROM invoke.pool_elegible(%s, now())", (e["id"],))}
+    assert c["id"] not in pool and esc.caso_estado(cinco["id"])["estado"] == "pendiente"
+    assert _recalculados(cur, e, fresco) == []
+
+
+def test_r100_3_tope_por_caso_5_a_8_reabre_solo_los_de_tope(cur, esc):
+    e = _estudio(esc, tope_intentos_franja=10, tope_intentos_caso=5)
+    adm, a = _admin(esc), esc.usuario()
+    tope, nvll = esc.caso(e), esc.caso(e)
+    _intentos(cur, e, tope, a, SEIS[:5])
+    _intentos(cur, e, nvll, a, SEIS[:4])
+    _intento(cur, e, nvll, a, _local(MIERCOLES, 13), 5)   # «No volver a llamar»
+    assert esc.caso_estado(tope["id"])["motivo_cierre"] == "tope_intentos"
+    assert (esc.caso_estado(nvll["id"])["estado"], esc.caso_estado(nvll["id"])["intentos"]) == ("cerrado", 5)
+    _tope(cur, e, 8)
+    _recalcular(cur, e, adm)
+    ce = esc.caso_estado(tope["id"])
+    assert (ce["estado"], ce["motivo_cierre"], ce["cerrado_en"]) == ("pendiente", None, None)
+    ev = _recalculados(cur, e, tope)
+    assert [(x["datos"]["accion"], x["datos"]["motivo"]) for x in ev] == [("reabierto", "tope")]
+    # Disponible a la hora que da la regla desde su última disposición (rotar: la tarde del miércoles).
+    assert ce["disponible_desde"] == _local(MIERCOLES, 16, 30)
+    assert esc.caso_estado(nvll["id"])["estado"] == "cerrado" and _recalculados(cur, e, nvll) == []
+
+
+def test_r100_3_reabierto_conserva_intentos_e_historial(cur, esc):
+    e = _estudio(esc, tope_intentos_franja=10, tope_intentos_caso=3)
+    adm, a = _admin(esc), esc.usuario()
+    c = esc.caso(e)
+    _intentos(cur, e, c, a, SEIS[:3])
+    antes = esc.caso_estado(c["id"])
+    historia = db.todos(cur, "SELECT id, tipo FROM invoke.evento WHERE caso_id = %s ORDER BY id", (c["id"],))
+    _tope(cur, e, 8)
+    _recalcular(cur, e, adm)
+    ce = esc.caso_estado(c["id"])
+    assert ce["estado"] == "pendiente"
+    assert {k: ce[k] for k in ("intentos", "intentos_por_franja", "intentos_por_disposicion", "ultima_disp_tel")} == {
+        k: antes[k] for k in ("intentos", "intentos_por_franja", "intentos_por_disposicion", "ultima_disp_tel")}
+    despues = db.todos(cur, "SELECT id, tipo FROM invoke.evento WHERE caso_id = %s ORDER BY id", (c["id"],))
+    assert despues[:len(historia)] == historia and [x["tipo"] for x in despues[len(historia):]] == ["caso_recalculado"]
+    # Y vuelve a cerrarse por tope cuando llega: la próxima disposición cuenta sobre los mismos intentos.
+    _tope(cur, e, 4)
+    _intento(cur, e, c, a, _local(JUEVES, 10), 6)
+    assert esc.caso_estado(c["id"])["motivo_cierre"] == "tope_intentos"
+
+
+def test_r100_3_agenda_hard_del_jueves_18_sigue_igual(cur, esc):
+    e = _estudio(esc)
+    adm, a = _admin(esc), esc.usuario()
+    c = esc.caso(e)
+    _agendar(cur, e, c, a, _local(MARTES, 10), _local(JUEVES, 18))
+    antes = esc.caso_estado(c["id"])
+    assert (antes["estado"], antes["agenda_desde"], antes["agenda_clase"]) == ("agendado", _local(JUEVES, 18), "hard")
+    _regla(cur, e, 6, espera_min=240)
+    _regla(cur, e, 4, espera_min=10)
+    _tope(cur, e, 5)
+    _recalcular(cur, e, adm)
+    ce = esc.caso_estado(c["id"])
+    assert {k: ce[k] for k in ("estado", "agenda_desde", "agenda_hasta", "agenda_clase", "disponible_desde")} == {
+        k: antes[k] for k in ("estado", "agenda_desde", "agenda_hasta", "agenda_clase", "disponible_desde")}
+    assert _recalculados(cur, e, c) == []
+
+
+def test_r100_3_agendado_que_supera_un_tope_se_cierra_y_pierde_la_reserva(cur, esc):
+    # Un agendado llegó con intentos == tope (la agenda es la llamada que le queda: el tope se mira en las
+    # reintentables). Solo se cierra si el tope bajó respecto de la última corrida (DI-238).
+    e = _estudio(esc, tope_intentos_franja=10, tope_intentos_caso=5)
+    adm, a = _admin(esc), esc.usuario()
+    c = esc.caso(e)
+    _intentos(cur, e, c, a, SEIS[:4])
+    _agendar(cur, e, c, a, _local(MIERCOLES, 13), _local(JUEVES, 18))
+    ce = esc.caso_estado(c["id"])
+    assert (ce["estado"], ce["intentos"]) == ("agendado", 5)
+    assert ce["reservado_para"] == a.participante_id      # la agenda hard reserva el caso para quien agendó
+    _recalcular(cur, e, adm)            # la base: tope 5
+    assert esc.caso_estado(c["id"])["estado"] == "agendado" and _recalculados(cur, e, c) == []
+    _tope(cur, e, 4)
+    _recalcular(cur, e, adm)
+    ce = esc.caso_estado(c["id"])
+    assert (ce["estado"], ce["motivo_cierre"], ce["agenda_desde"], ce["agenda_clase"]) == ("cerrado", "tope_intentos", None, None)
+    assert ce["reservado_para"] is None
+    lib = db.uno(cur, "SELECT datos FROM invoke.evento WHERE caso_id = %s AND tipo = 'reserva_liberada' ORDER BY id DESC LIMIT 1",
+                 (c["id"],))
+    assert lib["datos"]["motivo"] == "caso_cerrado"
+
+
+def test_r100_3_topes_sin_base_solo_si_el_tope_bajo(cur, esc):
+    """DI-238: un caso sin base (agendado tras una encuesta) solo se cierra por un tope que bajó; nunca por el de franjas
+    ni porque ya estaba en el tope al agendarse."""
+    e = _estudio(esc, tope_intentos_franja=10, tope_intentos_caso=5)
+    adm, a = _admin(esc), esc.usuario()
+    c = esc.caso(e)
+    _intentos(cur, e, c, a, SEIS[:4])
+    _agendar(cur, e, c, a, _local(MIERCOLES, 13), _local(JUEVES, 18))
+    for _ in range(2):
+        _recalcular(cur, e, adm)
+        assert esc.caso_estado(c["id"])["estado"] == "agendado"
+    cur.execute("UPDATE invoke.estudio SET tope_intentos_franja = 1 WHERE id = %s", (e["id"],))
+    _recalcular(cur, e, adm)
+    assert esc.caso_estado(c["id"])["estado"] == "agendado" and _recalculados(cur, e, c) == []
+    _tope(cur, e, 6)
+    _recalcular(cur, e, adm)
+    _tope(cur, e, 5)                    # bajó de 6 a 5: con 5 intentos, se cierra
+    _recalcular(cur, e, adm)
+    assert esc.caso_estado(c["id"])["motivo_cierre"] == "tope_intentos"
+
+
+def test_r100_3_fresco_en_llamada_y_cerrado_por_otro_motivo_no_se_tocan(cur, esc):
+    e = _estudio(esc, franjas=TODO_EL_DIA, modo_discado="preview")
+    adm, a = _admin(esc), esc.usuario()
+    esc.sesion(a, e)
+    fresco, en_llamada, nvll = esc.caso(e), esc.caso(e), esc.caso(e)
+    _intento(cur, e, nvll, a, _local(MARTES, 10), 5)
+    _intento(cur, e, en_llamada, a, _local(MARTES, 10), 6)
+    with _como_superusuario(cur):
+        cur.execute("UPDATE invoke.caso_estado SET disponible_desde = now() - interval '1 day' WHERE caso_id = %s",
+                    (en_llamada["id"],))
+        cur.execute("UPDATE invoke.caso_estado SET disponible_desde = now() + interval '1 day' WHERE caso_id = %s",
+                    (fresco["id"],))
+    assert estacion.siguiente_caso(cur, a)["id"] == en_llamada["id"]
+    estacion.llamar(cur, a, {"caso_id": en_llamada["id"], "telefono_id": en_llamada["telefono_id"]})
+    assert esc.caso_estado(en_llamada["id"])["estado"] == "en_llamada"
+    antes = {c["id"]: esc.caso_estado(c["id"]) for c in (fresco, en_llamada, nvll)}
+    _tope(cur, e, 1)
+    _regla(cur, e, 6, espera_min=999)
+    _recalcular(cur, e, adm)
+    assert {c["id"]: esc.caso_estado(c["id"]) for c in (fresco, en_llamada, nvll)} == antes
+    assert _recalculados(cur, e) == []
+
+
+def test_r100_3_asignado_sin_llamada_se_saca_si_cierra_o_queda_en_el_futuro(cur, esc):
+    e = _estudio(esc, franjas=TODO_EL_DIA, modo_discado="preview")
+    adm, a = _admin(esc), esc.usuario()
+    esc.sesion(a, e)
+    _regla(cur, e, 6, ventana="cualquiera", espera_min=0)
+    futuro, cierra = esc.caso(e), esc.caso(e)
+    hace_rato = dt.datetime.now(MVD) - dt.timedelta(hours=2)
+    _intento(cur, e, futuro, a, hace_rato, 6)
+    _intento(cur, e, cierra, a, hace_rato + dt.timedelta(minutes=1), 6)
+    with _como_superusuario(cur):
+        cur.execute("UPDATE invoke.caso_estado SET disponible_desde = now() + interval '1 day' WHERE caso_id = %s", (cierra["id"],))
+    assert estacion.siguiente_caso(cur, a)["id"] == futuro["id"]
+    # Próximo intento en el futuro: sale de la pantalla y queda pendiente para esa hora.
+    _regla(cur, e, 6, espera_min=60 * 48)
+    rid, _ = _recalcular(cur, e, adm)
+    ce = esc.caso_estado(futuro["id"])
+    assert (ce["estado"], ce["asignado_a"], ce["disponible_desde"]) == ("pendiente", None, hace_rato + dt.timedelta(hours=48))
+    ev = _recalculados(cur, e, futuro)[-1]["datos"]
+    assert (ev["accion"], ev["motivo"], ev["estado"]) == ("sacado_de_pantalla", "proximo_intento", "pendiente")
+    lib = db.uno(cur, "SELECT participante_id, autor, datos FROM invoke.evento WHERE caso_id = %s AND tipo = 'caso_liberado' "
+                      "ORDER BY id DESC LIMIT 1", (futuro["id"],))
+    assert lib["participante_id"] == a.participante_id and lib["autor"] == "sistema"
+    assert lib["datos"]["motivo"] == "recalculo" and lib["datos"]["automatica"] is True and lib["datos"]["recalculo"] == rid
+    assert lib["datos"]["detalle"].startswith("Este caso ya no corresponde llamarlo: su próximo intento es el ")
+    assert esc.estado(a)["caso_id"] is None
+    # La liberación no cuenta como intento ni como disposición.
+    assert ce["intentos"] == 1 and ce["ultima_disp_tel"] == 6
+    # Cierra: sale de la pantalla y queda cerrado.
+    with _como_superusuario(cur):
+        cur.execute("UPDATE invoke.caso_estado SET disponible_desde = now() - interval '1 minute' WHERE caso_id = %s", (cierra["id"],))
+    _regla(cur, e, 6, espera_min=0)
+    assert estacion.siguiente_caso(cur, a)["id"] == cierra["id"]
+    _tope(cur, e, 1)
+    _recalcular(cur, e, adm)
+    ce = esc.caso_estado(cierra["id"])
+    assert (ce["estado"], ce["motivo_cierre"], ce["asignado_a"]) == ("cerrado", "tope_intentos", None)
+    ev = _recalculados(cur, e, cierra)[-1]["datos"]
+    assert (ev["accion"], ev["motivo"], ev["estado"]) == ("sacado_de_pantalla", "tope_intentos", "cerrado")
+    lib = db.uno(cur, "SELECT datos FROM invoke.evento WHERE caso_id = %s AND tipo = 'caso_liberado' ORDER BY id DESC LIMIT 1",
+                 (cierra["id"],))
+    assert lib["datos"]["detalle"] == "Este caso ya no corresponde llamarlo: está cerrado (llegó al tope de intentos)"
+
+
+def _titular_y_suplente(cur, esc, e):
+    from tests.test_c91_c99 import _guia_suplentes
+
+    t = esc.caso(e, identificador="T1")
+    s = esc.caso(e, guia_id=_guia_suplentes(cur, e), sustituto="T1", grupo_sustituto=1)
+    return t, s
+
+
+def _suplentes(cur, e):
+    return db.todos(cur, "SELECT caso_id, datos FROM invoke.evento WHERE estudio_id = %s AND tipo = 'suplente_activado'",
+                    (e["id"],))
+
+
+def test_r100_3_cerrado_por_tope_con_suplente_no_se_reabre(cur, esc):
+    e = _estudio(esc, sustitutos_habilitados=True, tope_intentos_caso=2, tope_intentos_franja=10)
+    adm, a = _admin(esc), esc.usuario()
+    t, s = _titular_y_suplente(cur, esc, e)
+    _intentos(cur, e, t, a, SEIS[:2], codigo=8)           # «8 Desconectado» levanta suplente al agotar intentos
+    assert esc.caso_estado(t["id"])["motivo_cierre"] == "tope_intentos" and len(_suplentes(cur, e)) == 1
+    _tope(cur, e, 5)
+    rid, _ = _recalcular(cur, e, adm)
+    assert esc.caso_estado(t["id"])["estado"] == "cerrado" and _recalculados(cur, e, t) == []
+    fin = db.uno(cur, "SELECT datos FROM invoke.evento WHERE estudio_id = %s AND tipo = 'recalculo_terminado' ORDER BY id DESC LIMIT 1",
+                 (e["id"],))["datos"]
+    assert fin["recalculo"] == rid and fin["totales"]["no_reabre_suplente"] == 1
+    consec = db.uno(cur, "SELECT invoke.consecuencias_recalculo(%s, invoke.config_recalculo(%s)) AS c", (e["id"], e["id"]))["c"]
+    assert consec["no_reabre_suplente"] == 1 and consec["reabierto"]["tope"] == 0
+
+
+def test_r100_3_cierre_por_recalculo_levanta_suplente(cur, esc):
+    e = _estudio(esc, sustitutos_habilitados=True, tope_intentos_caso=5, tope_intentos_franja=10)
+    adm, a = _admin(esc), esc.usuario()
+    t, s = _titular_y_suplente(cur, esc, e)
+    _intentos(cur, e, t, a, SEIS[:2], codigo=8)
+    assert _suplentes(cur, e) == [] and not esc.caso_estado(s["id"])["activo"]
+    _tope(cur, e, 2)
+    _recalcular(cur, e, adm)
+    assert esc.caso_estado(t["id"])["motivo_cierre"] == "tope_intentos"
+    (sup,) = _suplentes(cur, e)
+    assert sup["caso_id"] == t["id"] and sup["datos"]["motivo_cierre"] == "tope_intentos"
+    assert sup["datos"]["disparo"]["tabla"] == "telefono" and sup["datos"]["disparo"]["codigo"] == 8
+    assert esc.caso_estado(s["id"])["activo"]
+
+
+def test_r100_3_gana_el_ultimo(cur, esc):
+    from invoke.servicios import recalculo
+
+    e = _estudio(esc)
+    adm = _admin(esc)
+    primero = recalculo.pedir(cur, e["id"], adm.uid)
+    segundo = recalculo.pedir(cur, e["id"], adm.uid)
+    assert recalculo.tanda(cur, primero)["estado"] == "abandonado"
+    fin = db.uno(cur, """SELECT autor, datos FROM invoke.evento WHERE estudio_id = %s AND tipo = 'recalculo_terminado'
+                         AND datos ->> 'recalculo' = %s""", (e["id"], str(primero)))
+    assert fin["datos"]["resultado"] == "abandonado" and fin["datos"]["reemplazado_por"] == segundo
+    assert recalculo.correr(cur, segundo)["estado"] == "terminado"
+    assert recalculo.estado(cur, e["id"])["id"] == segundo
+    # Un estudio cerrado no recalcula.
+    cur.execute("UPDATE invoke.estudio SET estado = 'cerrado', cerrado_en = now() WHERE id = %s", (e["id"],))
+    assert recalculo.pedir(cur, e["id"], adm.uid) is None
+
+
+# ─────────────────────────── R100.3: concurrencia (con commits, en conexiones propias) ───────────────────────────
+
+def _conexion(dsn_base):
+    from psycopg.rows import dict_row
+
+    c = psycopg.connect(dsn_base, row_factory=dict_row)
+    c.execute("SET ROLE invoke_app")
+    return c
+
+
+# Lo confirmado queda en la base de la sesión de tests (el log no se borra): llamadas de hace tres días, para no
+# sumarse a los tests que cuentan las llamadas de hoy de todo el sistema.
+HACE_TRES_DIAS = (dt.datetime.now(MVD) - dt.timedelta(days=3)).replace(hour=12, minute=0, second=0, microsecond=0)
+
+
+def _preparar(dsn_base, n, **params):
+    """Un estudio con `n` casos con un «6 No contesta» de hace tres días, confirmado."""
+    from tests.conftest import Escenario
+
+    c0 = _conexion(dsn_base)
+    cur0 = c0.cursor()
+    db.usar_conexion(c0)
+    try:
+        esc = Escenario(cur0)
+        e = _estudio(esc, franjas=TODO_EL_DIA, modo_discado="preview", **params)
+        adm, a, b = _admin(esc), esc.usuario(), esc.usuario()
+        esc.sesion(b, e)
+        _regla(cur0, e, 6, ventana="cualquiera", espera_min=0)
+        casos = [esc.caso(e) for _ in range(n)]
+        for i, c in enumerate(casos):
+            _intento(cur0, e, c, a, HACE_TRES_DIAS + dt.timedelta(minutes=i), 6)
+        c0.commit()
+    finally:
+        db.usar_conexion(None)
+        c0.close()
+    return e, adm, a, b, casos
+
+
+def test_r100_3_tanda_no_bloquea_el_pool(dsn_base):
+    """Criterio: mientras corre, el discador y el pool siguen entregando: una tanda toma solo sus casos (SKIP LOCKED),
+    nunca el estudio entero."""
+    e, adm, a, b, casos = _preparar(dsn_base, 4)
+    ca, cb = _conexion(dsn_base), _conexion(dsn_base)
+    try:
+        cura = ca.cursor()
+        cura.execute("UPDATE invoke.regla_reintento SET espera_min = 5 WHERE estudio_id = %s AND codigo_telefono = 6", (e["id"],))
+        rid = db.uno(cura, "SELECT invoke.pedir_recalculo(%s, %s) AS id", (e["id"], adm.uid))["id"]
+        r = db.uno(cura, "SELECT invoke.recalcular_tanda(%s, 2) AS r", (rid,))["r"]
+        assert r["estado"] == "corriendo" and r["hechos"] == 2     # la tanda tiene tomados los dos primeros, sin confirmar
+        curb = cb.cursor()
+        curb.execute("SET lock_timeout = '1s'")
+        db.usar_conexion(cb)
+        try:
+            dado = estacion.siguiente_caso(curb, b)
+        finally:
+            db.usar_conexion(None)
+        assert dado and dado["id"] in {casos[2]["id"], casos[3]["id"]}
+        cb.commit()
+        ca.commit()
+        while r["estado"] not in ("terminado", "abandonado"):
+            r = db.uno(cura, "SELECT invoke.recalcular_tanda(%s, 2) AS r", (rid,))["r"]
+            ca.commit()
+        assert r["estado"] == "terminado"
+    finally:
+        ca.close()
+        cb.close()
+
+
+def test_r100_3_disposicion_durante_el_recalculo(dsn_base):
+    """Un caso que otra transacción tiene tomado (una disposición en vuelo) no frena la tanda: queda para el final y se
+    recalcula con la configuración del recálculo cuando se libera; la última vuelta lo espera."""
+    import threading
+    import time
+
+    e, adm, a, b, casos = _preparar(dsn_base, 3)
+    x = casos[1]
+    ca, cb = _conexion(dsn_base), _conexion(dsn_base)
+    try:
+        cura, curb = ca.cursor(), cb.cursor()
+        cura.execute("UPDATE invoke.estudio SET tope_intentos_caso = 2 WHERE id = %s", (e["id"],))
+        ca.commit()
+        _intento(curb, e, x, a, HACE_TRES_DIAS + dt.timedelta(hours=1), 6)   # la disposición en vuelo
+        rid = db.uno(cura, "SELECT invoke.pedir_recalculo(%s, %s) AS id", (e["id"], adm.uid))["id"]
+        r = db.uno(cura, "SELECT invoke.recalcular_tanda(%s, 10) AS r", (rid,))["r"]
+        assert (r["estado"], r["saltados"]) == ("corriendo", 1)
+        ca.commit()
+        fila = db.uno(cura, "SELECT cursor_caso, pendientes FROM invoke.recalculo WHERE id = %s", (rid,))
+        assert fila["cursor_caso"] is None and fila["pendientes"] == [x["id"]]
+        # La última vuelta espera al caso: se confirma la disposición medio segundo después.
+        out = {}
+        hilo = threading.Thread(target=lambda: out.update(r=db.uno(cura, "SELECT invoke.recalcular_tanda(%s, 10) AS r", (rid,))["r"]))
+        hilo.start()
+        time.sleep(0.5)
+        cb.commit()
+        hilo.join(10)
+        ca.commit()
+        assert out["r"]["estado"] == "terminado"
+        # La disposición confirmada ya había cerrado el caso con el tope nuevo (2 intentos): el recálculo lo ve cerrado
+        # y no tiene nada que hacer; los otros dos (1 intento) siguen pendientes.
+        estados = {c["id"]: db.uno(cura, "SELECT estado, motivo_cierre FROM invoke.caso_estado WHERE caso_id = %s", (c["id"],))
+                   for c in casos}
+        assert estados[x["id"]] == {"estado": "cerrado", "motivo_cierre": "tope_intentos"}
+        resto = db.todos(cura, "SELECT * FROM invoke.recalculo_objetivos(%s, invoke.config_recalculo(%s), now()) WHERE accion IS NOT NULL",
+                         (e["id"], e["id"]))
+        assert resto == []
+    finally:
+        ca.close()
+        cb.close()
+
+
+# ═════════════════════════════ R100.4 cada caso tocado deja un evento ═════════════════════════════
+
+def test_r100_4_caso_que_no_cambia_no_genera_evento(cur, esc):
+    e = _estudio(esc)
+    adm, a = _admin(esc), esc.usuario()
+    casos = [esc.caso(e) for _ in range(3)]
+    for c in casos:
+        _intento(cur, e, c, a, _local(MARTES, 10), 6)
+    rid, r = _recalcular(cur, e, adm)
+    assert r["estado"] == "terminado" and _recalculados(cur, e) == []
+    ini = db.uno(cur, "SELECT autor, datos FROM invoke.evento WHERE estudio_id = %s AND tipo = 'recalculo_iniciado'", (e["id"],))
+    assert ini["autor"] == adm.uid and ini["datos"]["total"] == 3 and ini["datos"]["motivo"] == "pedido"
+    # Una segunda corrida con la misma configuración tampoco.
+    _recalcular(cur, e, adm)
+    assert _recalculados(cur, e) == []
+
+
+def test_r100_4_el_evento_trae_recalculo_accion_motivo_y_valores(cur, esc):
+    e = _estudio(esc)
+    adm, a = _admin(esc), esc.usuario()
+    _regla(cur, e, 6, ventana="cualquiera")
+    c = esc.caso(e)
+    _intento(cur, e, c, a, _local(MARTES, 10), 6)
+    _regla(cur, e, 6, espera_min=240)
+    rid, _ = _recalcular(cur, e, adm)
+    (ev,) = _recalculados(cur, e, c)
+    d = ev["datos"]
+    assert ev["autor"] == adm.uid
+    assert (d["recalculo"], d["accion"], d["motivo"], d["estado"]) == (rid, "reprogramado", "proximo_intento", "pendiente")
+    assert dt.datetime.fromisoformat(d["disponible_desde"]) == _local(MARTES, 14)
+    assert d["intentos_por_franja"] == {"manana": 1} and d["ultima_franja"] == "manana"
+    assert d["antes"]["estado"] == "pendiente" and dt.datetime.fromisoformat(d["antes"]["disponible_desde"]) == _local(MARTES, 12)
+
+
+def test_r100_4_aplicar_no_relee_la_configuracion(cur, esc):
+    # aplicar_evento_caso copia los valores del evento: un caso_recalculado con valores que la configuración no daría
+    # queda tal cual (lo escribe la tanda; acá se lo inserta como ella, con la marca y los permisos del dueño).
+    e = _estudio(esc)
+    adm, a = _admin(esc), esc.usuario()
+    c = esc.caso(e)
+    _intento(cur, e, c, a, _local(MARTES, 10), 6)
+    rid, _ = _recalcular(cur, e, adm)
+    with _como_superusuario(cur):
+        cur.execute("SELECT set_config('invoke.recalculando', %s, true)", (str(rid),))
+        _ev(cur, e, "caso_recalculado", dt.datetime.now(MVD), caso_id=c["id"], autor=adm.uid,
+            datos={"recalculo": rid, "accion": "reprogramado", "motivo": "proximo_intento", "estado": "pendiente",
+                   "disponible_desde": _local(JUEVES, 3, 17).isoformat(), "intentos_por_franja": {"otra": 7},
+                   "ultima_franja": "otra"})
+        cur.execute("SELECT set_config('invoke.recalculando', '', true)")
+    ce = esc.caso_estado(c["id"])
+    assert (ce["disponible_desde"], ce["intentos_por_franja"], ce["ultima_franja"]) == (_local(JUEVES, 3, 17), {"otra": 7}, "otra")
+
+
+def test_r100_4_caso_recalculado_solo_lo_escribe_la_tanda(cur, esc):
+    e = _estudio(esc)
+    adm, a = _admin(esc), esc.usuario()
+    c = esc.caso(e)
+    _intento(cur, e, c, a, _local(MARTES, 10), 6)
+    rid, _ = _recalcular(cur, e, adm)
+    datos = {"recalculo": rid, "accion": "reprogramado", "motivo": "proximo_intento", "estado": "pendiente",
+             "disponible_desde": _local(JUEVES, 3).isoformat(), "intentos_por_franja": {}}
+    for marca in ("", str(rid)):
+        cur.execute("SAVEPOINT s")
+        cur.execute("SELECT set_config('invoke.recalculando', %s, true)", (marca,))
+        with pytest.raises(psycopg.errors.RaiseException, match="solo el recálculo"):
+            _ev(cur, e, "caso_recalculado", dt.datetime.now(MVD), caso_id=c["id"], autor=adm.uid, datos=datos)
+        cur.execute("ROLLBACK TO SAVEPOINT s")
+    for tipo in ("recalculo_iniciado", "recalculo_terminado"):
+        cur.execute("SAVEPOINT s")
+        with pytest.raises(psycopg.errors.RaiseException, match="solo el recálculo"):
+            _ev(cur, e, tipo, dt.datetime.now(MVD), autor=adm.uid, datos={"recalculo": rid})
+        cur.execute("ROLLBACK TO SAVEPOINT s")
+    # Y la cola, la aplicación solo la lee.
+    cur.execute("SAVEPOINT s")
+    with pytest.raises(psycopg.errors.InsufficientPrivilege):
+        cur.execute("UPDATE invoke.recalculo SET estado = 'terminado' WHERE id = %s", (rid,))
+    cur.execute("ROLLBACK TO SAVEPOINT s")
+
+
+def _fila(cur, caso_id):
+    return db.uno(cur, "SELECT * FROM invoke.caso_estado WHERE caso_id = %s", (caso_id,))
+
+
+def test_r100_4_reconstruir_da_lo_mismo_aunque_la_configuracion_cambie_despues(cur, esc):
+    e = _estudio(esc, tope_intentos_franja=10, sustitutos_habilitados=False)
+    adm, a = _admin(esc), esc.usuario()
+    _regla(cur, e, 6, ventana="cualquiera")
+    repro, cerrado, reab = esc.caso(e), esc.caso(e), esc.caso(e)
+    _intento(cur, e, repro, a, _local(MARTES, 10), 6)
+    _intentos(cur, e, cerrado, a, SEIS[:4])
+    _intentos(cur, e, reab, a, SEIS[:2])
+    _tope(cur, e, 2)
+    _intento(cur, e, reab, a, _local(MIERCOLES, 15), 6)     # cerrado por tope en vivo (3 intentos)
+    _tope(cur, e, 4)
+    _regla(cur, e, 6, espera_min=240)
+    _recalcular(cur, e, adm)
+    acciones = {x["caso_id"]: x["datos"]["accion"] for x in _recalculados(cur, e)}
+    assert acciones == {repro["id"]: "reprogramado", cerrado["id"]: "cerrado", reab["id"]: "reabierto"}
+    vivo = {c["id"]: _fila(cur, c["id"]) for c in (repro, cerrado, reab)}
+    # La configuración vuelve a cambiar (franjas, espera, tope) y se reconstruye.
+    _regla(cur, e, 6, espera_min=15)
+    _tope(cur, e, 8)
+    cur.execute("UPDATE invoke.franja SET hasta = '12:00' WHERE estudio_id = %s AND nombre = 'manana'", (e["id"],))
+    cur.execute("UPDATE invoke.franja SET desde = '12:00' WHERE estudio_id = %s AND nombre = 'tarde'", (e["id"],))
+    with _como_superusuario(cur):
+        for c in (repro, cerrado, reab):
+            cur.execute("SELECT invoke.reconstruir_caso_estado(%s)", (c["id"],))
+    assert {c["id"]: _fila(cur, c["id"]) for c in (repro, cerrado, reab)} == vivo
+
+
+def test_reconstruir_no_duplica_caso_cerrado(cur, esc):
+    # DI-235: antes de la 0048, cada reconstrucción de un caso cerrado por tope escribía otro caso_cerrado.
+    e = _estudio(esc, tope_intentos_franja=10, tope_intentos_caso=2)
+    a = esc.usuario()
+    c = esc.caso(e)
+    _intentos(cur, e, c, a, SEIS[:2])
+    n = lambda: db.uno(cur, "SELECT count(*) AS n FROM invoke.evento WHERE caso_id = %s AND tipo = 'caso_cerrado'",  # noqa: E731
+                       (c["id"],))["n"]
+    assert n() == 1
+    vivo = _fila(cur, c["id"])
+    with _como_superusuario(cur):
+        cur.execute("SELECT invoke.reconstruir_caso_estado(%s)", (c["id"],))
+        cur.execute("SELECT invoke.reconstruir_caso_estado(%s)", (c["id"],))
+    assert n() == 1 and _fila(cur, c["id"]) == vivo
+    # La marca no queda puesta: el próximo cierre en vivo sí deja su hecho.
+    d = esc.caso(e)
+    _intentos(cur, e, d, a, SEIS[:2])
+    assert db.uno(cur, "SELECT count(*) AS n FROM invoke.evento WHERE caso_id = %s AND tipo = 'caso_cerrado'", (d["id"],))["n"] == 1
+
+
+def test_r100_4_recalculo_terminado_con_totales_desde_eventos_y_duracion(cur, esc):
+    e = _estudio(esc, tope_intentos_franja=10)
+    adm, a = _admin(esc), esc.usuario()
+    _regla(cur, e, 6, ventana="cualquiera")
+    repro, cierra, igual = esc.caso(e), esc.caso(e), esc.caso(e)
+    _intento(cur, e, repro, a, _local(MARTES, 10), 6)
+    _intentos(cur, e, cierra, a, SEIS)
+    _intento(cur, e, igual, a, _local(MARTES, 10), 3)        # «3 Ocupado»: su regla no cambia
+    _recalcular(cur, e, adm)                                 # la base
+    _tope(cur, e, 5)
+    _regla(cur, e, 6, espera_min=240)
+    rid, r = _recalcular(cur, e, adm, limite=1)
+    assert r["tandas"] >= 3
+    ini = db.uno(cur, "SELECT autor, datos FROM invoke.evento WHERE estudio_id = %s AND tipo = 'recalculo_iniciado' "
+                      "AND datos ->> 'recalculo' = %s", (e["id"], str(rid)))
+    assert ini["autor"] == adm.uid
+    assert ini["datos"]["cambios"]["tope_caso"] == {"antes": 8, "despues": 5}
+    assert ini["datos"]["cambios"]["reglas"]["6"]["antes"]["espera"] == 120
+    fins = db.todos(cur, "SELECT autor, datos FROM invoke.evento WHERE estudio_id = %s AND tipo = 'recalculo_terminado' "
+                         "AND datos ->> 'recalculo' = %s", (e["id"], str(rid)))
+    assert len(fins) == 1 and fins[0]["autor"] == "sistema"
+    d = fins[0]["datos"]
+    assert d["resultado"] == "terminado" and d["casos"] == 3 and isinstance(d["segundos"], (int, float)) and d["segundos"] >= 0
+    assert d["totales"] == {"reprogramado": 1, "cerrado": {"tope_intentos": 1, "tope_disposicion": 0, "tope_franjas": 0},
+                            "reabierto": {"tope": 0, "fuera_de_cuota": 0}, "sacado_de_pantalla": 0, "no_reabre_suplente": 0}
+    with _como_superusuario(cur):
+        assert d["totales"] == {**db.uno(cur, "SELECT invoke.totales_recalculo(%s) AS t", (rid,))["t"], "no_reabre_suplente": 0}
+
+
+def test_r100_2_el_aviso_cuenta_lo_mismo_que_la_corrida(cur, esc):
+    # El núcleo es uno: el aviso (sin escribir) da los totales que después deja la corrida.
+    e = _estudio(esc, tope_intentos_franja=10)
+    adm, a = _admin(esc), esc.usuario()
+    _regla(cur, e, 6, ventana="cualquiera")
+    for horarios in (SEIS, SEIS[:2], SEIS[:1]):
+        _intentos(cur, e, esc.caso(e), a, horarios)
+    _tope(cur, e, 5)
+    _regla(cur, e, 6, espera_min=240)
+    n = db.uno(cur, "SELECT count(*) AS n FROM invoke.evento WHERE estudio_id = %s", (e["id"],))["n"]
+    aviso = db.uno(cur, "SELECT invoke.consecuencias_recalculo(%s, invoke.config_recalculo(%s)) AS c", (e["id"], e["id"]))["c"]
+    assert db.uno(cur, "SELECT count(*) AS n FROM invoke.evento WHERE estudio_id = %s", (e["id"],))["n"] == n
+    rid, _ = _recalcular(cur, e, adm)
+    fin = db.uno(cur, "SELECT datos FROM invoke.evento WHERE tipo = 'recalculo_terminado' AND estudio_id = %s", (e["id"],))["datos"]
+    assert aviso["casos"] == 3 and aviso["en_curso"] is None
+    assert {k: aviso[k] for k in ("reprogramado", "cerrado", "reabierto", "sacado_de_pantalla", "no_reabre_suplente")} == fin["totales"]
+    assert aviso["reprogramado"] == 2 and aviso["cerrado"]["tope_intentos"] == 1
+
+
+def test_r100_4_la_ficha_muestra_recalculado_por_cambio_de_configuracion(cur, esc):
+    from invoke.servicios import muestra
+
+    e = _estudio(esc, tope_intentos_franja=10)
+    adm, a = _admin(esc), esc.usuario()
+    c = esc.caso(e)
+    _intentos(cur, e, c, a, SEIS)
+    assert muestra.ficha_caso(cur, c["id"])["recalculos"] == []
+    _tope(cur, e, 5)
+    _recalcular(cur, e, adm)
+    (linea,) = muestra.ficha_caso(cur, c["id"])["recalculos"]
+    nombre = db.uno(cur, "SELECT nombre FROM invoke.usuario WHERE uid = %s", (adm.uid,))["nombre"]
+    assert linea["texto"] == f"Recalculado por cambio de configuración de {nombre}: cerrado (tope de intentos)"
+    assert (linea["accion"], linea["motivo"], linea["autor"]) == ("cerrado", "tope_intentos", nombre)
+
+
+# ─────────────────────────── R100.5 y R100.8 con el recálculo ───────────────────────────
+
+def test_r100_5_renombrar_una_franja_no_deja_intentos_huerfanos(cur, esc):
+    """Criterio: renombrar una franja no deja intentos huérfanos. Sin esperar a la próxima disposición: el recálculo
+    los recuenta por la hora de cada llamada con los nombres nuevos (R100.3, punto 1)."""
+    e = _estudio(esc)
+    adm, a = _admin(esc), esc.usuario()
+    c = esc.caso(e)
+    _intentos(cur, e, c, a, [_local(MARTES, 10), _local(MARTES, 17)])
+    assert esc.caso_estado(c["id"])["intentos_por_franja"] == {"manana": 1, "tarde": 1}
+    estudios.actualizar(cur, e["id"], {"franjas": [{"nombre": "am", "desde": "09:00", "hasta": "16:30"},
+                                                   {"nombre": "pm", "desde": "16:30", "hasta": "21:00"}]}, adm.uid)
+    _recalcular(cur, e, adm)
+    ce = esc.caso_estado(c["id"])
+    assert (ce["intentos_por_franja"], ce["ultima_franja"]) == ({"am": 1, "pm": 1}, "pm")
+    assert [x["datos"]["accion"] for x in _recalculados(cur, e, c)] == ["reprogramado"]
+
+
+def test_r100_8_al_prender_cuenta_las_llamadas_hechas_apagado(cur, esc):
+    """Criterio: tope por franja 3 y un caso con 4 llamadas de mañana hechas con el control apagado: al prenderlo, su
+    próximo intento va a la tarde; si tampoco le queda tarde, se cierra con tope_franjas."""
+    e = _estudio(esc, tope_intentos_franja=3, tope_intentos_caso=10)
+    adm, a = _admin(esc), esc.usuario()
+    _control(cur, e, False)
+    manana = [_local(MARTES, 9, 30), _local(MARTES, 10, 30), _local(MARTES, 11, 30), _local(MARTES, 12, 30)]
+    tarde, sin_tarde = esc.caso(e), esc.caso(e)
+    _intentos(cur, e, tarde, a, manana)
+    _intentos(cur, e, sin_tarde, a, [_local(MARTES, 17), _local(MARTES, 18), _local(MARTES, 19)] + manana)
+    assert esc.caso_estado(tarde["id"])["disponible_desde"] == _local(MARTES, 14, 30)
+    assert esc.caso_estado(tarde["id"])["intentos_por_franja"] == {"manana": 4}
+    _control(cur, e, True)
+    _recalcular(cur, e, adm)
+    ce = esc.caso_estado(tarde["id"])
+    assert (ce["estado"], ce["disponible_desde"]) == ("pendiente", _local(MARTES, 16, 30))
+    ce = esc.caso_estado(sin_tarde["id"])
+    assert (ce["estado"], ce["motivo_cierre"]) == ("cerrado", "tope_franjas")

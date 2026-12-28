@@ -661,4 +661,8 @@ def ficha_caso(cur, caso_id: int) -> dict:
         por_llamada.setdefault(str(c["llamada_id"]), []).append(c)
     for h in caso["historial"]:
         h["correcciones"] = por_llamada.get(str(h["llamada_id"]), [])
+    # C100, R100.4: «Recalculado por cambio de configuración», con la acción y quién hizo el cambio (lo último primero).
+    from . import recalculo
+
+    caso["recalculos"] = recalculo.del_caso(cur, caso_id, caso["estudio_id"])
     return caso

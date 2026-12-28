@@ -1000,7 +1000,9 @@ async function verCasoCorregido(casoId) {
       ${h.disp_enc != null ? ` · <span class="td-strong">${esc(h.disp_enc_etiqueta || h.disp_enc)}</span>` : ''}${h.encuestador ? ` · ${esc(h.encuestador)}` : ''}
       ${h.nota ? `<br><span class="muted small">${esc(h.nota)}</span>` : ''}
       ${h.correcciones.length ? `<ul class="correcciones">${h.correcciones.map(corr).join('')}</ul>` : ''}</li>`).join('')}</ul>`
-    : '<div class="muted small">Sin intentos.</div>'}`,
+    : '<div class="muted small">Sin intentos.</div>'}
+    ${(c.recalculos || []).length ? `<ul class="hist">${c.recalculos.map((/** @type {any} */ r) =>
+      `<li class="small"><b>${fechaHora(r.ocurrido_en)}</b> · ${esc(r.texto)}</li>`).join('')}</ul>` : ''}`,
     // C102, P1: desde la ficha, la auditoría de este caso (toda su historia, no solo las llamadas).
     pie: `${S.superv ? '<button class="btn btn-outline" data-auditoria>Ver auditoría</button>' : ''}<button class="btn btn-dark" data-ok>Cerrar</button>` },
     (caja, cerrar) => {

@@ -186,3 +186,28 @@ def test_una_correccion_cuenta_como_la_disposicion_del_intento(cur, esc):
     sin, con = f.tasas_marco(antes), f.tasas_marco(despues)
     assert con["respuesta"].denominador == sin["respuesta"].denominador
     assert con["respuesta"].numerador == sin["respuesta"].numerador + 1
+
+
+def test_clasificar_casos_reabierto_por_recalculo_vuelve_a_en_progreso(cur, esc):
+    """C100, DI-243: ninguna fórmula ni símbolo cambia. «El tope de intentos es lo que convierte un caso en elegibilidad
+    desconocida» (Fórmulas, §Elegibilidad desconocida): un caso cerrado por tope y reabierto por un recálculo ya no
+    está en el tope, así que en un corte parcial vuelve a EP; si vuelve a llegar al tope, es tope otra vez."""
+    from tests.test_c100 import SEIS, _estudio, _intentos, _recalcular, _tope
+
+    e = _estudio(esc, tope_intentos_franja=10, tope_intentos_caso=3)
+    adm, a = esc.usuario("Adm", roles=("administrador",)), esc.usuario()
+    c = esc.caso(e)
+    _intentos(cur, e, c, a, SEIS[:3])
+
+    def simbolo():
+        return db.uno(cur, "SELECT simbolo FROM invoke.clasificar_casos(%s, 'parcial') WHERE caso_id = %s",
+                      (e["id"], c["id"]))["simbolo"]
+
+    tope = simbolo()
+    assert tope != "EP"
+    _tope(cur, e, 8)
+    _recalcular(cur, e, adm)
+    assert esc.caso_estado(c["id"])["estado"] == "pendiente" and simbolo() == "EP"
+    _tope(cur, e, 3)
+    _recalcular(cur, e, adm)
+    assert esc.caso_estado(c["id"])["motivo_cierre"] == "tope_intentos" and simbolo() == tope
