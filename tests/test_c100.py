@@ -1260,3 +1260,740 @@ def test_r100_8_al_prender_cuenta_las_llamadas_hechas_apagado(cur, esc):
     assert (ce["estado"], ce["disponible_desde"]) == ("pendiente", _local(MARTES, 16, 30))
     ce = esc.caso_estado(sin_tarde["id"])
     assert (ce["estado"], ce["motivo_cierre"]) == ("cerrado", "tope_franjas")
+
+
+# ═════════════════════════════ R100.1 qué dispara un recálculo ═════════════════════════════
+# El disparo vive en la base (DI-237): cada cambio anota la foto de antes y la confirmación la compara con la de
+# después. Los servicios confirman al terminar de guardar; un disparador diferido lo hace al COMMIT por cualquier otro
+# camino. La fixture nunca confirma: `_al_commit` adelanta lo diferido.
+
+SEXO_2 = {"op": "==", "args": [{"var": "SEXO"}, "2"]}          # cuota de entrevista (lee una respuesta)
+POOL = {"op": "in", "args": [{"guia": "area"}, "norte"]}        # cuota de pool (solo la guía)
+
+
+def _iniciados(cur, e):
+    return db.todos(cur, """SELECT id, autor, datos FROM invoke.evento WHERE estudio_id = %s AND tipo = 'recalculo_iniciado'
+                            ORDER BY id""", (e["id"],))
+
+
+def _en_campo(esc, cur, **params):
+    """Un estudio de mañana y tarde que ya llamó (un caso con un «6 No contesta» el martes a las 10)."""
+    e = _estudio(esc, **params)
+    adm, a = _admin(esc), esc.usuario()
+    c = esc.caso(e)
+    _intento(cur, e, c, a, _local(MARTES, 10), 6)
+    return e, adm, a, c
+
+
+def _reglas(cur, e, **cambios):
+    """Lo que manda la pantalla: todas las reglas, con los cambios de `cambios` ({codigo: {campo: valor}})."""
+    reglas = db.todos(cur, """SELECT codigo_telefono, espera_min, tope, ventana FROM invoke.regla_reintento
+                              WHERE estudio_id = %s ORDER BY codigo_telefono""", (e["id"],))
+    for r in reglas:
+        r.update(cambios.get(str(r["codigo_telefono"]), {}))
+    return reglas
+
+
+def _al_commit(cur):
+    cur.execute("SET CONSTRAINTS invoke.recalculo_confirmar IMMEDIATE")
+    cur.execute("SET CONSTRAINTS invoke.recalculo_confirmar DEFERRED")
+
+
+def _vivo(cur, e):
+    return db.uno(cur, "SELECT * FROM invoke.recalculo WHERE estudio_id = %s AND estado IN ('pendiente', 'corriendo')", (e["id"],))
+
+
+def test_r100_1_espera_ventana_y_tope_de_disposicion_disparan_un_recalculo(cur, esc):
+    """Criterio: cada cambio guardado deja un `recalculo_iniciado` con quién lo pidió, qué cambió (antes y después) y
+    un identificador de recálculo. Ejemplo de la especificación: espera de «6 No contesta» de 120 a 240."""
+    e, adm, _, _ = _en_campo(esc, cur)
+    pasos = [({"6": {"espera_min": 240}}, {"espera": 240}), ({"6": {"ventana": "cualquiera"}}, {"ventana": "cualquiera"}),
+             ({"6": {"tope": 3}}, {"tope": 3})]
+    for i, (cambio, esperado) in enumerate(pasos, start=1):
+        r = estudios.actualizar(cur, e["id"], {"reintentos": _reglas(cur, e, **cambio)}, adm.uid)
+        ini = _iniciados(cur, e)
+        assert len(ini) == i
+        assert ini[-1]["autor"] == adm.uid and ini[-1]["datos"]["recalculo"] == r["recalculo_iniciado"]
+        assert ini[-1]["datos"]["motivo"] == "configuracion"
+        (regla,) = ini[-1]["datos"]["cambios"]["reglas"].values()
+        assert list(ini[-1]["datos"]["cambios"]) == ["reglas"] and list(ini[-1]["datos"]["cambios"]["reglas"]) == ["6"]
+        assert {k: regla["despues"][k] for k in esperado} == esperado and regla["antes"] != regla["despues"]
+        # La fila de la cola es la del hecho, pendiente, y la pantalla la ve.
+        assert r["recalculo"]["id"] == r["recalculo_iniciado"] and r["recalculo"]["estado"] == "pendiente"
+        assert r["recalculo"]["pedido_por"] == adm.uid
+    # estudio_modificado: solo la regla que cambió, con antes y después.
+    mod = _ultimo_modificado(cur, e)["datos"]["cambios"]["reintentos"]
+    assert mod == [{"codigo_telefono": 6, "antes": {"espera_min": 240, "tope": None, "ventana": "cualquiera"},
+                    "despues": {"espera_min": 240, "tope": 3, "ventana": "cualquiera"}}]
+
+
+def test_r100_1_tope_por_caso_y_por_franja_disparan(cur, esc):
+    e, adm, _, _ = _en_campo(esc, cur)
+    estudios.actualizar(cur, e["id"], {"tope_intentos_caso": 5}, adm.uid)
+    estudios.actualizar(cur, e["id"], {"tope_intentos_franja": 2}, adm.uid)
+    ini = _iniciados(cur, e)
+    assert [x["datos"]["cambios"] for x in ini] == [{"tope_caso": {"antes": 8, "despues": 5}},
+                                                    {"tope_franja": {"antes": 3, "despues": 2}}]
+
+
+def test_r100_1_alta_baja_horario_y_nombre_de_franja_disparan(cur, esc):
+    e, adm, _, _ = _en_campo(esc, cur)
+    base = [{"nombre": "manana", "desde": "09:00", "hasta": "16:30"}, {"nombre": "tarde", "desde": "16:30", "hasta": "21:00"}]
+    pasos = [base + [{"nombre": "noche", "desde": "21:00", "hasta": "22:00"}],                     # alta
+             base,                                                                                # baja
+             [base[0], {"nombre": "tarde", "desde": "16:30", "hasta": "20:00"}],                  # horario
+             [base[0], {"nombre": "vespertina", "desde": "16:30", "hasta": "20:00"}]]             # nombre
+    for i, franjas in enumerate(pasos, start=1):
+        estudios.actualizar(cur, e["id"], {"franjas": franjas}, adm.uid)
+        ini = _iniciados(cur, e)
+        assert len(ini) == i and list(ini[-1]["datos"]["cambios"]) == ["franjas"]
+    cambio = _iniciados(cur, e)[-1]["datos"]["cambios"]["franjas"]
+    assert {f["nombre"] for f in cambio["antes"]} == {"manana", "tarde"}
+    assert {f["nombre"] for f in cambio["despues"]} == {"manana", "vespertina"}
+    # Solo uno vivo: cada guardado abandonó al anterior (gana el último).
+    estados = [x["estado"] for x in db.todos(cur, "SELECT estado FROM invoke.recalculo WHERE estudio_id = %s ORDER BY id", (e["id"],))]
+    assert estados == ["abandonado", "abandonado", "abandonado", "pendiente"]
+
+
+def test_r100_1_prender_y_apagar_control_de_franjas_dispara(cur, esc):
+    e, adm, _, _ = _en_campo(esc, cur)
+    for prendido in (False, True):
+        estudios.actualizar(cur, e["id"], {"control_franjas": prendido}, adm.uid)
+        assert _ultimo_modificado(cur, e)["datos"]["cambios"] == {"control_franjas": prendido}
+        assert _iniciados(cur, e)[-1]["datos"]["cambios"] == {"control_franjas": {"antes": not prendido, "despues": prendido}}
+    assert len(_iniciados(cur, e)) == 2
+
+
+def test_r100_1_zona_horaria_dispara(cur, esc):
+    # DI-237: la zona mueve la franja de cada instante y el próximo intento.
+    e, adm, _, _ = _en_campo(esc, cur)
+    estudios.actualizar(cur, e["id"], {"zona_horaria": "America/Argentina/Buenos_Aires"}, adm.uid)
+    assert _iniciados(cur, e)[-1]["datos"]["cambios"] == {
+        "zona": {"antes": "America/Montevideo", "despues": "America/Argentina/Buenos_Aires"}}
+
+
+def test_r100_1_cuota_de_entrevista_objetivo_porcentaje_condicion_activa_y_borrar_disparan(cur, esc):
+    from invoke.servicios import cuotas
+
+    e, adm, _, _ = _en_campo(esc, cur, objetivo_completas=100)
+    q = cuotas.crear(cur, e["id"], {"nombre": "Mujeres", "objetivo": 50, "condicion": SEXO_2}, adm.uid)
+    assert q["momento"] == "entrevista" and q["recalculo_iniciado"]
+    clave = str(q["id"])
+    pasos = [{"objetivo": 60}, {"objetivo": None, "porcentaje": 30}, {"condicion": {"op": "==", "args": [{"var": "SEXO"}, "1"]}},
+             {"activa": False}]
+    for cambio in pasos:
+        r = cuotas.actualizar(cur, q["id"], cambio, adm.uid)
+        assert r["recalculo_iniciado"]
+    r = cuotas.borrar(cur, q["id"], adm.uid)
+    assert r["recalculo_iniciado"]
+    cambios = [x["datos"]["cambios"]["cuotas"][clave] for x in _iniciados(cur, e)]
+    assert cambios[0]["antes"] is None and cambios[0]["despues"]["objetivo"] == 50
+    assert [c["despues"]["objetivo"] for c in cambios[1:3]] == [60, 30]       # 30 % de 100
+    assert cambios[3]["despues"]["condicion"]["args"][1] == "1" and cambios[4]["despues"]["activa"] is False
+    assert cambios[5]["despues"] is None
+    # DI-244: cada cambio de cuota deja rastro con quién, antes y después.
+    mods = db.todos(cur, """SELECT autor, datos FROM invoke.evento WHERE estudio_id = %s AND tipo = 'estudio_modificado'
+                            AND datos ->> 'cuota_id' = %s ORDER BY id""", (e["id"], clave))
+    assert [m["datos"]["accion"] for m in mods] == ["cuota_creada"] + ["cuota_modificada"] * 4 + ["cuota_borrada"]
+    assert {m["autor"] for m in mods} == {adm.uid}
+    assert mods[1]["datos"]["antes"]["objetivo"] == 50 and mods[1]["datos"]["despues"]["objetivo"] == 60
+
+
+def test_r100_1_cuota_de_pool_no_dispara(cur, esc):
+    """Criterio: un cambio en una cuota de pool no dispara recálculo (ya se evalúa en cada entrega). Sí deja rastro."""
+    from invoke.servicios import cuotas
+
+    e, adm, _, _ = _en_campo(esc, cur)
+    q = cuotas.crear(cur, e["id"], {"nombre": "Norte", "objetivo": 5, "condicion": POOL}, adm.uid)
+    assert q["momento"] == "pool" and q["recalculo_iniciado"] is None
+    cuotas.actualizar(cur, q["id"], {"objetivo": 7, "activa": False}, adm.uid)
+    cuotas.borrar(cur, q["id"], adm.uid)
+    assert _iniciados(cur, e) == []
+    assert not db.uno(cur, "SELECT 1 AS x FROM invoke.recalculo WHERE estudio_id = %s", (e["id"],))
+    acciones = [m["datos"]["accion"] for m in db.todos(cur, """SELECT datos FROM invoke.evento WHERE estudio_id = %s
+                                                               AND tipo = 'estudio_modificado' ORDER BY id""", (e["id"],))]
+    assert acciones[-3:] == ["cuota_creada", "cuota_modificada", "cuota_borrada"]
+    # El nombre de una cuota de entrevista tampoco cambia lo que usa el recálculo.
+    q = cuotas.crear(cur, e["id"], {"nombre": "Mujeres", "objetivo": 5, "condicion": SEXO_2}, adm.uid)
+    assert cuotas.actualizar(cur, q["id"], {"nombre": "Ellas"}, adm.uid)["recalculo_iniciado"] is None
+
+
+def test_r100_1_objetivo_completas_dispara_solo_con_cuota_de_entrevista_por_porcentaje(cur, esc):
+    from invoke.servicios import cuotas
+
+    e, adm, _, _ = _en_campo(esc, cur, objetivo_completas=100)
+    estudios.actualizar(cur, e["id"], {"objetivo_completas": 200}, adm.uid)
+    assert _iniciados(cur, e) == []                                  # sin cuotas de entrevista
+    cuotas.crear(cur, e["id"], {"nombre": "Norte", "porcentaje": 20, "condicion": POOL}, adm.uid)
+    cuotas.crear(cur, e["id"], {"nombre": "Mujeres", "objetivo": 50, "condicion": SEXO_2}, adm.uid)
+    n = len(_iniciados(cur, e))
+    estudios.actualizar(cur, e["id"], {"objetivo_completas": 300}, adm.uid)
+    assert len(_iniciados(cur, e)) == n                              # pool por porcentaje y entrevista absoluta
+    q = cuotas.crear(cur, e["id"], {"nombre": "Varones", "porcentaje": 40, "condicion": {"op": "==", "args": [{"var": "SEXO"}, "1"]}},
+                     adm.uid)
+    estudios.actualizar(cur, e["id"], {"objetivo_completas": 400}, adm.uid)
+    ini = _iniciados(cur, e)[-1]["datos"]["cambios"]
+    assert ini["cuotas"][str(q["id"])]["antes"]["objetivo"] == 120 and ini["cuotas"][str(q["id"])]["despues"]["objetivo"] == 160
+
+
+def test_r100_1_guardar_sin_cambios_no_dispara_ni_deja_reintentos_en_estudio_modificado(cur, esc):
+    """Lo que manda la pantalla en cada Guardar (todas las reglas, todas las franjas, los topes) sin cambios no
+    recalcula ni deja rastro (antes, cada Guardar dejaba las reglas en estudio_modificado)."""
+    e, adm, _, _ = _en_campo(esc, cur)
+    actual = estudios.obtener(cur, e["id"])
+    cuerpo = {"reintentos": _reglas(cur, e), "franjas": [{"tipo_dia": f["tipo_dia"], "nombre": f["nombre"], "desde": str(f["desde"]),
+                                                           "hasta": str(f["hasta"])} for f in actual["franjas"]],
+              "tope_intentos_caso": actual["tope_intentos_caso"], "tope_intentos_franja": actual["tope_intentos_franja"],
+              "control_franjas": True}
+    antes = db.uno(cur, "SELECT count(*) AS n FROM invoke.evento WHERE estudio_id = %s", (e["id"],))["n"]
+    r = estudios.actualizar(cur, e["id"], cuerpo, adm.uid)
+    assert r["recalculo_iniciado"] is None and r["recalculo"] is None
+    assert db.uno(cur, "SELECT count(*) AS n FROM invoke.evento WHERE estudio_id = %s", (e["id"],))["n"] == antes
+    assert not db.uno(cur, "SELECT 1 AS x FROM invoke.recalculo WHERE estudio_id = %s", (e["id"],))
+    # Un cambio que no recalcula (el nombre) deja su estudio_modificado sin reintentos ni recálculo.
+    estudios.actualizar(cur, e["id"], {**cuerpo, "nombre": "Otro nombre"}, adm.uid)
+    assert _ultimo_modificado(cur, e)["datos"]["cambios"] == {"nombre": "Otro nombre"} and _iniciados(cur, e) == []
+    # Ida y vuelta en la misma transacción: la foto de después es igual a la de antes, no queda nada.
+    cur.execute("UPDATE invoke.regla_reintento SET espera_min = 999 WHERE estudio_id = %s AND codigo_telefono = 6", (e["id"],))
+    cur.execute("UPDATE invoke.regla_reintento SET espera_min = 120 WHERE estudio_id = %s AND codigo_telefono = 6", (e["id"],))
+    _al_commit(cur)
+    assert _iniciados(cur, e) == [] and not db.uno(cur, "SELECT 1 AS x FROM invoke.recalculo WHERE estudio_id = %s", (e["id"],))
+
+
+def test_r100_1_varios_cambios_en_un_guardado_dejan_un_solo_recalculo_iniciado(cur, esc):
+    e, adm, _, _ = _en_campo(esc, cur)
+    estudios.actualizar(cur, e["id"], {
+        "reintentos": _reglas(cur, e, **{"6": {"espera_min": 240}, "3": {"ventana": "cualquiera"}}),
+        "tope_intentos_caso": 5, "control_franjas": False,
+        "franjas": [{"nombre": "manana", "desde": "09:00", "hasta": "13:00"}, {"nombre": "tarde", "desde": "13:00", "hasta": "21:00"}],
+    }, adm.uid)
+    (ini,) = _iniciados(cur, e)
+    assert set(ini["datos"]["cambios"]) == {"reglas", "tope_caso", "control_franjas", "franjas"}
+    assert set(ini["datos"]["cambios"]["reglas"]) == {"3", "6"}
+    _al_commit(cur)                                     # la red del COMMIT no encuentra nada más
+    assert len(_iniciados(cur, e)) == 1
+
+
+def test_r100_1_estudio_pausado_corre_y_cerrado_no_dispara(cur, esc):
+    from invoke.servicios import recalculo
+
+    e, adm, _, _ = _en_campo(esc, cur, tope_intentos_franja=10)
+    estudios.actualizar(cur, e["id"], {"estado": "pausado"}, adm.uid)
+    r = estudios.actualizar(cur, e["id"], {"tope_intentos_caso": 5}, adm.uid)
+    assert r["recalculo_iniciado"] and recalculo.correr(cur, r["recalculo_iniciado"])["estado"] == "terminado"
+    estudios.actualizar(cur, e["id"], {"estado": "cerrado"}, adm.uid)
+    n = len(_iniciados(cur, e))
+    r = estudios.actualizar(cur, e["id"], {"tope_intentos_caso": 4, "reintentos": _reglas(cur, e, **{"6": {"espera_min": 30}})}, adm.uid)
+    assert r["recalculo_iniciado"] is None and len(_iniciados(cur, e)) == n
+    assert not db.uno(cur, "SELECT 1 AS x FROM invoke.recalculo WHERE estudio_id = %s AND estado = 'anotado'", (e["id"],))
+    # Un recálculo vivo de un estudio que se cierra se abandona en su próxima tanda.
+    with _como_superusuario(cur):
+        cur.execute("UPDATE invoke.estudio SET estado = 'activo', cerrado_en = NULL WHERE id = %s", (e["id"],))
+    _al_commit(cur)                                     # reabrir un cerrado recalcula (con la configuración nueva)
+    vivo = _vivo(cur, e)
+    assert vivo and vivo["motivo"] == "reapertura"
+    cur.execute("UPDATE invoke.estudio SET estado = 'cerrado', cerrado_en = now() WHERE id = %s", (e["id"],))
+    assert recalculo.tanda(cur, vivo["id"])["estado"] == "abandonado"
+
+
+def test_r100_1_reabrir_un_estudio_cerrado_recalcula(cur, esc):
+    e, adm, _, _ = _en_campo(esc, cur)
+    estudios.actualizar(cur, e["id"], {"estado": "cerrado"}, adm.uid)
+    estudios.actualizar(cur, e["id"], {"tope_intentos_caso": 4}, adm.uid)        # cerrado: no dispara
+    r = estudios.actualizar(cur, e["id"], {"estado": "activo"}, adm.uid)
+    (ini,) = _iniciados(cur, e)
+    assert ini["datos"]["motivo"] == "reapertura" and ini["datos"]["recalculo"] == r["recalculo_iniciado"]
+    assert ini["autor"] == adm.uid
+
+
+def test_r100_1_estudio_sin_llamadas_no_dispara(cur, esc):
+    # Un estudio nuevo o en borrador no tiene intentos, topes ni Fuera de Cuota: guardar no anota nada.
+    from invoke.servicios import cuotas
+
+    adm = _admin(esc)
+    e = estudios.crear(cur, {"codigo": f"N{uuid.uuid4().hex[:5]}", "nombre": "Nuevo"}, adm.uid)
+    esc.caso(_estudio(esc))                              # otro estudio, para que haya casos en la base
+    r = estudios.actualizar(cur, e["id"], {"tope_intentos_caso": 3, "reintentos": _reglas(cur, e, **{"6": {"espera_min": 5}}),
+                                           "control_franjas": False}, adm.uid)
+    cuotas.crear(cur, e["id"], {"nombre": "Mujeres", "objetivo": 5, "condicion": SEXO_2}, adm.uid)
+    _al_commit(cur)
+    assert r["recalculo_iniciado"] is None and _iniciados(cur, e) == []
+    assert not db.uno(cur, "SELECT 1 AS x FROM invoke.recalculo WHERE estudio_id = %s", (e["id"],))
+
+
+def test_r100_1_segundo_cambio_abandona_el_primero_y_termina_con_la_configuracion_final(cur, esc):
+    """Criterio: si llega un segundo cambio mientras corre un recálculo, el primero se abandona y el segundo recalcula
+    con la configuración final. Ningún caso queda calculado con una configuración intermedia al terminar."""
+    from invoke.servicios import recalculo
+
+    e = _estudio(esc, tope_intentos_franja=10)
+    adm, a = _admin(esc), esc.usuario()
+    _regla(cur, e, 6, ventana="cualquiera")
+    casos = [esc.caso(e) for _ in range(4)]
+    for c in casos:
+        _intentos(cur, e, c, a, SEIS[:3])
+    primero = estudios.actualizar(cur, e["id"], {"tope_intentos_caso": 3}, adm.uid)["recalculo_iniciado"]
+    assert recalculo.tanda(cur, primero, 2)["estado"] == "corriendo"            # una tanda hecha: dos casos cerrados
+    assert [esc.caso_estado(c["id"])["estado"] for c in casos] == ["cerrado", "cerrado", "pendiente", "pendiente"]
+    segundo = estudios.actualizar(cur, e["id"], {"tope_intentos_caso": 6}, adm.uid)["recalculo_iniciado"]
+    fila = db.uno(cur, "SELECT estado, reemplazado_por FROM invoke.recalculo WHERE id = %s", (primero,))
+    assert (fila["estado"], fila["reemplazado_por"]) == ("abandonado", segundo)
+    fin = db.todos(cur, "SELECT datos FROM invoke.evento WHERE tipo = 'recalculo_terminado' AND datos ->> 'recalculo' = %s",
+                   (str(primero),))
+    assert len(fin) == 1 and fin[0]["datos"]["resultado"] == "abandonado" and fin[0]["datos"]["reemplazado_por"] == segundo
+    assert recalculo.tanda(cur, primero)["estado"] == "abandonado"               # ya no toca casos
+    assert recalculo.correr(cur, segundo, 1)["estado"] == "terminado"
+    # Con la final (tope 6) ninguno supera el tope: los dos cerrados por la intermedia se reabren.
+    assert [esc.caso_estado(c["id"])["estado"] for c in casos] == ["pendiente"] * 4
+    cfg = db.uno(cur, "SELECT invoke.config_recalculo(%s) AS c", (e["id"],))["c"]
+    assert db.todos(cur, "SELECT * FROM invoke.recalculo_objetivos(%s, %s, now()) WHERE accion IS NOT NULL", (e["id"], db.Jsonb(cfg))) == []
+
+
+def test_r100_1_un_solo_recalculo_vivo_por_estudio(cur, esc):
+    from invoke.servicios import recalculo
+
+    e, adm, _, _ = _en_campo(esc, cur)
+    rid = recalculo.pedir(cur, e["id"], adm.uid)
+    with _como_superusuario(cur):
+        cur.execute("SAVEPOINT s")
+        with pytest.raises(psycopg.errors.UniqueViolation):
+            cur.execute("""INSERT INTO invoke.recalculo (estudio_id, motivo, pedido_por, estado)
+                           VALUES (%s, 'pedido', 'x', 'pendiente')""", (e["id"],))
+        cur.execute("ROLLBACK TO SAVEPOINT s")
+    assert _vivo(cur, e)["id"] == rid
+
+
+def test_r100_1_la_aplicacion_no_escribe_la_cola_ni_anota(cur, esc):
+    e, adm, _, _ = _en_campo(esc, cur)
+    for sql, error in (("SELECT invoke.anotar_recalculo(%s, 'configuracion', true)", psycopg.errors.InsufficientPrivilege),
+                       ("INSERT INTO invoke.recalculo (estudio_id, motivo, pedido_por) VALUES (%s, 'pedido', 'x')",
+                        psycopg.errors.InsufficientPrivilege)):
+        cur.execute("SAVEPOINT s")
+        with pytest.raises(error):
+            cur.execute(sql, (e["id"],))
+        cur.execute("ROLLBACK TO SAVEPOINT s")
+    # Y un recalculo_iniciado inventado se rechaza (lo escribe solo la base).
+    cur.execute("SAVEPOINT s")
+    with pytest.raises(psycopg.errors.RaiseException, match="solo el recálculo"):
+        _ev(cur, e, "recalculo_iniciado", dt.datetime.now(MVD), autor=adm.uid, datos={"recalculo": 1, "cambios": {}})
+    cur.execute("ROLLBACK TO SAVEPOINT s")
+
+
+def test_r100_1_un_camino_sin_python_tambien_dispara(dsn_base):
+    """Un UPDATE por SQL (psql, un script) con COMMIT deja su recálculo: lo confirma el disparador diferido, con el
+    autor de la transacción."""
+    e, adm, a, b, casos = _preparar(dsn_base, 2)
+    c = _conexion(dsn_base)
+    try:
+        cur = c.cursor()
+        cur.execute("SELECT set_config('invoke.autor', %s, true)", (adm.uid,))
+        cur.execute("UPDATE invoke.regla_reintento SET espera_min = 15 WHERE estudio_id = %s AND codigo_telefono = 6", (e["id"],))
+        cur.execute("UPDATE invoke.estudio SET tope_intentos_caso = 4 WHERE id = %s", (e["id"],))
+        assert db.uno(cur, "SELECT estado FROM invoke.recalculo WHERE estudio_id = %s", (e["id"],))["estado"] == "anotado"
+        c.commit()
+        (ini,) = db.todos(cur, "SELECT autor, datos FROM invoke.evento WHERE estudio_id = %s AND tipo = 'recalculo_iniciado'", (e["id"],))
+        assert ini["autor"] == adm.uid and set(ini["datos"]["cambios"]) == {"reglas", "tope_caso"}
+        rid = ini["datos"]["recalculo"]
+        assert db.uno(cur, "SELECT estado FROM invoke.recalculo WHERE id = %s", (rid,))["estado"] == "pendiente"
+        # Lo corre el trabajo (acá, su bucle sin Cloud Run), cada tanda confirmada por separado.
+        r = db.uno(cur, "SELECT invoke.recalcular_tanda(%s, 1) AS r", (rid,))["r"]
+        c.commit()
+        while r["estado"] not in ("terminado", "abandonado"):
+            r = db.uno(cur, "SELECT invoke.recalcular_tanda(%s, 1) AS r", (rid,))["r"]
+            c.commit()
+        assert r["estado"] == "terminado"
+    finally:
+        c.close()
+
+
+# ═════════════════════════════ R100.2 aviso de consecuencias antes de guardar ═════════════════════════════
+
+def _foto(cur, e):
+    return {"eventos": db.uno(cur, "SELECT count(*) AS n FROM invoke.evento WHERE estudio_id = %s", (e["id"],))["n"],
+            "cola": db.todos(cur, "SELECT id, estado FROM invoke.recalculo WHERE estudio_id = %s ORDER BY id", (e["id"],)),
+            "casos": db.todos(cur, "SELECT * FROM invoke.caso_estado WHERE estudio_id = %s ORDER BY caso_id", (e["id"],)),
+            "cfg": db.uno(cur, "SELECT invoke.config_recalculo(%s) AS c", (e["id"],))["c"]}
+
+
+def _ejemplos(cur, esc):
+    """Los ejemplos de R100.3: uno con 6 intentos (tope 8 → 5 lo cierra), uno cerrado por tope 5 que vuelve a abrir,
+    uno con «No contesta» a las 10:00 que se reprograma (espera 120 → 240, ventana cualquiera) y una agenda."""
+    e = _estudio(esc, tope_intentos_franja=10, tope_intentos_caso=6)
+    adm, a = _admin(esc), esc.usuario()
+    _regla(cur, e, 6, ventana="cualquiera")
+    seis, cinco_mas, nc = esc.caso(e), esc.caso(e), esc.caso(e)
+    _intentos(cur, e, seis, a, SEIS[:5])
+    _intentos(cur, e, cinco_mas, a, SEIS)                       # cerrado por tope (6 de 6)
+    _intento(cur, e, nc, a, _local(MARTES, 10), 6)
+    _agendar(cur, e, esc.caso(e), a, _local(MARTES, 10), _local(JUEVES, 18))
+    return e, adm, (seis, cinco_mas, nc)
+
+
+def test_r100_2_el_aviso_no_escribe_nada(cur, esc):
+    e, adm, _ = _ejemplos(cur, esc)
+    antes = _foto(cur, e)
+    cuerpo = {"tope_intentos_caso": 5, "reintentos": _reglas(cur, e, **{"6": {"espera_min": 240}}),
+              "franjas": [{"nombre": "manana", "desde": "09:00", "hasta": "13:00"}, {"nombre": "tarde", "desde": "13:00", "hasta": "21:00"}]}
+    c = estudios.consecuencias(cur, e["id"], cuerpo)
+    assert c["dispara"] and c["totales"]["reprogramado"] >= 1
+    _al_commit(cur)
+    assert _foto(cur, e) == antes
+
+
+def test_r100_2_el_aviso_da_los_mismos_totales_que_la_corrida(cur, esc):
+    """El aviso se calcula con la misma función que el recálculo: lo que anuncia es lo que después deja la corrida
+    (`recalculo_terminado`), en los ejemplos de R100.3 (tope 6 → 5 y espera 120 → 240; después tope 5 → 8)."""
+    from invoke.servicios import recalculo
+
+    e, adm, (seis, cinco_mas, nc) = _ejemplos(cur, esc)
+    for cuerpo in ({"tope_intentos_caso": 5, "reintentos": _reglas(cur, e, **{"6": {"espera_min": 240}})},
+                   {"tope_intentos_caso": 8}):
+        aviso = estudios.consecuencias(cur, e["id"], cuerpo)
+        assert aviso["dispara"] and aviso["casos"] == 4
+        rid = estudios.actualizar(cur, e["id"], cuerpo, adm.uid)["recalculo_iniciado"]
+        assert recalculo.correr(cur, rid)["estado"] == "terminado"
+        fin = db.uno(cur, "SELECT datos FROM invoke.evento WHERE tipo = 'recalculo_terminado' AND datos ->> 'recalculo' = %s",
+                     (str(rid),))["datos"]
+        assert aviso["totales"] == fin["totales"]
+    # El primero: cierra el de 5 intentos (tope 5) y reprograma el de las 10:00; el segundo reabre los dos de tope.
+    assert esc.caso_estado(seis["id"])["estado"] == esc.caso_estado(cinco_mas["id"])["estado"] == "pendiente"
+
+
+def test_r100_2_aviso_por_la_ruta_valida_como_el_guardado(monkeypatch, cur, esc):
+    monkeypatch.setenv("INVOKE_AUTH_DEV", "1")
+    from tests.test_c54_c59 import _pedir
+
+    e, adm, _ = _ejemplos(cur, esc)
+    sup = esc.usuario("Sup", roles=("supervisor",))
+    ruta = f"/api/estudios/{e['id']}/recalculo/consecuencias"
+    assert _pedir(sup.uid, "POST", ruta, {"tope_intentos_caso": 5})[0] == 403
+    st, c = _pedir(adm.uid, "POST", ruta, {"tope_intentos_caso": 5, "nombre": "no cuenta"})
+    assert st == 200 and c["dispara"] and c["cambios"] == {"tope_caso": {"antes": 6, "despues": 5}}
+    assert c["totales"]["cerrado"]["tope_intentos"] == 1 and "1 caso se cierra (1 por tope de intentos)" in c["texto"]
+    for cuerpo, texto in (({"tope_intentos_caso": 0}, "mayor que cero"), ({"franjas": []}, "al menos una franja"),
+                          ({"reintentos": [{"codigo_telefono": 6, "espera_min": 10, "ventana": "nunca"}]}, "misma, rotar o cualquiera")):
+        st, r = _pedir(adm.uid, "POST", ruta, cuerpo)
+        assert st == 400 and texto in r["error"]
+    st, c = _pedir(adm.uid, "POST", ruta, {"nombre": "solo el nombre"})
+    assert st == 200 and c == {**c, "dispara": False, "no_dispara": "sin_cambios", "totales": None}
+
+
+def test_r100_2_aviso_de_cuota_de_pool_dice_que_no_dispara(monkeypatch, cur, esc):
+    from invoke.servicios import cuotas
+
+    monkeypatch.setenv("INVOKE_AUTH_DEV", "1")
+    from tests.test_c54_c59 import _pedir
+
+    e, adm, _, _ = _en_campo(esc, cur)
+    ruta = f"/api/estudios/{e['id']}/cuotas/consecuencias"
+    st, c = _pedir(adm.uid, "POST", ruta, {"nombre": "Norte", "objetivo": 3, "condicion": POOL})
+    assert st == 200 and not c["dispara"] and "cuota de pool" in c["texto"]
+    q = cuotas.crear(cur, e["id"], {"nombre": "Mujeres", "objetivo": 3, "condicion": SEXO_2}, adm.uid)
+    st, c = _pedir(adm.uid, "POST", ruta, {"cuota_id": q["id"], "objetivo": 4})
+    assert st == 200 and c["dispara"] and c["cambios"]["cuotas"][str(q["id"])]["despues"]["objetivo"] == 4
+    st, c = _pedir(adm.uid, "POST", ruta, {"cuota_id": q["id"], "borrar": True})
+    assert st == 200 and c["dispara"] and c["cambios"]["cuotas"][str(q["id"])]["despues"] is None
+    st, c = _pedir(adm.uid, "POST", ruta, {"cuota_id": q["id"], "nombre": "Ellas"})
+    assert st == 200 and not c["dispara"] and c["no_dispara"] == "sin_cambios"
+    otro = _estudio(esc)
+    assert _pedir(adm.uid, "POST", f"/api/estudios/{otro['id']}/cuotas/consecuencias", {"cuota_id": q["id"], "borrar": True})[0] == 404
+
+
+def test_r100_2_aviso_de_estudio_cerrado_o_sin_llamadas(cur, esc):
+    adm = _admin(esc)
+    nuevo = _estudio(esc)
+    c = estudios.consecuencias(cur, nuevo["id"], {"tope_intentos_caso": 3})
+    assert (c["dispara"], c["no_dispara"]) == (False, "sin_llamadas") and "todavía no llamó" in c["texto"]
+    e, _, _, _ = _en_campo(esc, cur)
+    estudios.actualizar(cur, e["id"], {"estado": "cerrado"}, adm.uid)
+    c = estudios.consecuencias(cur, e["id"], {"tope_intentos_caso": 3})
+    assert (c["dispara"], c["no_dispara"]) == (False, "cerrado")
+
+
+def test_r100_2_el_aviso_no_bloquea_el_pacer(dsn_base):
+    """El aviso no escribe ni toma candados del estudio: mientras está abierto, el pacer lee el estudio con FOR SHARE
+    (como 0042) sin esperar."""
+    from invoke.servicios import recalculo
+
+    e, adm, a, b, casos = _preparar(dsn_base, 3)
+    ca, cb = _conexion(dsn_base), _conexion(dsn_base)
+    try:
+        db.usar_conexion(ca)
+        try:
+            cura = ca.cursor()
+            c = estudios.consecuencias(cura, e["id"], {"tope_intentos_caso": 1,
+                                                       "reintentos": [{"codigo_telefono": 6, "espera_min": 60, "tope": None,
+                                                                       "ventana": "cualquiera"}]})
+        finally:
+            db.usar_conexion(None)
+        assert c["dispara"] and c["totales"]["cerrado"]["tope_intentos"] == 3      # la transacción del aviso sigue abierta
+        curb = cb.cursor()
+        curb.execute("SET lock_timeout = '200ms'")
+        curb.execute("SELECT id FROM invoke.estudio WHERE id = %s FOR SHARE", (e["id"],))
+        curb.execute("SELECT 1 FROM invoke.regla_reintento WHERE estudio_id = %s FOR SHARE", (e["id"],))
+        cb.commit()
+        ca.rollback()
+        assert recalculo.texto_consecuencias(c["totales"]).startswith("Al guardar se recalcula el estudio: 3 casos se cierran")
+    finally:
+        ca.close()
+        cb.close()
+
+
+def test_r100_2_texto_de_consecuencias():
+    from invoke.servicios.recalculo import texto_consecuencias
+
+    cero = {"reprogramado": 0, "cerrado": {"tope_intentos": 0, "tope_disposicion": 0, "tope_franjas": 0},
+            "reabierto": {"tope": 0, "fuera_de_cuota": 0}, "sacado_de_pantalla": 0, "no_reabre_suplente": 0}
+    assert texto_consecuencias(cero) == "Al guardar se recalcula el estudio, pero ningún caso cambia."
+    todo = {"reprogramado": 1240, "cerrado": {"tope_intentos": 30, "tope_disposicion": 0, "tope_franjas": 5},
+            "reabierto": {"tope": 10, "fuera_de_cuota": 2}, "sacado_de_pantalla": 3, "no_reabre_suplente": 2}
+    assert texto_consecuencias(todo) == (
+        "Al guardar se recalcula el estudio: 1.240 casos se reprograman; 35 casos se cierran (30 por tope de intentos, "
+        "5 por tope de franjas); 12 casos se reabren (10 por tope, 2 por Fuera de Cuota); 3 casos salen de la pantalla "
+        "de un encuestador; 2 casos cerrados no se reabren porque ya activaron un suplente.")
+    uno = {**cero, "reprogramado": 1, "cerrado": {"tope_intentos": 0, "tope_disposicion": 1, "tope_franjas": 0},
+           "reabierto": {"tope": 0, "fuera_de_cuota": 1}, "sacado_de_pantalla": 1, "no_reabre_suplente": 1}
+    assert texto_consecuencias(uno) == (
+        "Al guardar se recalcula el estudio: 1 caso se reprograma; 1 caso se cierra (1 por tope de disposición); "
+        "1 caso se reabre (1 por Fuera de Cuota); 1 caso sale de la pantalla de un encuestador; 1 caso cerrado no se "
+        "reabre porque ya activó un suplente.")
+
+
+def test_r100_2_la_propuesta_sin_cambios_es_la_foto_de_las_tablas(cur, esc):
+    # Una sola forma (armar_config): la propuesta vacía es la foto de las tablas, con cuotas de entrevista incluidas.
+    from invoke.servicios import cuotas
+
+    e, adm, _, _ = _en_campo(esc, cur, objetivo_completas=100)
+    cuotas.crear(cur, e["id"], {"nombre": "Mujeres", "porcentaje": 25, "condicion": SEXO_2}, adm.uid)
+    cuotas.crear(cur, e["id"], {"nombre": "Norte", "objetivo": 5, "condicion": POOL}, adm.uid)
+    r = db.uno(cur, "SELECT invoke.config_recalculo(%s) AS a, invoke.config_propuesta(%s, '{}') AS b", (e["id"], e["id"]))
+    assert r["a"] == r["b"]
+    (q,) = r["a"]["cuotas"].values()
+    assert (q["objetivo"], q["variables"], q["activa"]) == (25, ["SEXO"], True)
+
+
+# ═════════════════════════════ P1 estado del recálculo y Observabilidad ═════════════════════════════
+
+def _envejecer(cur, rid, **cols):
+    with _como_superusuario(cur):
+        sets = ", ".join(f"{k} = %s" for k in cols)
+        cur.execute(f"UPDATE invoke.recalculo SET {sets} WHERE id = %s", (*cols.values(), rid))
+
+
+def test_p1_estado_del_recalculo_en_la_ruta(monkeypatch, cur, esc):
+    """«Recalculando: 4.200 de 12.000 casos» mientras corre y «Recalculado el … por …» al terminar: la ruta da hechos,
+    total, quién y los totales (el texto lo arma la pantalla, tests/js/c100.test.mjs)."""
+    from invoke.servicios import descargas, recalculo
+    from tests.test_c54_c59 import _pedir
+
+    monkeypatch.setenv("INVOKE_AUTH_DEV", "1")
+    lanzados = []
+    monkeypatch.setattr(descargas, "lanzar_trabajo", lambda: lanzados.append(1) or True)
+    e = _estudio(esc, tope_intentos_franja=10)
+    adm, a = _admin(esc), esc.usuario()
+    inv = esc.usuario("Inv", roles=("investigador",))
+    for _ in range(3):
+        _intentos(cur, e, esc.caso(e), a, SEIS)
+    ruta = f"/api/estudios/{e['id']}/recalculo"
+    assert _pedir(inv.uid, "GET", ruta) == (200, {"recalculo": None})
+    st, r = _pedir(adm.uid, "PATCH", f"/api/estudios/{e['id']}", {"tope_intentos_caso": 5})
+    assert st == 200 and r["recalculo_iniciado"] and lanzados == [1]          # lanzado después del commit
+    st, r = _pedir(inv.uid, "GET", ruta)
+    assert st == 200 and (r["recalculo"]["estado"], r["recalculo"]["hechos"], r["recalculo"]["total"]) == ("pendiente", 0, 3)
+    recalculo.tanda(cur, r["recalculo"]["id"], 2)
+    r = _pedir(inv.uid, "GET", ruta)[1]["recalculo"]
+    assert (r["estado"], r["hechos"], r["total"], r["trabado"]) == ("corriendo", 2, 3, False)
+    recalculo.correr(cur, r["id"])
+    r = _pedir(inv.uid, "GET", ruta)[1]["recalculo"]
+    nombre = db.uno(cur, "SELECT nombre FROM invoke.usuario WHERE uid = %s", (adm.uid,))["nombre"]
+    assert (r["estado"], r["pedido_por_nombre"]) == ("terminado", nombre) and r["terminado_en"]
+    assert r["totales"]["cerrado"]["tope_intentos"] == 3
+    assert estudios.obtener(cur, e["id"])["recalculo"]["id"] == r["id"]
+    # Guardar sin cambios no lanza nada.
+    _pedir(adm.uid, "PATCH", f"/api/estudios/{e['id']}", {"tope_intentos_caso": 5})
+    assert lanzados == [1]
+    assert _pedir(adm.uid, "GET", "/api/estudios/999999999/recalculo")[0] == 404
+
+
+def test_p1_trabado_relanza_el_trabajo(monkeypatch, cur, esc):
+    from invoke.servicios import descargas, recalculo
+    from tests.test_c54_c59 import _pedir
+
+    monkeypatch.setenv("INVOKE_AUTH_DEV", "1")
+    lanzados = []
+    monkeypatch.setattr(descargas, "lanzar_trabajo", lambda: lanzados.append(1) or True)
+    e, adm, _, _ = _en_campo(esc, cur)
+    rid = recalculo.pedir(cur, e["id"], adm.uid)
+    ruta = f"/api/estudios/{e['id']}/recalculo"
+    assert _pedir(adm.uid, "GET", ruta)[1]["recalculo"]["trabado"] is False and lanzados == []
+    _envejecer(cur, rid, pedido_en=dt.datetime.now(MVD) - dt.timedelta(minutes=2))        # nadie lo tomó en un minuto
+    assert _pedir(adm.uid, "GET", ruta)[1]["recalculo"]["trabado"] is True and lanzados == [1]
+    _envejecer(cur, rid, estado="corriendo", avanzado_en=dt.datetime.now(MVD) - dt.timedelta(seconds=90))
+    assert _pedir(adm.uid, "GET", ruta)[1]["recalculo"]["trabado"] is False                # corriendo: 2 minutos
+    _envejecer(cur, rid, avanzado_en=dt.datetime.now(MVD) - dt.timedelta(minutes=3))
+    assert _pedir(adm.uid, "GET", ruta)[1]["recalculo"]["trabado"] is True and lanzados == [1, 1]
+    # Observabilidad también lo relanza al mirarlo.
+    assert _pedir(adm.uid, "GET", "/api/observabilidad")[0] == 200 and lanzados == [1, 1, 1]
+
+
+def _trabajo():
+    from services.descargas import main as trabajo
+
+    return trabajo
+
+
+def test_p1_tomar_recalculo_retoma_sin_avance_y_a_los_3_falla(cur, esc):
+    from invoke.servicios import recalculo
+
+    e, adm, _, _ = _en_campo(esc, cur)
+    rid = recalculo.pedir(cur, e["id"], adm.uid)
+    tomar = lambda: db.uno(cur, "SELECT * FROM invoke.tomar_recalculo() WHERE estudio_id = %s", (e["id"],))  # noqa: E731
+    r = tomar()
+    assert (r["id"], r["estado"], r["intentos"]) == (rid, "corriendo", 1)
+    assert tomar() is None                                  # corriendo y avanzando: no se toma dos veces
+    for n in (2, 3):
+        _envejecer(cur, rid, avanzado_en=dt.datetime.now(MVD) - dt.timedelta(minutes=3))
+        assert tomar()["intentos"] == n                     # la ejecución se cortó: otra lo retoma
+    _envejecer(cur, rid, avanzado_en=dt.datetime.now(MVD) - dt.timedelta(minutes=3))
+    assert tomar() is None
+    f = db.uno(cur, "SELECT estado, error FROM invoke.recalculo WHERE id = %s", (rid,))
+    assert f["estado"] == "fallido" and "tres veces" in f["error"]
+
+
+def test_p1_corrida_que_falla_retoma_desde_el_cursor(monkeypatch, cur, esc):
+    """Un recálculo fallido no deja casos a medias: las tandas hechas quedan, el error queda en la fila y Reintentar
+    lo retoma desde el cursor (cada caso se revisa una sola vez)."""
+    from invoke.servicios import recalculo
+
+    trabajo = _trabajo()
+    e = _estudio(esc, tope_intentos_franja=10)
+    adm, a = _admin(esc), esc.usuario()
+    casos = [esc.caso(e) for _ in range(4)]
+    for c in casos:
+        _intentos(cur, e, c, a, SEIS)
+    rid = estudios.actualizar(cur, e["id"], {"tope_intentos_caso": 5}, adm.uid)["recalculo_iniciado"]
+    original = recalculo.tanda
+    llamadas = []
+
+    def tanda(cur_, rid_, limite=500):
+        llamadas.append(rid_)
+        if len(llamadas) == 2:
+            raise RuntimeError("se cayó a mitad")
+        return original(cur_, rid_, 2)
+    monkeypatch.setattr(recalculo, "tanda", tanda)
+    assert trabajo.vaciar_recalculos() >= 1
+    f = db.uno(cur, "SELECT estado, error, hechos, cursor_caso FROM invoke.recalculo WHERE id = %s", (rid,))
+    assert f["estado"] == "fallido" and "se cayó a mitad" in f["error"] and f["hechos"] == 2
+    assert [esc.caso_estado(c["id"])["estado"] for c in casos] == ["cerrado", "cerrado", "pendiente", "pendiente"]
+    recalculo.reintentar(cur, adm.uid, rid)
+    assert trabajo.vaciar_recalculos() >= 1
+    f = db.uno(cur, "SELECT estado, hechos, total, reintentado_por, error FROM invoke.recalculo WHERE id = %s", (rid,))
+    assert (f["estado"], f["hechos"], f["total"], f["reintentado_por"], f["error"]) == ("terminado", 4, 4, adm.uid, None)
+    assert [esc.caso_estado(c["id"])["estado"] for c in casos] == ["cerrado"] * 4
+    assert len(_recalculados(cur, e)) == 4
+
+
+def test_p1_el_trabajo_reintenta_una_tanda_que_choca(monkeypatch, cur, esc):
+    from invoke.servicios import recalculo
+
+    trabajo = _trabajo()
+    e, adm, _, _ = _en_campo(esc, cur)
+    rid = recalculo.pedir(cur, e["id"], adm.uid)
+    original, veces = recalculo.tanda, []
+
+    def tanda(cur_, rid_, limite=500):
+        veces.append(1)
+        if len(veces) < 3:
+            raise psycopg.errors.LockNotAvailable("candado")
+        return original(cur_, rid_, limite)
+    monkeypatch.setattr(recalculo, "tanda", tanda)
+    r = trabajo.correr_recalculo({"id": rid}, espera_s=0)
+    assert r["estado"] == "terminado" and len(veces) == 3
+
+
+def test_p1_reintentar_solo_administracion_y_solo_el_fallido_vivo(monkeypatch, cur, esc):
+    from invoke.servicios import descargas, recalculo
+    from tests.test_c54_c59 import _pedir
+
+    monkeypatch.setenv("INVOKE_AUTH_DEV", "1")
+    monkeypatch.setattr(descargas, "lanzar_trabajo", lambda: True)
+    e, adm, _, _ = _en_campo(esc, cur)
+    sup = esc.usuario("Sup", roles=("supervisor",))
+    rid = recalculo.pedir(cur, e["id"], adm.uid)
+    ruta = f"/api/recalculos/{rid}/reintentar"
+    st, r = _pedir(adm.uid, "POST", ruta)
+    assert st == 409 and "fallido que sigue vigente" in r["error"]               # pendiente: no se reintenta
+    with _como_superusuario(cur):
+        cur.execute("SELECT invoke.fallar_recalculo(%s, 'se cayó')", (rid,))
+    assert _pedir(sup.uid, "POST", ruta)[0] == 403
+    cur.execute("SAVEPOINT s")
+    with pytest.raises(psycopg.errors.RaiseException, match="Solo administración"):
+        recalculo.reintentar(cur, sup.uid, rid)
+    cur.execute("ROLLBACK TO SAVEPOINT s")
+    st, r = _pedir(adm.uid, "POST", ruta)
+    assert st == 200 and (r["estado"], r["reintentado_por"], r["error"]) == ("pendiente", adm.uid, None)
+    # Un fallido que ya reemplazó otro recálculo no se reintenta: gana el último.
+    with _como_superusuario(cur):
+        cur.execute("SELECT invoke.fallar_recalculo(%s, 'otra vez')", (rid,))
+    nuevo = recalculo.pedir(cur, e["id"], adm.uid)
+    assert db.uno(cur, "SELECT estado, reemplazado_por FROM invoke.recalculo WHERE id = %s", (rid,)) == {
+        "estado": "abandonado", "reemplazado_por": nuevo}
+    assert _pedir(adm.uid, "POST", ruta)[0] == 409
+    assert _pedir(adm.uid, "POST", "/api/recalculos/999999999/reintentar")[0] == 409
+
+
+def test_p1_observabilidad_lista_recalculos(cur, esc):
+    from invoke.servicios import observabilidad, recalculo
+
+    e, adm, _, _ = _en_campo(esc, cur)
+    rid = recalculo.pedir(cur, e["id"], adm.uid)
+    recalculo.correr(cur, rid)
+    o = observabilidad.estado(cur)["recalculos"]
+    fila = next(x for x in o["recalculos"] if x["id"] == rid)
+    assert (fila["estudio"], fila["estado"], fila["error"], fila["trabado"]) == (e["codigo"], "terminado", None, False)
+    assert isinstance(fila["duracion_s"], int) and fila["totales"] is not None
+    assert "fallido" in o["regla"] or "Amarillo" in o["regla"]
+    otro = recalculo.pedir(cur, e["id"], adm.uid)
+    with _como_superusuario(cur):
+        cur.execute("SELECT invoke.fallar_recalculo(%s, 'la base no respondió')", (otro,))
+    o = observabilidad.estado(cur)
+    fila = next(x for x in o["recalculos"]["recalculos"] if x["id"] == otro)
+    assert fila["error"] == "la base no respondió" and o["recalculos"]["semaforo"] == "amarillo"
+    assert any(f"el recálculo {otro} falló" in m for m in o["recalculos"]["motivos"])
+    assert observabilidad.semaforo_recalculos([]) == ("gris", [])
+
+
+def test_p1_el_trabajo_vacia_recalculos_sin_bucket(monkeypatch, cur, esc):
+    """El trabajo corre los recálculos sin `DESCARGAS_BUCKET` ni cliente de Cloud Storage (se crean recién para la
+    primera descarga): primero los recálculos y el latido los cuenta."""
+    from invoke.servicios import recalculo
+
+    trabajo = _trabajo()
+    monkeypatch.delenv("DESCARGAS_BUCKET", raising=False)
+    monkeypatch.setattr(trabajo, "tomar", lambda: None)            # sin descargas pendientes
+    monkeypatch.setattr(trabajo.ClientePerezoso, "bucket", lambda *_: pytest.fail("no hacía falta Cloud Storage"))
+    e = _estudio(esc, tope_intentos_franja=10)
+    adm, a = _admin(esc), esc.usuario()
+    c = esc.caso(e)
+    _intentos(cur, e, c, a, SEIS)
+    rid = estudios.actualizar(cur, e["id"], {"tope_intentos_caso": 5}, adm.uid)["recalculo_iniciado"]
+    trabajo.main()
+    assert db.uno(cur, "SELECT estado FROM invoke.recalculo WHERE id = %s", (rid,))["estado"] == "terminado"
+    assert esc.caso_estado(c["id"])["motivo_cierre"] == "tope_intentos"
+    latido = db.uno(cur, "SELECT datos FROM invoke.latido_servicio WHERE servicio = 'descargas' ORDER BY visto_en DESC LIMIT 1")
+    assert latido["datos"]["resultado"] == "ok" and latido["datos"]["recalculos"] >= 1
+    assert recalculo.estado(cur, e["id"])["estado"] == "terminado"
+
+
+def test_p1_un_iniciado_y_un_terminado_por_recalculo(cur, esc):
+    from invoke.servicios import recalculo
+
+    e, adm, _, _ = _en_campo(esc, cur, tope_intentos_franja=10)
+    ids = [estudios.actualizar(cur, e["id"], {"tope_intentos_caso": n}, adm.uid)["recalculo_iniciado"] for n in (5, 6, 7)]
+    recalculo.correr(cur, ids[-1])
+    cuenta = db.todos(cur, """SELECT datos ->> 'recalculo' AS r, count(*) FILTER (WHERE tipo = 'recalculo_iniciado') AS i,
+                                     count(*) FILTER (WHERE tipo = 'recalculo_terminado') AS t
+                              FROM invoke.evento WHERE estudio_id = %s AND tipo IN ('recalculo_iniciado', 'recalculo_terminado')
+                              GROUP BY 1 ORDER BY 1""", (e["id"],))
+    assert {(int(x["r"]), x["i"], x["t"]) for x in cuenta} == {(i, 1, 1) for i in ids}
+

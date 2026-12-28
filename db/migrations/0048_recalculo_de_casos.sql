@@ -29,6 +29,16 @@
 --   `recalculo_terminado`; solo los escribe la base (DI-235). `cerrar_caso` deja de duplicar el cierre al reconstruir.
 -- * Topes de los casos sin base (DI-238) y `clasificar_casos` con la reapertura (DI-243).
 --
+-- Sección C, el disparo (R100.1, R100.2 y P1):
+--
+-- * Cada cambio de lo que usa el recálculo (reglas, franjas, topes, control de franjas, zona horaria, cuotas de
+--   entrevista y el objetivo de completas que las mueve) anota la foto de antes; al confirmar se compara con la de
+--   después y, si cambió algo, deja un solo `recalculo_iniciado` por guardado (DI-237). Python confirma al terminar
+--   de guardar; un disparador diferido es la red para cualquier otro camino. Reabrir un estudio cerrado recalcula.
+-- * `config_propuesta` arma la foto que dejaría un guardado, sin escribir, para el aviso previo.
+-- * El trabajo `descargas` toma la cola (`tomar_recalculo`), deja el error (`fallar_recalculo`) y Observabilidad
+--   reintenta (`reintentar_recalculo`, solo administración).
+--
 -- Sección G: el CHECK de tipos de evento con los tres nuevos, NOT VALID y como última sentencia (como 0046 y 0047).
 --
 -- Candados como en la 0046 y la 0047: evento primero, esperándolo sin tener nada; después estudio, franja,
@@ -339,22 +349,46 @@ $$;
 
 -- ─────────────────────────── A6. La programación de reintentos sobre una foto de la configuración ───────────────────────────
 
--- La foto de lo que usa la programación de reintentos (DI-234). Barata: no cuenta nada.
+-- La foto de lo que usa la programación de reintentos (DI-234), armada con las filas del estudio, sus franjas, sus
+-- reglas y sus cuotas (como las da to_jsonb). Una sola forma para la foto de las tablas (`config_recalculo`) y para la
+-- propuesta del aviso (`config_propuesta`, sección C): compararlas es comparar configuraciones. Las cuotas son las de
+-- entrevista (R100.1: las de pool no disparan), por id, con el objetivo efectivo (el absoluto o el porcentaje del
+-- objetivo del estudio, como `cuota_avance`).
+CREATE FUNCTION invoke.armar_config(p_estudio jsonb, p_franjas jsonb, p_reglas jsonb, p_cuotas jsonb) RETURNS jsonb
+LANGUAGE sql IMMUTABLE AS $$
+  SELECT jsonb_build_object(
+    'zona', p_estudio ->> 'zona_horaria',
+    'tope_caso', (p_estudio ->> 'tope_intentos_caso')::integer,
+    'tope_franja', (p_estudio ->> 'tope_intentos_franja')::integer,
+    'control_franjas', (p_estudio ->> 'control_franjas')::boolean,
+    'version_diccionario', p_estudio -> 'version_diccionario',
+    'franjas', COALESCE((SELECT jsonb_agg(jsonb_build_object('tipo_dia', f ->> 'tipo_dia', 'nombre', f ->> 'nombre',
+                                                             'desde', (f ->> 'desde')::time, 'hasta', (f ->> 'hasta')::time)
+                                          ORDER BY f ->> 'tipo_dia', (f ->> 'desde')::time, f ->> 'nombre')
+                         FROM jsonb_array_elements(COALESCE(p_franjas, '[]')) f), '[]'::jsonb),
+    'reglas', COALESCE((SELECT jsonb_object_agg(r ->> 'codigo_telefono',
+                                                jsonb_build_object('espera', (r ->> 'espera_min')::integer,
+                                                                   'tope', (r ->> 'tope')::integer, 'ventana', r ->> 'ventana'))
+                        FROM jsonb_array_elements(COALESCE(p_reglas, '[]')) r), '{}'::jsonb),
+    'cuotas', COALESCE((SELECT jsonb_object_agg(COALESCE(q ->> 'id', 'nueva'), jsonb_build_object(
+                                 'objetivo', COALESCE((q ->> 'objetivo')::integer,
+                                                      round((p_estudio ->> 'objetivo_completas')::numeric
+                                                            * (q ->> 'porcentaje')::numeric / 100)::integer),
+                                 'condicion', q -> 'condicion',
+                                 'variables', to_jsonb(invoke.condicion_variables(q -> 'condicion')),
+                                 'activa', COALESCE((q ->> 'activa')::boolean, true)))
+                        FROM jsonb_array_elements(COALESCE(p_cuotas, '[]')) q
+                        WHERE cardinality(invoke.condicion_variables(q -> 'condicion')) > 0), '{}'::jsonb))
+$$;
+
+-- La foto de las tablas. Barata: no cuenta nada (las logradas no están en la foto).
 CREATE FUNCTION invoke.config_recalculo(p_estudio bigint) RETURNS jsonb
 LANGUAGE sql STABLE AS $$
-  SELECT jsonb_build_object(
-    'zona', e.zona_horaria,
-    'tope_caso', e.tope_intentos_caso,
-    'tope_franja', e.tope_intentos_franja,
-    'control_franjas', e.control_franjas,
-    'version_diccionario', e.version_diccionario,
-    'franjas', COALESCE((SELECT jsonb_agg(jsonb_build_object('tipo_dia', f.tipo_dia, 'nombre', f.nombre,
-                                                             'desde', f.desde, 'hasta', f.hasta)
-                                          ORDER BY f.tipo_dia, f.desde, f.nombre)
-                         FROM invoke.franja f WHERE f.estudio_id = e.id), '[]'::jsonb),
-    'reglas', COALESCE((SELECT jsonb_object_agg(r.codigo_telefono::text,
-                                                jsonb_build_object('espera', r.espera_min, 'tope', r.tope, 'ventana', r.ventana))
-                        FROM invoke.regla_reintento r WHERE r.estudio_id = e.id), '{}'::jsonb))
+  SELECT invoke.armar_config(
+    to_jsonb(e),
+    (SELECT jsonb_agg(to_jsonb(f)) FROM invoke.franja f WHERE f.estudio_id = e.id),
+    (SELECT jsonb_agg(to_jsonb(r)) FROM invoke.regla_reintento r WHERE r.estudio_id = e.id),
+    (SELECT jsonb_agg(to_jsonb(q)) FROM invoke.cuota q WHERE q.estudio_id = e.id AND q.momento = 'entrevista'))
   FROM invoke.estudio e WHERE e.id = p_estudio
 $$;
 
@@ -525,7 +559,7 @@ ALTER FUNCTION invoke.reconstruir_caso_estado(bigint) SECURITY DEFINER SET searc
 -- ─────────────────────────── B2. La cola de recálculos ───────────────────────────
 -- Operativa, como `invoke.descarga`: la aplicación la lee y la escriben solo las funciones de abajo (SECURITY
 -- DEFINER). Los hechos (inicio, cada caso tocado, fin) van al log; la fila es el estado de la corrida.
---   anotado → pendiente → corriendo → terminado | abandonado
+--   anotado → pendiente → corriendo → terminado | abandonado | fallido (Reintentar lo vuelve a pendiente)
 -- `despues` es la foto con la que se recalcula (la corrida nunca lee las tablas vivas: ningún caso queda con una
 -- configuración intermedia); `base`, la de la última corrida terminada (DI-238). `cursor_caso` recorre los casos por
 -- id; NULL quiere decir que el recorrido terminó y quedan solo los `pendientes` (los que otra transacción tenía
@@ -552,7 +586,13 @@ CREATE TABLE invoke.recalculo (
   tomado_en       timestamptz,
   avanzado_en     timestamptz,
   terminado_en    timestamptz,
-  reemplazado_por bigint REFERENCES invoke.recalculo
+  reemplazado_por bigint REFERENCES invoke.recalculo,
+  -- Las veces que una ejecución del trabajo lo tomó sin terminarlo (a la tercera queda fallido), el último error y
+  -- quién lo reintentó (Reintentar no deja hecho: queda en la fila).
+  intentos        smallint NOT NULL DEFAULT 0,
+  error           text,
+  reintentado_por text,
+  reintentado_en  timestamptz
 );
 COMMENT ON TABLE invoke.recalculo IS
   'C100 (R100.3): la cola de recálculos de casos; los hechos van a invoke.evento (recalculo_iniciado, caso_recalculado, recalculo_terminado)';
@@ -685,16 +725,17 @@ CREATE TRIGGER evento_suplente AFTER INSERT ON invoke.evento
 
 -- ─────────────────────────── B5. El núcleo: una sola función para simular y para aplicar ───────────────────────────
 
--- Qué cambió entre dos fotos: {clave: {antes, despues}}; las reglas, por código de disposición. {} si nada.
+-- Qué cambió entre dos fotos: {clave: {antes, despues}}; las reglas por código de disposición y las cuotas por id
+-- (una que se crea tiene «antes» null; una que se borra, «despues» null). {} si nada.
 CREATE FUNCTION invoke.diferencias_config(p_antes jsonb, p_despues jsonb) RETURNS jsonb
 LANGUAGE sql IMMUTABLE AS $$
   SELECT COALESCE(jsonb_object_agg(k.clave, CASE
-           WHEN k.clave = 'reglas' THEN (
-             SELECT jsonb_object_agg(c.cod, jsonb_build_object('antes', p_antes -> 'reglas' -> c.cod,
-                                                               'despues', p_despues -> 'reglas' -> c.cod))
-             FROM (SELECT jsonb_object_keys(COALESCE(p_antes -> 'reglas', '{}')) AS cod
-                   UNION SELECT jsonb_object_keys(COALESCE(p_despues -> 'reglas', '{}'))) c
-             WHERE p_antes -> 'reglas' -> c.cod IS DISTINCT FROM p_despues -> 'reglas' -> c.cod)
+           WHEN k.clave IN ('reglas', 'cuotas') THEN (
+             SELECT jsonb_object_agg(c.cod, jsonb_build_object('antes', p_antes -> k.clave -> c.cod,
+                                                               'despues', p_despues -> k.clave -> c.cod))
+             FROM (SELECT jsonb_object_keys(COALESCE(p_antes -> k.clave, '{}')) AS cod
+                   UNION SELECT jsonb_object_keys(COALESCE(p_despues -> k.clave, '{}'))) c
+             WHERE p_antes -> k.clave -> c.cod IS DISTINCT FROM p_despues -> k.clave -> c.cod)
            ELSE jsonb_build_object('antes', p_antes -> k.clave, 'despues', p_despues -> k.clave) END), '{}'::jsonb)
   FROM (SELECT jsonb_object_keys(COALESCE(p_antes, '{}')) AS clave
         UNION SELECT jsonb_object_keys(COALESCE(p_despues, '{}'))) k
@@ -1003,8 +1044,10 @@ BEGIN
   WHERE id = r.id;
 END $$;
 
--- Recalcular a pedido, con la configuración de ahora (P2 de la especificación; hasta que el disparo por cambio de
--- configuración esté en la base, también la puerta para recalcular). En un estudio cerrado no corre (NULL).
+-- Recalcular a pedido, con la configuración de ahora (P2 de la especificación: la puerta queda abierta; hoy la usan
+-- los tests y el uso local). En un estudio cerrado no corre (NULL). Si en esta misma transacción ya se cambió la
+-- configuración (hay una foto «antes» anotada, sección C), el pedido es ese recálculo: un solo inicio, con lo que
+-- cambió.
 CREATE FUNCTION invoke.pedir_recalculo(p_estudio bigint, p_uid text, p_motivo text DEFAULT 'pedido') RETURNS bigint
 LANGUAGE plpgsql AS $$
 DECLARE
@@ -1027,10 +1070,18 @@ BEGIN
   v_despues := invoke.config_recalculo(p_estudio);
   v_base := COALESCE((SELECT despues FROM invoke.recalculo WHERE estudio_id = p_estudio AND estado = 'terminado'
                       ORDER BY id DESC LIMIT 1), v_despues);
-  INSERT INTO invoke.recalculo (estudio_id, xid, motivo, forzar, pedido_por, antes, despues, cambios)
-  VALUES (p_estudio, pg_current_xact_id(), p_motivo, true, p_uid, v_base, v_despues,
-          invoke.diferencias_config(v_base, v_despues))
-  RETURNING id INTO v_id;
+  SELECT id INTO v_id FROM invoke.recalculo
+  WHERE estudio_id = p_estudio AND xid = pg_current_xact_id() AND estado = 'anotado' FOR UPDATE;
+  IF FOUND THEN
+    UPDATE invoke.recalculo
+    SET forzar = true, pedido_por = p_uid, despues = v_despues, cambios = invoke.diferencias_config(antes, v_despues)
+    WHERE id = v_id;
+  ELSE
+    INSERT INTO invoke.recalculo (estudio_id, xid, motivo, forzar, pedido_por, antes, despues, cambios)
+    VALUES (p_estudio, pg_current_xact_id(), p_motivo, true, p_uid, v_base, v_despues,
+            invoke.diferencias_config(v_base, v_despues))
+    RETURNING id INTO v_id;
+  END IF;
   PERFORM invoke._iniciar_recalculo(v_id);
   RETURN v_id;
 END $$;
@@ -1244,6 +1295,259 @@ LANGUAGE sql STABLE AS $$
   WHERE c.estudio_id = p_estudio AND c.creado_en <= p_hasta
 $$;
 
+-- ═════════════════════════════ C. Disparo del recálculo (R100.1, R100.2 y P1) ═════════════════════════════
+
+-- ─────────────────────────── C1. La foto «antes» de cada guardado y su confirmación ───────────────────────────
+-- DI-237: el disparo vive en la base, así cubre cualquier camino (la pantalla, un script, psql). Cada cambio de
+-- reglas, franjas, topes, control de franjas, zona horaria o cuotas anota, la primera vez en la transacción, la foto
+-- de antes (`antes`, en una fila «anotado» de la cola). Al confirmar se la compara con la de después: si no cambió
+-- nada de lo que usa el recálculo (volver a guardar lo mismo, una cuota de pool, el nombre de una cuota), la fila se
+-- borra y no queda rastro; si cambió, un solo recálculo por guardado, con lo que cambió. Un estudio sin ninguna
+-- llamada no anota (no tiene intentos, topes ni Fuera de Cuota: un borrador o un estudio recién creado).
+CREATE FUNCTION invoke.anotar_recalculo(p_estudio bigint, p_motivo text, p_forzar boolean) RETURNS void
+LANGUAGE plpgsql AS $$
+BEGIN
+  IF EXISTS (SELECT 1 FROM invoke.recalculo
+             WHERE estudio_id = p_estudio AND xid = pg_current_xact_id() AND estado = 'anotado') THEN
+    IF p_forzar THEN
+      UPDATE invoke.recalculo SET forzar = true, motivo = p_motivo
+      WHERE estudio_id = p_estudio AND xid = pg_current_xact_id() AND estado = 'anotado';
+    END IF;
+    RETURN;
+  END IF;
+  IF NOT EXISTS (SELECT 1 FROM invoke.estudio WHERE id = p_estudio)
+     OR NOT EXISTS (SELECT 1 FROM invoke.evento WHERE estudio_id = p_estudio AND tipo = 'llamada_originada') THEN
+    RETURN;
+  END IF;
+  INSERT INTO invoke.recalculo (estudio_id, xid, motivo, forzar, pedido_por, antes)
+  VALUES (p_estudio, pg_current_xact_id(), p_motivo, p_forzar, invoke.autor_o_sistema(), invoke.config_recalculo(p_estudio))
+  ON CONFLICT (estudio_id, xid) WHERE estado = 'anotado' DO NOTHING;
+END $$;
+ALTER FUNCTION invoke.anotar_recalculo(bigint, text, boolean) SECURITY DEFINER SET search_path = invoke, pg_temp;
+
+-- Confirma lo anotado en esta transacción: por estudio (con su candado: dos guardados a la vez se ordenan), la foto
+-- de después. Sin diferencias (y sin forzar), o con el estudio cerrado (R100.1: en uno cerrado no se dispara), la
+-- fila se borra. Si no, gana el último (el vivo se abandona con su `recalculo_terminado`) y queda pendiente con su
+-- `recalculo_iniciado`: quién (el autor de la transacción), qué cambió (antes y después) y su id. La llaman los
+-- servicios al terminar de guardar (para devolver el estado en la respuesta) y, como red para cualquier otro camino,
+-- el disparador diferido de abajo al confirmar la transacción; la segunda vez no encuentra nada.
+CREATE FUNCTION invoke.confirmar_recalculos() RETURNS SETOF bigint
+LANGUAGE plpgsql AS $$
+DECLARE
+  v_xid     xid8 := pg_current_xact_id_if_assigned();
+  r         invoke.recalculo;
+  v_estado  text;
+  v_despues jsonb;
+  v_cambios jsonb;
+BEGIN
+  IF v_xid IS NULL THEN
+    RETURN;
+  END IF;
+  FOR r IN SELECT * FROM invoke.recalculo WHERE xid = v_xid AND estado = 'anotado' ORDER BY estudio_id, id LOOP
+    PERFORM pg_advisory_xact_lock(hashtextextended('invoke.recalculo:' || r.estudio_id, 0));
+    SELECT estado INTO v_estado FROM invoke.estudio WHERE id = r.estudio_id;
+    v_despues := invoke.config_recalculo(r.estudio_id);
+    v_cambios := invoke.diferencias_config(r.antes, v_despues);
+    IF v_estado IS NULL OR v_estado = 'cerrado' OR (v_cambios = '{}'::jsonb AND NOT r.forzar) THEN
+      DELETE FROM invoke.recalculo WHERE id = r.id;
+      CONTINUE;
+    END IF;
+    UPDATE invoke.recalculo SET despues = v_despues, cambios = v_cambios WHERE id = r.id;
+    PERFORM invoke._iniciar_recalculo(r.id);
+    RETURN NEXT r.id;
+  END LOOP;
+END $$;
+ALTER FUNCTION invoke.confirmar_recalculos() SECURITY DEFINER SET search_path = invoke, pg_temp;
+
+CREATE FUNCTION invoke.tg_recalculo_confirmar() RETURNS trigger LANGUAGE plpgsql AS $$
+BEGIN
+  PERFORM invoke.confirmar_recalculos();
+  RETURN NULL;
+END $$;
+ALTER FUNCTION invoke.tg_recalculo_confirmar() SECURITY DEFINER SET search_path = invoke, pg_temp;
+-- Diferido: corre al confirmar la transacción que anotó (el WHEN se evalúa al insertar). Si falla, falla el COMMIT
+-- del guardado entero: es barato (la foto no cuenta logradas) y espera solo el candado de su estudio.
+CREATE CONSTRAINT TRIGGER recalculo_confirmar AFTER INSERT ON invoke.recalculo
+  DEFERRABLE INITIALLY DEFERRED
+  FOR EACH ROW WHEN (NEW.estado = 'anotado') EXECUTE FUNCTION invoke.tg_recalculo_confirmar();
+
+-- ─────────────────────────── C2. Qué anota ───────────────────────────
+-- R100.1: reglas de reintento (espera, tope, ventana), franjas (alta, baja, horario, nombre) y cuotas (las de pool
+-- anotan también, pero no cambian la foto: la confirmación las descarta). BEFORE ROW: la foto es la de antes del
+-- primer cambio de la transacción. El de franja ordena antes de `franja_sin_tipo_dia`.
+CREATE FUNCTION invoke.tg_anotar_recalculo() RETURNS trigger LANGUAGE plpgsql AS $$
+BEGIN
+  IF TG_OP IN ('UPDATE', 'DELETE') THEN
+    PERFORM invoke.anotar_recalculo(OLD.estudio_id, 'configuracion', false);
+  END IF;
+  IF TG_OP IN ('INSERT', 'UPDATE') AND (TG_OP = 'INSERT' OR NEW.estudio_id IS DISTINCT FROM OLD.estudio_id) THEN
+    PERFORM invoke.anotar_recalculo(NEW.estudio_id, 'configuracion', false);
+  END IF;
+  RETURN CASE WHEN TG_OP = 'DELETE' THEN OLD ELSE NEW END;
+END $$;
+ALTER FUNCTION invoke.tg_anotar_recalculo() SECURITY DEFINER SET search_path = invoke, pg_temp;
+CREATE TRIGGER regla_reintento_anotar_recalculo BEFORE INSERT OR UPDATE OR DELETE ON invoke.regla_reintento
+  FOR EACH ROW EXECUTE FUNCTION invoke.tg_anotar_recalculo();
+CREATE TRIGGER franja_anotar_recalculo BEFORE INSERT OR UPDATE OR DELETE ON invoke.franja
+  FOR EACH ROW EXECUTE FUNCTION invoke.tg_anotar_recalculo();
+CREATE TRIGGER cuota_anotar_recalculo BEFORE INSERT OR UPDATE OR DELETE ON invoke.cuota
+  FOR EACH ROW EXECUTE FUNCTION invoke.tg_anotar_recalculo();
+
+-- Del estudio: los topes, el control de franjas (R100.8), la zona horaria (mueve la franja de cada instante) y el
+-- objetivo de completas (el objetivo efectivo de las cuotas de entrevista por porcentaje: sin ellas no cambia la foto).
+CREATE FUNCTION invoke.tg_estudio_anotar_recalculo() RETURNS trigger LANGUAGE plpgsql AS $$
+BEGIN
+  PERFORM invoke.anotar_recalculo(NEW.id, 'configuracion', false);
+  RETURN NEW;
+END $$;
+ALTER FUNCTION invoke.tg_estudio_anotar_recalculo() SECURITY DEFINER SET search_path = invoke, pg_temp;
+CREATE TRIGGER estudio_anotar_recalculo
+  BEFORE UPDATE OF tope_intentos_caso, tope_intentos_franja, control_franjas, zona_horaria, objetivo_completas ON invoke.estudio
+  FOR EACH ROW WHEN (OLD.tope_intentos_caso IS DISTINCT FROM NEW.tope_intentos_caso
+                     OR OLD.tope_intentos_franja IS DISTINCT FROM NEW.tope_intentos_franja
+                     OR OLD.control_franjas IS DISTINCT FROM NEW.control_franjas
+                     OR OLD.zona_horaria IS DISTINCT FROM NEW.zona_horaria
+                     OR OLD.objetivo_completas IS DISTINCT FROM NEW.objetivo_completas)
+  EXECUTE FUNCTION invoke.tg_estudio_anotar_recalculo();
+
+-- Reabrir un estudio cerrado recalcula siempre (mientras estuvo cerrado no se recalculó y se le pudo cambiar la
+-- configuración). Cerrarlo no dispara: la tanda de una corrida viva ve el estudio cerrado y la abandona.
+CREATE FUNCTION invoke.tg_estudio_reabierto_recalculo() RETURNS trigger LANGUAGE plpgsql AS $$
+BEGIN
+  PERFORM invoke.anotar_recalculo(NEW.id, 'reapertura', true);
+  RETURN NULL;
+END $$;
+ALTER FUNCTION invoke.tg_estudio_reabierto_recalculo() SECURITY DEFINER SET search_path = invoke, pg_temp;
+CREATE TRIGGER estudio_reabierto_recalculo AFTER UPDATE OF estado ON invoke.estudio
+  FOR EACH ROW WHEN (OLD.estado = 'cerrado' AND NEW.estado <> 'cerrado')
+  EXECUTE FUNCTION invoke.tg_estudio_reabierto_recalculo();
+
+-- ─────────────────────────── C3. R100.2: la configuración propuesta del aviso ───────────────────────────
+-- La foto que dejaría un guardado, sin escribir nada (un UPDATE en un savepoint frenaría al pacer, que lee el estudio
+-- con FOR SHARE): la de las tablas con los cambios encima, armada igual que `config_recalculo`. `p_cambios`:
+-- columnas del estudio (zona_horaria, tope_intentos_caso, tope_intentos_franja, control_franjas, objetivo_completas),
+-- `franjas` (todas, como quedarían), `reglas` (las que cambian, por codigo_telefono) y `cuota` ({id: null si es
+-- nueva, borrar, datos}). Las validaciones son las del guardado (los servicios usan los mismos validadores).
+CREATE FUNCTION invoke.config_propuesta(p_estudio bigint, p_cambios jsonb) RETURNS jsonb
+LANGUAGE sql STABLE AS $$
+  SELECT invoke.armar_config(
+    to_jsonb(e) || COALESCE((SELECT jsonb_object_agg(x.k, x.v) FROM jsonb_each(COALESCE(p_cambios, '{}')) AS x(k, v)
+                             WHERE x.k IN ('zona_horaria', 'tope_intentos_caso', 'tope_intentos_franja', 'control_franjas',
+                                           'objetivo_completas')), '{}'::jsonb),
+    CASE WHEN p_cambios ? 'franjas' THEN p_cambios -> 'franjas'
+         ELSE (SELECT jsonb_agg(to_jsonb(f)) FROM invoke.franja f WHERE f.estudio_id = e.id) END,
+    (SELECT jsonb_agg(y.r) FROM (
+       SELECT to_jsonb(r) AS r FROM invoke.regla_reintento r
+       WHERE r.estudio_id = e.id
+         AND NOT EXISTS (SELECT 1 FROM jsonb_array_elements(COALESCE(p_cambios -> 'reglas', '[]')) n
+                         WHERE (n ->> 'codigo_telefono')::integer = r.codigo_telefono)
+       UNION ALL
+       SELECT n FROM jsonb_array_elements(COALESCE(p_cambios -> 'reglas', '[]')) n) y),
+    (SELECT jsonb_agg(y.q) FROM (
+       SELECT CASE WHEN q.id IS NOT DISTINCT FROM (p_cambios #>> '{cuota,id}')::bigint
+                   THEN to_jsonb(q) || COALESCE(p_cambios #> '{cuota,datos}', '{}') ELSE to_jsonb(q) END AS q
+       FROM invoke.cuota q
+       WHERE q.estudio_id = e.id
+         AND NOT (q.id IS NOT DISTINCT FROM (p_cambios #>> '{cuota,id}')::bigint
+                  AND COALESCE((p_cambios #>> '{cuota,borrar}')::boolean, false))
+       UNION ALL
+       SELECT p_cambios #> '{cuota,datos}' WHERE p_cambios ? 'cuota' AND p_cambios #>> '{cuota,id}' IS NULL) y))
+  FROM invoke.estudio e WHERE e.id = p_estudio
+$$;
+
+-- El aviso de un guardado: si dispara (cambia algo de lo que usa el recálculo, en un estudio no cerrado que ya llamó:
+-- las mismas condiciones que `anotar_recalculo` y `confirmar_recalculos`) y, si dispara, lo que contaría el núcleo con
+-- la foto propuesta (`consecuencias_recalculo`).
+CREATE FUNCTION invoke.aviso_recalculo(p_estudio bigint, p_cfg jsonb) RETURNS jsonb
+LANGUAGE plpgsql STABLE AS $$
+DECLARE
+  v_cambios jsonb := invoke.diferencias_config(invoke.config_recalculo(p_estudio), p_cfg);
+  v_no      text;
+BEGIN
+  v_no := CASE
+    WHEN v_cambios = '{}'::jsonb THEN 'sin_cambios'
+    WHEN (SELECT estado FROM invoke.estudio WHERE id = p_estudio) = 'cerrado' THEN 'cerrado'
+    WHEN NOT EXISTS (SELECT 1 FROM invoke.evento WHERE estudio_id = p_estudio AND tipo = 'llamada_originada') THEN 'sin_llamadas'
+  END;
+  IF v_no IS NOT NULL THEN
+    RETURN jsonb_build_object('dispara', false, 'no_dispara', v_no, 'cambios', v_cambios);
+  END IF;
+  RETURN jsonb_build_object('dispara', true, 'cambios', v_cambios) || invoke.consecuencias_recalculo(p_estudio, p_cfg);
+END $$;
+ALTER FUNCTION invoke.aviso_recalculo(bigint, jsonb) SECURITY DEFINER SET search_path = invoke, pg_temp;
+
+-- ─────────────────────────── C4. P1: el trabajo toma, falla y se reintenta ───────────────────────────
+-- El trabajo `descargas` (DI-236) toma un recálculo pendiente, o uno corriendo que no avanza hace más de 2 minutos
+-- (su ejecución se cortó), con SKIP LOCKED: dos ejecuciones a la vez no se pisan. Lo corre de a tandas
+-- (`recalcular_tanda`), cada una en su transacción: si se corta, las tandas hechas quedan y la siguiente retoma
+-- desde el cursor. A la tercera vez que se corta sin terminar queda fallido.
+CREATE FUNCTION invoke.tomar_recalculo() RETURNS SETOF invoke.recalculo
+LANGUAGE plpgsql AS $$
+DECLARE
+  r invoke.recalculo;
+BEGIN
+  LOOP
+    SELECT * INTO r FROM invoke.recalculo
+    WHERE estado = 'pendiente' OR (estado = 'corriendo' AND avanzado_en < clock_timestamp() - interval '2 minutes')
+    ORDER BY id LIMIT 1 FOR UPDATE SKIP LOCKED;
+    IF NOT FOUND THEN
+      RETURN;
+    END IF;
+    IF r.intentos >= 3 THEN
+      UPDATE invoke.recalculo
+      SET estado = 'fallido', error = COALESCE(error, 'La corrida se cortó tres veces sin terminar.')
+      WHERE id = r.id;
+      CONTINUE;
+    END IF;
+    UPDATE invoke.recalculo
+    SET estado = 'corriendo', intentos = intentos + 1, tomado_en = COALESCE(tomado_en, clock_timestamp()),
+        avanzado_en = clock_timestamp()
+    WHERE id = r.id
+    RETURNING * INTO r;
+    RETURN NEXT r;
+    RETURN;
+  END LOOP;
+END $$;
+ALTER FUNCTION invoke.tomar_recalculo() SECURITY DEFINER SET search_path = invoke, pg_temp;
+
+-- Un error que no es transitorio: el recálculo queda fallido con el error (no deja hecho: un fallo es estado de la
+-- fila). Las tandas hechas quedan.
+CREATE FUNCTION invoke.fallar_recalculo(p_recalculo bigint, p_error text) RETURNS void
+LANGUAGE sql AS $$
+  UPDATE invoke.recalculo SET estado = 'fallido', error = left(COALESCE(p_error, 'error sin detalle'), 2000)
+  WHERE id = p_recalculo AND estado IN ('pendiente', 'corriendo')
+$$;
+ALTER FUNCTION invoke.fallar_recalculo(bigint, text) SECURITY DEFINER SET search_path = invoke, pg_temp;
+
+-- Reintentar (Observabilidad, solo administración): solo un fallido que sigue vigente (un recálculo nuevo del estudio
+-- lo abandona) en un estudio no cerrado. Vuelve a pendiente y conserva el cursor: retoma donde quedó. No deja hecho;
+-- la fila guarda quién y cuándo.
+CREATE FUNCTION invoke.reintentar_recalculo(p_recalculo bigint, p_uid text) RETURNS SETOF invoke.recalculo
+LANGUAGE plpgsql AS $$
+DECLARE
+  v_estudio bigint;
+  r         invoke.recalculo;
+BEGIN
+  IF NOT invoke.es_administrador(p_uid) THEN
+    RAISE EXCEPTION 'Solo administración puede reintentar un recálculo.';
+  END IF;
+  SELECT estudio_id INTO v_estudio FROM invoke.recalculo WHERE id = p_recalculo;
+  IF NOT FOUND THEN
+    RAISE EXCEPTION 'El recálculo % no existe.', p_recalculo;
+  END IF;
+  PERFORM pg_advisory_xact_lock(hashtextextended('invoke.recalculo:' || v_estudio, 0));
+  SELECT * INTO r FROM invoke.recalculo WHERE id = p_recalculo FOR UPDATE;
+  IF r.estado <> 'fallido' OR (SELECT estado FROM invoke.estudio WHERE id = v_estudio) = 'cerrado' THEN
+    RAISE EXCEPTION 'Solo se reintenta un recálculo fallido que sigue vigente (este está %).', r.estado;
+  END IF;
+  UPDATE invoke.recalculo
+  SET estado = 'pendiente', intentos = 0, error = NULL, reintentado_por = p_uid, reintentado_en = clock_timestamp()
+  WHERE id = r.id
+  RETURNING * INTO r;
+  RETURN NEXT r;
+END $$;
+ALTER FUNCTION invoke.reintentar_recalculo(bigint, text) SECURITY DEFINER SET search_path = invoke, pg_temp;
+
 -- ═════════════════════════════ F. Accesos (también en db/accesos_esperados.txt) ═════════════════════════════
 -- `evento_franja_previa` es de solo lectura para todos (la escribe esta migración); la leen los reportes que corren
 -- con los permisos de quien los llama (tablero_calcular).
@@ -1261,6 +1565,15 @@ GRANT EXECUTE ON FUNCTION invoke.recalculo_objetivos(bigint, jsonb, timestamptz,
 GRANT EXECUTE ON FUNCTION invoke.consecuencias_recalculo(bigint, jsonb) TO invoke_app;
 GRANT EXECUTE ON FUNCTION invoke.pedir_recalculo(bigint, text, text) TO invoke_app;
 GRANT EXECUTE ON FUNCTION invoke.recalcular_tanda(bigint, integer) TO invoke_app;
+-- C: la confirmación, la propuesta del aviso y lo que usa el trabajo. `anotar_recalculo` es interna (la llaman los
+-- disparadores, que corren como el dueño).
+GRANT EXECUTE ON FUNCTION invoke.armar_config(jsonb, jsonb, jsonb, jsonb) TO invoke_app;
+GRANT EXECUTE ON FUNCTION invoke.confirmar_recalculos() TO invoke_app;
+GRANT EXECUTE ON FUNCTION invoke.config_propuesta(bigint, jsonb) TO invoke_app;
+GRANT EXECUTE ON FUNCTION invoke.aviso_recalculo(bigint, jsonb) TO invoke_app;
+GRANT EXECUTE ON FUNCTION invoke.tomar_recalculo() TO invoke_app;
+GRANT EXECUTE ON FUNCTION invoke.fallar_recalculo(bigint, text) TO invoke_app;
+GRANT EXECUTE ON FUNCTION invoke.reintentar_recalculo(bigint, text) TO invoke_app;
 
 -- ═════════════════════════════ G. Hechos: tres tipos nuevos (último, NOT VALID) ═════════════════════════════
 -- La lista de 0047 más recalculo_iniciado, caso_recalculado y recalculo_terminado (R100.1 y R100.4). NOT VALID y al

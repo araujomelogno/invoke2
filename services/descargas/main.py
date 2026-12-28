@@ -8,6 +8,12 @@ pedido trabado). Toma pedidos de la cola (`invoke.tomar_descarga`, con SKIP LOCK
 ejecuciones a la vez no se pisan) hasta vaciarla y termina. Lee las grabaciones del bucket de
 grabaciones y deja los ZIP en `DESCARGAS_BUCKET`, cuya regla de ciclo de vida los borra al día.
 
+C100 (DI-236): antes que las descargas vacía la cola de recálculos de casos (`invoke.tomar_recalculo`), de a tandas
+de 500 casos, cada una en su transacción (`invoke.recalcular_tanda`): el pool y el discador siguen entregando, y si
+la ejecución se corta las tandas hechas quedan y la siguiente retoma desde el cursor. La API lo lanza después de
+cada guardado que deja un recálculo. El cliente de Cloud Storage y `DESCARGAS_BUCKET` se usan recién al armar la
+primera descarga: un recálculo no los necesita (y así corre en local y en los tests).
+
 Variables: DATABASE_URL (como los demás servicios) y DESCARGAS_BUCKET.
 """
 from __future__ import annotations
@@ -18,6 +24,7 @@ import logging
 import os
 import secrets
 import sys
+import time
 from typing import BinaryIO, Iterator
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))))
@@ -27,6 +34,20 @@ from invoke.servicios import latidos  # noqa: E402
 from services.descargas import armado  # noqa: E402
 
 log = logging.getLogger("invoke.descargas")
+
+
+class ClientePerezoso:
+    """El cliente de Cloud Storage, creado la primera vez que se lo usa (un recálculo no lo necesita)."""
+
+    def __init__(self):
+        self._cliente = None
+
+    def bucket(self, nombre: str):
+        if self._cliente is None:
+            from google.cloud import storage
+
+            self._cliente = storage.Client()
+        return self._cliente.bucket(nombre)
 
 
 class LectorGcs:
@@ -44,8 +65,13 @@ class LectorGcs:
 
 
 class DestinoGcs:
-    def __init__(self, cliente, bucket: str):
-        self.cliente, self.bucket = cliente, bucket
+    def __init__(self, cliente, bucket: str | None = None):
+        self.cliente, self._bucket = cliente, bucket
+
+    @property
+    def bucket(self) -> str:
+        """El de la variable si no se dio uno: se lee al armar la primera descarga, no al arrancar."""
+        return self._bucket or os.environ["DESCARGAS_BUCKET"]
 
     @contextlib.contextmanager
     def escribir(self, objeto: str, tipo: str = "application/zip") -> Iterator[BinaryIO]:
@@ -232,21 +258,74 @@ def vaciar_cola(lector: armado.Lector, destino: armado.Destino, **kw) -> int:
     return n
 
 
+# ─────────────────────────── C100: recálculos de casos ───────────────────────────
+
+def _transitorios() -> tuple[type[BaseException], ...]:
+    import psycopg
+
+    return (psycopg.errors.DeadlockDetected, psycopg.errors.SerializationFailure, psycopg.errors.LockNotAvailable,
+            psycopg.OperationalError)
+
+
+def tomar_recalculo() -> dict | None:
+    with db.transaccion() as cur:
+        return db.uno(cur, "SELECT * FROM invoke.tomar_recalculo()")
+
+
+def correr_recalculo(r: dict, *, limite: int = 500, intentos: int = 3, espera_s: float = 0.5) -> dict:
+    """Las tandas de un recálculo ya tomado, cada una en su transacción, hasta que termina (o se abandona: otro más
+    nuevo del mismo estudio ganó, o el estudio se cerró). Una tanda que choca con otra transacción (deadlock, el
+    candado de 2 s de un caso, la conexión) se reintenta hasta `intentos` veces; lo demás sube."""
+    from invoke.servicios import recalculo
+
+    while True:
+        for i in range(intentos):
+            try:
+                with db.transaccion() as cur:
+                    res = recalculo.tanda(cur, r["id"], limite)
+                break
+            except _transitorios():
+                if i == intentos - 1:
+                    raise
+                log.warning("recálculo %s: tanda con un choque transitorio, se reintenta", r["id"], exc_info=True)
+                time.sleep(espera_s * (i + 1))
+        if res["estado"] != "corriendo" and res["estado"] != "pendiente":
+            return res
+
+
+def vaciar_recalculos(**kw) -> int:
+    """C100, DI-236: corre los recálculos de la cola hasta vaciarla. Uno que falla queda fallido con el error (lo
+    muestra Observabilidad, con Reintentar); las tandas hechas quedan."""
+    n = 0
+    while (r := tomar_recalculo()) is not None:
+        try:
+            res = correr_recalculo(r, **kw)
+            log.info("recálculo %s del estudio %s: %s, %s casos revisados", r["id"], r["estudio_id"], res["estado"],
+                     res.get("hechos"))
+        except Exception as e:  # noqa: BLE001 - queda fallido y se puede reintentar
+            log.exception("recálculo %s falló", r["id"])
+            with db.transaccion() as cur:
+                cur.execute("SELECT invoke.fallar_recalculo(%s, %s)", (r["id"], f"{type(e).__name__}: {e}"[:500]))
+        n += 1
+    return n
+
+
 def main() -> None:
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s %(message)s")
-    from google.cloud import storage
-
-    bucket = os.environ["DESCARGAS_BUCKET"]
-    cliente = storage.Client()
+    cliente = ClientePerezoso()
     # C57, R57.1: el trabajo late al empezar y al terminar cada ejecución, con el resultado.
     latidos.latir("descargas", {"fase": "empezo"})
     try:
-        n = vaciar_cola(LectorGcs(cliente), DestinoGcs(cliente, bucket))
+        # C100: primero los recálculos (son cortos y un caso no tiene que esperar a un ZIP de 3 h), después las
+        # descargas y otra vez los recálculos que hayan llegado mientras tanto.
+        r = vaciar_recalculos()
+        n = vaciar_cola(LectorGcs(cliente), DestinoGcs(cliente))
+        r += vaciar_recalculos()
     except Exception as e:
         latidos.latir("descargas", {"fase": "termino", "resultado": "error", "error": str(e)[:200]})
         raise
-    latidos.latir("descargas", {"fase": "termino", "resultado": "ok", "pedidos": n})
-    log.info("cola vacía: %s pedidos armados", n)
+    latidos.latir("descargas", {"fase": "termino", "resultado": "ok", "pedidos": n, "recalculos": r})
+    log.info("colas vacías: %s pedidos armados, %s recálculos", n, r)
 
 
 if __name__ == "__main__":

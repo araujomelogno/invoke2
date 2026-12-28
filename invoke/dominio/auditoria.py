@@ -479,6 +479,12 @@ def _estudio_modificado(ev, ctx):
         return "Estudio creado"
     if accion == "correcciones_revisadas":
         return "Correcciones revisadas"
+    # C100, DI-244: las cuotas dejan rastro.
+    if accion in ("cuota_creada", "cuota_modificada", "cuota_borrada"):
+        q = d.get("despues") or d.get("antes")
+        nombre = f" «{q['nombre']}»" if isinstance(q, Mapping) and q.get("nombre") else ""
+        return {"cuota_creada": "Cuota creada", "cuota_modificada": "Cuota modificada",
+                "cuota_borrada": "Cuota borrada"}[accion] + nombre
     cambios = d.get("cambios")
     if accion == "parametros" and isinstance(cambios, Mapping) and cambios:
         return f"Parámetros cambiados: {', '.join(sorted(map(str, cambios)))}"

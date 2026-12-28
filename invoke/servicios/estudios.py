@@ -6,7 +6,7 @@ from typing import Any
 from .. import db
 from ..dominio.cuestionario import claves_guia
 from ..enrutador import ErrorHttp
-from . import sesiones
+from . import recalculo, sesiones
 
 # Campos que el administrador puede editar. Las versiones de diccionario y
 # fórmulas se fijan al activar (trigger estudio_versiones_fijas).
@@ -95,6 +95,14 @@ def salir_del_editor(cur, estudio_id: int, uid: str) -> None:
                    WHERE estudio_id = %s AND usuario_uid = %s""", (estudio_id, uid))
 
 
+def obtener_basico(cur, estudio_id: int) -> dict:
+    """La fila del estudio, o 404."""
+    e = db.uno(cur, "SELECT * FROM invoke.estudio WHERE id = %s", (estudio_id,))
+    if not e:
+        raise ErrorHttp(404, "estudio inexistente")
+    return e
+
+
 def obtener(cur, estudio_id: int) -> dict:
     e = db.uno(cur, "SELECT * FROM invoke.estudio WHERE id = %s", (estudio_id,))
     if not e:
@@ -119,6 +127,8 @@ def obtener(cur, estudio_id: int) -> dict:
     e["encuestadores"] = db.todos(cur, """
         SELECT u.uid, u.nombre, u.email, u.activo FROM invoke.estudio_usuario eu JOIN invoke.usuario u ON u.uid = eu.usuario_uid
         WHERE eu.estudio_id = %s ORDER BY u.nombre""", (estudio_id,))
+    # C100, P1: el último recálculo, para la línea de estado junto a Guardar.
+    e["recalculo"] = recalculo.estado(cur, estudio_id)
     return e
 
 
@@ -134,6 +144,8 @@ def crear(cur, datos: dict[str, Any], autor: str) -> dict:
 
 
 def actualizar(cur, estudio_id: int, datos: dict[str, Any], autor: str) -> dict:
+    # C100, R100.1: quién guardó, para el `recalculo_iniciado` que deja la base si cambia algo que recalcula.
+    cur.execute("SELECT set_config('invoke.autor', %s, true)", (autor,))
     actual = obtener(cur, estudio_id)
     cambios = {k: v for k, v in datos.items() if k in EDITABLES and actual.get(k) != v}
     desconocidos = set(datos) - EDITABLES - {"estado", "franjas", "reintentos", "condiciones_suplente"}
@@ -154,9 +166,7 @@ def actualizar(cur, estudio_id: int, datos: dict[str, Any], autor: str) -> dict:
         if isinstance(t, bool) or not isinstance(t, (int, float)) or t != int(t) or not 1 <= t <= 60:
             raise ErrorHttp(400, "la tolerancia de inactividad son minutos enteros, de 1 a 60")
         cambios["tolerancia_inactividad_min"] = int(t)
-    # C100, R100.8: el control de franjas es prendido o apagado.
-    if "control_franjas" in cambios and not isinstance(cambios["control_franjas"], bool):
-        raise ErrorHttp(400, "el control de franjas es prendido (true) o apagado (false)")
+    _validar_recalculables(cambios)
     # C25, R25.1: el disparo automático es solo de preview. La base lo rechaza con un CHECK; acá se
     # dice con palabras. Pasar a otro modo sin tocar el disparo lo apaga solo (tg_estudio_disparo).
     modo = datos.get("modo_discado", actual["modo_discado"])
@@ -179,8 +189,10 @@ def actualizar(cur, estudio_id: int, datos: dict[str, Any], autor: str) -> dict:
         if cambiadas:
             cambios["franjas"] = cambiadas
     if "reintentos" in datos:
-        _reintentos(cur, estudio_id, datos["reintentos"])
-        cambios["reintentos"] = datos["reintentos"]
+        # C100: solo las reglas que cambiaron (antes, cada Guardar dejaba todas en estudio_modificado).
+        cambiadas = _reintentos(cur, estudio_id, datos["reintentos"])
+        if cambiadas:
+            cambios["reintentos"] = cambiadas
     if "condiciones_suplente" in datos:
         cambiadas = _condiciones_suplente(cur, estudio_id, datos["condiciones_suplente"])
         if cambiadas:
@@ -195,7 +207,55 @@ def actualizar(cur, estudio_id: int, datos: dict[str, Any], autor: str) -> dict:
     if cambios:
         db.evento(cur, "estudio_modificado", estudio_id=estudio_id, autor=autor,
                   datos={"accion": "parametros", "cambios": {k: _json(v) for k, v in cambios.items()}})
-    return {**obtener(cur, estudio_id), "avisos": avisos}
+    # C100, R100.1: si cambió algo de lo que usa el recálculo, la base deja un recálculo pendiente (uno por guardado).
+    # La ruta lanza el trabajo después del commit.
+    iniciados = recalculo.confirmar(cur)
+    return {**obtener(cur, estudio_id), "avisos": avisos, "recalculo_iniciado": iniciados[0] if iniciados else None}
+
+
+def _validar_recalculables(cambios: dict) -> None:
+    """Lo que la base rechazaría de los parámetros que recalculan, dicho con palabras. Lo usan el guardado y el aviso
+    (R100.2: el aviso valida lo mismo que va a validar el guardado)."""
+    # C100, R100.8: el control de franjas es prendido o apagado.
+    if "control_franjas" in cambios and not isinstance(cambios["control_franjas"], bool):
+        raise ErrorHttp(400, "el control de franjas es prendido (true) o apagado (false)")
+    for k, texto in (("tope_intentos_caso", "el tope de intentos por caso"), ("tope_intentos_franja", "el tope por franja")):
+        if k in cambios:
+            v = cambios[k]
+            if isinstance(v, bool) or not isinstance(v, (int, float)) or v != int(v) or v < 1:
+                raise ErrorHttp(400, f"{texto} es un número entero mayor que cero")
+            cambios[k] = int(v)
+    if "objetivo_completas" in cambios and cambios["objetivo_completas"] is not None:
+        v = cambios["objetivo_completas"]
+        if isinstance(v, bool) or not isinstance(v, (int, float)) or v != int(v) or v < 1:
+            raise ErrorHttp(400, "el objetivo de completas es un número entero mayor que cero")
+        cambios["objetivo_completas"] = int(v)
+    if "zona_horaria" in cambios and not (isinstance(cambios["zona_horaria"], str) and cambios["zona_horaria"].strip()):
+        raise ErrorHttp(400, "la zona horaria es un nombre como America/Montevideo")
+
+
+# R100.1: lo que del cuerpo del PATCH cambia la foto del recálculo (`invoke.config_recalculo`).
+RECALCULABLES = ("tope_intentos_caso", "tope_intentos_franja", "control_franjas", "zona_horaria", "objetivo_completas")
+
+
+def consecuencias(cur, estudio_id: int, datos: dict[str, Any]) -> dict:
+    """C100, R100.2: lo que haría el recálculo si se guardara `datos` (el mismo cuerpo que el PATCH; solo cuenta lo
+    que recalcula), con la misma función que la corrida y sin escribir nada ni tomar candados del estudio.
+    `dispara` es falso si no cambia nada de lo que usa el recálculo, si el estudio está cerrado o si todavía no
+    llamó (R100.1)."""
+    actual = db.uno(cur, f"SELECT {', '.join(RECALCULABLES)} FROM invoke.estudio WHERE id = %s", (estudio_id,))
+    if not actual:
+        raise ErrorHttp(404, "estudio inexistente")
+    propuesta: dict[str, Any] = {k: datos[k] for k in RECALCULABLES if k in datos and datos[k] != actual[k]}
+    _validar_recalculables(propuesta)
+    if "franjas" in datos:
+        if not datos["franjas"]:
+            raise ErrorHttp(400, "el estudio necesita al menos una franja")
+        propuesta["franjas"] = [{"tipo_dia": t, "nombre": n, "desde": d, "hasta": h}
+                                for t, n, d, h in normalizar_franjas(datos["franjas"])]
+    if "reintentos" in datos:
+        propuesta["reglas"] = _validar_reglas(datos["reintentos"])
+    return recalculo.consecuencias_de(cur, estudio_id, propuesta)
 
 
 def _json(v):
@@ -371,14 +431,57 @@ def suplentes(cur, e: dict, sin_usar: dict[int, int] | None = None) -> dict:
             "reserva": {"guias": r["guias"], "casos": r["casos"], "sin_usar": sum(sin_usar.values())}}
 
 
-def _reintentos(cur, estudio_id: int, reglas: list[dict]) -> None:
+VENTANAS = ("misma", "rotar", "cualquiera")
+
+
+def _entero(v, texto: str, minimo: int = 0, nulo: bool = False):
+    if v is None and nulo:
+        return None
+    if isinstance(v, bool) or not isinstance(v, (int, float)) or v != int(v) or v < minimo:
+        raise ErrorHttp(400, texto)
+    return int(v)
+
+
+def _validar_reglas(reglas) -> list[dict]:
+    """Cada regla de reintento: código de disposición, espera en minutos, tope (vacío = sin tope) y ventana. Las
+    mismas para el guardado y para el aviso (R100.2)."""
+    if not isinstance(reglas, list):
+        raise ErrorHttp(400, "reintentos es una lista de reglas")
+    salida = []
     for r in reglas:
+        if not isinstance(r, dict):
+            raise ErrorHttp(400, "cada regla de reintento lleva codigo_telefono, espera_min, tope y ventana")
+        cod = _entero(r.get("codigo_telefono"), "cada regla de reintento lleva el código de la disposición")
+        if r.get("ventana") not in VENTANAS:
+            raise ErrorHttp(400, f"la ventana de la disposición {cod} es misma, rotar o cualquiera")
+        salida.append({"codigo_telefono": cod,
+                       "espera_min": _entero(r.get("espera_min"), f"la espera de la disposición {cod} son minutos enteros"),
+                       "tope": _entero(r.get("tope"), f"el tope de la disposición {cod} es un número entero mayor que cero",
+                                       minimo=1, nulo=True),
+                       "ventana": r["ventana"]})
+    return salida
+
+
+def _reintentos(cur, estudio_id: int, reglas: list[dict]) -> list[dict]:
+    """Guarda solo las reglas que cambiaron (sin cambios no toca la tabla: la pantalla manda todas con cada Guardar)
+    y las devuelve con antes y después, para el hecho estudio_modificado."""
+    actuales = {r["codigo_telefono"]: r for r in db.todos(cur, """
+        SELECT codigo_telefono, espera_min, tope, ventana FROM invoke.regla_reintento WHERE estudio_id = %s""", (estudio_id,))}
+    cambiadas = []
+    for r in _validar_reglas(reglas):
+        a = actuales.get(r["codigo_telefono"])
+        despues = {k: r[k] for k in ("espera_min", "tope", "ventana")}
+        antes = {k: a[k] for k in ("espera_min", "tope", "ventana")} if a else None
+        if antes == despues:
+            continue
         cur.execute(
             """INSERT INTO invoke.regla_reintento (estudio_id, codigo_telefono, espera_min, tope, ventana)
                VALUES (%s, %s, %s, %s, %s)
                ON CONFLICT (estudio_id, codigo_telefono)
                DO UPDATE SET espera_min = EXCLUDED.espera_min, tope = EXCLUDED.tope, ventana = EXCLUDED.ventana""",
-            (estudio_id, r["codigo_telefono"], r["espera_min"], r.get("tope"), r["ventana"]))
+            (estudio_id, r["codigo_telefono"], r["espera_min"], r["tope"], r["ventana"]))
+        cambiadas.append({"codigo_telefono": r["codigo_telefono"], "antes": antes, "despues": despues})
+    return cambiadas
 
 
 def asignar_encuestadores(cur, estudio_id: int, uids: list[str], autor: str | None = None) -> dict:

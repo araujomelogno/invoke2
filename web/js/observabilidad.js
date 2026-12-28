@@ -5,6 +5,8 @@
  * la refresca cada 30 s mientras está a la vista.
  */
 
+import { htmlRecalculos } from './recalculo-reglas.js';
+
 /** @param {any} s */
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c] ?? c);
 
@@ -147,5 +149,6 @@ export function htmlObservabilidad(e) {
     ${bloque('Servicios', e.servicios, servicios(e.servicios))}
     ${bloque('Base', e.base, base(e.base, e.zona))}
     ${bloque('Telefonía, todo el sistema', e.telefonia, telefonia(e.telefonia))}
-    ${bloque('Calidad del audio, por tramo', e.calidad, calidad(e.calidad))}`;
+    ${bloque('Calidad del audio, por tramo', e.calidad, calidad(e.calidad))}
+    ${e.recalculos ? bloque('Recálculos de casos', e.recalculos, htmlRecalculos(e.recalculos, e.zona)) : ''}`;
 }

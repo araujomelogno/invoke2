@@ -12,7 +12,7 @@ import uuid
 
 from .. import db
 from ..enrutador import ErrorHttp, Usuario
-from . import fuera_de_recorrido
+from . import fuera_de_recorrido, recalculo
 
 LIMITE = 500
 
@@ -92,6 +92,9 @@ def corregir(cur, u: Usuario, llamada_id: str, codigo, motivo: str, desde=None, 
     # C101 (R101.4): si la corrección queda como disposición vigente y cierra (una Interrumpida corregida a Completa),
     # se descarta como en un cierre lo que la regla de tramo había conservado. Después del hecho: la base ya validó.
     fuera_de_recorrido.descartar_al_corregir(cur, _llamada(cur, llamada_id)["caso_id"], eid, codigo, autor=u.uid)
+    # C100, R100.1: una corrección que baja las logradas de una cuota de entrevista llena puede dejar un recálculo
+    # (lo decide la base); la ruta lanza el trabajo después del commit.
+    recalculo.confirmar(cur)
     return db.uno(cur, """SELECT id AS evento_id, caso_id, (datos ->> 'desde')::int AS desde, (datos ->> 'codigo')::int AS codigo,
                                  (datos ->> 'estudio_cerrado')::boolean AS estudio_cerrado
                           FROM invoke.evento WHERE id = %s""", (eid,))

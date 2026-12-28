@@ -55,3 +55,88 @@ test('R100.8: el interruptor junto a las franjas, con su leyenda', () => {
   assert.match(admin, /Franjas horarias[\s\S]{0,200}htmlControlFranjas\(e, ADMIN\)[\s\S]{0,80}htmlFranjas\(e, ADMIN\)/);
   assert.match(admin, /\$\$\('\[id\^="p-"\]'\)/);
 });
+
+// ─────────────────────────── R100.2 y P1: aviso previo, estado y Observabilidad ───────────────────────────
+
+import { CONSULTA_MS, enCurso, filasConsecuencias, hayConsecuencias, htmlConsecuencias, htmlRecalculos, numero, textoEstadoRecalculo }
+  from '../../web/js/recalculo-reglas.js';
+
+const TOTALES = { reprogramado: 1240, cerrado: { tope_intentos: 30, tope_disposicion: 0, tope_franjas: 5 },
+  reabierto: { tope: 10, fuera_de_cuota: 2 }, sacado_de_pantalla: 3, no_reabre_suplente: 0 };
+const ZONA = 'America/Montevideo';
+
+test('R100.2: las filas del aviso, en orden y sin las que dan cero', () => {
+  assert.deepEqual(filasConsecuencias(TOTALES), [
+    ['Se reprograman', 1240], ['Se cierran por tope de intentos', 30], ['Se cierran por tope de franjas', 5],
+    ['Se reabren por tope', 10], ['Se reabren por Fuera de Cuota', 2], ['Salen de la pantalla de un encuestador', 3]]);
+  assert.deepEqual(filasConsecuencias(null), []);
+  assert.equal(numero(12000), '12.000');
+  assert.equal(numero(1240), '1.240');
+  assert.equal(numero(999), '999');
+});
+
+test('R100.2: el aviso se muestra solo si dispara y algún caso cambia', () => {
+  assert.equal(hayConsecuencias({ dispara: true, totales: TOTALES }), true);
+  const cero = { reprogramado: 0, cerrado: {}, reabierto: {}, sacado_de_pantalla: 0, no_reabre_suplente: 0 };
+  assert.equal(hayConsecuencias({ dispara: true, totales: cero }), false);       // recalcula, pero ningún caso cambia
+  assert.equal(hayConsecuencias({ dispara: false, no_dispara: 'sin_cambios', totales: null }), false);
+  const h = htmlConsecuencias({ dispara: true, totales: TOTALES, casos: 12000, texto: 'Al guardar se recalcula el estudio: <x>' });
+  assert.match(h, /id="recalculo-aviso"/);
+  assert.match(h, /&lt;x&gt;/);
+  assert.match(h, /<td>Se reprograman<\/td><td class="num">1\.240<\/td>/);
+  assert.match(h, /los 12\.000 casos del estudio/);
+  assert.match(h, /«Volver» no guarda nada/);
+});
+
+test('P1: «Recalculando: 4.200 de 12.000 casos» y «Recalculado el 25/12 a las 14:32 por …»', () => {
+  assert.equal(textoEstadoRecalculo(null, ZONA), '');
+  const corriendo = { estado: 'corriendo', hechos: 4200, total: 12000, trabado: false };
+  assert.equal(textoEstadoRecalculo(corriendo, ZONA), 'Recalculando: 4.200 de 12.000 casos');
+  assert.equal(textoEstadoRecalculo({ ...corriendo, estado: 'pendiente', hechos: 0 }, ZONA), 'Recalculando: 0 de 12.000 casos');
+  assert.match(textoEstadoRecalculo({ ...corriendo, trabado: true }, ZONA), /demorado: se volvió a lanzar/);
+  assert.equal(enCurso(corriendo), true);
+  assert.equal(CONSULTA_MS, 3000);
+  const fin = { estado: 'terminado', terminado_en: '2026-12-25T17:32:00Z', pedido_por: 'uid-ana', pedido_por_nombre: 'Ana',
+    totales: { reprogramado: 1240, cerrado: { tope_intentos: 30, tope_disposicion: 0, tope_franjas: 5 }, reabierto: { tope: 10, fuera_de_cuota: 2 } } };
+  assert.equal(textoEstadoRecalculo(fin, ZONA), 'Recalculado el 25/12 a las 14:32 por Ana: 1.240 reprogramados, 35 cerrados, 12 reabiertos');
+  assert.equal(enCurso(fin), false);
+  const uno = { ...fin, totales: { reprogramado: 1, cerrado: { tope_intentos: 1 }, reabierto: {} } };
+  assert.match(textoEstadoRecalculo(uno, ZONA), /: 1 reprogramado, 1 cerrado, 0 reabiertos$/);
+  assert.match(textoEstadoRecalculo({ estado: 'fallido', pedido_en: '2026-12-25T17:32:00Z', error: 'se cayó' }, ZONA),
+    /falló: se cayó\. Se reintenta desde Observabilidad\./);
+  assert.match(textoEstadoRecalculo({ estado: 'abandonado', pedido_en: '2026-12-25T17:32:00Z', reemplazado_por: 9 }, ZONA),
+    /se reemplazó por uno más nuevo/);
+});
+
+test('P1: Observabilidad lista los recálculos con su duración, el error y Reintentar en el fallido', () => {
+  const b = { semaforo: 'amarillo', regla: 'r', motivos: ['E1: el recálculo 8 falló'], recalculos: [
+    { id: 8, estudio: 'E1', estado: 'fallido', pedido_en: '2026-12-25T17:32:00Z', pedido_por: 'u', pedido_por_nombre: 'Ana',
+      hechos: 500, total: 12000, duracion_s: 125, error: 'la base no respondió', trabado: false },
+    { id: 7, estudio: 'E1', estado: 'terminado', pedido_en: '2026-12-25T16:00:00Z', pedido_por: 'u', pedido_por_nombre: 'Ana',
+      hechos: 12000, total: 12000, duracion_s: 40, error: null, trabado: false },
+    { id: 6, estudio: 'E2', estado: 'corriendo', pedido_en: '2026-12-25T16:00:00Z', pedido_por: 'u', hechos: 1, total: 3,
+      duracion_s: 300, error: null, trabado: true }] };
+  const h = htmlRecalculos(b, ZONA);
+  assert.equal((h.match(/data-reintentar-recalculo=/g) || []).length, 1);
+  assert.match(h, /data-reintentar-recalculo="8">Reintentar</);
+  assert.match(h, /la base no respondió/);
+  assert.match(h, /2 min 5 s/);
+  assert.match(h, /500 \/ 12\.000/);
+  assert.match(h, /trabado/);
+  assert.match(htmlRecalculos({ recalculos: [] }, ZONA), /Ningún recálculo/);
+  // La pantalla de Observabilidad suma el bloque (el resto de la pantalla lo prueba tests/js/c54_c59.test.mjs).
+  assert.match(fuente('js/observabilidad.js'), /bloque\('Recálculos de casos', e\.recalculos, htmlRecalculos\(e\.recalculos, e\.zona\)\)/);
+});
+
+test('R100.2 y P1: la pantalla pregunta antes de guardar y muestra el estado junto a Guardar', () => {
+  const admin = fuente('js/admin.js');
+  assert.match(admin, /\/recalculo\/consecuencias/);
+  assert.match(admin, /\/cuotas\/consecuencias/);
+  assert.match(admin, /Guardar y recalcular/);
+  assert.match(admin, /data-no>Volver</);
+  assert.match(admin, /id="recalculo-estado"/);
+  assert.match(admin, /\/api\/recalculos\/\$\{b\.dataset\.reintentarRecalculo\}\/reintentar/);
+  // El aviso va antes del PATCH, en Guardar y en las cuotas (crear, editar y borrar).
+  assert.ok(admin.indexOf('confirmarRecalculo(`/api/estudios/${e.id}/recalculo/consecuencias`') < admin.indexOf('guardarParametros(d);\n    };'));
+  assert.equal((admin.match(/confirmarRecalculo\(`\/api\/estudios\/\$\{S\.estudio\.id\}\/cuotas\/consecuencias`/g) || []).length, 2);
+});
