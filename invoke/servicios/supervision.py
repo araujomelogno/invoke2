@@ -138,7 +138,15 @@ def escuchar(cur, u: Usuario, participante_id: int, susurro: bool = False) -> di
 def dejar_de_escuchar(cur, u: Usuario, participante_id: int) -> None:
     cur.execute("""INSERT INTO invoke.comando_telefonia (tipo, participante_id, autor) VALUES ('dejar_escuchar', %s, %s)""",
                 (participante_id, u.uid))
-    db.evento(cur, "escucha_finalizada", participante_id=participante_id, autor=u.uid)
+    # C102 y C103 (DI-232): lleva el estudio y la llamada de la escucha que termina, como su escucha_iniciada; así entra
+    # en la auditoría de estudio. Sin una escucha de este supervisor, los del puesto escuchado. Las viejas no cambian.
+    de = db.uno(cur, """SELECT estudio_id, llamada_id FROM invoke.evento
+                        WHERE participante_id = %s AND tipo = 'escucha_iniciada' AND autor = %s
+                        ORDER BY ocurrido_en DESC, id DESC LIMIT 1""", (participante_id, u.uid)) \
+        or db.uno(cur, "SELECT estudio_id, llamada_id FROM invoke.participante_estado WHERE participante_id = %s",
+                  (participante_id,)) or {}
+    db.evento(cur, "escucha_finalizada", estudio_id=de.get("estudio_id"), llamada_id=de.get("llamada_id"),
+              participante_id=participante_id, autor=u.uid)
 
 
 def promover_parcial(cur, u: Usuario, caso_id: int, motivo: str) -> dict:

@@ -345,6 +345,10 @@ GUIAS: tuple[Guia, ...] = (
         Web("fuera-recorrido-reglas.js", "export function pasoASegundoPlano"),
         Validada("invoke.evento", "evento_tipo_check"),
     )),
+    Guia("DESPLIEGUE - C102 y C103 auditoría de caso y de estudio.md", (
+        _migraciones("0047"),
+        Validada("invoke.evento", "evento_tipo_check"),
+    )),
 )
 
 
