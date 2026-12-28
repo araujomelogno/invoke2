@@ -108,7 +108,9 @@ def test_reintento_espera_y_tope(cur, esc):
     assert ce["estado"] == "pendiente" and ce["asignado_a"] is None
     assert ce["disponible_desde"] >= t0 + dt.timedelta(minutes=119)
     assert estacion.siguiente_caso(cur, a) is None   # todavía esperando
-    # Segundo intento (forzado): alcanza el tope y el cierre queda como hecho.
+    # Segundo intento (forzado): alcanza el tope y el cierre queda como hecho. C100, R100.6: un caso que espera su
+    # reintento no se disca antes de hora, salvo que se lo reserve el supervisor (la reserva no espera el reintento).
+    db.uno(cur, "SELECT invoke.reservar_caso(%s, %s, 'sup-prueba', NULL)", (c["id"], a.participante_id))
     db.evento(cur, "caso_asignado", caso_id=c["id"], participante_id=a.participante_id)
     esc.intento(a, caso, 3)
     ce = esc.caso_estado(c["id"])

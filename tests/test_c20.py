@@ -112,6 +112,12 @@ def _llamada(esc, u, e, caso, disp_tel=4, disp_enc=None, grabada=True, subida=Tr
     return ll
 
 
+def _reservar(cur, caso, u):
+    """C100, R100.6: después de un «No contesta» el caso espera su reintento y no se disca antes de hora; la reserva del
+    supervisor no lo espera (0029), así que es la forma de volver a llamarlo enseguida."""
+    db.uno(cur, "SELECT invoke.reservar_caso(%s, %s, 'sup-prueba', NULL)", (caso["id"], u.participante_id))
+
+
 def _ids(cur, e, filtro):
     return [str(f["llamada_id"]) for f in db.todos(cur, "SELECT * FROM invoke.llamadas_para_descarga(%s, %s)",
                                                        (e["id"], db.Jsonb(filtro)))]
@@ -185,6 +191,7 @@ def test_r20_1_numero_original_es_el_de_la_guia_aunque_se_haya_llamado_a_otro(cu
     e, a, *_ = _equipo(esc)
     c = esc.caso(e, telefono="099 123 456")
     _llamada(esc, a, e, c, disp_tel=NO_CONTESTA)
+    _reservar(cur, c, a)
     nuevo = db.uno(cur, "SELECT invoke.agregar_telefono(%s, '091 222 333', %s) AS id", (c["id"], a.uid))["id"]
     ll = _llamada(esc, a, e, c, disp_enc=RECHAZADA, tel=nuevo)
     (fila,) = db.todos(cur, "SELECT * FROM invoke.llamadas_para_descarga(%s, %s)", (e["id"], db.Jsonb(_filtro(cur, e))))
@@ -493,6 +500,7 @@ def test_r20_8_el_atajo_desde_el_caso_trae_el_rango_de_sus_llamadas(cur, esc):
     e, a, b, sup, _ = _equipo(esc)
     c = esc.caso(e, identificador="H-9")
     _llamada(esc, a, e, c, disp_tel=NO_CONTESTA)
+    _reservar(cur, c, a)
     ll = _llamada(esc, a, e, c, disp_enc=RECHAZADA)
     _llamada(esc, b, e, esc.caso(e), disp_enc=RECHAZADA)
     r = descargas.opciones(cur, e["id"], c["id"])["caso"]

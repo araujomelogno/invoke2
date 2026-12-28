@@ -17,7 +17,8 @@ import { htmlPregunta, htmlResultados, leerPregunta, limpiarCascadas, paraGuarda
 import { vigilar } from './calidad.js';
 import { DESACTIVADO, ESPERA_AUTO_MS, NO_ATENDIO, NO_DISCABLE, avisoCierre, cuerpoSalteo, esAuto, puedeLlamar,
   textoCierre, tipoDeCierre, CLASES_AGENDA, agendaCompleta, hastaSugerido, textoNoSeDisca, cambioDeEstudio, estudiosParaCambiar,
-  CAMBIO_SIN_PRUEBA, esSinCanales, efectoInactividad, textoInactividad, textoFueraDeRecorrido } from './estacion-reglas.js';
+  CAMBIO_SIN_PRUEBA, esSinCanales, efectoInactividad, textoInactividad, textoFueraDeRecorrido,
+  liberadoPorRecalculo, textoNoCorresponde, esNoElegible } from './estacion-reglas.js';
 import { AVISO_DISPARO, CALIFICAR_LLAMADA, CASO_CERRADO, ERROR_INESPERADO, MOMENTOS, NOTA_MAX, NOTAS_AYUDA, SALIDAS_ENCUESTA, TIPO_NOTA,
   atajo, contadorNota, cuerpoInterrupcion, despuesDeCerrar, fila, momento, pideMotivo, textoDisparo, textoLiberados,
   tituloNotas, rotacionNueva } from './acciones.js';
@@ -446,6 +447,11 @@ async function alMensajeSala(m) {
         toast(NO_ATENDIO, 'err');
       }
       break;
+    case 'caso_liberado':
+      // C100, R100.6: un recálculo le sacó el caso de la pantalla (cerrado o con su próximo intento más tarde). Las
+      // otras liberaciones (el salteo, el no discable) las pidió el propio puesto.
+      if (liberadoPorRecalculo(m, { casoId: S.caso?.id, llamada: S.llamada })) await casoSoltado(textoNoCorresponde(m.datos?.detalle));
+      break;
     default:
       break;
   }
@@ -601,17 +607,43 @@ function sinCaso() {
   return true;
 }
 
-/** Vuelve a mirar en el servidor qué caso tiene este puesto, y pinta eso. */
-async function resincronizar() {
-  const { caso } = await api('GET', '/api/estacion/caso');
+/**
+ * Vuelve a mirar en el servidor qué caso tiene este puesto, y pinta eso. C100, R100.6: si el caso de la pantalla se lo
+ * sacó un recálculo (o el servidor rechazó discarlo: `aviso`), dice por qué y pide el siguiente.
+ * @param {string | null} [aviso] el texto del rechazo del servidor, si fue eso
+ */
+async function resincronizar(aviso = null) {
+  const { caso, liberado } = await api('GET', '/api/estacion/caso');
   if (!caso) {
+    const texto = aviso || (S.caso && liberado?.caso_id === S.caso.id ? textoNoCorresponde(liberado.texto) : null);
+    if (S.caso && texto) { await casoSoltado(texto); return; }
     if (S.caso) toast(CASO_CERRADO, 'err');
     await siguienteOEsperar();
   } else if (!S.caso || S.caso.id !== caso.id) {
+    if (aviso) toast(aviso, 'err');
     await mostrarCaso(caso);
   } else {
+    if (aviso) toast(aviso, 'err');
     await refrescarIntento();
   }
+}
+
+/**
+ * C100, R100.6: el caso de la pantalla ya no corresponde llamarlo. Se dice y se pide el siguiente. La liberación no
+ * devuelve el puesto a disponible (queda como estaba con el caso): si no está en pausa, se lo pide, así el discador lo
+ * cuenta y se pide el próximo caso como después de clasificar.
+ * @param {string} texto «Este caso ya no corresponde llamarlo: <motivo>»
+ */
+async function casoSoltado(texto) {
+  toast(texto, 'err');
+  if (S.sesion && S.estado !== 'pausa') {
+    try {
+      const r = await api('POST', '/api/estacion/estado', { estado: 'disponible' });
+      S.estado = r.estado;
+      pintarEstado();
+    } catch { /* el próximo pedido lo vuelve a intentar */ }
+  }
+  await siguienteOEsperar();
 }
 
 /**
@@ -622,6 +654,8 @@ async function resincronizar() {
 function alFallar(e) {
   // C90, R90.6: sin canales libres nada cambió (ni el caso ni la pantalla): aviso neutro y sin resincronizar.
   if (esSinCanales(e)) { toast(String(e.message), ''); return; }
+  // C100, R100.6: el caso ya no corresponde llamarlo. El aviso lo da resincronizar, una sola vez, y pide el siguiente.
+  if (esNoElegible(e) && S.sesion) { resincronizar(String(e.message)).catch(() => toast(String(e.message), 'err')); return; }
   toast(String(e?.message || e), 'err');
   if (e instanceof ErrorApi && e.estado === 409 && S.sesion) resincronizar().catch(() => { /* el próximo pedido */ });
 }

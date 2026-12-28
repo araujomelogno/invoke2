@@ -1997,3 +1997,379 @@ def test_p1_un_iniciado_y_un_terminado_por_recalculo(cur, esc):
                               GROUP BY 1 ORDER BY 1""", (e["id"],))
     assert {(int(x["r"]), x["i"], x["t"]) for x in cuenta} == {(i, 1, 1) for i in ids}
 
+
+
+# ═════════════════════════════ R100.6 casos en la pantalla del encuestador ═════════════════════════════
+# La regla vive en la base (DI-242): `motivo_no_discable` la usan el disparador de `llamada_originada` y el núcleo del
+# recálculo para sacar casos de la pantalla. Lo que hace el puesto con el aviso: tests/js/c100.test.mjs.
+
+def _en_pantalla(cur, esc, **params):
+    """Un caso con un «6 No contesta» de hace dos horas, en la pantalla de un encuestador en preview (sin llamada)."""
+    e = _estudio(esc, franjas=TODO_EL_DIA, modo_discado=params.pop("modo_discado", "preview"), **params)
+    adm, a = _admin(esc), esc.usuario()
+    esc.sesion(a, e)
+    _regla(cur, e, 6, ventana="cualquiera", espera_min=0)
+    c = esc.caso(e)
+    hace_rato = dt.datetime.now(MVD).replace(microsecond=0) - dt.timedelta(hours=2)
+    _intento(cur, e, c, a, hace_rato, 6)
+    return e, adm, a, c, hace_rato
+
+
+def _a_la_pantalla(cur, a, c):
+    assert estacion.siguiente_caso(cur, a)["id"] == c["id"]
+
+
+def _rechazos(cur, e):
+    return db.todos(cur, """SELECT camino, caso_id, participante_id, motivo FROM invoke.discado_rechazado
+                            WHERE estudio_id = %s ORDER BY id""", (e["id"],))
+
+
+def _originadas(cur, caso):
+    return db.uno(cur, "SELECT count(*) AS n FROM invoke.evento WHERE caso_id = %s AND tipo = 'llamada_originada'",
+                  (caso["id"],))["n"]
+
+
+def _originar_directo(cur, e, caso, participante_id):
+    """Lo que hace cualquier camino que disca: insertar la `llamada_originada` (en un savepoint)."""
+    with cur.connection.transaction():
+        db.evento(cur, "llamada_originada", estudio_id=e["id"], caso_id=caso["id"], llamada_id=str(uuid.uuid4()),
+                  participante_id=participante_id,
+                  datos={"tipo": "encuesta", "numero": caso["numero"], "modo": "preview", "telefono_id": caso["telefono_id"]})
+
+
+def _texto_proximo(t):
+    local = t.astimezone(MVD)
+    return f"Este caso ya no corresponde llamarlo: su próximo intento es el {local:%d/%m} a las {local:%H:%M}"
+
+
+def _forzar_no_elegible(cur, caso_id, motivo="no_disponible"):
+    """Para los caminos a los que el pool nunca les da un caso no elegible (el pacer, el disparo al asignar): la regla
+    dice que este caso no se disca. DDL dentro de la transacción del test: se deshace con ella."""
+    with _como_superusuario(cur):
+        cur.execute(f"""CREATE OR REPLACE FUNCTION invoke.motivo_no_discable(ce invoke.caso_estado, p_participante bigint,
+                                                                        p_ahora timestamptz)
+                        RETURNS text LANGUAGE sql STABLE AS $$
+                          SELECT CASE WHEN ce.caso_id = {int(caso_id)} THEN '{motivo}' END $$""")
+
+
+def test_r100_6_el_puesto_recibe_este_caso_ya_no_corresponde_llamarlo(monkeypatch, cur, esc):
+    """Criterio: el puesto muestra «Este caso ya no corresponde llamarlo: <motivo>» y pide el siguiente, a más tardar en
+    10 segundos o en su próxima consulta al servidor. La sala le empuja la liberación con sus datos en el momento; sin
+    la sala, GET /api/estacion/caso trae el texto."""
+    import asyncio
+    import json
+
+    from services.sala import main as sala_main
+    from tests.test_c54_c59 import _pedir
+
+    monkeypatch.setenv("INVOKE_AUTH_DEV", "1")
+    e, adm, a, c, hace_rato = _en_pantalla(cur, esc)
+    st, r = _pedir(a.uid, "POST", "/api/estacion/siguiente")
+    assert st == 200 and r["caso"]["id"] == c["id"]
+    otro = esc.caso(e)
+    assert _pedir(a.uid, "GET", "/api/estacion/caso")[1]["liberado"] is None
+    _regla(cur, e, 6, espera_min=60 * 48)                  # su próximo intento pasa a dentro de dos días
+    _recalcular(cur, e, adm)
+    st, r = _pedir(a.uid, "GET", "/api/estacion/caso")
+    texto = _texto_proximo(hace_rato + dt.timedelta(hours=48))
+    assert st == 200 and r["caso"] is None and r["liberado"] == {"caso_id": c["id"], "texto": texto}
+
+    # La sala se lo empuja al puesto con los datos (el aviso de la base no los trae).
+    lib = db.uno(cur, "SELECT id FROM invoke.evento WHERE caso_id = %s AND tipo = 'caso_liberado' ORDER BY id DESC LIMIT 1",
+                 (c["id"],))
+
+    class WS:
+        def __init__(self):
+            self.enviados = []
+
+        async def send_text(self, t):
+            self.enviados.append(json.loads(t))
+
+    s, ws = sala_main.Sala(), WS()
+    s.encuestadores[a.participante_id].add(ws)
+    asyncio.run(s.al_evento({"id": lib["id"], "tipo": "caso_liberado", "participante_id": a.participante_id,
+                             "estudio_id": e["id"], "caso_id": c["id"]}))
+    (m,) = ws.enviados
+    assert (m["tipo"], m["caso_id"], m["datos"]["motivo"], m["datos"]["detalle"]) == ("caso_liberado", c["id"], "recalculo", texto)
+
+    # Pide el siguiente: le llega el otro y el aviso ya no vuelve.
+    st, r = _pedir(a.uid, "POST", "/api/estacion/siguiente")
+    assert st == 200 and r["caso"]["id"] == otro["id"]
+    st, r = _pedir(a.uid, "GET", "/api/estacion/caso")
+    assert r["caso"]["id"] == otro["id"] and r["liberado"] is None
+    # Una liberación que no es del recálculo (el salteo) no trae el aviso.
+    estacion.saltar_caso(cur, a, otro["id"], "no atiende nunca")
+    assert estacion.liberado_por_recalculo(cur, a) is None
+
+
+def test_r100_6_servidor_rechaza_discar_un_caso_no_elegible(monkeypatch, cur, esc):
+    """Criterio: el servidor rechaza discar un caso que no es elegible en ese momento (cerrado, o `disponible_desde`
+    futuro sin agenda vigente), aunque el puesto todavía lo muestre. 409 con el texto, una fila en
+    `discado_rechazado` (no es un hecho del caso) y ningún evento."""
+    from tests.test_c54_c59 import _pedir
+
+    monkeypatch.setenv("INVOKE_AUTH_DEV", "1")
+    llamar = lambda u, c: _pedir(u.uid, "POST", "/api/estacion/llamar", {"caso_id": c["id"], "telefono_id": c["telefono_id"]})
+
+    # Próximo intento en el futuro.
+    e, adm, a, c, hace_rato = _en_pantalla(cur, esc)
+    _a_la_pantalla(cur, a, c)
+    _regla(cur, e, 6, espera_min=60 * 48)
+    _recalcular(cur, e, adm)
+    st, r = llamar(a, c)
+    assert st == 409 and r["error"] == _texto_proximo(hace_rato + dt.timedelta(hours=48))
+    assert r["detalle"] == {"motivo": "no_elegible", "por": "no_disponible"}
+    assert _rechazos(cur, e) == [{"camino": "llamar", "caso_id": c["id"], "participante_id": a.participante_id,
+                                  "motivo": "no_disponible"}]
+    assert _originadas(cur, c) == 1 and esc.caso_estado(c["id"])["estado"] == "pendiente"
+
+    # Cerrado.
+    e, adm, a, c, _ = _en_pantalla(cur, esc)
+    _a_la_pantalla(cur, a, c)
+    _tope(cur, e, 1)
+    _recalcular(cur, e, adm)
+    st, r = llamar(a, c)
+    assert st == 409 and r["error"] == "Este caso ya no corresponde llamarlo: está cerrado (llegó al tope de intentos)"
+    assert r["detalle"]["por"] == "cerrado" and [x["motivo"] for x in _rechazos(cur, e)] == ["cerrado"]
+    assert _originadas(cur, c) == 1
+
+    # Lo tiene otro encuestador (el recálculo lo soltó y el pool se lo dio a otro).
+    b = esc.usuario()
+    esc.sesion(b, e)
+    tomado = esc.caso(e)
+    db.evento(cur, "caso_asignado", caso_id=tomado["id"], participante_id=b.participante_id)
+    st, r = llamar(a, tomado)
+    assert st == 409 and r["error"] == "Este caso ya no corresponde llamarlo: lo tiene otro encuestador"
+    assert [x["motivo"] for x in _rechazos(cur, e)] == ["cerrado", "no_asignado"] and _originadas(cur, tomado) == 0
+
+    # La base decide aunque el pedido no pase por el puesto: SQLSTATE 55000 y la pista con el motivo.
+    for caso, quien, motivo in ((c, a, "cerrado"), (tomado, a, "no_asignado")):
+        with pytest.raises(psycopg.errors.ObjectNotInPrerequisiteState) as err:
+            _originar_directo(cur, e, caso, quien.participante_id)
+        assert err.value.diag.message_hint == f"caso_no_elegible:{motivo}"
+        assert err.value.diag.message_primary.startswith("Este caso ya no corresponde llamarlo: ")
+    # Un caso que espera su próximo intento tampoco sale por el pacer (sin participante).
+    e2, adm2, a2, c2, _ = _en_pantalla(cur, esc)
+    _regla(cur, e2, 6, espera_min=60 * 48)
+    _recalcular(cur, e2, adm2)
+    with pytest.raises(psycopg.errors.ObjectNotInPrerequisiteState, match="su próximo intento es el"):
+        _originar_directo(cur, e2, c2, None)
+    # Y la red de seguridad del enrutador lo convierte en 409 con el texto si un camino no lo atrapa.
+    from invoke import api
+
+    @api.app.ruta("POST", "/api/test-c100-originar")
+    def _sin_atrapar(p):
+        with db.transaccion() as k:
+            _originar_directo(k, e2, c2, None)
+
+    try:
+        st, r = _pedir(a2.uid, "POST", "/api/test-c100-originar")
+    finally:
+        api.app.rutas.pop()
+    assert st == 409 and r["error"].startswith("Este caso ya no corresponde llamarlo: su próximo intento es el ")
+    assert r["detalle"] == {"motivo": "no_elegible", "por": "no_disponible"}
+
+
+def test_r100_6_reserva_del_supervisor_y_agenda_vigente_se_siguen_discando(cur, esc):
+    """Un caso que espera su próximo intento se disca igual si le llegó por una reserva del supervisor (que no espera el
+    reintento, 0029) o si tiene la agenda vigente: son las entregas que no esperan, y el recálculo tampoco los saca."""
+    e = _estudio(esc, franjas=TODO_EL_DIA, modo_discado="preview")
+    adm, a, sup = _admin(esc), esc.usuario(), esc.usuario("Sup", ("supervisor",))
+    _regla(cur, e, 6, ventana="cualquiera", espera_min=240)
+    c = esc.caso(e)
+    _intento(cur, e, c, a, dt.datetime.now(MVD) - dt.timedelta(minutes=1), 6)
+    assert esc.caso_estado(c["id"])["disponible_desde"] > dt.datetime.now(MVD)
+    esc.sesion(a, e)
+    db.uno(cur, "SELECT invoke.reservar_caso(%s, %s, %s, NULL)", (c["id"], a.participante_id, sup.uid))
+    _a_la_pantalla(cur, a, c)
+    _regla(cur, e, 6, espera_min=300)                       # el recálculo no lo saca: le llegó por la reserva
+    _recalcular(cur, e, adm)
+    assert esc.caso_estado(c["id"])["asignado_a"] == a.participante_id
+    r = estacion.llamar(cur, a, {"caso_id": c["id"], "telefono_id": c["telefono_id"]})
+    assert r["llamada_id"] and esc.caso_estado(c["id"])["estado"] == "en_llamada"
+
+    # Agenda vigente: se disca aunque `disponible_desde` esté en el futuro; sin la agenda, no.
+    d = esc.caso(e)
+    b = esc.usuario()
+    esc.sesion(b, e)
+    with _como_superusuario(cur):
+        cur.execute("""UPDATE invoke.caso_estado SET disponible_desde = now() + interval '3 hours',
+                       agenda_desde = now() - interval '10 minutes', agenda_hasta = now() + interval '1 hour',
+                       estado = 'agendado', asignado_a = NULL WHERE caso_id = %s""", (d["id"],))
+    assert db.uno(cur, "SELECT * FROM invoke.caso_no_discable(%s, %s)", (d["id"], b.participante_id))["motivo"] is None
+    with _como_superusuario(cur):
+        cur.execute("UPDATE invoke.caso_estado SET agenda_desde = NULL, agenda_hasta = NULL, estado = 'pendiente' WHERE caso_id = %s",
+                    (d["id"],))
+    r = db.uno(cur, "SELECT * FROM invoke.caso_no_discable(%s, %s)", (d["id"], b.participante_id))
+    assert r["motivo"] == "no_disponible" and r["texto"].startswith("Este caso ya no corresponde llamarlo: su próximo intento es el ")
+
+
+@pytest.mark.parametrize("primero", ["recalculo", "llamar"])
+def test_r100_6_carrera_recalculo_contra_llamar(dsn_base, primero):
+    """Criterio: cubre la carrera entre el recálculo y el botón Llamar. La tanda y el disparador toman la misma fila del
+    caso: si la tanda suelta el caso primero, el Llamar que esperaba falla; si la llamada salió primero, el recálculo
+    no lo toca."""
+    import threading
+    import time
+
+    e, adm, a, b, casos = _preparar(dsn_base, 1)
+    (x,) = casos
+    ca, cb = _conexion(dsn_base), _conexion(dsn_base)
+    try:
+        cura, curb = ca.cursor(), cb.cursor()
+        db.usar_conexion(cb)
+        try:
+            assert estacion.siguiente_caso(curb, b)["id"] == x["id"]
+        finally:
+            db.usar_conexion(None)
+        cb.commit()
+        cura.execute("UPDATE invoke.estudio SET tope_intentos_caso = 1 WHERE id = %s", (e["id"],))
+        if primero == "recalculo":
+            rid = db.uno(cura, "SELECT invoke.pedir_recalculo(%s, %s) AS id", (e["id"], adm.uid))["id"]
+            assert db.uno(cura, "SELECT invoke.recalcular_tanda(%s) AS r", (rid,))["r"]["estado"] == "terminado"
+            out = {}
+
+            def _llamar():
+                try:
+                    estacion.llamar(curb, b, {"caso_id": x["id"], "telefono_id": x["telefono_id"]})
+                except Exception as err:  # noqa: BLE001 - lo mira el test
+                    out["error"] = err
+
+            hilo = threading.Thread(target=_llamar)
+            hilo.start()
+            time.sleep(0.5)
+            assert hilo.is_alive(), "el Llamar espera la fila que tiene la tanda"
+            ca.commit()
+            hilo.join(10)
+            cb.rollback()
+            assert isinstance(out.get("error"), estacion.CasoNoElegible) and out["error"].por == "cerrado"
+            assert db.uno(cura, "SELECT estado FROM invoke.caso_estado WHERE caso_id = %s", (x["id"],))["estado"] == "cerrado"
+        else:
+            # La llamada sale primero y todavía no confirmó: la tanda deja el caso para el final (SKIP LOCKED), la
+            # última vuelta espera la fila y, cuando la llamada confirma, ve el caso en llamada y no lo toca. (La llamada se fecha con la historia de _preparar: lo que
+            # este test confirma queda en la base de la sesión y no debe sumar llamadas de hoy a otros tests.)
+            lid = str(uuid.uuid4())
+            db.usar_conexion(cb)
+            try:
+                db.evento(curb, "llamada_originada", estudio_id=e["id"], caso_id=x["id"], llamada_id=lid,
+                          participante_id=b.participante_id, ocurrido_en=HACE_TRES_DIAS + dt.timedelta(hours=1),
+                          datos={"tipo": "encuesta", "numero": x["numero"], "modo": "preview", "telefono_id": x["telefono_id"]})
+            finally:
+                db.usar_conexion(None)
+            rid = db.uno(cura, "SELECT invoke.pedir_recalculo(%s, %s) AS id", (e["id"], adm.uid))["id"]
+            r1 = db.uno(cura, "SELECT invoke.recalcular_tanda(%s) AS r", (rid,))["r"]
+            assert (r1["estado"], r1["saltados"], r1["cambios"]) == ("corriendo", 1, 0)
+            out = {}
+
+            def _tanda():
+                out["r"] = db.uno(cura, "SELECT invoke.recalcular_tanda(%s) AS r", (rid,))["r"]
+
+            hilo = threading.Thread(target=_tanda)
+            hilo.start()
+            time.sleep(0.5)
+            assert hilo.is_alive(), "la tanda espera la fila que tiene la llamada"
+            cb.commit()
+            hilo.join(10)
+            assert (out["r"]["estado"], out["r"]["cambios"]) == ("terminado", 0)
+            ca.commit()
+            ce = db.uno(cura, "SELECT estado, asignado_a FROM invoke.caso_estado WHERE caso_id = %s", (x["id"],))
+            assert ce == {"estado": "en_llamada", "asignado_a": b.participante_id}
+            assert not db.todos(cura, "SELECT 1 FROM invoke.evento WHERE caso_id = %s AND tipo IN ('caso_recalculado', 'caso_liberado')",
+                                (x["id"],))
+            # Lo confirmado queda en la base de la sesión: la llamada termina, para no contar como llamada en curso.
+            db.evento(curb, "llamada_finalizada", caso_id=x["id"], llamada_id=lid, participante_id=b.participante_id,
+                      ocurrido_en=HACE_TRES_DIAS + dt.timedelta(hours=1, minutes=1), datos={"causa": 16})
+            cb.commit()
+    finally:
+        ca.close()
+        cb.close()
+
+
+def test_r100_6_disparo_automatico_y_pacer(monkeypatch, cur, esc):
+    """Criterio: también el disparo automático (Reintentar, y el disparo al asignar) y el pacer: el pacer saltea el caso,
+    deja el rechazo y sigue."""
+    from tests.test_c54_c59 import _pedir
+
+    monkeypatch.setenv("INVOKE_AUTH_DEV", "1")
+    # «Reintentar» un disparo que no salió (sin audio) después de que el recálculo cerró el caso.
+    e = _estudio(esc, franjas=TODO_EL_DIA, modo_discado="preview", disparo_automatico=True)
+    adm, a = _admin(esc), esc.usuario()
+    esc.sesion(a, e, audio=False)
+    _regla(cur, e, 6, ventana="cualquiera", espera_min=0)
+    c = esc.caso(e)
+    _intento(cur, e, c, a, dt.datetime.now(MVD) - dt.timedelta(hours=2), 6)
+    ficha = estacion.siguiente_caso(cur, a)
+    assert ficha["id"] == c["id"] and ficha["disparo"]["ok"] is False and ficha["disparo"]["reintentar"] is True
+    db.evento(cur, "audio_conectado", participante_id=a.participante_id, datos={"canal": "canal-c100"})
+    _tope(cur, e, 1)
+    _recalcular(cur, e, adm)
+    st, r = _pedir(a.uid, "POST", f"/api/estacion/casos/{c['id']}/disparar")
+    assert st == 409 and r["error"] == "Este caso ya no corresponde llamarlo: está cerrado (llegó al tope de intentos)"
+    assert _rechazos(cur, e) == [{"camino": "disparo", "caso_id": c["id"], "participante_id": a.participante_id,
+                                  "motivo": "cerrado"}]
+
+    # El disparo al asignar: no sale, no ofrece reintentar y deja el rechazo (en la misma transacción).
+    d = esc.caso(e)
+    _forzar_no_elegible(cur, d["id"])
+    ficha = estacion.siguiente_caso(cur, a)
+    assert ficha["id"] == d["id"]
+    assert (ficha["disparo"]["ok"], ficha["disparo"]["reintentar"], ficha["disparo"]["no_elegible"]) == (False, False, True)
+    assert ficha["disparo"]["motivo"].startswith("Este caso ya no corresponde llamarlo: ")
+    assert _rechazos(cur, e)[-1] == {"camino": "disparo", "caso_id": d["id"], "participante_id": a.participante_id,
+                                     "motivo": "no_disponible"}
+    assert _originadas(cur, d) == 0
+
+    # El pacer: saltea el caso y disca otro.
+    p = _estudio(esc, franjas=TODO_EL_DIA, modo_discado="power")
+    x, y = esc.caso(p), esc.caso(p)
+    _forzar_no_elegible(cur, x["id"])
+    llamadas = db.todos(cur, "SELECT * FROM invoke.reservar_casos_pacer(%s, 5)", (p["id"],))
+    assert x["id"] not in [ll["caso_id"] for ll in llamadas] and _originadas(cur, x) == 0
+    assert {"camino": "pacer", "caso_id": x["id"], "participante_id": None, "motivo": "no_disponible"} in _rechazos(cur, p)
+    # Si el pool vuelve a dar el mismo caso (lo tiene tomado esta transacción), la ráfaga termina en vez de insistir.
+    assert len([f for f in _rechazos(cur, p) if f["caso_id"] == x["id"]]) == 1
+    assert [ll["caso_id"] for ll in llamadas] in ([], [y["id"]])
+
+
+def test_r100_6_la_liberacion_no_cuenta_como_intento_ni_disposicion(cur, esc):
+    """Criterio: la liberación no cuenta como intento ni como disposición (en la proyección ni en los reportes)."""
+    e, adm, a, c, _ = _en_pantalla(cur, esc)
+    _a_la_pantalla(cur, a, c)
+    clasif = lambda: db.uno(cur, "SELECT * FROM invoke.clasificar_casos(%s, 'parcial') WHERE caso_id = %s", (e["id"], c["id"]))
+    disps = lambda: db.uno(cur, """SELECT count(*) AS n FROM invoke.evento WHERE caso_id = %s
+                                   AND tipo IN ('disposicion_telefono', 'disposicion_encuesta')""", (c["id"],))["n"]
+    antes, ce0, n0 = clasif(), esc.caso_estado(c["id"]), disps()
+    _regla(cur, e, 6, espera_min=60 * 48)
+    _recalcular(cur, e, adm)
+    ce = esc.caso_estado(c["id"])
+    assert (ce["estado"], ce["asignado_a"]) == ("pendiente", None)
+    assert (ce["intentos"], ce["intentos_por_disposicion"], ce["ultima_disp_tel"], ce["ultima_disp_enc"]) == \
+        (ce0["intentos"], ce0["intentos_por_disposicion"], ce0["ultima_disp_tel"], ce0["ultima_disp_enc"]) == (1, {"6": 1}, 6, None)
+    assert clasif() == antes and disps() == n0 == 1
+
+
+def test_r100_6_con_la_llamada_originada_o_conectada_no_se_saca(cur, esc):
+    """Criterio: un caso con la llamada ya originada o conectada no se saca (en llamada no se toca, R100.3): ni el del
+    puesto, ni el del pacer antes y después de que atiendan."""
+    e, adm, a, c, _ = _en_pantalla(cur, esc)
+    _a_la_pantalla(cur, a, c)
+    estacion.llamar(cur, a, {"caso_id": c["id"], "telefono_id": c["telefono_id"]})
+    p = _estudio(esc, franjas=TODO_EL_DIA, modo_discado="power")
+    _regla(cur, p, 6, ventana="cualquiera", espera_min=0)
+    x, z = esc.caso(p), esc.caso(p)
+    q = esc.usuario()
+    for caso in (x, z):
+        _intento(cur, p, caso, q, dt.datetime.now(MVD) - dt.timedelta(hours=2), 6)
+    llamadas = {ll["caso_id"]: ll for ll in db.todos(cur, "SELECT * FROM invoke.reservar_casos_pacer(%s, 2)", (p["id"],))}
+    assert set(llamadas) == {x["id"], z["id"]}
+    b = esc.usuario()
+    esc.sesion(b, p)
+    db.evento(cur, "llamada_conectada", caso_id=z["id"], llamada_id=llamadas[z["id"]]["llamada_id"],
+              participante_id=b.participante_id)
+    for est, casos in ((e, (c,)), (p, (x, z))):
+        _tope(cur, est, 1)
+        _recalcular(cur, est, adm)
+        for caso in casos:
+            assert esc.caso_estado(caso["id"])["estado"] == "en_llamada" and _recalculados(cur, est, caso) == []
+    assert esc.caso_estado(c["id"])["asignado_a"] == a.participante_id
+    assert esc.caso_estado(z["id"])["asignado_a"] == b.participante_id

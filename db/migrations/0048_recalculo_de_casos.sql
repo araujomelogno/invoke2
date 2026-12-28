@@ -39,6 +39,15 @@
 -- * El trabajo `descargas` toma la cola (`tomar_recalculo`), deja el error (`fallar_recalculo`) y Observabilidad
 --   reintenta (`reintentar_recalculo`, solo administración).
 --
+-- Sección D, el puesto (R100.6):
+--
+-- * Discar un caso que no es elegible en ese momento (cerrado, de otro encuestador, o con próximo intento en el
+--   futuro sin agenda vigente, reserva propia ni entrega desde una reserva o una agenda) lo rechaza la base al
+--   insertar la `llamada_originada`, con el texto para el puesto, SQLSTATE 55000 y la pista `caso_no_elegible:<motivo>`
+--   (DI-242). Es la misma regla con la que el recálculo decide sacar un caso de la pantalla.
+-- * Cada rechazo queda en `invoke.discado_rechazado` (operativa, como `rechazo_por_tope`: no hubo llamada ni hecho
+--   del caso); el pacer saltea el caso y sigue.
+--
 -- Sección G: el CHECK de tipos de evento con los tres nuevos, NOT VALID y como última sentencia (como 0046 y 0047).
 --
 -- Candados como en la 0046 y la 0047: evento primero, esperándolo sin tener nada; después estudio, franja,
@@ -751,6 +760,9 @@ LANGUAGE sql IMMUTABLE AS $$
     WHEN 'tope_franjas' THEN 'está cerrado (no le quedan franjas con intentos en los próximos 15 días)'
     WHEN 'proximo_intento' THEN 'su próximo intento es el '
                                 || to_char(p_proximo AT TIME ZONE p_zona, 'DD/MM "a las" HH24:MI')
+    -- Los dos que solo da el rechazo de un discado (sección D).
+    WHEN 'cerrado' THEN 'está cerrado'
+    WHEN 'no_asignado' THEN 'lo tiene otro encuestador'
     ELSE p_motivo END
 $$;
 
@@ -771,7 +783,8 @@ $$;
 --   por tope se evalúa siempre con >=.
 -- * Por estado: pendiente → cerrado o reprogramado; agendado, reservado o asignado desde una agenda o una reserva
 --   (fija) → solo topes, sin tocar la agenda ni `disponible_desde`; asignado → con tope o con próximo intento en el
---   futuro, se saca de la pantalla; cerrado por tope → reabierto si ya no supera ninguno, salvo que haya activado un
+--   futuro, se saca de la pantalla (R100.6: lo mismo que el rechazo de un discado, `no_disponible_para_discar`; las
+--   excepciones de esa regla están todas dentro de «fija»); cerrado por tope → reabierto si ya no supera ninguno, salvo que haya activado un
 --   suplente (`por_suplente`). Un cerrado que sigue superando un tope (aunque sea otro) no cambia.
 -- * Una hora ya pasada se guarda tal cual: el pool la toma por <= ahora (guardar «ahora» rompería la igualdad entre
 --   dos corridas con la misma configuración).
@@ -850,7 +863,7 @@ BEGIN
              SELECT max(x.ocurrido_en) + invoke.espera_no_discable() FROM invoke.evento x
              WHERE x.caso_id = c.caso_id AND x.tipo = 'caso_liberado' AND x.id > u.id
                AND x.datos ->> 'motivo' = 'telefono_no_discable') END AS empuje,
-           COALESCE(o.supl, false) AS supl,
+           COALESCE(o.supl, false) AS supl, o.paso,
            (c.agenda_desde IS NOT NULL
             OR (c.reservado_para IS NOT NULL AND c.reserva_hasta > p_ahora)
             OR (c.estado = 'asignado' AND o.paso IN ('1', '2', '3', '4', '5', '6'))) AS fija
@@ -893,7 +906,11 @@ BEGIN
              WHEN t.estado = 'cerrado' THEN CASE WHEN t.tope IS NULL AND NOT t.supl THEN 'reabierto' END
              WHEN t.tope IS NOT NULL THEN CASE WHEN t.estado = 'asignado' THEN 'sacado_de_pantalla' ELSE 'cerrado' END
              WHEN t.fija OR NOT t.con_base THEN NULL
-             WHEN t.estado = 'asignado' AND t.prox > p_ahora THEN 'sacado_de_pantalla'
+             -- R100.6: la misma regla que el rechazo de un discado (sección D), con el próximo intento nuevo.
+             WHEN t.estado = 'asignado'
+                  AND invoke.no_disponible_para_discar(t.prox, t.agenda_desde, t.agenda_hasta,
+                                                       t.reservado_para = t.asignado_a AND t.reserva_hasta > p_ahora,
+                                                       t.paso, p_ahora) THEN 'sacado_de_pantalla'
              WHEN t.prox IS DISTINCT FROM t.disponible_desde OR t.pf_nuevo <> t.intentos_por_franja THEN 'reprogramado'
            END AS acc
     FROM t
@@ -1548,6 +1565,191 @@ BEGIN
 END $$;
 ALTER FUNCTION invoke.reintentar_recalculo(bigint, text) SECURITY DEFINER SET search_path = invoke, pg_temp;
 
+-- ═════════════════════════════ D. El puesto (R100.6) ═════════════════════════════
+
+-- ─────────────────────────── D1. Quién puede discar un caso ───────────────────────────
+-- DI-242. Un caso que espera su próximo intento no se disca antes de hora, salvo las entregas que no esperan el
+-- reintento (las mismas de `asignar_caso`, 0029): la agenda vigente, la reserva vigente de quien disca y un caso que le
+-- llegó por una reserva o una agenda (pasos 1 a 6 de su último `caso_asignado`). La usan el rechazo de abajo y el
+-- núcleo del recálculo para decidir qué sale de la pantalla (sección B): una sola regla.
+CREATE FUNCTION invoke.no_disponible_para_discar(
+  p_disponible_desde timestamptz, p_agenda_desde timestamptz, p_agenda_hasta timestamptz,
+  p_reserva_propia boolean, p_paso text, p_ahora timestamptz
+) RETURNS boolean LANGUAGE sql IMMUTABLE AS $$
+  SELECT COALESCE(p_disponible_desde > p_ahora, false)
+     AND NOT COALESCE(p_agenda_desde <= p_ahora AND p_agenda_hasta >= p_ahora, false)
+     AND NOT COALESCE(p_reserva_propia, false)
+     AND NOT COALESCE(p_paso IN ('1', '2', '3', '4', '5', '6'), false)
+$$;
+
+-- Por qué un caso no se puede discar ahora (NULL si se puede): 'cerrado'; 'no_asignado' si lo tiene otro encuestador
+-- (el pacer disca sin participante); 'no_disponible' si espera su próximo intento. En llamada no se mira la hora: es
+-- el mismo intento (lo que ya salió no se saca, R100.6). Un caso sin dueño y disponible se puede discar, como antes
+-- (la 0004 lo asigna al originar).
+CREATE FUNCTION invoke.motivo_no_discable(ce invoke.caso_estado, p_participante bigint, p_ahora timestamptz)
+RETURNS text LANGUAGE plpgsql STABLE AS $$
+DECLARE
+  v_paso text;
+BEGIN
+  IF ce.estado = 'cerrado' THEN
+    RETURN 'cerrado';
+  END IF;
+  IF p_participante IS NOT NULL AND ce.asignado_a IS NOT NULL AND ce.asignado_a <> p_participante THEN
+    RETURN 'no_asignado';
+  END IF;
+  IF ce.estado NOT IN ('pendiente', 'agendado', 'asignado') OR NOT COALESCE(ce.disponible_desde > p_ahora, false) THEN
+    RETURN NULL;
+  END IF;
+  IF ce.estado = 'asignado' AND p_participante IS NOT NULL AND ce.asignado_a = p_participante THEN
+    SELECT e.datos ->> 'paso' INTO v_paso FROM invoke.evento e
+    WHERE e.caso_id = ce.caso_id AND e.tipo = 'caso_asignado' AND e.participante_id = p_participante
+    ORDER BY e.id DESC LIMIT 1;
+  END IF;
+  IF invoke.no_disponible_para_discar(ce.disponible_desde, ce.agenda_desde, ce.agenda_hasta,
+                                      p_participante IS NOT NULL AND ce.reservado_para = p_participante
+                                        AND ce.reserva_hasta > p_ahora,
+                                      v_paso, p_ahora) THEN
+    RETURN 'no_disponible';
+  END IF;
+  RETURN NULL;
+END $$;
+
+-- Lo que lee el encuestador: las mismas palabras que la liberación por recálculo (`texto_no_corresponde`).
+CREATE FUNCTION invoke.texto_no_discable(ce invoke.caso_estado, p_motivo text) RETURNS text
+LANGUAGE sql STABLE AS $$
+  SELECT CASE
+    WHEN p_motivo = 'cerrado' AND ce.motivo_cierre IN ('tope_intentos', 'tope_disposicion', 'tope_franjas')
+      THEN invoke.texto_no_corresponde(ce.motivo_cierre, NULL, NULL)
+    WHEN p_motivo = 'no_disponible'
+      THEN invoke.texto_no_corresponde('proximo_intento', ce.disponible_desde,
+                                       (SELECT zona_horaria FROM invoke.estudio WHERE id = ce.estudio_id))
+    ELSE invoke.texto_no_corresponde(p_motivo, NULL, NULL) END
+$$;
+
+-- Lo mismo para quien pregunta antes de discar (el puesto, cuando el caso ya no está a su nombre): el motivo y el
+-- texto entero, o motivo NULL si se puede discar. No toma candados: el que decide es el disparador de abajo.
+CREATE FUNCTION invoke.caso_no_discable(p_caso bigint, p_participante bigint,
+                                        OUT motivo text, OUT texto text, OUT estudio_id bigint)
+LANGUAGE plpgsql STABLE AS $$
+DECLARE
+  ce invoke.caso_estado;
+BEGIN
+  SELECT * INTO ce FROM invoke.caso_estado WHERE caso_id = p_caso;
+  IF NOT FOUND THEN
+    RETURN;
+  END IF;
+  estudio_id := ce.estudio_id;
+  motivo := invoke.motivo_no_discable(ce, p_participante, clock_timestamp());
+  IF motivo IS NOT NULL THEN
+    texto := 'Este caso ya no corresponde llamarlo: ' || invoke.texto_no_discable(ce, motivo);
+  END IF;
+END $$;
+ALTER FUNCTION invoke.caso_no_discable(bigint, bigint) SECURITY DEFINER SET search_path = invoke, pg_temp;
+
+-- R100.6: el servidor rechaza discar un caso que no es elegible en ese momento, aunque el puesto todavía lo muestre.
+-- Corre después de `evento_validar` (por nombre), que ya tomó la fila del caso FOR UPDATE: la carrera con la tanda del
+-- recálculo (que la toma igual) queda en fila, y el que llega segundo ve lo que hizo el primero. Antes de
+-- `evento_validar_discado`, que toma el candado global del tope: un rechazo no lo ocupa. «Ahora» es el reloj, no el
+-- `ocurrido_en` que traiga el evento.
+CREATE FUNCTION invoke.tg_evento_validar_caso_elegible() RETURNS trigger LANGUAGE plpgsql AS $$
+DECLARE
+  ce       invoke.caso_estado;
+  v_motivo text;
+BEGIN
+  SELECT * INTO ce FROM invoke.caso_estado WHERE caso_id = NEW.caso_id FOR UPDATE;
+  IF NOT FOUND THEN
+    RETURN NEW;
+  END IF;
+  v_motivo := invoke.motivo_no_discable(ce, NEW.participante_id, clock_timestamp());
+  IF v_motivo IS NOT NULL THEN
+    RAISE EXCEPTION 'Este caso ya no corresponde llamarlo: %', invoke.texto_no_discable(ce, v_motivo)
+      USING ERRCODE = 'object_not_in_prerequisite_state', HINT = 'caso_no_elegible:' || v_motivo;
+  END IF;
+  RETURN NEW;
+END $$;
+ALTER FUNCTION invoke.tg_evento_validar_caso_elegible() SECURITY DEFINER SET search_path = invoke, pg_temp;
+CREATE TRIGGER evento_validar_caso_elegible BEFORE INSERT ON invoke.evento
+  FOR EACH ROW WHEN (NEW.tipo = 'llamada_originada' AND NEW.caso_id IS NOT NULL)
+  EXECUTE FUNCTION invoke.tg_evento_validar_caso_elegible();
+
+-- ─────────────────────────── D2. Los rechazos ───────────────────────────
+-- Una medición operativa, como `rechazo_por_tope` (0042): nunca hubo llamada ni hecho del caso. Muchos rechazos dicen
+-- que los puestos tardan en enterarse de las liberaciones. La escribe quien atrapa el rechazo (lo del disparador se
+-- deshace), en otra transacción o en un savepoint.
+CREATE TABLE invoke.discado_rechazado (
+  id              bigserial PRIMARY KEY,
+  en              timestamptz NOT NULL DEFAULT clock_timestamp(),
+  camino          text NOT NULL CHECK (camino IN ('llamar', 'disparo', 'pacer')),
+  estudio_id      bigint REFERENCES invoke.estudio ON DELETE CASCADE,
+  caso_id         bigint REFERENCES invoke.caso ON DELETE CASCADE,
+  participante_id bigint REFERENCES invoke.participante,
+  motivo          text NOT NULL CHECK (motivo IN ('cerrado', 'no_asignado', 'no_disponible'))
+);
+CREATE INDEX discado_rechazado_en_idx ON invoke.discado_rechazado (en);
+
+CREATE FUNCTION invoke.registrar_discado_rechazado(p_camino text, p_estudio bigint, p_caso bigint,
+                                                   p_participante bigint, p_motivo text) RETURNS void
+LANGUAGE sql SECURITY DEFINER SET search_path = invoke, pg_temp AS $$
+  INSERT INTO invoke.discado_rechazado (camino, estudio_id, caso_id, participante_id, motivo)
+  VALUES (p_camino, p_estudio, p_caso, p_participante, p_motivo)
+$$;
+
+-- La de la 0042 entera, con un rechazo más: si un caso del pool no es elegible (casi nunca: el pool ya pide
+-- `disponible_desde <= ahora`), se deja el rechazo y se sigue con otro. El caso queda tomado por esta transacción
+-- (el pool no lo saltea): si vuelve, la ráfaga termina.
+CREATE OR REPLACE FUNCTION invoke.reservar_casos_pacer(p_estudio bigint, p_cantidad integer)
+RETURNS TABLE (llamada_id uuid, caso_id bigint, telefono_id bigint, numero text, numero_normalizado text)
+LANGUAGE plpgsql AS $$
+DECLARE
+  est        invoke.estudio;
+  t          invoke.telefono;
+  v_llam     uuid;
+  v_pedido   record;
+  v_hint     text;
+  v_saltados bigint[] := '{}';
+BEGIN
+  SELECT * INTO est FROM invoke.estudio WHERE id = p_estudio FOR SHARE;
+  IF est.estado <> 'activo' OR est.modo_discado NOT IN ('power', 'predictivo') OR p_cantidad <= 0 THEN
+    RETURN;
+  END IF;
+  IF invoke.estudio_completo(p_estudio) THEN RETURN; END IF;
+  FOR i IN 1..p_cantidad LOOP
+    SELECT * INTO v_pedido FROM invoke.pedir_al_pool(p_estudio, clock_timestamp(), p_excluir_abandonadas => true,
+                                                     p_pacer => true);
+    EXIT WHEN v_pedido.caso_id IS NULL OR v_pedido.caso_id = ANY (v_saltados);
+    t := invoke.telefono_a_discar(v_pedido.caso_id, true);
+    CONTINUE WHEN t.id IS NULL;
+    v_llam := gen_random_uuid();
+    BEGIN
+      INSERT INTO invoke.evento (tipo, estudio_id, caso_id, llamada_id, datos)
+      VALUES ('llamada_originada', p_estudio, v_pedido.caso_id, v_llam,
+              jsonb_build_object('telefono_id', t.id, 'numero', t.numero,
+                                 'numero_normalizado', t.numero_normalizado, 'modo', est.modo_discado,
+                                 'tipo', 'encuesta', 'grabar', true,
+                                 'poblacion', CASE WHEN v_pedido.fresco THEN 'fresco' ELSE 'reintento' END,
+                                 'sorteo', CASE WHEN v_pedido.sorteo_fresco THEN 'fresco' ELSE 'reintento' END));
+    EXCEPTION
+      WHEN configuration_limit_exceeded THEN
+        PERFORM invoke.registrar_rechazo_por_tope('pacer', p_estudio, NULL);
+        EXIT;
+      WHEN object_not_in_prerequisite_state THEN
+        GET STACKED DIAGNOSTICS v_hint = PG_EXCEPTION_HINT;
+        IF v_hint NOT LIKE 'caso_no_elegible:%' THEN
+          RAISE;
+        END IF;
+        PERFORM invoke.registrar_discado_rechazado('pacer', p_estudio, v_pedido.caso_id, NULL,
+                                                   substr(v_hint, length('caso_no_elegible:') + 1));
+        v_saltados := v_saltados || v_pedido.caso_id;
+        CONTINUE;
+    END;
+    llamada_id := v_llam; caso_id := v_pedido.caso_id; telefono_id := t.id;
+    numero := t.numero; numero_normalizado := t.numero_normalizado;
+    RETURN NEXT;
+  END LOOP;
+END $$;
+-- CREATE OR REPLACE la deja SECURITY INVOKER: se repone como en la 0022 y la 0042.
+ALTER FUNCTION invoke.reservar_casos_pacer(bigint, integer) SECURITY DEFINER SET search_path = invoke, pg_temp;
+
 -- ═════════════════════════════ F. Accesos (también en db/accesos_esperados.txt) ═════════════════════════════
 -- `evento_franja_previa` es de solo lectura para todos (la escribe esta migración); la leen los reportes que corren
 -- con los permisos de quien los llama (tablero_calcular).
@@ -1574,6 +1776,11 @@ GRANT EXECUTE ON FUNCTION invoke.aviso_recalculo(bigint, jsonb) TO invoke_app;
 GRANT EXECUTE ON FUNCTION invoke.tomar_recalculo() TO invoke_app;
 GRANT EXECUTE ON FUNCTION invoke.fallar_recalculo(bigint, text) TO invoke_app;
 GRANT EXECUTE ON FUNCTION invoke.reintentar_recalculo(bigint, text) TO invoke_app;
+-- D: los rechazos los lee la aplicación y los deja `registrar_discado_rechazado`; el puesto pregunta con
+-- `caso_no_discable`. La regla y el texto son internos (los usan el disparador y el núcleo, que corren como el dueño).
+GRANT SELECT ON invoke.discado_rechazado TO invoke_app;
+GRANT EXECUTE ON FUNCTION invoke.registrar_discado_rechazado(text, bigint, bigint, bigint, text) TO invoke_app;
+GRANT EXECUTE ON FUNCTION invoke.caso_no_discable(bigint, bigint) TO invoke_app;
 
 -- ═════════════════════════════ G. Hechos: tres tipos nuevos (último, NOT VALID) ═════════════════════════════
 -- La lista de 0047 más recalculo_iniciado, caso_recalculado y recalculo_terminado (R100.1 y R100.4). NOT VALID y al

@@ -1213,8 +1213,10 @@ def est_agendas_hoy(p):
 @app.ruta("GET", "/api/estacion/caso", *ENC)
 def est_caso(p):
     with db.transaccion() as cur:
-        return {"caso": estacion.caso_actual(cur, p.usuario),
-                "respuestas": None}
+        caso = estacion.caso_actual(cur, p.usuario)
+        # C100, R100.6: sin caso porque un recálculo se lo sacó de la pantalla, el puesto dice por qué.
+        return {"caso": caso, "respuestas": None,
+                "liberado": None if caso else estacion.liberado_por_recalculo(cur, p.usuario)}
 
 
 @app.ruta("GET", "/api/estacion/casos/{id}/respuestas", *ENC)
@@ -1243,7 +1245,10 @@ def _sin_prohibidos(p, hacer):
     discan, no queda nada de lo que se iba a hacer, pero sí el intento y quién (C17, R17.4).
 
     C90, R90.6: si el tope global de llamadas está lleno tampoco queda nada (ni evento, ni intento, ni
-    disposición: el caso sigue como estaba), y el rechazo se cuenta aparte, para Observabilidad (R90.11)."""
+    disposición: el caso sigue como estaba), y el rechazo se cuenta aparte, para Observabilidad (R90.11).
+
+    C100, R100.6: lo mismo si el caso ya no corresponde llamarlo (la base lo rechazó): se cuenta en
+    `invoke.discado_rechazado` y el puesto recibe el 409 con el texto."""
     try:
         with db.transaccion() as cur:
             return hacer(cur)
@@ -1254,6 +1259,10 @@ def _sin_prohibidos(p, hacer):
     except estacion.SinCanales as e:
         with db.transaccion() as cur:
             estacion.registrar_sin_canales(cur, e)
+        raise
+    except estacion.CasoNoElegible as e:
+        with db.transaccion() as cur:
+            estacion.registrar_no_elegible(cur, e)
         raise
 
 

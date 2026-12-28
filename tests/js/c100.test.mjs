@@ -4,6 +4,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { AVISO_EN_CAMPO, LEYENDA_CONTROL_FRANJAS, NOTA_SIN_FRANJAS, htmlControlFranjas, htmlFranjas } from '../../web/js/franjas.js';
+import { NO_CORRESPONDE, esNoElegible, liberadoPorRecalculo, textoNoCorresponde } from '../../web/js/estacion-reglas.js';
 
 const fuente = (/** @type {string} */ f) => readFileSync(new URL(`../../web/${f}`, import.meta.url), 'utf8');
 
@@ -139,4 +140,50 @@ test('R100.2 y P1: la pantalla pregunta antes de guardar y muestra el estado jun
   // El aviso va antes del PATCH, en Guardar y en las cuotas (crear, editar y borrar).
   assert.ok(admin.indexOf('confirmarRecalculo(`/api/estudios/${e.id}/recalculo/consecuencias`') < admin.indexOf('guardarParametros(d);\n    };'));
   assert.equal((admin.match(/confirmarRecalculo\(`\/api\/estudios\/\$\{S\.estudio\.id\}\/cuotas\/consecuencias`/g) || []).length, 2);
+});
+
+// ─────────────────────────── R100.6 ───────────────────────────
+
+const liberado = (/** @type {any} */ extra = {}) => ({
+  tipo: 'caso_liberado', caso_id: 7, participante_id: 3,
+  datos: { motivo: 'recalculo', automatica: true, recalculo: 12, por: 'proximo_intento',
+           detalle: 'Este caso ya no corresponde llamarlo: su próximo intento es el 25/12 a las 16:30' },
+  ...extra,
+});
+
+test('R100.6: el puesto suelta el caso que un recálculo le sacó de la pantalla, si todavía no llamó', () => {
+  assert.equal(liberadoPorRecalculo(liberado(), { casoId: 7, llamada: null }), true);
+  // Con la llamada originada o conectada el servidor no lo saca; un aviso de otro caso o de otra liberación, tampoco.
+  assert.equal(liberadoPorRecalculo(liberado(), { casoId: 7, llamada: 'abc' }), false);
+  assert.equal(liberadoPorRecalculo(liberado(), { casoId: 8, llamada: null }), false);
+  assert.equal(liberadoPorRecalculo(liberado(), { casoId: null, llamada: null }), false);
+  assert.equal(liberadoPorRecalculo(liberado({ datos: { motivo: 'saltado', salteo: true } }), { casoId: 7, llamada: null }), false);
+  assert.equal(liberadoPorRecalculo(liberado({ datos: { motivo: 'telefono_no_discable' } }), { casoId: 7, llamada: null }), false);
+  assert.equal(liberadoPorRecalculo({ ...liberado(), tipo: 'caso_asignado' }, { casoId: 7, llamada: null }), false);
+});
+
+test('R100.6: «Este caso ya no corresponde llamarlo: <motivo>»', () => {
+  assert.equal(NO_CORRESPONDE, 'Este caso ya no corresponde llamarlo');
+  assert.equal(textoNoCorresponde(liberado().datos.detalle), 'Este caso ya no corresponde llamarlo: su próximo intento es el 25/12 a las 16:30');
+  assert.equal(textoNoCorresponde('está cerrado (llegó al tope de intentos)'),
+    'Este caso ya no corresponde llamarlo: está cerrado (llegó al tope de intentos)');
+  assert.equal(textoNoCorresponde(''), 'Este caso ya no corresponde llamarlo.');
+  assert.equal(textoNoCorresponde(undefined), 'Este caso ya no corresponde llamarlo.');
+});
+
+test('R100.6: el rechazo del servidor se reconoce por su detalle, no por el texto', () => {
+  assert.equal(esNoElegible({ message: 'Este caso ya no corresponde llamarlo: está cerrado', estado: 409,
+                              detalle: { motivo: 'no_elegible', por: 'cerrado' } }), true);
+  assert.equal(esNoElegible({ message: 'ese caso no está asignado a vos', estado: 409 }), false);
+  assert.equal(esNoElegible({ message: 'No hay canales libres', detalle: { motivo: 'sin_canales' } }), false);
+});
+
+test('R100.6: el puesto escucha la liberación de la sala y, sin la sala, lo sabe en su próxima consulta', () => {
+  const est = fuente('js/estacion.js');
+  assert.match(est, /case 'caso_liberado':\n[^]*?liberadoPorRecalculo\(m, \{ casoId: S\.caso\?\.id, llamada: S\.llamada \}\)[^]*?casoSoltado\(textoNoCorresponde\(m\.datos\?\.detalle\)\)/);
+  // Soltar el caso: lo dice, vuelve a disponible si no estaba en pausa y pide el siguiente.
+  assert.match(est, /async function casoSoltado\(texto\) \{\n  toast\(texto, 'err'\);[^]*?'\/api\/estacion\/estado', \{ estado: 'disponible' \}[^]*?await siguienteOEsperar\(\);\n\}/);
+  // Un 409 «no elegible» resincroniza con el texto del servidor; GET /api/estacion/caso trae `liberado`.
+  assert.match(est, /esNoElegible\(e\) && S\.sesion\) \{ resincronizar\(String\(e\.message\)\)/);
+  assert.match(est, /const \{ caso, liberado \} = await api\('GET', '\/api\/estacion\/caso'\);/);
 });

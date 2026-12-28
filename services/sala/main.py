@@ -49,9 +49,11 @@ log = logging.getLogger("invoke.sala")
 
 PARA_ENCUESTADOR = {"caso_asignado", "llamada_originada", "llamada_timbrando", "llamada_conectada",
                     "llamada_finalizada", "disposicion_telefono", "audio_conectado", "audio_desconectado",
-                    "escucha_iniciada", "escucha_finalizada", "estado_participante", "sesion_finalizada"}
+                    "escucha_iniciada", "escucha_finalizada", "estado_participante", "sesion_finalizada",
+                    # C100, R100.6: un recálculo le saca el caso de la pantalla (el puesto mira datos.motivo).
+                    "caso_liberado"}
 # Avisos que llegan al puesto con los datos del evento (el NOTIFY de la base no los trae).
-CON_DATOS = {"sesion_finalizada", "estado_participante"}
+CON_DATOS = {"sesion_finalizada", "estado_participante", "caso_liberado"}
 # C99, R99.7 y R99.8: un tramo inactivo que se abre o se cierra cambia la card aunque el estado no cambie
 # (quien ya estaba en pausa, o el tramo que cierra la vuelta al caso), así que también rehace la foto.
 PARA_SUPERVISOR = PARA_ENCUESTADOR | {"sesion_iniciada", "disposicion_encuesta",

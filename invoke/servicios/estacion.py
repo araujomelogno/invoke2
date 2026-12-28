@@ -182,9 +182,10 @@ def texto_no_discable(por: str) -> str:
     }.get(por, "ninguno de sus números se puede discar")
 
 
-def _disparar(cur, u: Usuario, caso_id: int, propagar_sin_canales: bool = False) -> dict:
+def _disparar(cur, u: Usuario, caso_id: int, propagar: bool = False) -> dict:
     """C25: origina la llamada al teléfono que elige `invoke.telefono_a_discar`. Lo que el botón
-    Llamar frena, frena acá (R25.4): sin audio no sale, y la pantalla ofrece reintentar."""
+    Llamar frena, frena acá (R25.4): sin audio no sale, y la pantalla ofrece reintentar. Con `propagar`
+    (la ruta «Reintentar») los rechazos que se cuentan aparte suben, para contarlos en otra transacción."""
     tel = db.uno(cur, "SELECT (invoke.telefono_a_discar(%s)).id AS id", (caso_id,))["id"]
     if tel is None:
         return {"ok": False, "motivo": "El caso no tiene un teléfono que se pueda discar.", "reintentar": False}
@@ -195,10 +196,16 @@ def _disparar(cur, u: Usuario, caso_id: int, propagar_sin_canales: bool = False)
     except SinCanales as e:
         # C90, R90.6: el tope global está lleno. El caso queda asignado (la originación se deshizo sola,
         # en su savepoint) y la ficha ofrece reintentar. El rechazo se cuenta acá, en la misma transacción.
-        if propagar_sin_canales:
+        if propagar:
             raise
         registrar_sin_canales(cur, e)
         return {"ok": False, "motivo": e.mensaje, "reintentar": True, "sin_canales": True}
+    except CasoNoElegible as e:
+        # C100, R100.6: el caso ya no corresponde llamarlo; reintentar no sirve.
+        if propagar:
+            raise
+        registrar_no_elegible(cur, e)
+        return {"ok": False, "motivo": e.mensaje, "reintentar": False, "no_elegible": True}
     except ErrorHttp as e:
         return {"ok": False, "motivo": e.mensaje, "reintentar": True}
     return {"ok": True, **r}
@@ -210,13 +217,14 @@ def disparar(cur, u: Usuario, caso_id: int) -> dict:
     ce = db.uno(cur, """SELECT ce.estado, ce.asignado_a, e.disparo_automatico FROM invoke.caso_estado ce
                         JOIN invoke.estudio e ON e.id = ce.estudio_id WHERE ce.caso_id = %s""", (caso_id,))
     if not ce or ce["asignado_a"] != pid:
-        raise ErrorHttp(409, "ese caso no está asignado a vos")
+        _no_asignado(cur, "disparo", caso_id, pid)
     if not ce["disparo_automatico"]:
         raise ErrorHttp(409, "en este estudio la llamada no sale sola: usá Llamar")
     if ce["estado"] != "asignado":
         raise ErrorHttp(409, "el caso ya tiene una llamada")
-    # C90: sin canales, el rechazo sube como SinCanales y lo cuenta la ruta, en una transacción aparte.
-    d = _disparar(cur, u, caso_id, propagar_sin_canales=True)
+    # C90: sin canales, el rechazo sube como SinCanales y lo cuenta la ruta, en una transacción aparte. C100: lo mismo
+    # un caso que ya no corresponde llamar (CasoNoElegible).
+    d = _disparar(cur, u, caso_id, propagar=True)
     if not d["ok"]:
         raise ErrorHttp(409, d["motivo"])
     return d
@@ -226,6 +234,20 @@ def caso_actual(cur, u: Usuario) -> dict | None:
     pid = _participante(cur, u)
     fila = db.uno(cur, "SELECT caso_id FROM invoke.caso_estado WHERE asignado_a = %s", (pid,))
     return muestra.ficha_caso(cur, fila["caso_id"]) if fila else None
+
+
+def liberado_por_recalculo(cur, u: Usuario) -> dict | None:
+    """C100, R100.6: si lo último que le pasó a este puesto con un caso es que un recálculo se lo sacó de la pantalla,
+    {caso_id, texto} con «Este caso ya no corresponde llamarlo: <motivo>» (el texto lo armó la base). Es lo que ve el
+    puesto que no recibió el aviso de la sala, en su próxima consulta. None si después le llegó otro caso o si el
+    último caso lo soltó por otra razón."""
+    pid = _participante(cur, u)
+    f = db.uno(cur, """SELECT tipo, caso_id, datos FROM invoke.evento
+                       WHERE participante_id = %s AND tipo IN ('caso_asignado', 'caso_liberado')
+                       ORDER BY ocurrido_en DESC, id DESC LIMIT 1""", (pid,))
+    if not f or f["tipo"] != "caso_liberado" or (f["datos"] or {}).get("motivo") != LIBERADO_POR_RECALCULO:
+        return None
+    return {"caso_id": f["caso_id"], "texto": f["datos"].get("detalle") or NO_CORRESPONDE}
 
 
 NO_DISCABLE = "telefono_no_discable"
@@ -283,14 +305,55 @@ def registrar_sin_canales(cur, e: SinCanales) -> None:
     db.uno(cur, "SELECT invoke.registrar_rechazo_por_tope(%s, %s, %s)", (e.camino, e.estudio_id, e.participante_id))
 
 
+# C100, R100.6: la liberación que hace el recálculo (motivo del `caso_liberado`) y el comienzo de lo que lee el puesto.
+LIBERADO_POR_RECALCULO = "recalculo"
+NO_CORRESPONDE = "Este caso ya no corresponde llamarlo"
+PISTA_NO_ELEGIBLE = "caso_no_elegible:"
+
+
+class CasoNoElegible(ErrorHttp):
+    """C100, R100.6: la base rechazó discar un caso que ya no es elegible (cerrado, de otro encuestador o con su próximo
+    intento en el futuro), aunque el puesto todavía lo mostrara. Como SinCanales, no es un hecho del caso: no hubo
+    llamada ni intento. Quien lo atrapa lo cuenta en `invoke.discado_rechazado`. `por`: cerrado, no_asignado o
+    no_disponible."""
+
+    def __init__(self, mensaje: str, por: str, camino: str, estudio_id: int | None, caso_id: int | None,
+                 participante_id: int | None):
+        super().__init__(409, mensaje, {"motivo": "no_elegible", "por": por})
+        self.por, self.camino = por, camino
+        self.estudio_id, self.caso_id, self.participante_id = estudio_id, caso_id, participante_id
+
+
+def registrar_no_elegible(cur, e: CasoNoElegible) -> None:
+    db.uno(cur, "SELECT invoke.registrar_discado_rechazado(%s, %s, %s, %s, %s)",
+           (e.camino, e.estudio_id, e.caso_id, e.participante_id, e.por))
+
+
+def _no_asignado(cur, camino: str, caso_id: int, pid: int) -> None:
+    """El caso de la pantalla ya no está a nombre de este puesto. Si es porque ya no corresponde llamarlo (un recálculo
+    lo cerró o lo dejó para más tarde, o lo tiene otro), se dice eso, con las palabras de la base (R100.6); si no, el
+    409 de siempre."""
+    r = db.uno(cur, "SELECT * FROM invoke.caso_no_discable(%s, %s)", (caso_id, pid))
+    if r and r["motivo"]:
+        raise CasoNoElegible(r["texto"], r["motivo"], camino, r["estudio_id"], caso_id, pid)
+    raise ErrorHttp(409, "ese caso no está asignado a vos")
+
+
 def _originar(cur, camino: str, **kw) -> None:
     """La `llamada_originada` del puesto, en un savepoint: si el tope la rechaza se deshace solo el
-    insert y lo que vino antes en la transacción (la asignación del caso, en el disparo de C25) queda."""
+    insert y lo que vino antes en la transacción (la asignación del caso, en el disparo de C25) queda.
+    C100, R100.6: lo mismo si la base dice que el caso ya no corresponde llamarlo."""
     try:
         with cur.connection.transaction():
             db.evento(cur, "llamada_originada", **kw)
     except psycopg.errors.ConfigurationLimitExceeded:
         raise SinCanales(camino, kw.get("estudio_id"), kw.get("participante_id")) from None
+    except psycopg.errors.ObjectNotInPrerequisiteState as e:
+        pista = e.diag.message_hint or ""
+        if not pista.startswith(PISTA_NO_ELEGIBLE):
+            raise
+        raise CasoNoElegible(e.diag.message_primary or NO_CORRESPONDE, pista[len(PISTA_NO_ELEGIBLE):], camino,
+                             kw.get("estudio_id"), kw.get("caso_id"), kw.get("participante_id")) from None
 
 
 def registrar_prohibido(cur, u: Usuario, numero: str, normalizado: str) -> None:
@@ -406,7 +469,7 @@ def llamar(cur, u: Usuario, datos: dict) -> dict:
         caso_id = int(datos["caso_id"])
         ce = db.uno(cur, "SELECT * FROM invoke.caso_estado WHERE caso_id = %s", (caso_id,))
         if not ce or ce["asignado_a"] != pid:
-            raise ErrorHttp(409, "ese caso no está asignado a vos")
+            _no_asignado(cur, "disparo" if datos.get("disparo") == "automatico" else "llamar", caso_id, pid)
         tel = db.uno(cur, """SELECT t.*, EXISTS (SELECT 1 FROM invoke.lista_negra l WHERE l.numero_normalizado = t.numero_normalizado) AS bloqueado,
                                     invoke.telefono_discable(t.numero_normalizado) AS discable
                              FROM invoke.telefono t WHERE t.id = %s AND t.caso_id = %s""",

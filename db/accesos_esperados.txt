@@ -18,6 +18,7 @@ funcion invoke_app EXECUTE invoke.caso_cumple(jsonb,bigint,jsonb)
 funcion invoke_app EXECUTE invoke.caso_en_cuota(invoke.cuota,invoke.caso)
 funcion invoke_app EXECUTE invoke.caso_excluido_por_cuota(bigint,jsonb)
 funcion invoke_app EXECUTE invoke.caso_guia(bigint)
+funcion invoke_app EXECUTE invoke.caso_no_discable(bigint,bigint)
 funcion invoke_app EXECUTE invoke.caso_respuestas(bigint)
 funcion invoke_app EXECUTE invoke.caso_tiene_telefono(bigint,boolean)
 funcion invoke_app EXECUTE invoke.cierre_de_operacion(bigint,timestamp with time zone)
@@ -124,6 +125,7 @@ funcion invoke_app EXECUTE invoke.recalculo_objetivos(bigint,jsonb,timestamp wit
 funcion invoke_app EXECUTE invoke.recuento_por_franja(bigint,jsonb,bigint)
 funcion invoke_app EXECUTE invoke.registrar_detalle_llamadas(bigint,text,jsonb,text,integer)
 funcion invoke_app EXECUTE invoke.registrar_detalle_sistema(text,jsonb,integer)
+funcion invoke_app EXECUTE invoke.registrar_discado_rechazado(text,bigint,bigint,bigint,text)
 funcion invoke_app EXECUTE invoke.registrar_latido(bigint,double precision)
 funcion invoke_app EXECUTE invoke.registrar_rechazo_por_tope(text,bigint,bigint)
 funcion invoke_app EXECUTE invoke.regla_telefono()
@@ -282,6 +284,7 @@ tabla invoke_app SELECT invoke.cuota_avance
 tabla invoke_app SELECT invoke.cuota_llena
 tabla invoke_app SELECT invoke.descarga
 tabla invoke_app SELECT invoke.diccionario_borrador
+tabla invoke_app SELECT invoke.discado_rechazado
 tabla invoke_app SELECT invoke.disposicion_encuesta
 tabla invoke_app SELECT invoke.disposicion_telefono
 tabla invoke_app SELECT invoke.entrevista_prueba
