@@ -14,13 +14,16 @@ El acceso lo vuelve a mirar la base (`invoke.puede_auditar`, regla 3), y el regi
 """
 from __future__ import annotations
 
+import contextlib
+import datetime as dt
 import re
-from collections.abc import Iterable, Mapping, Sequence
+from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence
 from typing import Any
 
 from .. import db
 from ..dominio import auditoria as dominio
 from ..enrutador import ErrorHttp, Usuario
+from . import descargas
 from .agendas import LIMITE_BUSQUEDA
 from .detalle_llamadas import TIPO_CSV
 
@@ -297,3 +300,178 @@ def descargar_caso(cur, u: Usuario, estudio_id: int, d: Mapping) -> tuple[bytes,
                                 "solo_numero": solo_numero},
                      "filas": len(visibles)})
     return csv_bytes(visibles), TIPO_CSV, nombre
+
+
+# ─────────────────────────── C103: auditoría de estudio ───────────────────────────
+
+# R103.2: hasta tantos eventos la descarga es directa; más, por la cola de C20 (como C32). Sin tope de bytes: el pedido
+# fija el umbral en eventos (DI-230); el resumen muestra el peso estimado.
+UMBRAL_DIRECTA = 50_000
+PRIMERAS = 50                    # R103.1: las filas de la vista previa
+TRAMO = 5_000                    # el trabajo lee de a tantos eventos, cada tramo en su transacción corta
+DIAS_POR_DEFECTO = 7             # R103.1: los últimos 7 días, hoy incluido, en la zona del estudio
+FUENTE_ESTUDIO = "SELECT * FROM invoke.auditoria_estudio_eventos(%s, %s) ev"
+_TODOS_LOS_TIPOS = dominio.OPERATIVOS | dominio.TECNICOS
+
+
+def _lista(v: Any) -> list[str]:
+    if v is None or v == "":
+        return []
+    if not isinstance(v, (list, tuple)):
+        v = [v]
+    return sorted({str(x).strip() for x in v if str(x).strip()})
+
+
+def filtro_estudio(d: Mapping | None) -> dict:
+    """El filtro de C103 tal como se guarda y como lo lee `invoke.auditoria_estudio_eventos`.
+
+    Fechas obligatorias (`descargas.filtro_de`, las mismas reglas de C20 y C32), encuestadores por uid (vacío es
+    todos) y lo elegido de tipo de evento: `categorias` (los grupos del catálogo) y tipos sueltos (`tipos` en el
+    pedido; `elegidos` en el filtro guardado, así un filtro guardado vuelve a ser un pedido válido: «Pedir de nuevo»).
+    De eso sale `tipos`, la lista que usa la base:
+
+    - sin grupos ni tipos elegidos, solo los operativos; con «Incluir técnicos», `tipos` nulo (sin filtro de tipo),
+      así también sale un tipo que no esté en el catálogo (R102.2: nunca se pierde);
+    - con algo elegido, la unión de los grupos y los tipos, más todos los técnicos si se marcó la casilla.
+
+    `corte` (el id máximo) es opcional acá; quien cuenta lo fija si falta (`_con_corte`)."""
+    d = d or {}
+    f = descargas.filtro_de({"desde": d.get("desde"), "hasta": d.get("hasta"), "encuestadores": d.get("encuestadores")})
+    if f["hasta"] < f["desde"]:
+        raise ErrorHttp(400, "«hasta» no puede ser anterior a «desde»")
+    categorias = _lista(d.get("categorias"))
+    if any(c not in dominio.CATEGORIAS for c in categorias):
+        raise ErrorHttp(400, "grupo de eventos desconocido: " + ", ".join(c for c in categorias if c not in dominio.CATEGORIAS))
+    elegidos = _lista(d["elegidos"] if "elegidos" in d else d.get("tipos"))
+    if any(t not in _TODOS_LOS_TIPOS for t in elegidos):
+        raise ErrorHttp(400, "tipo de evento desconocido: " + ", ".join(t for t in elegidos if t not in _TODOS_LOS_TIPOS))
+    tecnicos = d.get("incluir_tecnicos") in (True, 1, "1", "true", "si", "sí")
+    if not categorias and not elegidos:
+        tipos = None if tecnicos else sorted(dominio.OPERATIVOS)
+    else:
+        juntos = set(elegidos).union(*(dominio.CATEGORIAS[c] for c in categorias))
+        tipos = sorted(juntos | dominio.TECNICOS if tecnicos else juntos)
+    f.update({"categorias": categorias, "elegidos": elegidos, "incluir_tecnicos": tecnicos, "tipos": tipos})
+    if d.get("corte") not in (None, ""):
+        try:
+            f["corte"] = int(d["corte"])
+        except (TypeError, ValueError):
+            raise ErrorHttp(400, "el corte tiene que ser un número") from None
+    return f
+
+
+def _con_corte(cur, f: dict) -> dict:
+    """R103.2: el id máximo de ahora, si el pedido no lo trae: el archivo trae exactamente lo que se contó (DI-230)."""
+    if "corte" not in f:
+        f["corte"] = db.uno(cur, "SELECT COALESCE(max(id), 0) AS m FROM invoke.evento")["m"]
+    return f
+
+
+def nombre_estudio(codigo: str, f: Mapping) -> str:
+    """R103.2: `{codigo}_auditoria_estudio_{desde}_a_{hasta}.csv`."""
+    return f"{_seguro(codigo)}_auditoria_estudio_{f['desde']}_a_{f['hasta']}.csv"
+
+
+def _contar(cur, estudio_id: int, f: Mapping) -> int:
+    return db.uno(cur, "SELECT count(*)::int AS n FROM invoke.auditoria_estudio_eventos(%s, %s)",
+                  (estudio_id, db.Jsonb(dict(f))))["n"]
+
+
+def _tramo(cur, estudio_id: int, f: Mapping, despues: tuple[dt.datetime, int] | None, tamano: int) -> list[dict]:
+    """Los siguientes `tamano` eventos enriquecidos después de la clave `(ocurrido_en, id)`, por el índice."""
+    if despues is None:
+        fuente = FUENTE_ESTUDIO + " ORDER BY ev.ocurrido_en, ev.id LIMIT %s"
+        params: tuple = (estudio_id, db.Jsonb(dict(f)), tamano)
+    else:
+        fuente = (FUENTE_ESTUDIO + " WHERE (ev.ocurrido_en, ev.id) > (%s::timestamptz, %s::bigint)"
+                  " ORDER BY ev.ocurrido_en, ev.id LIMIT %s")
+        params = (estudio_id, db.Jsonb(dict(f)), despues[0], despues[1], tamano)
+    return eventos(cur, fuente, params)
+
+
+def paginas(estudio_id: int, filtro: Mapping, *, tamano: int = TRAMO,
+            abrir: Callable[[], contextlib.AbstractContextManager] | None = None) -> Iterator[list[dict]]:
+    """R103.2: las filas de R102.1 del filtro, en orden de fecha y hora, de a `tamano`. Recorre por clave
+    (`(ocurrido_en, id) > la última`) y cada tramo abre y cierra su propia transacción (`abrir`, por omisión
+    `db.transaccion`): entre tramo y tramo no queda ninguna abierta, así un pedido de 500.000 eventos no retiene un
+    candado de lectura de minutos (que trabaría la danza de candados de una migración) ni el horizonte de VACUUM. Con
+    el `corte` del filtro el resultado no cambia aunque sigan llegando eventos. La usan el trabajo `descargas` y la
+    descarga directa (con la transacción de la petición)."""
+    abrir = abrir or db.transaccion
+    ctx: dominio.Contexto | None = None
+    despues = None
+    while True:
+        with abrir() as cur:
+            if ctx is None:
+                ctx = contexto(cur, estudio_id)
+            evs = _tramo(cur, estudio_id, filtro, despues, tamano)
+        if evs:
+            yield [dominio.fila(ev, ctx) for ev in evs]
+        if len(evs) < tamano:
+            return
+        despues = (evs[-1]["ocurrido_en"], evs[-1]["id"])
+
+
+def _bytes(muestra: list[dict], n: int) -> int:
+    """El peso estimado del CSV con las filas de la vista previa, como C32."""
+    cabeza = len(("\ufeff" + dominio.a_csv([])).encode("utf-8"))
+    if not muestra:
+        return cabeza
+    por_fila = (len(dominio.a_csv(muestra).encode("utf-8")) - cabeza + 3) / len(muestra)
+    return int(por_fila * n) + cabeza
+
+
+def opciones(cur, u: Usuario, estudio_id: int) -> dict:
+    """Lo que la pantalla ofrece: los grupos del catálogo con sus tipos (no se repiten en JS), los encuestadores del
+    estudio (los de C20, también los inactivos), el rango por defecto en la zona del estudio y el umbral."""
+    e = _estudio(cur, u, estudio_id)
+    hoy = db.uno(cur, "SELECT (now() AT TIME ZONE %s)::date AS d", (e["zona_horaria"],))["d"]
+    return {
+        "estudio": {k: e[k] for k in ("id", "codigo", "nombre", "zona_horaria")},
+        "categorias": [{"nombre": nombre, "tipos": list(tipos), "tecnica": nombre == "Técnicos"}
+                       for nombre, tipos in dominio.CATEGORIAS.items()],
+        "encuestadores": descargas.opciones(cur, estudio_id)["encuestadores"],
+        "desde": (hoy - dt.timedelta(days=DIAS_POR_DEFECTO - 1)).isoformat(), "hasta": hoy.isoformat(),
+        "umbral": UMBRAL_DIRECTA, "primeras": PRIMERAS, "columnas": list(dominio.COLUMNAS),
+    }
+
+
+def resumen(cur, u: Usuario, estudio_id: int, d: Mapping | None) -> dict:
+    """R103.1: el total y las primeras 50 filas, con las columnas de R102.1 y el caso de cada una (desde una fila se
+    abre su auditoría de caso). Fija el `corte`, que la pantalla devuelve al bajar o pedir: el archivo trae
+    exactamente lo que se vio. No registra: la vista previa no es una consulta de un número ni una descarga (DI-230)."""
+    e = _estudio(cur, u, estudio_id)
+    f = _con_corte(cur, filtro_estudio(d))
+    n = _contar(cur, estudio_id, f)
+    ctx = contexto(cur, estudio_id)
+    primeras = [dominio.fila(ev, ctx) for ev in _tramo(cur, estudio_id, f, None, PRIMERAS)]
+    return {"estudio_id": e["id"], "codigo": e["codigo"], "total": n, "corte": f["corte"],
+            "directa": n <= UMBRAL_DIRECTA, "umbral": UMBRAL_DIRECTA, "bytes": _bytes(primeras, n), "filtro": f,
+            "nombre": nombre_estudio(e["codigo"], f), "columnas": list(dominio.COLUMNAS), "primeras": primeras}
+
+
+def descargar(cur, u: Usuario, estudio_id: int, d: Mapping | None) -> tuple[bytes, str, str]:
+    """R103.2: hasta el umbral, directa, con el mismo corte que la vista previa. Deja `auditoria_descargada`."""
+    e = _estudio(cur, u, estudio_id)
+    f = _con_corte(cur, filtro_estudio(d))
+    n = _contar(cur, estudio_id, f)
+    if n == 0:
+        raise ErrorHttp(409, "con este filtro no hay ningún evento: no hay nada que descargar")
+    if n > UMBRAL_DIRECTA:
+        raise ErrorHttp(409, f"son {n} eventos: más de {UMBRAL_DIRECTA} se arman aparte. "
+                             "Pedilo y bajalo desde «Mis descargas».")
+    filas_ = [x for p in paginas(estudio_id, f, abrir=lambda: contextlib.nullcontext(cur)) for x in p]
+    db.evento(cur, "auditoria_descargada", estudio_id=estudio_id, autor=u.uid,
+              datos={"alcance": "estudio", "via": "directa", "filtro": f, "filas": len(filas_)})
+    return csv_bytes(filas_), TIPO_CSV, nombre_estudio(e["codigo"], f)
+
+
+def pedir(cur, u: Usuario, estudio_id: int, d: Mapping | None) -> dict:
+    """R103.2: más del umbral, a la cola de C20. `invoke.pedir_auditoria` vuelve a mirar el acceso y deja
+    `descarga_pedida` y `auditoria_descargada` (via cola) en la misma transacción."""
+    r = resumen(cur, u, estudio_id, d)
+    if not r["total"]:
+        raise ErrorHttp(409, "con este filtro no hay ningún evento: no hay nada que descargar")
+    did = db.uno(cur, "SELECT invoke.pedir_auditoria(%s, %s, %s, %s) AS id",
+                 (estudio_id, u.uid, db.Jsonb(r["filtro"]), r["bytes"]))["id"]
+    return descargas.de(cur, u, did)

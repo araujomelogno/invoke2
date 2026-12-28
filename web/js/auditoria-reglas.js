@@ -72,3 +72,84 @@ export function textoCuantos(vistos, total) {
   const ev = (/** @type {number} */ n) => `${n} ${n === 1 ? 'evento' : 'eventos'}`;
   return vistos === total ? ev(total) : `${vistos} de ${ev(total)}`;
 }
+
+// ───────────────────────────── C103: auditoría de estudio ─────────────────────────────
+
+/**
+ * @typedef {{desde: string, hasta: string, encuestadores?: string[], categorias?: string[], elegidos?: string[],
+ *   incluirTecnicos?: boolean, corte?: number|null}} FormularioAuditoria
+ */
+
+/** @param {string[]|undefined} xs */
+const ordenados = (xs) => [...new Set((xs || []).map(String).filter((x) => x.trim()))].sort();
+
+/**
+ * R103.1: el cuerpo del resumen, la descarga y el pedido. Encuestadores vacío es todos; sin grupos ni tipos elegidos,
+ * el servidor trae solo los operativos (o todo, con «Incluir técnicos»). El `corte` de la vista previa viaja al bajar
+ * o pedir: el archivo trae exactamente lo que se vio (R103.2).
+ * @param {FormularioAuditoria} f
+ */
+export function pedidoDeFormulario(f) {
+  return {
+    desde: f.desde,
+    hasta: f.hasta,
+    encuestadores: ordenados(f.encuestadores),
+    categorias: ordenados(f.categorias),
+    tipos: ordenados(f.elegidos),
+    incluir_tecnicos: !!f.incluirTecnicos,
+    ...(f.corte != null ? { corte: f.corte } : {}),
+  };
+}
+
+/**
+ * «Pedir de nuevo» en Mis descargas: el formulario armado con el filtro guardado de un pedido de auditoría. El
+ * filtro guardado trae lo elegido (`categorias`, `elegidos`, `incluir_tecnicos`) además de la lista que usa la base;
+ * el corte no se copia: un pedido nuevo cuenta lo que haya ahora.
+ * @param {any} filtro
+ * @returns {FormularioAuditoria}
+ */
+export function formularioDePedido(filtro) {
+  const f = filtro || {};
+  return {
+    desde: f.desde,
+    hasta: f.hasta,
+    encuestadores: ordenados(f.encuestadores),
+    categorias: ordenados(f.categorias),
+    elegidos: ordenados(f.elegidos),
+    incluirTecnicos: !!f.incluir_tecnicos,
+    corte: null,
+  };
+}
+
+/** DD/MM/AAAA de un AAAA-MM-DD, sin pasar por zonas horarias. @param {string} iso */
+const ddmmaaaa = (iso) => String(iso || '').split('-').reverse().join('/');
+
+/**
+ * El filtro de una auditoría de estudio en una línea, para «Mis descargas» y la pantalla.
+ * @param {any} f el filtro guardado o un pedido (`pedidoDeFormulario`)
+ * @param {{encuestadores?: {uid: string, nombre: string}[]}} [op] para poner nombres en lugar de uids
+ */
+export function textoFiltroAuditoria(f, op = {}) {
+  const partes = [f.desde === f.hasta ? `el ${ddmmaaaa(f.desde)}` : `del ${ddmmaaaa(f.desde)} al ${ddmmaaaa(f.hasta)}`];
+  const quienes = ordenados(f.encuestadores).map((u) => (op.encuestadores || []).find((x) => x.uid === u)?.nombre || u);
+  partes.push(!quienes.length ? 'todos los encuestadores'
+    : quienes.length > 2 ? `${quienes.slice(0, 2).join(', ')} y ${quienes.length - 2} más` : quienes.join(' y '));
+  const grupos = ordenados(f.categorias);
+  // Guardado, lo elegido está en `elegidos` (`tipos` es la lista que usa la base); en un pedido, en `tipos`.
+  const sueltos = ordenados(f.elegidos ?? f.tipos);
+  if (!grupos.length && !sueltos.length) partes.push(f.incluir_tecnicos ? 'todos los eventos' : 'solo operativos');
+  else {
+    const que = [...grupos];
+    if (sueltos.length) que.push(sueltos.length === 1 ? sueltos[0] : `${sueltos.length} tipos`);
+    partes.push(que.join(', ') + (f.incluir_tecnicos ? ', con técnicos' : ''));
+  }
+  return partes.join(' · ');
+}
+
+/**
+ * Cuántos eventos, con separador de miles: «1 evento», «857.142 eventos».
+ * @param {number} n
+ */
+export function textoEventos(n) {
+  return `${Number(n || 0).toLocaleString('es-UY')} ${n === 1 ? 'evento' : 'eventos'}`;
+}

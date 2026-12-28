@@ -699,3 +699,10 @@ tr.resaltada td:first-child { box-shadow: inset 3px 0 0 var(--orange); }
 .aud-nota { padding: 0.6rem 1.2rem; }
 .aud-linea tr.tecnica td { color: var(--gray); }
 .aud-detalle { display: block; max-width: 28rem; white-space: pre-wrap; word-break: break-all; font-size: 0.7rem; }
+
+/* C103: la auditoría de estudio. Los grupos de tipos en columnas; una fila con caso se abre con un clic. */
+.aud-grupos { display: grid; grid-template-columns: repeat(auto-fill, minmax(13rem, 1fr)); gap: 0.4rem 1.25rem; padding-top: 0.3rem; }
+.aud-grupo .aud-tipos { margin: 0.1rem 0 0.3rem 1.5rem; }
+.aud-grupo .aud-tipos > summary { cursor: pointer; }
+.aud-linea tr.aud-con-caso { cursor: pointer; }
+.aud-linea tr.aud-con-caso:hover td { background: var(--orange-light); }

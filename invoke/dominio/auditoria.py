@@ -669,11 +669,22 @@ def _texto(v: Any) -> str:
     return "" if v is None else str(v)
 
 
+def celdas(f: Mapping) -> list[str]:
+    """Una fila de R102.1 como la escribe el CSV, en el orden de COLUMNAS. La usan `a_csv` y el trabajo `descargas`,
+    que escribe por tramos: así el archivo de la cola es byte a byte el de la descarga directa."""
+    return [_texto(f.get(c)) for c in COLUMNAS]
+
+
+def escritor_csv(salida: io.TextIOBase):
+    """El csv.writer del formato: punto y coma y fin de línea de Windows, como C32."""
+    return csv.writer(salida, delimiter=";", lineterminator="\r\n")
+
+
 def a_csv(filas: Iterable[Mapping], salida: io.TextIOBase | None = None) -> str | None:
     """Las columnas de R102.1, con punto y coma y fin de línea de Windows, como C32. Sin BOM: lo pone quien codifica."""
     buf = salida if salida is not None else io.StringIO()
-    w = csv.writer(buf, delimiter=";", lineterminator="\r\n")
+    w = escritor_csv(buf)
     w.writerow(COLUMNAS)
     for f in filas:
-        w.writerow([_texto(f.get(c)) for c in COLUMNAS])
+        w.writerow(celdas(f))
     return None if salida is not None else buf.getvalue()

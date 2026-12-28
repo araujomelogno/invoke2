@@ -6,6 +6,9 @@ enriquecimiento (invoke/servicios/auditoria.py), el registro de uso que valida l
 
 C102 (R102.5 a R102.7 y P1): la búsqueda por número en sus tres formatos, la línea de tiempo, sus filtros, la descarga
 y el registro de cada consulta y cada descarga, incluida la medición de 50.000 casos en menos de 3 segundos.
+
+C103 (R103.1 y R103.2): el filtro (una sola definición, en la base), la vista previa, la descarga directa hasta el
+umbral, la cola con el trabajo `descargas` por tramos, el corte, el enlace y la medición de un millón de eventos.
 """
 from __future__ import annotations
 
@@ -1302,3 +1305,633 @@ def test_p1_ver_auditoria_desde_la_ficha(cur, esc, auth_dev):
     # La web: el botón en la ficha y la pantalla.
     js = (RAIZ / "web" / "js" / "supervision.js").read_text()
     assert "Ver auditoría" in js and "function pintarAuditoriaCaso" in js and "/api/auditoria/casos/${id}" in js
+
+
+
+# ═══════════════════════════ C103: auditoría de estudio (R103.1 y R103.2) ═══════════════════════════
+
+def _hoy(cur, e):
+    return db.uno(cur, "SELECT (now() AT TIME ZONE %s)::date::text AS d", (e["zona_horaria"],))["d"]
+
+
+def _ruta_est(e, que):
+    return f"/api/auditoria/estudios/{e['id']}/eventos/{que}"
+
+
+def _automatica(cur, a, caso):
+    """Un intento en el que no atendió nadie: el encuestador llama y ARI deja la finalizada y la disposición
+    automática, sin participante (traductor.py)."""
+    from invoke.servicios import estacion
+
+    r = estacion.llamar(cur, a, {"caso_id": caso["id"], "telefono_id": caso["telefono_id"]})
+    db.evento(cur, "llamada_finalizada", caso_id=caso["id"], llamada_id=r["llamada_id"],
+              participante_id=a.participante_id, datos={"causa": 19})
+    db.evento(cur, "disposicion_telefono", caso_id=caso["id"], llamada_id=r["llamada_id"],
+              datos={"codigo": 6, "automatica": True, "causa": 19})
+    return str(r["llamada_id"])
+
+
+def _operativo(cur, esc):
+    """Un estudio con Ana (un intento clasificado por ella y uno con disposición automática) y Beto (uno clasificado),
+    más otro estudio al lado con su propio intento."""
+    from invoke.servicios import estacion
+
+    e, otro = esc.estudio(), esc.estudio()
+    sup = esc.usuario("Sup", roles=("supervisor",))
+    ana, beto = esc.usuario("Ana Pérez"), esc.usuario("Beto")
+    casos = [esc.caso(e) for _ in range(3)]
+    _carga(cur, e, sup, 3)
+    esc.sesion(ana, e)
+    c1 = estacion.siguiente_caso(cur, ana)
+    c1 = next(c for c in casos if c["id"] == c1["id"])
+    ll_ana = _llamar_y_clasificar(cur, ana, c1, c1["telefono_id"], 6)
+    c2 = estacion.siguiente_caso(cur, ana)
+    c2 = next(c for c in casos if c["id"] == c2["id"])
+    ll_auto = _automatica(cur, ana, c2)
+    esc.sesion(beto, e)
+    c3 = estacion.siguiente_caso(cur, beto)
+    c3 = next(c for c in casos if c["id"] == c3["id"])
+    ll_beto = _llamar_y_clasificar(cur, beto, c3, c3["telefono_id"], 6)
+    co = esc.caso(otro)
+    esc.sesion(beto, otro)
+    assert estacion.siguiente_caso(cur, beto)["id"] == co["id"]
+    _llamar_y_clasificar(cur, beto, co, co["telefono_id"], 6)
+    return {"e": e, "otro": otro, "sup": sup, "ana": ana, "beto": beto, "c1": c1, "c2": c2, "c3": c3,
+            "ll_ana": ll_ana, "ll_auto": ll_auto, "ll_beto": ll_beto}
+
+
+def _todas(cur, e, d):
+    """Todas las filas del filtro, por el mismo recorrido de la descarga."""
+    from invoke.servicios import auditoria
+
+    f = auditoria._con_corte(cur, auditoria.filtro_estudio(d))
+    import contextlib
+
+    return [x for p in auditoria.paginas(e["id"], f, abrir=lambda: contextlib.nullcontext(cur)) for x in p]
+
+
+@pytest.mark.usefixtures("dsn_base")
+def test_r103_1_incluye_los_eventos_con_estudio_tengan_o_no_caso(cur, esc):
+    """Asignaciones, llamadas, sesiones e inactividad de sus encuestadores, configuración, muestra, descargas y
+    auditorías: todo lo que tiene el estudio_id, con caso o sin él. Nada de otro estudio ni lo que no tiene estudio."""
+    from invoke.servicios import auditoria, estacion
+
+    o = _operativo(cur, esc)
+    e, sup = o["e"], o["sup"]
+    adm = esc.usuario("Adm", roles=("administrador",))
+    db.evento(cur, "estudio_modificado", estudio_id=e["id"], autor=adm.uid, datos={"cambios": {"nombre": "x"}})
+    carla = esc.usuario("Carla")
+    c4 = esc.caso(e)
+    esc.sesion(carla, e)
+    assert estacion.siguiente_caso(cur, carla)["id"] == c4["id"]
+    db.evento(cur, "inactividad_iniciada", estudio_id=e["id"], caso_id=c4["id"], participante_id=carla.participante_id,
+              datos={"umbral_s": 120})
+    estacion.cerrar_sesion(cur, carla)
+    auditoria.buscar_caso(cur, sup, e["id"], o["c1"]["numero"])
+    auditoria.descargar_caso(cur, sup, e["id"], {"telefono": o["c1"]["numero"], "caso": "todos"})
+    hoy = _hoy(cur, e)
+    filas = _todas(cur, e, {"desde": hoy, "hasta": hoy})
+    tipos = {f["evento"] for f in filas}
+    assert {"muestra_cargada", "sesion_iniciada", "sesion_finalizada", "caso_asignado", "llamada_originada",
+            "llamada_finalizada", "disposicion_telefono", "estudio_modificado", "inactividad_iniciada",
+            "auditoria_consultada", "auditoria_descargada"} <= tipos, tipos
+    # Con caso y sin caso.
+    assert any(f["caso"] is None for f in filas) and any(f["caso"] for f in filas)
+    # Solo operativos por defecto, y ninguno de otro estudio.
+    assert all(f["grupo"] == "operativo" for f in filas)
+    ids = [f["id"] for f in filas]
+    propios = {r["id"] for r in db.todos(cur, "SELECT id FROM invoke.evento WHERE estudio_id = %s", (e["id"],))}
+    assert set(ids) <= propios
+    con_tecnicos = _todas(cur, e, {"desde": hoy, "hasta": hoy, "incluir_tecnicos": True})
+    # audio_conectado no tiene estudio: no entra aunque se marquen los técnicos (DI-232).
+    assert "estado_participante" in {f["evento"] for f in con_tecnicos}
+    assert "audio_conectado" not in {f["evento"] for f in con_tecnicos}
+    assert {f["id"] for f in con_tecnicos} == {r["id"] for r in db.todos(cur, """
+        SELECT id FROM invoke.evento WHERE estudio_id = %s AND (ocurrido_en AT TIME ZONE %s)::date = %s::date""",
+        (e["id"], e["zona_horaria"], hoy))}
+
+
+@pytest.mark.usefixtures("dsn_base")
+def test_r103_1_ejemplo_ana_asignaciones_y_disposiciones_7_dias(cur, esc, auth_dev):
+    """El ejemplo del pedido: Ana, los últimos 7 días, Asignaciones y Disposiciones. Qué casos tomó y cómo los
+    clasificó, con fecha y hora; también la disposición automática de una llamada suya, que no tiene participante."""
+    o = _operativo(cur, esc)
+    e, sup, ana = o["e"], o["sup"], o["ana"]
+    st, op, _ = _api(sup.uid, "GET", _ruta_est(e, "opciones"))
+    assert st == 200
+    pedido = {"desde": op["desde"], "hasta": op["hasta"], "encuestadores": [ana.uid],
+              "categorias": ["Asignaciones", "Disposiciones"]}
+    st, r, _ = _api(sup.uid, "POST", _ruta_est(e, "resumen"), pedido)
+    assert st == 200, r
+    filas = r["primeras"]
+    assert r["total"] == len(filas) == 4
+    assert [(f["evento"], f["caso"]) for f in filas] == [
+        ("caso_asignado", o["c1"]["id"]), ("disposicion_telefono", o["c1"]["id"]),
+        ("caso_asignado", o["c2"]["id"]), ("disposicion_telefono", o["c2"]["id"])]
+    assert all(f["encuestador"] == "Ana Pérez" for f in filas)
+    assert [f["llamada"] for f in filas if f["evento"] == "disposicion_telefono"] == [o["ll_ana"], o["ll_auto"]]
+    auto = filas[3]
+    assert auto["descripcion"] == "Disposición de teléfono: 6 No contesta" and auto["autor"] == "sistema"
+    assert filas[1]["autor"] == ""
+    assert all(re.fullmatch(r"\d{4}-\d{2}-\d{2}", f["fecha"]) and re.fullmatch(r"\d{2}:\d{2}:\d{2}", f["hora"])
+               for f in filas)
+    # Nada de Beto.
+    assert o["c3"]["id"] not in {f["caso"] for f in filas}
+
+
+@pytest.mark.usefixtures("dsn_base")
+def test_r103_1_varios_encuestadores_y_todos(cur, esc):
+    o = _operativo(cur, esc)
+    e, ana, beto = o["e"], o["ana"], o["beto"]
+    hoy = _hoy(cur, e)
+    base = {"desde": hoy, "hasta": hoy, "categorias": ["Asignaciones"]}
+    casos = lambda d: [f["caso"] for f in _todas(cur, e, d)]  # noqa: E731
+    assert casos({**base, "encuestadores": [ana.uid]}) == [o["c1"]["id"], o["c2"]["id"]]
+    assert casos({**base, "encuestadores": [beto.uid]}) == [o["c3"]["id"]]
+    dos = casos({**base, "encuestadores": [ana.uid, beto.uid]})
+    assert dos == casos({**base, "encuestadores": []}) == casos(base) == [o["c1"]["id"], o["c2"]["id"], o["c3"]["id"]]
+    # Las sesiones de Beto en el otro estudio no entran en este.
+    sesiones = _todas(cur, e, {"desde": hoy, "hasta": hoy, "encuestadores": [beto.uid], "tipos": ["sesion_iniciada"]})
+    assert len(sesiones) == 1
+
+
+@pytest.mark.usefixtures("dsn_base")
+def test_r103_1_fechas_en_la_zona_del_estudio(cur, esc):
+    """Un evento a las 23:30 del estudio ya es el día siguiente en UTC: entra en su día local, no en el siguiente."""
+    e = esc.estudio(zona_horaria="America/Montevideo")
+    sup = esc.usuario("Sup", roles=("supervisor",))
+    t = dt.datetime(2026, 3, 10, 23, 30, 5, tzinfo=dt.timezone(dt.timedelta(hours=-3)))
+    db.evento(cur, "muestra_cargada", estudio_id=e["id"], autor=sup.uid, ocurrido_en=t,
+              datos={"guia_id": e["guia_id"], "nombre": "base", "casos": 1, "telefonos": 1})
+    [f] = _todas(cur, e, {"desde": "2026-03-10", "hasta": "2026-03-10"})
+    assert (f["fecha"], f["hora"]) == ("2026-03-10", "23:30:05")
+    assert _todas(cur, e, {"desde": "2026-03-11", "hasta": "2026-03-11"}) == []
+    assert len(_todas(cur, e, {"desde": "2026-03-09", "hasta": "2026-03-11"})) == 1
+
+
+@pytest.mark.usefixtures("dsn_base")
+def test_r103_1_tecnicos_apagados_por_defecto_y_la_casilla_los_suma(cur, esc):
+    from invoke.servicios import auditoria
+
+    o = _operativo(cur, esc)
+    e = o["e"]
+    hoy = _hoy(cur, e)
+    sin = _todas(cur, e, {"desde": hoy, "hasta": hoy})
+    con = _todas(cur, e, {"desde": hoy, "hasta": hoy, "incluir_tecnicos": True})
+    assert all(f["grupo"] == "operativo" for f in sin)
+    assert {f["grupo"] for f in con} == {"operativo", "tecnico"}
+    assert [f for f in con if f["grupo"] == "operativo"] == sin
+    # Sin nada elegido y con técnicos no se filtra por tipo: también sale un tipo que no está en el catálogo.
+    f = auditoria.filtro_estudio({"desde": hoy, "hasta": hoy, "incluir_tecnicos": True})
+    assert f["tipos"] is None
+    assert auditoria.filtro_estudio({"desde": hoy, "hasta": hoy})["tipos"] == sorted(dom.OPERATIVOS)
+    # Con un grupo elegido, la casilla suma todos los técnicos a lo elegido.
+    f = auditoria.filtro_estudio({"desde": hoy, "hasta": hoy, "categorias": ["Asignaciones"], "incluir_tecnicos": True})
+    assert set(f["tipos"]) == set(dom.CATEGORIAS["Asignaciones"]) | dom.TECNICOS
+    con_grupo = _todas(cur, e, {"desde": hoy, "hasta": hoy, "categorias": ["Asignaciones"], "incluir_tecnicos": True})
+    assert {x["evento"] for x in con_grupo} == {"caso_asignado", "estado_participante"}
+
+
+@pytest.mark.usefixtures("dsn_base")
+def test_r103_filtro_validado_y_un_filtro_guardado_vuelve_a_ser_un_pedido():
+    from invoke.enrutador import ErrorHttp
+    from invoke.servicios import auditoria
+
+    d = {"desde": "2026-03-01", "hasta": "2026-03-07", "encuestadores": ["u2", "u1", ""],
+         "categorias": ["Disposiciones", "Asignaciones"], "tipos": ["caso_nota"], "corte": "99"}
+    f = auditoria.filtro_estudio(d)
+    assert f == {"desde": "2026-03-01", "hasta": "2026-03-07", "encuestadores": ["u1", "u2"],
+                 "categorias": ["Asignaciones", "Disposiciones"], "elegidos": ["caso_nota"], "incluir_tecnicos": False,
+                 "tipos": sorted({"caso_nota", *dom.CATEGORIAS["Asignaciones"], *dom.CATEGORIAS["Disposiciones"]}),
+                 "corte": 99}
+    # «Pedir de nuevo»: el filtro guardado, tal cual, da el mismo filtro.
+    assert auditoria.filtro_estudio(f) == f
+    for malo, texto in (({"desde": "2026-03-07", "hasta": "2026-03-01"}, "anterior"),
+                        ({"desde": "2026-03-01", "hasta": "2026-03-07", "categorias": ["Nada"]}, "grupo"),
+                        ({"desde": "2026-03-01", "hasta": "2026-03-07", "tipos": ["inventado"]}, "tipo"),
+                        ({"desde": "2026-03-01", "hasta": "2026-03-07", "corte": "x"}, "corte"),
+                        ({"hasta": "2026-03-07"}, "obligatorio")):
+        with pytest.raises(ErrorHttp, match=texto) as e:
+            auditoria.filtro_estudio(malo)
+        assert e.value.estado == 400
+
+
+@pytest.mark.usefixtures("dsn_base")
+def test_r103_1_opciones_grupos_encuestadores_y_los_ultimos_7_dias(cur, esc):
+    from invoke.servicios import auditoria
+
+    o = _operativo(cur, esc)
+    e, sup = o["e"], o["sup"]
+    op = auditoria.opciones(cur, sup, e["id"])
+    hoy = dt.date.fromisoformat(_hoy(cur, e))
+    assert (op["desde"], op["hasta"]) == ((hoy - dt.timedelta(days=6)).isoformat(), hoy.isoformat())
+    assert [c["nombre"] for c in op["categorias"]] == list(dom.CATEGORIAS)
+    assert [c["nombre"] for c in op["categorias"] if c["tecnica"]] == ["Técnicos"]
+    assert {u["uid"] for u in op["encuestadores"]} >= {o["ana"].uid, o["beto"].uid}
+    assert op["umbral"] == 50_000 and op["primeras"] == 50 and op["columnas"] == list(dom.COLUMNAS)
+
+
+@pytest.mark.usefixtures("dsn_base")
+def test_r103_1_vista_previa_total_y_primeras_50_en_orden(cur, esc):
+    """El total y las primeras 50 filas en orden de fecha y hora (y por id lo simultáneo), aunque se hayan escrito en
+    otro orden (la inactividad se fecha hacia atrás)."""
+    import random
+
+    from invoke.servicios import auditoria
+
+    e, sup = esc.estudio(), esc.usuario("Sup", roles=("supervisor",))
+    base = dt.datetime.now(dt.timezone.utc).replace(microsecond=0) - dt.timedelta(hours=2)
+    minutos = list(range(70)) + [10, 10]
+    random.Random(7).shuffle(minutos)
+    for m in minutos:
+        db.evento(cur, "muestra_cargada", estudio_id=e["id"], autor=sup.uid, ocurrido_en=base + dt.timedelta(minutes=m),
+                  datos={"guia_id": e["guia_id"], "nombre": f"m{m}", "casos": 1, "telefonos": 1})
+    hoy = _hoy(cur, e)
+    ayer = (dt.date.fromisoformat(hoy) - dt.timedelta(days=1)).isoformat()
+    r = auditoria.resumen(cur, sup, e["id"], {"desde": ayer, "hasta": hoy})
+    assert r["total"] == 72 and len(r["primeras"]) == 50 and r["directa"] is True
+    esperado = db.todos(cur, """SELECT id FROM invoke.evento WHERE estudio_id = %s ORDER BY ocurrido_en, id LIMIT 50""",
+                        (e["id"],))
+    assert [f["id"] for f in r["primeras"]] == [x["id"] for x in esperado]
+    assert list(r["primeras"][0])[:11] == list(dom.COLUMNAS) and r["columnas"] == list(dom.COLUMNAS)
+    assert r["nombre"] == f"{e['codigo']}_auditoria_estudio_{ayer}_a_{hoy}.csv"
+    assert r["corte"] >= max(f["id"] for f in r["primeras"]) and r["filtro"]["corte"] == r["corte"]
+    assert r["bytes"] > 0
+    # La vista previa no registra nada.
+    assert not _descargas(cur, e) and not _consultas(cur, e)
+
+
+def _plan_json(cur, sql, params=()):
+    return db.uno(cur, "EXPLAIN (FORMAT JSON) " + sql, params)["QUERY PLAN"][0]["Plan"]
+
+
+def _nodos(plan):
+    yield plan
+    for p in plan.get("Plans", []):
+        yield from _nodos(p)
+
+
+@pytest.mark.usefixtures("dsn_base")
+def test_r103_1_el_plan_usa_el_indice(cur, esc):
+    """La función se inlina (no hay Function Scan: el planner ve la consulta) y llega a evento por un índice con el
+    estudio en la condición, sin Seq Scan, también con encuestadores y grupos. Cuál de los índices del estudio elige
+    depende de las estadísticas: con filas sin confirmar no hay Index Only Scan posible. El plan real (Index Only Scan
+    sobre evento_auditoria_idx y la vista previa sin Sort) se mira con un millón de eventos confirmados, en el test
+    de la medición."""
+    from invoke.servicios import auditoria
+
+    o = _operativo(cur, esc)
+    e = o["e"]
+    hoy = _hoy(cur, e)
+    for d in ({"desde": hoy, "hasta": hoy}, {"desde": hoy, "hasta": hoy, "encuestadores": [o["ana"].uid],
+                                             "categorias": ["Asignaciones", "Disposiciones"]}):
+        f = db.Jsonb(auditoria._con_corte(cur, auditoria.filtro_estudio(d)))
+        cur.execute("SET LOCAL enable_seqscan = off")
+        try:
+            total = _plan_json(cur, "SELECT count(*) FROM invoke.auditoria_estudio_eventos(%s, %s)", (e["id"], f))
+            vista = _plan_json(cur, auditoria.FUENTE_ESTUDIO + " ORDER BY ev.ocurrido_en, ev.id LIMIT 50", (e["id"], f))
+        finally:
+            cur.execute("SET LOCAL enable_seqscan = on")
+        for plan in (total, vista):
+            nodos = list(_nodos(plan))
+            assert not any(n["Node Type"] in ("Function Scan", "Seq Scan") for n in nodos), json.dumps(plan, indent=1)
+            lectura = [n for n in nodos if n.get("Relation Name") == "evento" and n.get("Alias") == "ev"
+                       or str(n.get("Index Name", "")).startswith("evento_estudio")
+                       or n.get("Index Name") == "evento_auditoria_idx"]
+            conds = " ".join(str(n.get("Index Cond", "")) for n in lectura)
+            assert lectura and f"estudio_id = '{e['id']}'" in conds, json.dumps(plan, indent=1)
+        assert vista["Node Type"] == "Limit", vista
+
+
+def _carga_masiva(k, e, otro, encuestadores, n=1_250_000):
+    """n eventos en los últimos 30 días, uno de cada cinco de otro estudio (así el log no es solo de este), como
+    administrador y con session_replication_role = replica (sin disparadores, como una base restaurada). Llamadas de
+    siete eventos, con disposición automática sin participante en un tercio."""
+    k.execute("SET session_replication_role = replica")
+    k.execute("""
+        CREATE TEMP TABLE carga AS
+        SELECT g, CASE WHEN g %% 5 = 0 THEN %(otro)s ELSE %(e)s END AS estudio_id,
+               (%(p)s::bigint[])[1 + (g / 7) %% 10] AS participante_id,
+               clock_timestamp() - interval '30 days' + g * (interval '29 days' / %(n)s) AS t,
+               (g / 7)::text AS llamada
+        FROM generate_series(1, %(n)s) g""",
+              {"e": e["id"], "otro": otro["id"], "p": [u.participante_id for u in encuestadores], "n": n})
+    k.execute("""
+        INSERT INTO invoke.evento (tipo, ocurrido_en, estudio_id, caso_id, llamada_id, participante_id, datos)
+        SELECT (ARRAY['caso_asignado', 'llamada_originada', 'estado_participante', 'llamada_conectada',
+                      'llamada_finalizada', 'disposicion_telefono', 'pantalla'])[1 + g % 7],
+               t, estudio_id, NULL,
+               CASE WHEN g % 7 IN (1, 3, 4, 5) THEN md5(llamada)::uuid END,
+               CASE WHEN g % 7 = 5 AND g % 3 = 0 THEN NULL ELSE participante_id END,
+               CASE g % 7 WHEN 5 THEN '{"codigo": 6}'::jsonb WHEN 0 THEN '{"paso": 7, "poblacion": "fresco"}'
+                          WHEN 1 THEN '{"numero": "099123456", "modo": "preview", "tipo": "encuesta"}'
+                          WHEN 6 THEN '{"pantalla": "S_SUC", "segundos": 42}'
+                          ELSE '{}'::jsonb END
+        FROM carga""")
+    k.execute("DROP TABLE carga")
+    k.execute("SET session_replication_role = origin")
+
+
+@pytest.mark.usefixtures("dsn_base")
+def test_r103_1_un_millon_de_eventos_en_menos_de_5_segundos_y_por_el_indice():
+    """El criterio: el total y la vista previa de un estudio con un millón de eventos, en menos de 5 segundos. En una
+    base propia (se borra al final), con los eventos confirmados y VACUUM ANALYZE, como una base en producción: así se
+    ve también el plan real. El total va por Index Only Scan sobre evento_auditoria_idx y la vista previa sin filtros
+    sale ordenada del índice (Limit sobre el Index Scan, sin Sort). Corre como la aplicación: todo el período solo
+    operativos, con técnicos, los últimos 7 días y el ejemplo de una encuestadora con Asignaciones y Disposiciones."""
+    import time
+
+    from migrar import aplicar
+    from psycopg.rows import dict_row
+
+    from invoke.servicios import auditoria
+    from tests.conftest import DSN_ADMIN, Escenario
+
+    nombre = f"invoke_test_c103_{uuid.uuid4().hex[:8]}"
+    with psycopg.connect(DSN_ADMIN, autocommit=True) as c:
+        c.execute(f'CREATE DATABASE "{nombre}"')
+    try:
+        dsn = DSN_ADMIN.rsplit("/", 1)[0] + "/" + nombre
+        aplicar(dsn, salida=lambda *_: None)
+        with psycopg.connect(dsn, row_factory=dict_row, autocommit=True) as c, c.cursor() as k:
+            esc = Escenario(k)
+            e, otro = esc.estudio(), esc.estudio()
+            sup = esc.usuario("Sup", roles=("supervisor",))
+            encuestadores = [esc.usuario(f"E{i}") for i in range(10)]
+            _carga_masiva(k, e, otro, encuestadores)
+            k.execute("VACUUM ANALYZE invoke.evento")
+            k.execute("SET ROLE invoke_app")
+            assert db.uno(k, "SELECT count(*) AS n FROM invoke.evento WHERE estudio_id = %s", (e["id"],))["n"] == 1_000_000
+            hoy = _hoy(k, e)
+            desde = (dt.date.fromisoformat(hoy) - dt.timedelta(days=31)).isoformat()
+            semana = (dt.date.fromisoformat(hoy) - dt.timedelta(days=6)).isoformat()
+            f = db.Jsonb(auditoria._con_corte(k, auditoria.filtro_estudio({"desde": desde, "hasta": hoy})))
+            total = list(_nodos(_plan_json(k, "SELECT count(*) FROM invoke.auditoria_estudio_eventos(%s, %s)", (e["id"], f))))
+            assert [n.get("Index Name") for n in total if n["Node Type"] == "Index Only Scan"] == ["evento_auditoria_idx"], total
+            vista = _plan_json(k, auditoria.FUENTE_ESTUDIO + " ORDER BY ev.ocurrido_en, ev.id LIMIT 50", (e["id"], f))
+            assert vista["Node Type"] == "Limit", vista
+            assert not any(n["Node Type"] in ("Sort", "Incremental Sort") for n in _nodos(vista)), vista
+            assert any(n.get("Index Name") == "evento_auditoria_idx" for n in _nodos(vista)), vista
+            tiempos = {}
+            for que, d in (("todo, operativos", {"desde": desde, "hasta": hoy}),
+                           ("todo, con técnicos", {"desde": desde, "hasta": hoy, "incluir_tecnicos": True}),
+                           ("últimos 7 días", {"desde": semana, "hasta": hoy}),
+                           ("una encuestadora, Asignaciones y Disposiciones",
+                            {"desde": desde, "hasta": hoy, "encuestadores": [encuestadores[3].uid],
+                             "categorias": ["Asignaciones", "Disposiciones"]})):
+                medidas = []
+                for _ in range(3):
+                    t0 = time.perf_counter()
+                    r = auditoria.resumen(k, sup, e["id"], d)
+                    medidas.append(time.perf_counter() - t0)
+                    assert len(r["primeras"]) == 50 and r["total"] > 30_000, (que, r["total"])
+                tiempos[que] = (r["total"], min(medidas), max(medidas))
+                assert max(medidas) < 5.0, (que, medidas)
+            print("\nR103.1, un millón de eventos del estudio:",
+                  "; ".join(f"{q}: {n} eventos, {a:.2f} a {b:.2f} s" for q, (n, a, b) in tiempos.items()))
+    finally:
+        with psycopg.connect(DSN_ADMIN, autocommit=True) as c:
+            c.execute(f'DROP DATABASE IF EXISTS "{nombre}" WITH (FORCE)')
+
+
+@pytest.mark.usefixtures("dsn_base")
+def test_r103_2_hasta_el_umbral_la_descarga_es_directa(cur, esc, auth_dev):
+    o = _operativo(cur, esc)
+    e, sup = o["e"], o["sup"]
+    hoy = _hoy(cur, e)
+    pedido = {"desde": hoy, "hasta": hoy, "incluir_tecnicos": True}
+    st, r, _ = _api(sup.uid, "POST", _ruta_est(e, "resumen"), pedido)
+    assert st == 200 and r["directa"] and r["total"] <= 50
+    st, contenido, resp = _api(sup.uid, "POST", _ruta_est(e, "descargar"), {**pedido, "corte": r["corte"]})
+    assert st == 200 and resp.tipo == "text/csv; charset=utf-8"
+    assert resp.cabeceras["Content-Disposition"] == f'attachment; filename="{e["codigo"]}_auditoria_estudio_{hoy}_a_{hoy}.csv"'
+    assert contenido.count(b"\r\n") == contenido.count(b"\n")
+    filas = _cvs(contenido)
+    assert filas[0] == list(dom.COLUMNAS)
+    # Exactamente los de la vista previa, en el mismo orden y con las mismas columnas.
+    assert filas[1:] == [dom.celdas(f) for f in r["primeras"]]
+    [d] = _descargas(cur, e)
+    assert d["autor"] == sup.uid and d["caso_id"] is None
+    assert d["datos"] == {"alcance": "estudio", "via": "directa", "filtro": r["filtro"], "filas": r["total"]}
+    # Sin eventos: 409 y no se registra.
+    st, _, _ = _api(sup.uid, "POST", _ruta_est(e, "descargar"), {"desde": "2020-01-01", "hasta": "2020-01-01"})
+    assert st == 409 and len(_descargas(cur, e)) == 1
+
+
+@pytest.mark.usefixtures("dsn_base")
+def test_r103_2_mas_del_umbral_va_a_la_cola(cur, esc, auth_dev, monkeypatch):
+    from invoke.servicios import auditoria
+
+    o = _operativo(cur, esc)
+    e, sup = o["e"], o["sup"]
+    hoy = _hoy(cur, e)
+    monkeypatch.setattr(auditoria, "UMBRAL_DIRECTA", 1)
+    pedido = {"desde": hoy, "hasta": hoy, "categorias": ["Asignaciones", "Disposiciones"]}
+    st, r, _ = _api(sup.uid, "POST", _ruta_est(e, "resumen"), pedido)
+    assert st == 200 and r["directa"] is False and r["total"] == 6
+    st, err, _ = _api(sup.uid, "POST", _ruta_est(e, "descargar"), {**pedido, "corte": r["corte"]})
+    assert st == 409 and "Pedilo" in err["error"]
+    st, d, _ = _api(sup.uid, "POST", _ruta_est(e, "pedir"), {**pedido, "corte": r["corte"]})
+    assert st == 200 and d["tipo"] == "auditoria" and d["estado"] == "en_cola"
+    fila = db.uno(cur, "SELECT * FROM invoke.descarga WHERE id = %s", (d["id"],))
+    assert (fila["tipo"], fila["formato"], fila["grabaciones"], fila["pedido_por"]) == ("auditoria", "csv", 6, sup.uid)
+    assert fila["filtro"] == r["filtro"] and fila["bytes_estimados"] == r["bytes"]
+    pedida = db.uno(cur, "SELECT * FROM invoke.evento WHERE tipo = 'descarga_pedida' ORDER BY id DESC LIMIT 1")
+    assert pedida["datos"] == {"descarga_id": d["id"], "tipo": "auditoria", "formato": "csv", "filas": 6}
+    [aud] = _descargas(cur, e)
+    assert aud["datos"] == {"alcance": "estudio", "via": "cola", "descarga_id": d["id"], "filtro": r["filtro"], "filas": 6}
+    # Aparece en «Mis descargas».
+    st, mias, _ = _api(sup.uid, "GET", "/api/supervision/descargas")
+    assert st == 200 and mias[0]["id"] == d["id"] and mias[0]["tipo"] == "auditoria"
+
+
+class _Destino:
+    bucket = "b"
+
+    def __init__(self):
+        self.guardado = {}
+
+    def escribir(self, objeto, tipo="application/zip"):
+        import contextlib
+        import io
+
+        @contextlib.contextmanager
+        def _w():
+            buf = io.BytesIO()
+            yield buf
+            self.guardado[objeto] = (buf.getvalue(), tipo)
+        return _w()
+
+    def borrar(self, objeto):
+        self.guardado.pop(objeto, None)
+
+
+@pytest.mark.usefixtures("dsn_base")
+def test_r103_2_el_trabajo_arma_el_mismo_csv_que_la_directa(cur, esc, monkeypatch):
+    """El trabajo `descargas` toma el pedido y arma, por tramos (de a 2 acá, para que sean varios), byte a byte el
+    mismo CSV que la descarga directa con el mismo filtro y corte. Avisa el avance por tramo."""
+    from invoke.servicios import auditoria
+    from services.descargas import main as trabajo
+
+    o = _operativo(cur, esc)
+    e, sup = o["e"], o["sup"]
+    hoy = _hoy(cur, e)
+    r = auditoria.resumen(cur, sup, e["id"], {"desde": hoy, "hasta": hoy, "incluir_tecnicos": True})
+    did = auditoria.pedir(cur, sup, e["id"], r["filtro"])["id"]
+    monkeypatch.setattr(auditoria, "TRAMO", 2)
+    avances = []
+    original = trabajo.avance
+    monkeypatch.setattr(trabajo, "avance", lambda i, p: (avances.append(p), original(i, p)))
+    d = trabajo.tomar()
+    assert d["id"] == did and d["tipo"] == "auditoria"
+    destino = _Destino()
+    trabajo.procesar(d, lector=None, destino=destino)
+    fila = db.uno(cur, "SELECT * FROM invoke.descarga WHERE id = %s", (did,))
+    assert fila["estado"] == "lista", fila["error"]
+    (objeto, (contenido, tipo)), = destino.guardado.items()
+    assert objeto.startswith(f"{e['codigo']}/{did}-") and objeto.endswith(".csv") and tipo == "text/csv; charset=utf-8"
+    assert fila["partes"] == [{"bucket": "b", "objeto": objeto, "nombre": f"{e['codigo']}_auditoria_estudio_{hoy}_a_{hoy}.csv",
+                               "grabaciones": r["total"], "bytes": len(contenido)}]
+    assert fila["grabaciones"] == r["total"]
+    directa, _, _ = auditoria.descargar(cur, sup, e["id"], fila["filtro"])
+    assert contenido == directa
+    assert len(avances) == -(-r["total"] // 2) and avances == sorted(avances) and max(avances) <= 99
+
+
+@pytest.mark.usefixtures("dsn_base")
+def test_r103_2_el_corte_deja_fuera_lo_que_llego_despues_de_la_vista_previa(cur, esc):
+    from invoke.servicios import auditoria
+
+    o = _operativo(cur, esc)
+    e, sup = o["e"], o["sup"]
+    hoy = _hoy(cur, e)
+    d = {"desde": hoy, "hasta": hoy}
+    r = auditoria.resumen(cur, sup, e["id"], d)
+    _carga(cur, e, sup)                       # llega después de la vista previa
+    contenido, _, _ = auditoria.descargar(cur, sup, e["id"], {**d, "corte": r["corte"]})
+    assert len(_cvs(contenido)) - 1 == r["total"]
+    # Sin corte, cuenta lo nuevo (y la auditoria_descargada de recién, que es operativa).
+    assert auditoria.resumen(cur, sup, e["id"], d)["total"] == r["total"] + 2
+    # El trabajo arma con el corte del pedido: tampoco lo trae.
+    did = auditoria.pedir(cur, sup, e["id"], {**d, "corte": r["corte"]})["id"]
+    assert db.uno(cur, "SELECT grabaciones FROM invoke.descarga WHERE id = %s", (did,))["grabaciones"] == r["total"]
+
+
+@pytest.mark.usefixtures("dsn_base")
+def test_r103_2_solo_quien_pidio_usa_el_enlace(cur, esc):
+    from invoke.servicios import auditoria
+    from services.descargas import main as trabajo
+
+    o = _operativo(cur, esc)
+    e, sup = o["e"], o["sup"]
+    otro_sup = esc.usuario("Otro", roles=("supervisor",))
+    hoy = _hoy(cur, e)
+    did = auditoria.pedir(cur, sup, e["id"], {"desde": hoy, "hasta": hoy})["id"]
+    trabajo.procesar(trabajo.tomar(), lector=None, destino=_Destino())
+    enlace = "SELECT invoke.enlace_descarga(%s, %s, 1) AS v"
+    assert db.uno(cur, enlace, (did, sup.uid))["v"]
+    with pytest.raises(psycopg.errors.RaiseException, match="quien pidió"), cur.connection.transaction():
+        db.uno(cur, enlace, (did, otro_sup.uid))
+    # El mismo que pidió, ya sin rol de supervisión, o desactivado: tampoco.
+    for cambio in ("roles = ARRAY['encuestador']", "activo = false"):
+        with pytest.raises(psycopg.errors.RaiseException, match="bajan la auditoría"), cur.connection.transaction():
+            cur.execute("RESET ROLE")
+            cur.execute(f"UPDATE invoke.usuario SET {cambio} WHERE uid = %s", (sup.uid,))
+            cur.execute("SET ROLE invoke_app")
+            db.uno(cur, enlace, (did, sup.uid))
+        cur.execute("SET ROLE invoke_app")
+    assert db.uno(cur, "SELECT count(*) AS n FROM invoke.evento WHERE tipo = 'descarga_enlace' AND datos ->> 'descarga_id' = %s",
+                  (str(did),))["n"] == 1
+
+
+@pytest.mark.usefixtures("dsn_base")
+def test_r103_2_trabajo_por_tramos_no_retiene_una_transaccion(cur, esc, monkeypatch):
+    """Cada tramo abre y cierra su transacción: mientras el trabajo escribe un tramo no queda ninguna abierta."""
+    import contextlib
+
+    from invoke.servicios import auditoria
+
+    o = _operativo(cur, esc)
+    e = o["e"]
+    hoy = _hoy(cur, e)
+    f = auditoria._con_corte(cur, auditoria.filtro_estudio({"desde": hoy, "hasta": hoy, "incluir_tecnicos": True}))
+    todas = _todas(cur, e, f)
+    estado = {"abiertas": 0, "abiertas_max": 0, "transacciones": 0}
+    original = db.transaccion
+
+    @contextlib.contextmanager
+    def contando():
+        estado["abiertas"] += 1
+        estado["transacciones"] += 1
+        estado["abiertas_max"] = max(estado["abiertas_max"], estado["abiertas"])
+        try:
+            with original() as c:
+                yield c
+        finally:
+            estado["abiertas"] -= 1
+
+    monkeypatch.setattr(db, "transaccion", contando)
+    leidas = []
+    for tramo in auditoria.paginas(e["id"], f, tamano=3):
+        assert estado["abiertas"] == 0 and len(tramo) <= 3
+        leidas.extend(tramo)
+    assert leidas == todas and len(todas) > 6
+    assert estado["abiertas_max"] == 1 and estado["transacciones"] == len(todas) // 3 + 1
+
+
+@pytest.mark.usefixtures("dsn_base")
+def test_r102_3_las_dos_aparecen_en_c103_como_operativas(cur, esc, auth_dev):
+    o = _operativo(cur, esc)
+    e, sup = o["e"], o["sup"]
+    numero = o["c1"]["numero"]
+    assert _api(sup.uid, "POST", f"/api/auditoria/estudios/{e['id']}/caso", {"telefono": numero})[0] == 200
+    assert _api(sup.uid, "POST", f"/api/auditoria/estudios/{e['id']}/caso/descargar",
+                {"telefono": numero, "caso": "todos"})[0] == 200
+    hoy = _hoy(cur, e)
+    st, r, _ = _api(sup.uid, "POST", _ruta_est(e, "resumen"), {"desde": hoy, "hasta": hoy,
+                                                                "categorias": ["Descargas y auditorías"]})
+    assert st == 200
+    assert [(f["evento"], f["grupo"], f["autor"]) for f in r["primeras"]] == [
+        ("auditoria_consultada", "operativo", "Sup 1"), ("auditoria_descargada", "operativo", "Sup 1")]
+    # Y por defecto (solo operativos) también están.
+    st, r, _ = _api(sup.uid, "POST", _ruta_est(e, "resumen"), {"desde": hoy, "hasta": hoy})
+    assert {"auditoria_consultada", "auditoria_descargada"} <= {f["evento"] for f in r["primeras"]} or r["total"] > 50
+
+
+@pytest.mark.usefixtures("dsn_base")
+def test_r102_4_investigacion_no_accede_a_la_auditoria_de_estudio(cur, esc, auth_dev):
+    e = esc.estudio()
+    _carga(cur, e, esc.usuario("Adm", roles=("administrador",)))
+    hoy = _hoy(cur, e)
+    pedido = {"desde": hoy, "hasta": hoy}
+    rutas = [("GET", _ruta_est(e, "opciones"), None), ("POST", _ruta_est(e, "resumen"), pedido),
+             ("POST", _ruta_est(e, "descargar"), pedido), ("POST", _ruta_est(e, "pedir"), pedido)]
+    for rol in ("investigador", "encuestador"):
+        u = esc.usuario(rol, roles=(rol,))
+        for metodo, ruta, cuerpo in rutas:
+            assert _api(u.uid, metodo, ruta, cuerpo)[0] == 403, (rol, ruta)
+        # La base lo vuelve a mirar: pedir_auditoria directo, como la aplicación, tampoco.
+        with pytest.raises(psycopg.errors.InsufficientPrivilege), cur.connection.transaction():
+            db.uno(cur, "SELECT invoke.pedir_auditoria(%s, %s, %s, 0)", (e["id"], u.uid, db.Jsonb(pedido)))
+    for rol in ("supervisor", "administrador"):
+        u = esc.usuario(rol, roles=(rol,))
+        for metodo, ruta, cuerpo in rutas:
+            assert _api(u.uid, metodo, ruta, cuerpo)[0] == 200, (rol, ruta)
+    assert _api(u.uid, "GET", f"/api/auditoria/estudios/{e['id'] + 10_000}/eventos/opciones")[0] == 404
+    assert _api(None, "POST", _ruta_est(e, "resumen"), pedido)[0] == 401
+
+
+def test_r103_la_consola_tiene_la_pantalla_y_la_rama_de_mis_descargas():
+    """La web: el ítem, la pantalla con «Ver» y la descarga (directa o pedida), y en «Mis descargas» el pedido de
+    auditoría con sus eventos y «Pedir de nuevo» que vuelve a la pantalla con el filtro."""
+    js = (RAIZ / "web" / "js" / "supervision.js").read_text()
+    assert "id: 'auditoria_estudio'" in js and "auditoria_estudio: pintarAuditoriaEstudio" in js
+    assert "async function pintarAuditoriaEstudio" in js
+    for ruta in ("/eventos/opciones", "/eventos/resumen", "/eventos/descargar", "/eventos/pedir"):
+        assert ruta in js, ruta
+    assert "if (d.tipo === 'auditoria') { S.pedidoInicial = d.filtro; S.vista = 'auditoria_estudio'" in js
+    assert "d.tipo === 'auditoria' ? esc(textoEventos(d.grabaciones))" in js
+    reglas = (RAIZ / "web" / "js" / "auditoria-reglas.js").read_text()
+    for f in ("export function pedidoDeFormulario", "export function formularioDePedido",
+              "export function textoFiltroAuditoria"):
+        assert f in reglas, f

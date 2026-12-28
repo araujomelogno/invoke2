@@ -3,7 +3,8 @@
 // pedido de la descarga.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { SIN_CASOS, filasVisibles, pedidoDescargaCaso, textoCuantos, textoEstadoCaso, textoPorQue } from '../../web/js/auditoria-reglas.js';
+import { SIN_CASOS, filasVisibles, formularioDePedido, pedidoDeFormulario, pedidoDescargaCaso, textoCuantos, textoEstadoCaso, textoEventos,
+  textoFiltroAuditoria, textoPorQue } from '../../web/js/auditoria-reglas.js';
 
 const FILAS = [
   { id: 1, evento: 'caso_asignado', grupo: 'operativo', del_numero: false },
@@ -58,4 +59,54 @@ test('el listado de varios casos: estado con su motivo y por qué aparece', () =
   assert.equal(textoCuantos(3, 3), '3 eventos');
   assert.equal(textoCuantos(1, 1), '1 evento');
   assert.equal(textoCuantos(2, 5), '2 de 5 eventos');
+});
+
+// ───────────────────────────── C103: auditoría de estudio ─────────────────────────────
+
+test('R103.1 pedidoDeFormulario: encuestadores vacío es todos, grupos y tipos ordenados, técnicos y corte', () => {
+  assert.deepEqual(pedidoDeFormulario({ desde: '2026-03-01', hasta: '2026-03-07' }),
+    { desde: '2026-03-01', hasta: '2026-03-07', encuestadores: [], categorias: [], tipos: [], incluir_tecnicos: false });
+  assert.deepEqual(pedidoDeFormulario({ desde: '2026-03-01', hasta: '2026-03-07', encuestadores: ['u2', 'u1', 'u2', ''],
+    categorias: ['Disposiciones', 'Asignaciones'], elegidos: ['caso_nota'], incluirTecnicos: true, corte: 991 }),
+  { desde: '2026-03-01', hasta: '2026-03-07', encuestadores: ['u1', 'u2'], categorias: ['Asignaciones', 'Disposiciones'],
+    tipos: ['caso_nota'], incluir_tecnicos: true, corte: 991 });
+  // Sin corte (antes de «Ver») no va la clave: el servidor fija el de ahora.
+  assert.ok(!('corte' in pedidoDeFormulario({ desde: 'a', hasta: 'b', corte: null })));
+});
+
+test('R103.2 «Pedir de nuevo»: el filtro guardado vuelve al formulario sin el corte', () => {
+  const guardado = { desde: '2026-03-01', hasta: '2026-03-07', encuestadores: ['u1'], categorias: ['Asignaciones'],
+    elegidos: ['caso_nota'], incluir_tecnicos: true, tipos: ['caso_asignado', 'caso_nota', 'llamada_timbrando'], corte: 991 };
+  const f = formularioDePedido(guardado);
+  assert.deepEqual(f, { desde: '2026-03-01', hasta: '2026-03-07', encuestadores: ['u1'], categorias: ['Asignaciones'],
+    elegidos: ['caso_nota'], incluirTecnicos: true, corte: null });
+  // Y vuelve a dar el mismo pedido (lo elegido, no la lista resuelta de la base).
+  const p = pedidoDeFormulario(f);
+  assert.deepEqual(p.tipos, ['caso_nota']);
+  assert.deepEqual(p.categorias, ['Asignaciones']);
+  assert.equal(p.incluir_tecnicos, true);
+  assert.deepEqual(formularioDePedido(null).encuestadores, []);
+});
+
+test('R103.2 textoFiltroAuditoria: rango, encuestadores por nombre, grupos, tipos y técnicos', () => {
+  const op = { encuestadores: [{ uid: 'u1', nombre: 'Ana Pérez' }, { uid: 'u2', nombre: 'Beto' }, { uid: 'u3', nombre: 'Carla' }] };
+  assert.equal(textoFiltroAuditoria({ desde: '2026-03-01', hasta: '2026-03-07', categorias: [], elegidos: [] }, op),
+    'del 01/03/2026 al 07/03/2026 · todos los encuestadores · solo operativos');
+  assert.equal(textoFiltroAuditoria({ desde: '2026-03-07', hasta: '2026-03-07', encuestadores: ['u1'],
+    categorias: ['Asignaciones', 'Disposiciones'], elegidos: [] }, op),
+  'el 07/03/2026 · Ana Pérez · Asignaciones, Disposiciones');
+  assert.equal(textoFiltroAuditoria({ desde: '2026-03-01', hasta: '2026-03-07', encuestadores: ['u3', 'u1', 'u2'],
+    categorias: [], elegidos: ['caso_nota', 'pantalla'], incluir_tecnicos: true }, op),
+  'del 01/03/2026 al 07/03/2026 · Ana Pérez, Beto y 1 más · 2 tipos, con técnicos');
+  assert.equal(textoFiltroAuditoria({ desde: '2026-03-01', hasta: '2026-03-01', encuestadores: ['uid-x'], elegidos: [],
+    incluir_tecnicos: true }), 'el 01/03/2026 · uid-x · todos los eventos');
+  // Un pedido (de pedidoDeFormulario) trae lo elegido en `tipos`.
+  assert.equal(textoFiltroAuditoria({ desde: '2026-03-01', hasta: '2026-03-01', tipos: ['caso_nota'] }),
+    'el 01/03/2026 · todos los encuestadores · caso_nota');
+});
+
+test('textoEventos con singular y separador de miles', () => {
+  assert.equal(textoEventos(1), '1 evento');
+  assert.equal(textoEventos(0), '0 eventos');
+  assert.match(textoEventos(857142), /^857.142 eventos$/);
 });

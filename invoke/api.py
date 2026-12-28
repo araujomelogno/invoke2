@@ -1062,6 +1062,37 @@ def auditoria_descargar_caso(p):
         contenido, tipo, nombre = auditoria.descargar_caso(cur, p.usuario, p.entero("id"), p.json() or {})
     return Respuesta(200, contenido, tipo, {"Content-Disposition": f'attachment; filename="{nombre}"'})
 
+
+# ───────────────────────────── C103: auditoría de estudio ─────────────────────────────
+# Como C32: opciones, resumen (el total y las primeras 50, sin registrar), descarga directa hasta el umbral y pedido a
+# la cola de C20 por encima. La descarga y el pedido dejan auditoria_descargada (R102.3).
+
+@app.ruta("GET", "/api/auditoria/estudios/{id}/eventos/opciones", *SUPERV)
+def auditoria_estudio_opciones(p):
+    with db.transaccion() as cur:
+        return auditoria.opciones(cur, p.usuario, p.entero("id"))
+
+
+@app.ruta("POST", "/api/auditoria/estudios/{id}/eventos/resumen", *SUPERV)
+def auditoria_estudio_resumen(p):
+    with db.transaccion() as cur:
+        return auditoria.resumen(cur, p.usuario, p.entero("id"), p.json() or {})
+
+
+@app.ruta("POST", "/api/auditoria/estudios/{id}/eventos/descargar", *SUPERV)
+def auditoria_estudio_descargar(p):
+    with db.transaccion() as cur:
+        contenido, tipo, nombre = auditoria.descargar(cur, p.usuario, p.entero("id"), p.json() or {})
+    return Respuesta(200, contenido, tipo, {"Content-Disposition": f'attachment; filename="{nombre}"'})
+
+
+@app.ruta("POST", "/api/auditoria/estudios/{id}/eventos/pedir", *SUPERV)
+def auditoria_estudio_pedir(p):
+    with db.transaccion() as cur:
+        r = auditoria.pedir(cur, p.usuario, p.entero("id"), p.json() or {})
+    descargas.lanzar_trabajo()          # después del commit: el trabajo tiene que ver el pedido
+    return r
+
 # ───────────────────────────── puesto del encuestador ─────────────────────────────
 
 @app.ruta("GET", "/api/estacion/estudios", *ENC)

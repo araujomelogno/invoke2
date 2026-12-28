@@ -120,7 +120,11 @@ def test_sin_latido_se_cierra_a_la_hora_del_ultimo_latido(cur, esc):
     _latido(cur, b, visto_hace=60, interaccion_hace=60)     # todavía no venció
     ultimo = _latido_de(cur, a)["visto_en"]
     cerrados = sesiones.cerrar_vencidas(SIN_LATIDO, INACTIVIDAD)
-    assert [(c["participante_id"], c["motivo"]) for c in cerrados] == [(a.participante_id, "sin_latido")]
+    # (filtrado, como en test_c91_c99: la base de la sesión de pruebas tiene puestos confirmados por otras pruebas
+    # (test_base) que vencen si la corrida pasa del minuto y medio)
+    propios = (a.participante_id, b.participante_id)
+    assert [(c["participante_id"], c["motivo"]) for c in cerrados if c["participante_id"] in propios] == [
+        (a.participante_id, "sin_latido")]
     assert esc.estado(a)["estado"] == "desconectado" and esc.estado(b)["estado"] == "disponible"
     f = _cierre(cur, a)
     assert f["datos"]["motivo"] == "sin_latido" and f["autor"] == "pacer"
@@ -149,7 +153,9 @@ def test_inactividad_20_min_se_cierra_y_25_min_en_llamada_no(cur, esc):
     _latido(cur, hablando, visto_hace=10, interaccion_hace=26 * 60)
     ultima = _latido_de(cur, quieto)["interaccion_en"]
     cerrados = sesiones.cerrar_vencidas(SIN_LATIDO, INACTIVIDAD)
-    assert [(c["participante_id"], c["motivo"]) for c in cerrados] == [(quieto.participante_id, "inactividad")]
+    propios = (quieto.participante_id, hablando.participante_id)
+    assert [(c["participante_id"], c["motivo"]) for c in cerrados if c["participante_id"] in propios] == [
+        (quieto.participante_id, "inactividad")]
     assert _cierre(cur, quieto)["ocurrido_en"] == ultima, "se cierra a la hora de la última interacción"
     assert esc.estado(hablando)["estado"] == "en_llamada", "25 minutos en llamada sin tocar nada no cierra el puesto"
     # Cuando la llamada termina, el reloj arranca de nuevo: no se cierra apenas cuelga.
@@ -165,9 +171,12 @@ def test_la_escucha_no_se_cierra_por_inactividad_pero_si_sin_latido(cur, esc):
     _iniciar(cur, sup, e, escucha=True)
     assert _latido_de(cur, sup)["escucha"]
     _latido(cur, sup, visto_hace=5, interaccion_hace=3600)
-    assert sesiones.vencidas(cur, SIN_LATIDO, INACTIVIDAD) == []
+    # (filtrado: la base de la sesión de pruebas tiene puestos confirmados por otras pruebas que también vencen)
+    def propias():
+        return [v["motivo"] for v in sesiones.vencidas(cur, SIN_LATIDO, INACTIVIDAD) if v["participante_id"] == sup.participante_id]
+    assert propias() == []
     _latido(cur, sup, visto_hace=95, interaccion_hace=3600)
-    assert [v["motivo"] for v in sesiones.vencidas(cur, SIN_LATIDO, INACTIVIDAD)] == ["sin_latido"]
+    assert propias() == ["sin_latido"]
     # Un encuestador no se puede declarar «escucha».
     a = esc.usuario()
     _iniciar(cur, a, e, escucha=True)
