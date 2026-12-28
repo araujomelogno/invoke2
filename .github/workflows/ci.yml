@@ -26,6 +26,8 @@ jobs:
       - run: sudo apt-get install -y zsh
       - name: Tests Python (incluye invariantes en la base y verificador de accesos)
         run: pytest -q
+        # R100.2: el aviso y la corrida con 20.000 casos (unos 5 minutos, en su propia base descartable)
+        env: { INVOKE_TEST_LENTO: "1" }
       - name: Tests JS (baterías compartidas con Python)
         run: node --test tests/js/*.test.mjs
       - name: Chequeo de tipos del frontend (sin build)

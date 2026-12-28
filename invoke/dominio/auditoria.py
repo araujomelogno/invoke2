@@ -377,13 +377,18 @@ _REABIERTO = {"tope": "ya no supera los topes", "fuera_de_cuota": "su cuota ya n
 
 def _accion_recalculo(d: Mapping, ctx: Contexto) -> str:
     accion, motivo = d.get("accion"), d.get("motivo")
+    if accion == "reprogramado" and motivo == "franjas":
+        return "intentos por franja recontados con las franjas nuevas (el próximo intento no cambia)"
     if accion == "reprogramado":
         return f"reprogramado para el {_cuando(d['disponible_desde'], ctx)}"
     if accion == "cerrado":
         return f"cerrado ({_TOPE_RECALCULO[motivo]})"
     if accion == "reabierto":
         texto = f"reabierto ({_REABIERTO[motivo]}"
-        return _con(texto, _cuotas(d.get("cuotas"), ctx), ": {}") + ")"
+        texto = _con(texto, _cuotas(d.get("cuotas"), ctx), ": {}") + ")"
+        if d.get("estado") == "agendado":
+            texto += f"; vuelve agendado para el {_cuando(d['agenda_desde'], ctx)}"
+        return texto
     if accion == "sacado_de_pantalla":
         if motivo in _TOPE_RECALCULO:
             return f"sacado de la pantalla del encuestador y cerrado ({_TOPE_RECALCULO[motivo]})"

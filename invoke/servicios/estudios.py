@@ -248,7 +248,7 @@ def consecuencias(cur, estudio_id: int, datos: dict[str, Any]) -> dict:
         raise ErrorHttp(404, "estudio inexistente")
     propuesta: dict[str, Any] = {k: datos[k] for k in RECALCULABLES if k in datos and datos[k] != actual[k]}
     _validar_recalculables(propuesta)
-    if "franjas" in datos:
+    if "franjas" in datos and not _sin_franjas_y_sigue_sin(cur, estudio_id, datos["franjas"]):
         if not datos["franjas"]:
             raise ErrorHttp(400, "el estudio necesita al menos una franja")
         propuesta["franjas"] = [{"tipo_dia": t, "nombre": n, "desde": d, "hasta": h}
@@ -337,11 +337,21 @@ def normalizar_franjas(franjas: list[dict]) -> list[tuple[str, str, str, str]]:
     return sorted(salida)
 
 
+def _sin_franjas_y_sigue_sin(cur, estudio_id: int, franjas) -> bool:
+    """C100, R100.8: un estudio sin franjas (heredado o armado por SQL) guarda sus parámetros como cualquier otro: la
+    pantalla manda las franjas con cada «Guardar» y, si no tiene ninguna, manda la lista vacía. Eso no es borrarlas."""
+    return not franjas and db.uno(cur, "SELECT NOT EXISTS (SELECT 1 FROM invoke.franja WHERE estudio_id = %s) AS sin",
+                                  (estudio_id,))["sin"]
+
+
 def _franjas(cur, estudio_id: int, franjas: list[dict]) -> dict | None:
     """Reescribe las franjas si cambiaron. Devuelve {antes, despues} (cada franja como {tipo_dia, nombre, desde,
     hasta}) para el hecho estudio_modificado, o None si no cambiaron. Sin cambios no toca la tabla: la pantalla
     manda las franjas con cada «Guardar». C100, R100.5: se pueden cambiar con el estudio en campo; cada llamada ya
-    hecha conserva en los reportes la franja en que se hizo (la guardó al originarse)."""
+    hecha conserva en los reportes la franja en que se hizo (la guardó al originarse). Borrarlas todas no se puede;
+    un estudio que ya no tenía ninguna y manda la lista vacía no cambia (R100.8)."""
+    if _sin_franjas_y_sigue_sin(cur, estudio_id, franjas):
+        return None
     if not franjas:
         raise ErrorHttp(400, "el estudio necesita al menos una franja")
     nuevas = normalizar_franjas(franjas)

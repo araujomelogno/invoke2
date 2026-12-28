@@ -76,8 +76,10 @@ def _llamada(cur, llamada_id: str) -> dict:
     return l
 
 
-def corregir(cur, u: Usuario, llamada_id: str, codigo, motivo: str, desde=None, lote: str | None = None) -> dict:
-    """R60.1: escribe la corrección. La base valida (R60.2) y responde 409 con el porqué."""
+def corregir(cur, u: Usuario, llamada_id: str, codigo, motivo: str, desde=None, lote: str | None = None,
+             confirmar: bool = True) -> dict:
+    """R60.1: escribe la corrección. La base valida (R60.2) y responde 409 con el porqué. `confirmar=False` deja
+    la confirmación del recálculo a quien la llama (`corregir_varios`: una sola por lote, DI-237)."""
     _llamada(cur, llamada_id)
     try:
         codigo = int(codigo)
@@ -94,7 +96,8 @@ def corregir(cur, u: Usuario, llamada_id: str, codigo, motivo: str, desde=None, 
     fuera_de_recorrido.descartar_al_corregir(cur, _llamada(cur, llamada_id)["caso_id"], eid, codigo, autor=u.uid)
     # C100, R100.1: una corrección que baja las logradas de una cuota de entrevista llena puede dejar un recálculo
     # (lo decide la base); la ruta lanza el trabajo después del commit.
-    recalculo.confirmar(cur)
+    if confirmar:
+        recalculo.confirmar(cur)
     return db.uno(cur, """SELECT id AS evento_id, caso_id, (datos ->> 'desde')::int AS desde, (datos ->> 'codigo')::int AS codigo,
                                  (datos ->> 'estudio_cerrado')::boolean AS estudio_cerrado
                           FROM invoke.evento WHERE id = %s""", (eid,))
@@ -121,12 +124,16 @@ def corregir_varios(cur, u: Usuario, llamadas: list[str], codigo, motivo: str) -
             continue
         try:
             with cur.connection.transaction():
-                r = corregir(cur, u, llamada_id, codigo, motivo, lote=lote)
+                r = corregir(cur, u, llamada_id, codigo, motivo, lote=lote, confirmar=False)
             corregidos.append({"llamada_id": llamada_id, **r})
         except ErrorHttp as e:
             rechazados.append({"llamada_id": llamada_id, "motivo": e.mensaje})
         except psycopg.Error as e:
             rechazados.append({"llamada_id": llamada_id, "motivo": e.diag.message_primary or str(e)})
+    # C100 (DI-237): un solo recálculo por guardado. Confirmar en cada vuelta dejaba un `recalculo_iniciado` por
+    # completa corregida y abandonaba los anteriores; lo anotado por las vueltas aceptadas sigue vivo acá (la de una
+    # vuelta rechazada se deshizo con su savepoint).
+    recalculo.confirmar(cur)
     return {"lote": lote, "corregidos": corregidos, "sin_cambio": sin_cambio, "rechazados": rechazados}
 
 

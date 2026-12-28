@@ -3,7 +3,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { AVISO_EN_CAMPO, LEYENDA_CONTROL_FRANJAS, NOTA_SIN_FRANJAS, htmlControlFranjas, htmlFranjas } from '../../web/js/franjas.js';
+import { AVISO_EN_CAMPO, AYUDA_FRANJAS, LEYENDA_CONTROL_FRANJAS, NOTA_SIN_FRANJAS, htmlControlFranjas, htmlFranjas } from '../../web/js/franjas.js';
 import { NO_CORRESPONDE, esNoElegible, liberadoPorRecalculo, textoNoCorresponde } from '../../web/js/estacion-reglas.js';
 
 const fuente = (/** @type {string} */ f) => readFileSync(new URL(`../../web/${f}`, import.meta.url), 'utf8');
@@ -55,6 +55,19 @@ test('R100.8: el interruptor junto a las franjas, con su leyenda', () => {
   const admin = fuente('js/admin.js');
   assert.match(admin, /Franjas horarias[\s\S]{0,200}htmlControlFranjas\(e, ADMIN\)[\s\S]{0,80}htmlFranjas\(e, ADMIN\)/);
   assert.match(admin, /\$\$\('\[id\^="p-"\]'\)/);
+});
+
+test('R100.8: la ayuda de las franjas no contradice al interruptor', () => {
+  // «Un día sin franjas no se llama» vale solo con el control prendido: apagado, el reintento solo respeta la espera.
+  assert.match(AYUDA_FRANJAS, /Con el control de franjas prendido, un día sin franjas no se llama: el reintento lo saltea/);
+  assert.match(AYUDA_FRANJAS, /apagado, el reintento solo respeta la espera/);
+  assert.ok(htmlFranjas({ franjas }, true).includes(AYUDA_FRANJAS));
+});
+
+test('R100.8: un estudio sin franjas guarda sus parámetros (no manda la lista vacía)', () => {
+  // Sin franjas en la pantalla ni en el estudio, el Guardar no manda `franjas` (el servidor tampoco la rechaza).
+  const admin = fuente('js/admin.js');
+  assert.match(admin, /if \(franjas\.length \|\| \(S\.estudio\?\.franjas \|\| \[\]\)\.length\) d\.franjas = franjas;/);
 });
 
 // ─────────────────────────── R100.2 y P1: aviso previo, estado y Observabilidad ───────────────────────────

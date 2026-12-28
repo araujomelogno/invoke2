@@ -390,9 +390,10 @@ function leerParametros() {
   const conds = $$('[data-cond]');
   if (conds.length) d.condiciones_suplente = conds.map((sel) => leerCondicion(sel.dataset.cond, sel.value));
   // C67 y C100 (R100.5): las franjas van siempre; si no cambiaron, el servidor no toca la tabla. El control de franjas
-  // (R100.8) viaja con los demás `p-`.
-  d.franjas = franjasParaGuardar($$('[data-franja]').map((r) => ({ tipo_dia: r.dataset.tipoDia, nombre: $('[data-k=nombre]', r).value,
+  // (R100.8) viaja con los demás `p-`. Un estudio sin franjas que sigue sin ninguna no las manda (R100.8: guarda igual).
+  const franjas = franjasParaGuardar($$('[data-franja]').map((r) => ({ tipo_dia: r.dataset.tipoDia, nombre: $('[data-k=nombre]', r).value,
     desde: $('[data-k=desde]', r).value, hasta: $('[data-k=hasta]', r).value })));
+  if (franjas.length || (S.estudio?.franjas || []).length) d.franjas = franjas;
   return d;
 }
 

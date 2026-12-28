@@ -26,7 +26,8 @@ export const LEYENDA_CONTROL_FRANJAS = 'Apagado: los reintentos solo respetan la
 export const NOTA_SIN_FRANJAS = 'Este estudio no tiene franjas: sin franjas no hay control, y el interruptor no cambia nada.';
 
 /** Cómo se cuentan, para quien las arma. */
-export const AYUDA_FRANJAS = 'Cada tipo de día tiene sus franjas. Un día sin franjas no se llama: el reintento lo saltea. '
+export const AYUDA_FRANJAS = 'Cada tipo de día tiene sus franjas. Con el control de franjas prendido, un día sin franjas '
+  + 'no se llama: el reintento lo saltea (apagado, el reintento solo respeta la espera). '
   + 'El tope de intentos por franja y la tasa de contacto del discador se cuentan por nombre: si la tarde del domingo '
   + 'rinde distinto que la de semana, ponele otro nombre («tarde domingo»). Renombrar una franja no deja intentos sueltos: '
   + 'se vuelven a contar por la hora de cada llamada.';
