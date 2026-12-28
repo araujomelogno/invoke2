@@ -53,7 +53,7 @@ def bloques(guia: pathlib.Path) -> list[tuple[str, str]]:
 BLOQUES = [b for guia in GUIAS for b in bloques(guia)]
 
 
-@pytest.mark.parametrize("guia,minimo", [(GUIAS[0], 30), (GUIAS[1], 15), (GUIAS[2], 15), (GUIAS[3], 6), (GUIAS[4], 8), (GUIAS[5], 9), (GUIAS[6], 20), (GUIAS[7], 10), (GUIAS[8], 14), (GUIAS[9], 6), (GUIAS[10], 18), (GUIAS[11], 30), (GUIAS[12], 12), (GUIAS[13], 14), (GUIAS[14], 12), (GUIAS[15], 14), (GUIAS[16], 15), (GUIAS[17], 24), (GUIAS[18], 30), (GUIAS[19], 26), (GUIAS[20], 0)], ids=lambda g: getattr(g, "name", g))
+@pytest.mark.parametrize("guia,minimo", [(GUIAS[0], 30), (GUIAS[1], 15), (GUIAS[2], 15), (GUIAS[3], 6), (GUIAS[4], 8), (GUIAS[5], 9), (GUIAS[6], 20), (GUIAS[7], 10), (GUIAS[8], 14), (GUIAS[9], 6), (GUIAS[10], 18), (GUIAS[11], 30), (GUIAS[12], 12), (GUIAS[13], 14), (GUIAS[14], 12), (GUIAS[15], 14), (GUIAS[16], 15), (GUIAS[17], 24), (GUIAS[18], 30), (GUIAS[19], 26), (GUIAS[20], 26)], ids=lambda g: getattr(g, "name", g))
 def test_hay_bloques(guia, minimo):
     assert len(bloques(guia)) >= minimo
 
