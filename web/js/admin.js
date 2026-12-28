@@ -16,7 +16,7 @@ import { desdeArbol, leer, operandos } from './condiciones.js';
 import { REFRESCO_MS, htmlObservabilidad } from './observabilidad.js';
 import { textoMarca } from './reclasificar-reglas.js';
 import { coincideBusqueda, destinoPorTexto, htmlTiposEstudio, internacionalesNuevos, textoAvisoInternacional } from './tipos-estudio.js';
-import { filaFranja, franjasParaGuardar, htmlFranjas } from './franjas.js';
+import { filaFranja, franjasParaGuardar, htmlControlFranjas, htmlFranjas } from './franjas.js';
 import { NOTA_INTERVENCIONES, NOTA_MAYUSCULAS, TEXTO_INTERVENCIONES, TEXTO_MAYUSCULAS, rutaExportar } from './exportar-reglas.js';
 import { TEXTO_SEGUNDO_PLANO, TEXTO_TARJETA, cuerpoLimpiar, estadoPedido, pasoASegundoPlano, puedeLimpiar, rutaInforme, textoBotonLimpiar, textoConfirmacion, textoValor } from './fuera-recorrido-reglas.js';
 import { montarDiccionario } from './diccionario.js';
@@ -202,7 +202,7 @@ async function parametros() {
           <td><select class="fselect" data-k="ventana" ${ADMIN ? '' : 'disabled'}>${['misma', 'rotar', 'cualquiera'].map((v) => `<option ${v === r.ventana ? 'selected' : ''}>${v}</option>`).join('')}</select></td></tr>`).join('')}
         </tbody></table></div></div></div>
       <div class="card"><div class="card-header"><span class="card-header-title">Franjas horarias</span></div>
-        <div class="card-body" id="franjas">${htmlFranjas(e, ADMIN, fechaHora)}</div></div>
+        <div class="card-body"><div id="control-franjas">${htmlControlFranjas(e, ADMIN)}</div><div id="franjas">${htmlFranjas(e, ADMIN)}</div></div></div>
     </div>
     <div class="card mt${e.sustitutos_habilitados ? '' : ' hidden'}" id="suplentes-condiciones"><div class="card-header"><span class="card-header-title">Cuándo se pasa a suplente</span>
       <span class="small muted">Por estudio: sin elegir, vale lo que dice el diccionario</span></div><div class="card-body tight">
@@ -348,11 +348,10 @@ function leerParametros() {
   // C93, R93.10: la anulación por estudio; las que no cambiaron no se tocan (estudios._condiciones_suplente).
   const conds = $$('[data-cond]');
   if (conds.length) d.condiciones_suplente = conds.map((sel) => leerCondicion(sel.dataset.cond, sel.value));
-  // C67: con las franjas fijas (primera llamada ya hecha) no se mandan: la base las rechazaría.
-  if (!S.estudio?.franjas_fijas_desde) {
-    d.franjas = franjasParaGuardar($$('[data-franja]').map((r) => ({ tipo_dia: r.dataset.tipoDia, nombre: $('[data-k=nombre]', r).value,
-      desde: $('[data-k=desde]', r).value, hasta: $('[data-k=hasta]', r).value })));
-  }
+  // C67 y C100 (R100.5): las franjas van siempre; si no cambiaron, el servidor no toca la tabla. El control de franjas
+  // (R100.8) viaja con los demás `p-`.
+  d.franjas = franjasParaGuardar($$('[data-franja]').map((r) => ({ tipo_dia: r.dataset.tipoDia, nombre: $('[data-k=nombre]', r).value,
+    desde: $('[data-k=desde]', r).value, hasta: $('[data-k=hasta]', r).value })));
   return d;
 }
 

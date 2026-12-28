@@ -4,28 +4,32 @@
  * tipo de día, en Parámetros. Sin DOM, para probarlo con node --test.
  *
  * Una franja se identifica por su nombre: el tope de intentos por franja y la tasa de contacto del
- * discador cuentan por nombre. El tipo de día dice qué días rige y con qué horario. Las franjas
- * quedan fijas con la primera llamada del estudio (la base lo hace cumplir); la pantalla lo avisa
- * mientras todavía se pueden cambiar (R67.5).
+ * discador cuentan por nombre. El tipo de día dice qué días rige y con qué horario.
+ *
+ * C100 (specs/INVOKE 2 — C100 recálculo de casos al cambiar reintentos, franjas, topes y cuota.md): las
+ * franjas se cambian con el estudio en campo (R100.5: cada llamada guarda la franja en que se hizo) y
+ * el estudio tiene un interruptor «Control de franjas» (R100.8).
  */
 import { escapar as esc } from './formato.js';
 
 /** @type {readonly [string, string][]} */
 export const TIPOS_DIA = [['semana', 'Lunes a viernes'], ['sabado', 'Sábado'], ['domingo', 'Domingo']];
 
-/** R67.5: el aviso antes de la primera llamada. */
-export const AVISO_ANTES = 'Las franjas quedan fijas en cuanto se disque la primera llamada del estudio: después no se pueden cambiar, '
-  + 'porque los reportes se calculan con ellas. Revisalas ahora.';
+/** R100.5: las franjas se cambian con el estudio en campo. */
+export const AVISO_EN_CAMPO = 'Las franjas se pueden cambiar con el estudio en campo: cada llamada ya hecha conserva en los reportes '
+  + 'la franja en que se hizo, y los intentos por franja de cada caso se vuelven a contar por la hora de cada llamada con las franjas nuevas.';
+
+/** R100.8: la leyenda del interruptor, literal de la especificación. */
+export const LEYENDA_CONTROL_FRANJAS = 'Apagado: los reintentos solo respetan la espera; las franjas se usan para reportes y para el cierre del día.';
+
+/** R100.8: sin franjas no hay control. */
+export const NOTA_SIN_FRANJAS = 'Este estudio no tiene franjas: sin franjas no hay control, y el interruptor no cambia nada.';
 
 /** Cómo se cuentan, para quien las arma. */
 export const AYUDA_FRANJAS = 'Cada tipo de día tiene sus franjas. Un día sin franjas no se llama: el reintento lo saltea. '
   + 'El tope de intentos por franja y la tasa de contacto del discador se cuentan por nombre: si la tarde del domingo '
-  + 'rinde distinto que la de semana, ponele otro nombre («tarde domingo»).';
-
-/** R67.4: el aviso cuando ya no se pueden cambiar. @param {string} desde la primera llamada, ya escrita */
-export function avisoFijas(desde) {
-  return `Las franjas quedaron fijas con la primera llamada (${desde}). No se pueden cambiar: los reportes del estudio se calculan con ellas.`;
-}
+  + 'rinde distinto que la de semana, ponele otro nombre («tarde domingo»). Renombrar una franja no deja intentos sueltos: '
+  + 'se vuelven a contar por la hora de cada llamada.';
 
 /** «09:00:00» → «09:00». @param {unknown} t */
 const hhmm = (t) => String(t ?? '').slice(0, 5);
@@ -40,16 +44,24 @@ export function filaFranja(f, tipo, editable) {
 }
 
 /**
- * La tarjeta entera: el aviso (antes o después de la primera llamada), la ayuda y un bloque por tipo de día.
- * @param {{franjas: {tipo_dia?: string, nombre: string, desde: string, hasta: string}[], franjas_fijas_desde?: string | null}} e
- * @param {boolean} admin @param {(t: string) => string} [fechaHora]
+ * R100.8: el interruptor «Control de franjas», junto a las franjas, con su leyenda. Solo lo cambia un administrador.
+ * @param {{franjas: unknown[], control_franjas?: boolean}} e @param {boolean} admin
  */
-export function htmlFranjas(e, admin, fechaHora = (t) => t) {
-  const fijas = !!e.franjas_fijas_desde;
-  const editable = admin && !fijas;
-  const aviso = fijas
-    ? `<div class="alert alert-info mb">${esc(avisoFijas(fechaHora(/** @type {string} */ (e.franjas_fijas_desde))))}</div>`
-    : `<div class="alert alert-warn mb">${esc(AVISO_ANTES)}</div>`;
+export function htmlControlFranjas(e, admin) {
+  const prendido = e.control_franjas !== false;
+  const sinFranjas = e.franjas.length ? '' : `<div class="small muted mb" data-control-sin-franjas>${esc(NOTA_SIN_FRANJAS)}</div>`;
+  return `<label class="check-inline mb"><input type="checkbox" id="p-control_franjas" ${prendido ? 'checked' : ''} ${admin ? '' : 'disabled'} /> Control de franjas</label>
+    <div class="field-hint mb" data-leyenda-control>${esc(LEYENDA_CONTROL_FRANJAS)}</div>${sinFranjas}`;
+}
+
+/**
+ * La tarjeta entera: el aviso de que se cambian en campo, la ayuda y un bloque por tipo de día.
+ * @param {{franjas: {tipo_dia?: string, nombre: string, desde: string, hasta: string}[]}} e
+ * @param {boolean} admin
+ */
+export function htmlFranjas(e, admin) {
+  const editable = admin;
+  const aviso = `<div class="alert alert-info mb">${esc(AVISO_EN_CAMPO)}</div>`;
   const bloques = TIPOS_DIA.map(([tipo, titulo]) => {
     const fs = e.franjas.filter((f) => (f.tipo_dia ?? 'semana') === tipo);
     return `<div class="mb" data-bloque-dia="${tipo}"><div class="row" style="justify-content:space-between"><b>${esc(titulo)}</b>

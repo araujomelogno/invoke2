@@ -130,7 +130,11 @@ def operativo(cur, estudio_id: int, desde: str | None = None, hasta: str | None 
         serie.append({"dia": dia, **s, "acumuladas": acumuladas, "abandono": _abandono(s),
                       "contactabilidad": formulas.Tasa("Contactabilidad", s["contactos_humanos"], s["intentos"]).como_dict()})
 
-    orden = _franjas(cur, estudio_id) + [FUERA_DE_FRANJA]
+    # C100, R100.5: cada llamada conserva la franja en que se hizo. Una franja renombrada o borrada después sigue en
+    # la tabla con su nombre de entonces, después de las actuales; si no, sus llamadas desaparecerían en silencio.
+    actuales = _franjas(cur, estudio_id)
+    historicas = list(dict.fromkeys(f["franja"] for f in filas if f["franja"] not in actuales and f["franja"] != FUERA_DE_FRANJA))
+    orden = actuales + historicas + [FUERA_DE_FRANJA]
     por_franja = []
     for nombre in orden:
         fs = [f for f in filas if f["franja"] == nombre]

@@ -9,7 +9,8 @@ Falla (código 1) si:
     rechazo_por_tope) o escribir una proyección (caso_estado, participante_estado, lista_negra, tablero_dia,
     tablero_marca),
   * algún rol puede escribir directo una tabla de solo lectura (parametro_global: se cambia solo por
-    invoke.fijar_parametro_global, que deja el autor y el historial).
+    invoke.fijar_parametro_global, que deja el autor y el historial; evento_franja_previa: la escribe solo la
+    migración 0048).
 
 Uso:
     python scripts/verificar_accesos.py --dsn postgresql://...
@@ -32,7 +33,8 @@ ESQUEMAS = ("invoke", "asterisk")
 HECHOS = {"evento", "respuesta", "calidad_red", "calidad_tronco", "propiedad_guia_cambio", "telefonia_cambio",
           "estudio_tipo_numero_cambio", "parametro_global_cambio", "rechazo_por_tope"}
 PROYECCIONES = {"caso_estado", "participante_estado", "lista_negra", "tablero_dia", "tablero_marca"}
-SOLO_LECTURA = {"parametro_global"}   # C90, R90.1: la aplicación la lee; la cambia una función con autor
+SOLO_LECTURA = {"parametro_global",   # C90, R90.1: la aplicación la lee; la cambia una función con autor
+                "evento_franja_previa"}   # C100, R100.5: la franja de lo anterior a la 0048; la escribe solo la migración
 ESCRITURA = {"INSERT", "UPDATE", "DELETE", "TRUNCATE"}
 
 SQL_TABLAS = """

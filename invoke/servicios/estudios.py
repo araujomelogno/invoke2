@@ -23,6 +23,8 @@ EDITABLES = {
     # C99, R99.1: minutos sin interacción, con un caso y sin llamada, antes del aviso y la pausa. Se cambia en
     # caliente; R99.2: rige para los tramos que empiezan después (cada tramo guarda la suya).
     "tolerancia_inactividad_min",
+    # C100, R100.8: el control de franjas (prendido por defecto). Apagado, los reintentos solo respetan la espera.
+    "control_franjas",
 }
 MODOS_SUPLENTES = ("uno_a_uno", "cuota", "libre")
 ESTADOS = {"borrador", "activo", "pausado", "cerrado"}
@@ -99,8 +101,6 @@ def obtener(cur, estudio_id: int) -> dict:
         raise ErrorHttp(404, "estudio inexistente")
     e["franjas"] = db.todos(cur, f"""SELECT tipo_dia, nombre, desde, hasta FROM invoke.franja WHERE estudio_id = %s
                                      ORDER BY {ORDEN_TIPO_DIA}, desde""", (estudio_id,))
-    # C67, R67.4 y R67.5: desde la primera llamada las franjas quedan fijas; la pantalla lo avisa antes.
-    e["franjas_fijas_desde"] = db.uno(cur, "SELECT invoke.estudio_primera_llamada(%s) AS t", (estudio_id,))["t"]
     e["reintentos"] = db.todos(cur, """
         SELECT r.codigo_telefono, d.etiqueta, r.espera_min, r.tope, r.ventana
         FROM invoke.regla_reintento r
@@ -154,6 +154,9 @@ def actualizar(cur, estudio_id: int, datos: dict[str, Any], autor: str) -> dict:
         if isinstance(t, bool) or not isinstance(t, (int, float)) or t != int(t) or not 1 <= t <= 60:
             raise ErrorHttp(400, "la tolerancia de inactividad son minutos enteros, de 1 a 60")
         cambios["tolerancia_inactividad_min"] = int(t)
+    # C100, R100.8: el control de franjas es prendido o apagado.
+    if "control_franjas" in cambios and not isinstance(cambios["control_franjas"], bool):
+        raise ErrorHttp(400, "el control de franjas es prendido (true) o apagado (false)")
     # C25, R25.1: el disparo automático es solo de preview. La base lo rechaza con un CHECK; acá se
     # dice con palabras. Pasar a otro modo sin tocar el disparo lo apaga solo (tg_estudio_disparo).
     modo = datos.get("modo_discado", actual["modo_discado"])
@@ -171,8 +174,10 @@ def actualizar(cur, estudio_id: int, datos: dict[str, Any], autor: str) -> dict:
         n = len(telefonos_repetidos(cur, estudio_id))
         if n:
             avisos.append(aviso_repetidos(n))
-    if "franjas" in datos and _franjas(cur, estudio_id, datos["franjas"]):
-        cambios["franjas"] = datos["franjas"]
+    if "franjas" in datos:
+        cambiadas = _franjas(cur, estudio_id, datos["franjas"])
+        if cambiadas:
+            cambios["franjas"] = cambiadas
     if "reintentos" in datos:
         _reintentos(cur, estudio_id, datos["reintentos"])
         cambios["reintentos"] = datos["reintentos"]
@@ -272,10 +277,11 @@ def normalizar_franjas(franjas: list[dict]) -> list[tuple[str, str, str, str]]:
     return sorted(salida)
 
 
-def _franjas(cur, estudio_id: int, franjas: list[dict]) -> bool:
-    """Reescribe las franjas si cambiaron. Devuelve si cambiaron. Sin cambios no toca la tabla: la
-    pantalla manda las franjas con cada «Guardar», y desde la primera llamada la base rechaza
-    cualquier escritura en ellas (R67.4)."""
+def _franjas(cur, estudio_id: int, franjas: list[dict]) -> dict | None:
+    """Reescribe las franjas si cambiaron. Devuelve {antes, despues} (cada franja como {tipo_dia, nombre, desde,
+    hasta}) para el hecho estudio_modificado, o None si no cambiaron. Sin cambios no toca la tabla: la pantalla
+    manda las franjas con cada «Guardar». C100, R100.5: se pueden cambiar con el estudio en campo; cada llamada ya
+    hecha conserva en los reportes la franja en que se hizo (la guardó al originarse)."""
     if not franjas:
         raise ErrorHttp(400, "el estudio necesita al menos una franja")
     nuevas = normalizar_franjas(franjas)
@@ -283,17 +289,13 @@ def _franjas(cur, estudio_id: int, franjas: list[dict]) -> bool:
         cur, "SELECT tipo_dia, nombre, desde::text AS desde, hasta::text AS hasta FROM invoke.franja WHERE estudio_id = %s",
         (estudio_id,)))
     if nuevas == actuales:
-        return False
-    primera = db.uno(cur, """SELECT to_char(invoke.estudio_primera_llamada(id) AT TIME ZONE zona_horaria, 'DD/MM/YYYY HH24:MI') AS t
-                            FROM invoke.estudio WHERE id = %s""", (estudio_id,))["t"]
-    if primera is not None:
-        # La base lo rechaza igual (franja_congelada); acá con las mismas palabras y un 409.
-        raise ErrorHttp(409, texto_franjas_fijas(primera))
+        return None
     cur.execute("DELETE FROM invoke.franja WHERE estudio_id = %s", (estudio_id,))
     for t, nombre, desde, hasta in nuevas:
         cur.execute("INSERT INTO invoke.franja (estudio_id, tipo_dia, nombre, desde, hasta) VALUES (%s, %s, %s, %s, %s)",
                     (estudio_id, t, nombre, desde, hasta))
-    return True
+    como_dict = lambda fs: [{"tipo_dia": t, "nombre": n, "desde": d, "hasta": h} for t, n, d, h in fs]  # noqa: E731
+    return {"antes": como_dict(actuales), "despues": como_dict(nuevas)}
 
 
 def texto_modo_suplentes_fijo(primera: str) -> str:
@@ -367,12 +369,6 @@ def suplentes(cur, e: dict, sin_usar: dict[int, int] | None = None) -> dict:
             "cuotas_de_pool": q["pool"],
             "solo_cuotas_por_pregunta": q["pool"] == 0 and q["pregunta"] > 0,
             "reserva": {"guias": r["guias"], "casos": r["casos"], "sin_usar": sum(sin_usar.values())}}
-
-
-def texto_franjas_fijas(primera: str) -> str:
-    """R67.4: el mismo texto que la base (franja_congelada). `primera`, ya en la zona del estudio."""
-    return ("Las franjas de este estudio ya no se pueden cambiar: quedaron fijas con la primera llamada "
-            f"({primera}). Cambiarlas movería sus reportes, que se calculan con las franjas del estudio.")
 
 
 def _reintentos(cur, estudio_id: int, reglas: list[dict]) -> None:

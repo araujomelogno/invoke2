@@ -448,38 +448,8 @@ def test_r67_3_el_dia_de_operacion_cierra_con_la_ultima_franja_de_ese_dia(cur, e
     assert cierre(_local(DOMINGO, 10)) == _local(DOMINGO, 21)
 
 
-def test_r67_4_con_una_llamada_las_franjas_quedan_fijas(cur, esc):
-    e = esc.estudio(zona_horaria="America/Montevideo")
-    adm = esc.usuario("Adm", roles=("administrador",))
-    sin = estudios.obtener(cur, e["id"])
-    assert sin["franjas_fijas_desde"] is None
-    # R67.5: mientras no hay llamadas, se editan.
-    r = estudios.actualizar(cur, e["id"], {"franjas": [{"tipo_dia": "semana", "nombre": "tarde", "desde": "16:00", "hasta": "21:00"},
-                                                       {"tipo_dia": "domingo", "nombre": "tarde domingo", "desde": "17:00", "hasta": "20:00"}]},
-                            adm.uid)
-    assert [(f["tipo_dia"], f["nombre"]) for f in r["franjas"]] == [("semana", "tarde"), ("domingo", "tarde domingo")]
-    a = esc.usuario()
-    _llamada(cur, e, esc.caso(e), a, _local(MARTES, 17), 6)
-    con = estudios.obtener(cur, e["id"])
-    assert con["franjas_fijas_desde"] == _local(MARTES, 17)
-    # Guardar los parámetros con las mismas franjas (la pantalla siempre las manda) no las toca.
-    mismas = [{"tipo_dia": f["tipo_dia"], "nombre": f["nombre"], "desde": str(f["desde"])[:5], "hasta": str(f["hasta"])[:5]}
-              for f in con["franjas"]]
-    r = estudios.actualizar(cur, e["id"], {"franjas": mismas, "objetivo_completas": 77}, adm.uid)
-    assert r["objetivo_completas"] == 77
-    with pytest.raises(ErrorHttp) as err:
-        estudios.actualizar(cur, e["id"], {"franjas": mismas[:1]}, adm.uid)
-    assert err.value.estado == 409
-    assert err.value.mensaje == ("Las franjas de este estudio ya no se pueden cambiar: quedaron fijas con la primera llamada "
-                                 "(10/11/2026 17:00). Cambiarlas movería sus reportes, que se calculan con las franjas del estudio.")
-    # Y la base, aunque alguien escriba la tabla a mano.
-    for sql in ("UPDATE invoke.franja SET hasta = '22:00' WHERE estudio_id = %s",
-                "DELETE FROM invoke.franja WHERE estudio_id = %s",
-                "INSERT INTO invoke.franja (estudio_id, nombre, desde, hasta) VALUES (%s, 'otra', '08:00', '09:00')"):
-        cur.execute("SAVEPOINT s")
-        with pytest.raises(psycopg.errors.CheckViolation, match="quedaron fijas con la primera llamada \\(10/11/2026 17:00\\)"):
-            cur.execute(sql, (e["id"],))
-        cur.execute("ROLLBACK TO SAVEPOINT s")
+# R67.4 (franjas fijas con la primera llamada) lo reemplazó C100, R100.5: las franjas se editan con el estudio en
+# campo (tests/test_c100.py, test_r100_5_se_puede_editar_una_franja_de_un_estudio_que_ya_llamo).
 
 
 def test_r67_4_las_franjas_se_validan(cur, esc):

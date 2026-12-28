@@ -365,6 +365,10 @@ GUIAS: tuple[Guia, ...] = (
         Web("auditoria-reglas.js", "export function formularioDePedido"),
         Validada("invoke.evento", "evento_tipo_check"),
     )),
+    Guia("DESPLIEGUE - C100 recálculo de casos al cambiar reintentos, franjas, topes y cuota.md", (
+        _migraciones("0048"),
+        Web("franjas.js", "LEYENDA_CONTROL_FRANJAS"),
+    )),
 )
 
 

@@ -1088,6 +1088,12 @@ La consola de supervisión suma la sección **Auditoría**, solo para supervisi�
 
 El paso desde un entorno ya desplegado está en `docs/DESPLIEGUE - C102 y C103 auditoría de caso y de estudio.md`. Incluye la copia de la base, la foto de antes (cuántos eventos y cuánto disco), los dos índices con la definición exacta que exige la guarda de la `0047` y cómo rehacer uno que quedó inválido, por qué el trabajo `descargas` va antes que Functions, la prueba de cada requisito en un estudio de prueba y la medición de la búsqueda y la vista previa en el estudio más grande. En un despliegue de cero la `0047` arma los índices sola; hay una sola cosa que se hace aparte: validar el CHECK de `invoke.evento` con `psql` (parte F).
 
+### Una sola vez: C100, recálculo de casos al cambiar reintentos, franjas, topes y cuota
+
+Las franjas de un estudio se pueden cambiar con el estudio en campo: cada llamada guarda la franja en que se hizo y los reportes (tablero, CDR, tasa de contacto del discador) leen esa, así que no se mueven. La tarjeta de franjas suma la casilla **Control de franjas**, prendida en todos los estudios. La migración `0048` guarda la franja de lo anterior en `invoke.evento_franja_previa`; con más de un millón de eventos esa tabla se prellena aparte antes de migrar.
+
+El paso desde un entorno ya desplegado está en `docs/DESPLIEGUE - C100 recálculo de casos al cambiar reintentos, franjas, topes y cuota.md`.
+
 ## Operar
 
 ### Qué mirar todos los días
