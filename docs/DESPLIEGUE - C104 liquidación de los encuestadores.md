@@ -506,7 +506,7 @@ sudo docker run --rm --network host postgres:16 psql "$ADMIN_DSN" -c \
 
 1. Los estudios que no están cerrados (borradores, activos y pausados). A todos les va el valor del caso.
 2. Los estudios que ya tienen completas en ese mes y no tienen valor, con cuántas. Incluye estudios ya cerrados que trabajaron en el mes: también les va el valor, o el mes no se va a poder cerrar.
-3. Quienes encuestan (encuestadores y supervisores con puesto). A todos les va su condición; también a Ana, la de prueba (abajo).
+3. Quienes tienen puesto: los encuestadores, los supervisores y cualquier otro usuario que haya entrado alguna vez al puesto. A todos les va su condición; también a Ana, la de prueba (abajo).
 
 ### G2. Cargar
 
@@ -614,10 +614,10 @@ La completa de prueba de Ana cae en el mes en curso. Al final (H9) se corrige y 
 
 Sup, en la consola: **Liquidación**.
 
-1. **Arriba.** El selector dice el mes en curso con «(actual)», y lista los últimos 24 meses. La leyenda, tal cual: «Liquidación de producción: no incluye aportes ni impuestos y no es un recibo de sueldo». En **Estado del mes**: **Abierto** y «diciembre de 2026: abierto. Se recalcula cada vez que se abre: cifras al DD/MM/AA HH:MM.» (con el mes en curso), y «Días en America/Montevideo.» (la zona del sistema). Avisos: ninguno, «Sin avisos: …», si G quedó completa. Sup no ve **Cerrar el mes**.
+1. **Arriba.** El selector dice el mes en curso con «(actual)», y lista los últimos 24 meses. La leyenda, tal cual: «Liquidación de producción: no incluye aportes ni impuestos y no es un recibo de sueldo». En **Estado del mes**: **Abierto** y «diciembre de 2026: abierto. Se recalcula cada vez que se abre: cifras al DD/MM/AA, HH:MM.» (con el mes en curso), y «Días en America/Montevideo.» (la zona del sistema). Avisos: ninguno, «Sin avisos: …», si G quedó completa. Sup no ve **Cerrar el mes**.
 2. **La fila de Ana.** En **Encuestadores**: Ana, **Condición** `fijo` (o «fijo y variable»: fue variable desde el día 1 de G1 y es fija desde hoy; los días sin horas no tienen fila), **Completas** `1`, **Por casos** `$230,00` (200 × 1,15), **Complementos** `$0,00`, **Ajustes** `$0,00` y **Total** `$230,00`. Abajo, la fila **Total** del mes.
 3. **El detalle.** Un clic en la fila de Ana (o Tab hasta ella y Enter): se abre el día de hoy, por ejemplo «mar 29/12», con **Completas por estudio** «1 en PRUEBA-C104», **Por casos** `$230,00`, **Horas** (las de su sesión de H3, por ejemplo «25 min»), **Mínimo de horas** («4 h» de lunes a viernes, «3 h» sábado y domingo, con tus valores), **Jornal** «calificado $…» (el estudio es calificado y tuvo horas en él), **Complemento** `$0,00` (no llegó al mínimo de horas) y **Total del día** `$230,00`. Abajo, **Ajustes**: «Sin ajustes en este mes.». **Actualizar** recalcula y la fila sigue abierta; otro clic la cierra.
-4. **R104.2, las horas son las de C99.** Sup, en **Inactividad**: **Desde** y **Hasta** hoy, **Estudios** todos. La fila de Ana de hoy tiene en **Tiempo logueado** el mismo tiempo que **Horas** en el detalle (allá en h:mm:ss, acá redondeado al minuto). Lo cubre en detalle `test_r104_2_horas_iguales_al_informe_c99`.
+4. **R104.2, las horas son las de C99.** Sup, en **Inactividad**: **Desde** y **Hasta** hoy, **Estudios** todos. La fila de Ana de hoy tiene en **Tiempo logueado** el mismo tiempo que **Horas** en el detalle de la liquidación (acá en h:mm:ss; en el detalle, redondeado al minuto). Lo cubre en detalle `test_r104_2_horas_iguales_al_informe_c99`.
 5. **R104.6.** Inés entra a la consola de supervisión: en la barra lateral no está **Liquidación**. Un encuestador no entra a la consola.
 
 ### H5. P1, R104.5 y la auditoría
@@ -677,7 +677,7 @@ Adm, en la consola, **Liquidación**.
    ```
 
    **Comprobá:** dos veces los encuestadores y las completas del mes, cada una con un `Time:` por debajo de 5.000 ms. Anotalos.
-2. **100 encuestadores y unas 30.000 completas en el servidor de Cloud SQL.** `scripts/medir_liquidacion.py` crea una base aparte, `tmp_c104_medir`, en el mismo servidor, le aplica las migraciones, carga unos 5,8 millones de eventos (100 encuestadores en 10 estudios, cinco meses de campo, con correcciones y promociones en el mes medido), mide el resumen del mes siete veces y el detalle de un encuestador seis, en la misma conexión, y la borra al terminar, aunque algo falle. **Nunca toca la base `invoke`.** Carga el servidor unos minutos y ocupa unos 3 GB de disco mientras dura: si en B1 el disco no tenía ese lugar libre y crece solo (`True`), crecer es para siempre; en ese caso salteá este paso (lo cubre `test_r104_3_pantalla_en_menos_de_5_segundos`).
+2. **100 encuestadores y unas 30.000 completas en el servidor de Cloud SQL.** `scripts/medir_liquidacion.py` crea una base aparte, `tmp_c104_medir`, en el mismo servidor, le aplica las migraciones, carga unos 5,8 millones de eventos (100 encuestadores en 10 estudios, de lunes a sábado desde el día 1 de cuatro meses antes del mes pasado hasta ayer, con correcciones y promociones en el mes medido, que es el mes pasado: unas 30.000 completas), mide el resumen de ese mes siete veces y el detalle de un encuestador seis, en la misma conexión, y la borra al terminar, aunque algo falle. **Nunca toca la base `invoke`.** Carga el servidor unos minutos y ocupa unos 3 GB de disco mientras dura: si en B1 el disco no tenía ese lugar libre y crece solo (`True`), crecer es para siempre; en ese caso salteá este paso (lo cubre `test_r104_3_pantalla_en_menos_de_5_segundos`).
 
    ```bash
    sudo docker run --rm --network host -v /opt/invoke:/app:ro -w /app \
@@ -686,7 +686,7 @@ Adm, en la consola, **Liquidación**.
    sudo docker run --rm --network host postgres:16 psql "$ADMIN_DSN" -Atc "SELECT count(*) FROM pg_database WHERE datname = 'tmp_c104_medir'"
    ```
 
-   **Comprobá:** imprime la carga («carga: … eventos, 100 encuestadores, …»), `mide como invoke_app` (o `mide como postgres`: con PostgreSQL 16, el `postgres` de Cloud SQL no es superusuario y no puede tomar el rol de la aplicación; las funciones son las mismas y el tiempo también), `resumen:` con siete tiempos, `detalle de un encuestador:` con seis, la referencia y al final `OK: la pantalla del mes en … s (< 5), 100 encuestadores y … completas, … eventos`. En una base descartable local tardó unos 4 minutos y cada resumen, alrededor de 1 s; en Cloud SQL puede ser de 3 a 5 veces más, y sigue lejos del límite. Si los siete tiempos crecen del sexto en adelante, la función perdió su plan propio (DI-246): pasáselo a desarrollo. La última consulta da `0`: la base de la medición ya no está.
+   **Comprobá:** imprime la carga («carga: … eventos, 100 encuestadores, …»), `mide como invoke_app` (o `mide como postgres`: con PostgreSQL 16, el `postgres` de Cloud SQL no es superusuario y no puede tomar el rol de la aplicación; las funciones son las mismas y el tiempo también), `resumen:` con siete tiempos, `detalle de un encuestador:` con seis, la referencia y al final `OK: la pantalla del mes en … s (< 5), 100 encuestadores y … completas, … eventos`. En una base descartable local tardó unos 5 minutos y medio (4 y medio de carga) y cada resumen, alrededor de 1 s; en Cloud SQL puede ser de 3 a 5 veces más, y sigue lejos del límite. Si los siete tiempos crecen del sexto en adelante, la función perdió su plan propio (DI-246): pasáselo a desarrollo. La última consulta da `0`: la base de la medición ya no está.
 
 **Si algo falla:**
 

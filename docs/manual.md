@@ -546,7 +546,7 @@ Arriba dice siempre: «Liquidación de producción: no incluye aportes ni impues
 
 **Estado del mes.**
 
-- **Abierto**: «diciembre de 2026: abierto. Se recalcula cada vez que se abre: cifras al 29/12/26 14:05.». Cada vez que abrís la pantalla o tocás **Actualizar**, refleja las completas y las correcciones hasta ese momento.
+- **Abierto**: «diciembre de 2026: abierto. Se recalcula cada vez que se abre: cifras al 29/12/26, 14:05.». Cada vez que abrís la pantalla o tocás **Actualizar**, refleja las completas y las correcciones hasta ese momento.
 - **Cerrado**: «noviembre de 2026: cerrado el … por …, con $1.430,00 para 2 encuestadores. No cambia salvo que la administración lo reabra.». Muestra lo que se guardó al cerrar.
 
 Al lado dice en qué zona se cuentan los días («Días en America/Montevideo.»): una completa cuenta el día de la entrevista en esa zona. Debajo, los avisos: los estudios con completas y sin valor del caso (suman $0 y el mes no se puede cerrar), quienes no tienen condición cargada (se liquidan como variables, sin sobreprecios) y los fijos sin parámetros del sistema. Sin nada que avisar, dice «Sin avisos: todos los estudios con completas tienen valor y todos los encuestadores, condición.».
