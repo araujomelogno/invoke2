@@ -20,15 +20,25 @@ R104.4, el cierre y la reapertura: `invoke.cerrar_liquidacion` (con el total y l
 `invoke.reabrir_liquidacion` (con el motivo y el total cerrado). Qué mes se puede cerrar o reabrir, los bloqueos, la
 foto, las líneas guardadas y los ajustes los decide la base (DI-251 a DI-253); un porqué vuelve 409 con su texto.
 
+R104.5, la descarga: el Excel de tres hojas (resumen con la leyenda en A1, detalle diario y ajustes) y el CSV del
+detalle (DI-254). Antes de armarlo, `invoke.registrar_liquidacion_descargada` deja el hecho y dice qué se baja (el mes
+abierto, su cierre vigente o un cierre anterior); los números son los de `invoke.liquidacion_resumen` y
+`invoke.liquidacion_mes` con ese cierre, los mismos de la pantalla. Python solo los acomoda en celdas: no suma nada.
+P1 (DI-255): lo cobrado en el mes en la card del puesto, el total de su fila en el resumen.
+
 R104.6: antes de llamar, la misma función de la base que vuelve a mirar el rol (`invoke.es_administrador` para
 configurar, `invoke.puede_ver_liquidacion` para ver), para responder 403: `insufficient_privilege` no está mapeado en el
 enrutador y saldría como 500 (DI-250).
 """
 from __future__ import annotations
 
+import csv
 import datetime as dt
+import io
+import json
 from decimal import Decimal, InvalidOperation
 from typing import Any
+from zoneinfo import ZoneInfo
 
 from .. import db
 from ..enrutador import ErrorHttp, Usuario
@@ -200,10 +210,248 @@ def mes_de(texto: str | None) -> dt.date | None:
 
 def resumen(cur, u: Usuario, mes: str | None) -> dict:
     """La pantalla «Liquidación» de un mes: lo que da `invoke.liquidacion_resumen` (calculado al pedirlo, si el mes
-    está abierto) más la leyenda."""
+    está abierto) más la leyenda y los nombres de las descargas: la del mes como está y la de cada cierre del
+    historial (R104.5)."""
     _exigir(cur, u)
     d = db.uno(cur, "SELECT invoke.liquidacion_resumen(%s, %s, %s) AS r", (u.uid, mes_de(mes), _zona()))["r"]
-    return {**d, "leyenda": LEYENDA}
+    mes_d = dt.date.fromisoformat(d["mes"])
+    estado = "cerrada" if d["estado"] == "cerrado" else "abierta"
+    for h in d["historial"]:
+        if h["tipo"] == "cerrado":
+            n = None if h["vigente"] else h["numero"]
+            h["nombre"] = {f: nombre_archivo(mes_d, "cerrada", f, n) for f in FORMATOS}
+    return {**d, "leyenda": LEYENDA, "nombre": {f: nombre_archivo(mes_d, estado, f) for f in FORMATOS}}
+
+
+def totales(cur, u: Usuario, mes: str | None, participantes: str | None) -> dict:
+    """P1: lo que lleva cobrado cada encuestador en el mes (el actual, sin mes), para la card del puesto en la sala:
+    el total de su fila en el resumen, el mismo número que la pantalla Liquidación. `participantes`, ids separados por
+    coma (vacío: todos los que tienen fila); quien no tiene fila no cobró nada todavía."""
+    _exigir(cur, u)
+    try:
+        pids = {int(x) for x in str(participantes or "").split(",") if x.strip()}
+    except ValueError:
+        raise ErrorHttp(400, "participantes: una lista de números separados por coma") from None
+    d = _resumen_exacto(cur, u, mes_de(mes))
+    return {"mes": d["mes"], "totales": {str(f["participante_id"]): f["total"] for f in d["filas"]
+                                         if not pids or f["participante_id"] in pids}}
+
+
+# ─────────────────────────── la descarga (R104.5, DI-254) ───────────────────────────
+
+FORMATOS = ("xlsx", "csv")
+TIPO_CSV = "text/csv; charset=utf-8"
+MONTO, PCT, HORAS = "#,##0.00", "0.00", "[h]:mm"
+COLUMNAS_RESUMEN = ["Encuestador", "Condición", "Completas", "Por casos", "Complementos", "Ajustes", "Total"]
+COLUMNAS_DETALLE = ["Encuestador", "Día", "Estudio", "Completas", "Valor del caso", "Antigüedad %", "Idiomas %",
+                    "Por casos", "Horas del estudio", "Horas del día", "Por casos del día", "Mínimo de horas", "Jornal",
+                    "Jornal $", "Complemento", "Total del día"]
+COLUMNAS_AJUSTES = ["Encuestador", "Mes de origen", "Día", "Caso", "Motivo", "Monto"]
+# El CSV del detalle: (encabezado, campo de la fila del detalle, cómo se escribe).
+COLUMNAS_CSV = [("encuestador", "encuestador", "texto"), ("dia", "dia", "fecha"), ("estudio", "estudio", "texto"),
+                ("completas", "completas", "entero"), ("valor_caso", "valor_caso", "numero"),
+                ("antiguedad_pct", "pct_antiguedad", "numero"), ("idiomas_pct", "pct_idiomas", "numero"),
+                ("por_casos", "por_casos", "numero"), ("horas_estudio", "logueado_estudio_s", "horas"),
+                ("horas_estudio_s", "logueado_estudio_s", "entero"), ("horas_dia", "logueado_s", "horas"),
+                ("horas_dia_s", "logueado_s", "entero"), ("por_casos_dia", "por_casos_dia", "numero"),
+                ("minimo_horas", "minimo_horas_s", "horas"), ("minimo_horas_s", "minimo_horas_s", "entero"),
+                ("jornal_tipo", "jornal_tipo", "texto"), ("jornal", "jornal", "numero"),
+                ("complemento", "complemento", "numero"), ("total_dia", "total", "numero")]
+_MESES = ("enero", "febrero", "marzo", "abril", "mayo", "junio", "julio", "agosto", "septiembre", "octubre", "noviembre",
+          "diciembre")
+_JORNAL = {"comun": "común", "calificado": "calificado"}
+
+
+def nombre_archivo(mes: dt.date, estado: str, formato: str, cierre_n: int | None = None) -> str:
+    """El nombre dice el mes y si está cerrado: liquidacion_2026-12_abierta.xlsx, liquidacion_2026-11_cerrada.xlsx. Un
+    cierre anterior, ya reabierto, lleva su número en el mes: liquidacion_2026-11_cerrada_cierre-1.xlsx."""
+    return f"liquidacion_{mes:%Y-%m}_{estado}{'' if cierre_n is None else f'_cierre-{cierre_n}'}.{formato}"
+
+
+def _texto_mes(mes: dt.date) -> str:
+    return f"{_MESES[mes.month - 1]} de {mes.year}"
+
+
+def _resumen_exacto(cur, u: Usuario, mes: dt.date | None, cierre: int | None = None) -> dict:
+    """El resumen con los montos en Decimal exacto (el jsonb como texto): el Excel y el CSV no pasan por float."""
+    texto = db.uno(cur, "SELECT invoke.liquidacion_resumen(%s, %s, %s, %s)::text AS r",
+                   (u.uid, mes, _zona(), cierre))["r"]
+    return json.loads(texto, parse_float=Decimal)
+
+
+def _hora_local(texto: str | None, zona: str) -> str:
+    if not texto:
+        return "—"
+    return dt.datetime.fromisoformat(texto).astimezone(ZoneInfo(zona)).strftime("%d/%m/%Y %H:%M")
+
+
+def _condicion(f: dict) -> str:
+    if not f.get("condicion") and not f.get("sin_condicion"):
+        return "Solo ajustes"
+    if not f.get("condicion"):
+        return "Sin condición cargada"
+    return f["condicion"] + (" · algunos días sin condición" if f.get("sin_condicion") else "")
+
+
+def _estado_texto(d: dict) -> str:
+    c = d.get("cierre")
+    if d["estado"] == "cerrado" and c:
+        cuando = f"el {_hora_local(c['cerrado_en'], d['zona'])} por {c['nombre']}"
+        if not d.get("vigente", True):
+            return f"Cierre anterior, ya reabierto: cerrado {cuando}"
+        return f"Cerrado {cuando}"
+    return f"Abierto: cifras al {_hora_local(d.get('calculado_en'), d['zona'])}"
+
+
+def _avisos(av: dict) -> list[str]:
+    r = []
+    if av.get("estudios_sin_valor"):
+        r.append("Estudios con completas y sin valor del caso (suman $0): " + ", ".join(
+            f"{e['codigo']} ({e['completas']} {'completa' if e['completas'] == 1 else 'completas'})"
+            for e in av["estudios_sin_valor"]))
+    if av.get("sin_condicion"):
+        r.append("Sin condición cargada (se liquidan como variables, sin sobreprecios): "
+                 + ", ".join(e["nombre"] for e in av["sin_condicion"]))
+    if av.get("fijos_sin_parametros"):
+        r.append("Fijos con días sin parámetros del sistema (sin complemento): "
+                 + ", ".join(e["nombre"] for e in av["fijos_sin_parametros"]))
+    return r
+
+
+def _detalle(lineas: list[dict], nombres: dict[int, str], codigos: dict[int, str]) -> list[dict]:
+    """Una fila por encuestador, día y estudio, con las columnas del día (horas, por casos del día, mínimo, jornal,
+    complemento y total) solo en la primera fila de cada día: así la suma de «Total del día» da el mes sin ajustes y
+    nada se cuenta dos veces. Un día sin líneas de estudio tiene una sola fila, con el estudio vacío."""
+    por_dia: dict[tuple[int, dt.date], list[dict]] = {}
+    for x in lineas:
+        if x["clase"] == "estudio":
+            por_dia.setdefault((x["participante_id"], x["dia"]), []).append(x)
+    dias = sorted((x for x in lineas if x["clase"] == "dia"),
+                  key=lambda x: (nombres.get(x["participante_id"], ""), x["participante_id"], x["dia"]))
+    filas = []
+    for d in dias:
+        estudios = sorted(por_dia.get((d["participante_id"], d["dia"]), []),
+                          key=lambda e: (codigos.get(e["estudio_id"], ""), e["estudio_id"])) or [None]
+        for i, e in enumerate(estudios):
+            fila = {"encuestador": nombres.get(d["participante_id"], str(d["participante_id"])), "dia": d["dia"],
+                    "estudio": codigos.get(e["estudio_id"], str(e["estudio_id"])) if e else None,
+                    "completas": e["completas"] if e else 0, "valor_caso": e["valor_caso"] if e else None,
+                    "sin_valor": bool(e) and e["valor_caso"] is None,
+                    "pct_antiguedad": d["pct_antiguedad"], "pct_idiomas": d["pct_idiomas"],
+                    "por_casos": e["por_casos"] if e else None, "logueado_estudio_s": e["logueado_s"] if e else None}
+            if i == 0:
+                fila.update({"logueado_s": d["logueado_s"], "por_casos_dia": d["por_casos"],
+                             "minimo_horas_s": d["minimo_horas_s"], "jornal_tipo": d["jornal_tipo"], "jornal": d["jornal"],
+                             "complemento": d["complemento"], "total": d["total"]})
+            filas.append(fila)
+    return filas
+
+
+def _armar(cur, u: Usuario, mes: dt.date, cierre: int | None) -> dict:
+    """Todo lo que lleva el archivo, de la base: el resumen (filas, totales, estado y avisos) y las líneas del mismo
+    mes y el mismo cierre, con los nombres de los encuestadores y los códigos de los estudios."""
+    d = _resumen_exacto(cur, u, mes, cierre)
+    lineas = db.todos(cur, "SELECT * FROM invoke.liquidacion_mes(%s, %s, %s, NULL, %s)", (u.uid, mes, _zona(), cierre))
+    nombres = {f["participante_id"]: f["nombre"] for f in d["filas"]}
+    ids = sorted({x["estudio_id"] for x in lineas if x["estudio_id"] is not None})
+    codigos = {e["id"]: e["codigo"] for e in db.todos(
+        cur, "SELECT id, codigo FROM invoke.estudio WHERE id = ANY (%s::bigint[])", (ids,))} if ids else {}
+    ajustes = sorted((x for x in lineas if x["clase"] == "ajuste"),
+                     key=lambda x: (nombres.get(x["participante_id"], ""), x["participante_id"], x["mes_origen"], x["dia"],
+                                    x["caso_id"] is None, x["caso_id"] or 0))
+    return {"resumen": d, "detalle": _detalle(lineas, nombres, codigos),
+            "ajustes": [{"encuestador": nombres.get(x["participante_id"], str(x["participante_id"])),
+                         "mes_origen": x["mes_origen"], "dia": x["dia"], "caso_id": x["caso_id"], "motivo": x["motivo"],
+                         "monto": x["monto"]} for x in ajustes]}
+
+
+def _dur(s: int | None) -> dt.timedelta | None:
+    return None if s is None else dt.timedelta(seconds=int(s))
+
+
+def a_xlsx(datos: dict) -> bytes:
+    """El Excel de tres hojas (R104.5): «Resumen», con la leyenda del pedido en A1 y en negrita, el mes, su estado, la
+    zona y los avisos, y una fila por encuestador con la fila Total; «Detalle diario», y «Ajustes». Montos con dos
+    decimales, porcentajes y horas que se suman en Excel."""
+    from . import tablero_excel
+
+    d = datos["resumen"]
+    libro = tablero_excel._Libro(d["zona"])
+    antes = [[LEYENDA], ["Mes", _texto_mes(dt.date.fromisoformat(d["mes"]))], ["Estado", _estado_texto(d)],
+             ["Zona", d["zona"]]] + [["Aviso", a] for a in _avisos(d["avisos"])] + [[]]
+    t = d["totales"]
+    filas = [[f["nombre"], _condicion(f), f["completas"], f["por_casos"], f["complementos"], f["ajustes"], f["total"]]
+             for f in d["filas"]]
+    if d["filas"]:
+        filas.append(["Total", f"{t['encuestadores']} {'encuestador' if t['encuestadores'] == 1 else 'encuestadores'}",
+                      t["completas"], t["por_casos"], t["complementos"], t["ajustes"], t["total"]])
+    montos = {c: MONTO for c in ("Por casos", "Complementos", "Ajustes", "Total")}
+    libro.hoja("Resumen", COLUMNAS_RESUMEN, filas, antes=antes, formatos=montos)
+    libro.hoja("Detalle diario", COLUMNAS_DETALLE,
+               [[x["encuestador"], x["dia"], x["estudio"], x["completas"], "sin valor" if x["sin_valor"] else x["valor_caso"],
+                 x["pct_antiguedad"], x["pct_idiomas"], x["por_casos"], _dur(x["logueado_estudio_s"]), _dur(x.get("logueado_s")),
+                 x.get("por_casos_dia"), _dur(x.get("minimo_horas_s")),
+                 _JORNAL.get(x.get("jornal_tipo")) if x.get("jornal") is not None else None, x.get("jornal"),
+                 x.get("complemento"), x.get("total")] for x in datos["detalle"]],
+               formatos={**{c: MONTO for c in ("Valor del caso", "Por casos", "Por casos del día", "Jornal $",
+                                                "Complemento", "Total del día")},
+                         "Antigüedad %": PCT, "Idiomas %": PCT,
+                         **{c: HORAS for c in ("Horas del estudio", "Horas del día", "Mínimo de horas")}})
+    libro.hoja("Ajustes", COLUMNAS_AJUSTES,
+               [[x["encuestador"], _texto_mes(x["mes_origen"]) if x["mes_origen"] else None, x["dia"], x["caso_id"],
+                 x["motivo"], x["monto"]] for x in datos["ajustes"]], formatos={"Monto": MONTO})
+    return libro.bytes()
+
+
+def _csv_valor(v: Any, como: str) -> str:
+    if v is None:
+        return ""
+    if como == "fecha":
+        return v.isoformat()
+    if como == "horas":
+        s = int(v)
+        return f"{s // 3600}:{s % 3600 // 60:02d}"
+    if como == "numero":
+        x = Decimal(v)
+        texto = f"{x:.2f}" if x == x.quantize(Decimal("0.01")) else format(x.normalize(), "f")
+        return texto.replace(".", ",")
+    return str(v)
+
+
+def a_csv(datos: dict) -> bytes:
+    """El CSV del detalle diario (R104.5): UTF-8 con BOM, punto y coma y fin de línea de Windows (abre en Excel, como
+    el de inactividad); coma decimal sin separador de miles; horas en h:mm y también en segundos. Las columnas del día,
+    solo en la primera fila de cada día, como en el Excel."""
+    buf = io.StringIO()
+    w = csv.writer(buf, delimiter=";", lineterminator="\r\n")
+    w.writerow([h for h, _, _ in COLUMNAS_CSV])
+    for x in datos["detalle"]:
+        w.writerow([_csv_valor(x.get(campo), como) for _, campo, como in COLUMNAS_CSV])
+    return ("\ufeff" + buf.getvalue()).encode("utf-8")
+
+
+def descargar(cur, u: Usuario, datos: dict) -> tuple[bytes, str, str]:
+    """R104.5: `{mes, formato: xlsx|csv, cierre?}` → (contenido, tipo, nombre). Primero el hecho
+    `liquidacion_descargada` (quién, qué mes, qué estado y qué formato); la base decide qué se baja: sin cierre, el mes
+    como está (su cierre vigente o, abierto, el cálculo de ahora); con cierre, ese cierre del mes tal como se guardó,
+    aunque se haya reabierto."""
+    _exigir(cur, u)
+    datos = datos or {}
+    mes = _mes_requerido(datos)
+    formato = datos.get("formato")
+    if formato not in FORMATOS:
+        raise ErrorHttp(400, "formato: xlsx o csv")
+    cierre = datos.get("cierre")
+    if cierre is not None and (isinstance(cierre, bool) or not isinstance(cierre, int)):
+        raise ErrorHttp(400, "cierre: el número de un cierre del historial del mes")
+    r = db.uno(cur, "SELECT invoke.registrar_liquidacion_descargada(%s, %s, %s, %s) AS r", (u.uid, mes, formato, cierre))["r"]
+    nombre = nombre_archivo(mes, r["estado"], formato, None if r["vigente"] else r["numero"])
+    armado = _armar(cur, u, mes, r.get("cierre_id"))
+    if formato == "csv":
+        return a_csv(armado), TIPO_CSV, nombre
+    from . import tablero_excel
+
+    return a_xlsx(armado), tablero_excel.TIPO_XLSX, nombre
 
 
 def encuestador(cur, u: Usuario, participante_id: int, mes: str | None) -> dict:

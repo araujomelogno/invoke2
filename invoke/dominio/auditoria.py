@@ -41,7 +41,7 @@ OPERATIVOS: frozenset[str] = frozenset({
     "guia_activada", "guia_desactivada", "cuestionario_importado", "limpieza_fuera_de_recorrido", "descarga_pedida",
     "descarga_enlace", "detalle_llamadas_descargado", "auditoria_consultada", "auditoria_descargada",
     "recalculo_iniciado", "caso_recalculado", "recalculo_terminado", "liquidacion_configurada", "liquidacion_cerrada",
-    "liquidacion_reabierta",
+    "liquidacion_reabierta", "liquidacion_descargada",
 })
 TECNICOS: frozenset[str] = frozenset({
     "llamada_timbrando", "grabacion", "grabacion_subida", "estado_participante", "audio_conectado",
@@ -66,7 +66,7 @@ CATEGORIAS: dict[str, tuple[str, ...]] = {
     "Descargas y auditorías": ("descarga_pedida", "descarga_enlace", "detalle_llamadas_descargado",
                                "auditoria_consultada", "auditoria_descargada"),
     "Recálculos": ("recalculo_iniciado", "caso_recalculado", "recalculo_terminado"),
-    "Liquidación": ("liquidacion_configurada", "liquidacion_cerrada", "liquidacion_reabierta"),
+    "Liquidación": ("liquidacion_configurada", "liquidacion_cerrada", "liquidacion_reabierta", "liquidacion_descargada"),
     "Técnicos": tuple(sorted(TECNICOS)),
 }
 
@@ -613,6 +613,19 @@ def _liquidacion_reabierta(ev, ctx):
             f"{_req(d.get('motivo'))}")
 
 
+# C104 (R104.5, DI-254): quién bajó qué mes, en qué estado y en qué formato (sin montos).
+_FORMATOS_LIQUIDACION = {"xlsx": "Excel", "csv": "CSV"}
+
+
+def _liquidacion_descargada(ev, ctx):
+    d = _datos(ev)
+    estado = {"abierta": "abierta", "cerrada": "cerrada"}[d.get("estado")]
+    if estado == "cerrada" and d.get("vigente") is False:
+        estado = "un cierre anterior, ya reabierto"
+    return (f"Liquidación de {_mes_liquidacion(d)} descargada en {_FORMATOS_LIQUIDACION[d.get('formato')]} "
+            f"({estado})")
+
+
 def _estado_participante(ev, ctx):
     d = _datos(ev)
     return _con(f"Estado: {_req(d.get('estado'))}", d.get("motivo"), " ({})")
@@ -710,6 +723,7 @@ PLANTILLAS: dict[str, Callable[[Mapping, Contexto], str]] = {
     "liquidacion_configurada": _liquidacion_configurada,
     "liquidacion_cerrada": _liquidacion_cerrada,
     "liquidacion_reabierta": _liquidacion_reabierta,
+    "liquidacion_descargada": _liquidacion_descargada,
     # técnicos
     "llamada_timbrando": _fijo("Timbrando"),
     "grabacion": _fijo("Grabación terminada"),

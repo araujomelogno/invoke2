@@ -44,6 +44,12 @@
 --   recalculan mientras ese mes está abierto y quedan guardados al cerrarlo.
 -- * `reabrir_liquidacion`: solo el último mes cerrado, con motivo y el total cerrado; no borra nada.
 --
+-- R104.5, la descarga (DI-254): `registrar_liquidacion_descargada` decide el estado de lo que se baja (el mes abierto,
+-- su cierre vigente o un cierre anterior, aunque se haya reabierto) y deja el hecho `liquidacion_descargada` con quién,
+-- qué mes, qué estado y qué formato, sin montos. Lo que se baja sale de `liquidacion_resumen` y `liquidacion_mes` con
+-- ese mismo cierre: el Excel y el CSV dicen lo mismo que la pantalla. P1 (DI-255): lo cobrado en la card del puesto
+-- es el total de su fila en `liquidacion_resumen`.
+--
 -- R104.6, acceso (DI-250): cada función mira el rol en la base, con `p_uid` como primer parámetro
 -- (`puede_ver_liquidacion` para ver; `es_administrador`, de la 0029, para configurar); `insufficient_privilege` si no.
 -- Ningún GRANT a `invoke_lectura` ni sobre las tablas.
@@ -304,6 +310,14 @@ $$;
 CREATE FUNCTION invoke.liquidacion_inicio() RETURNS date
 LANGUAGE sql STABLE AS $$
   SELECT min((e.datos ->> 'mes')::date) FROM invoke.evento e WHERE e.tipo = 'liquidacion_cerrada'
+$$;
+
+-- El número de un cierre entre los de su mes (1 el primero; un mes reabierto y vuelto a cerrar tiene el 2): nombra la
+-- descarga de un cierre anterior (liquidacion_2026-11_cerrada_cierre-1.xlsx, DI-254).
+CREATE FUNCTION invoke.liquidacion_numero_cierre(p_cierre bigint) RETURNS integer
+LANGUAGE sql STABLE AS $$
+  SELECT count(*)::int FROM invoke.liquidacion_cierre c
+  WHERE c.mes = (SELECT x.mes FROM invoke.liquidacion_cierre x WHERE x.id = p_cierre) AND c.id <= p_cierre
 $$;
 
 -- Un monto en pesos como lo escribe el pedido: «$1.200,00», «−$230,00» (el menos tipográfico, U+2212). Para los motivos
@@ -1162,21 +1176,27 @@ END $$;
 -- montos los suma la base: la pantalla no suma nada. R104.4: el cierre vigente (quién, cuándo, total y encuestadores),
 -- el historial del mes (cierres y reaperturas, con quién, cuándo, total y motivo) y si quien pide puede cerrarlo o
 -- reabrirlo, con los porqués para el botón deshabilitado (los mismos textos con que rechazan las funciones).
-CREATE FUNCTION invoke.liquidacion_resumen(p_uid text, p_mes date, p_zona text) RETURNS jsonb
+-- R104.5: con p_cierre, lo mismo de un cierre de ese mes tal como se guardó (vigente o anterior, ya reabierto): es lo
+-- que baja la descarga de ese cierre; `vigente` dice si sigue siendo el cierre del mes.
+CREATE FUNCTION invoke.liquidacion_resumen(p_uid text, p_mes date, p_zona text, p_cierre bigint DEFAULT NULL) RETURNS jsonb
 LANGUAGE plpgsql STABLE AS $$
 DECLARE
-  v_actual date := date_trunc('month', clock_timestamp() AT TIME ZONE p_zona)::date;
-  v_mes    date := COALESCE(date_trunc('month', p_mes)::date, v_actual);
-  v_inicio date := invoke.liquidacion_inicio();
-  v_cierre bigint := invoke.liquidacion_cierre_vigente(COALESCE(date_trunc('month', p_mes)::date, v_actual));
-  v_admin  boolean := invoke.es_administrador(p_uid);
-  v_r      jsonb;
+  v_actual  date := date_trunc('month', clock_timestamp() AT TIME ZONE p_zona)::date;
+  v_mes     date := COALESCE(date_trunc('month', p_mes)::date, v_actual);
+  v_inicio  date := invoke.liquidacion_inicio();
+  v_vigente bigint := invoke.liquidacion_cierre_vigente(COALESCE(date_trunc('month', p_mes)::date, v_actual));
+  v_cierre  bigint := COALESCE(p_cierre, v_vigente);
+  v_admin   boolean := invoke.es_administrador(p_uid);
+  v_r       jsonb;
 BEGIN
   IF NOT invoke.puede_ver_liquidacion(p_uid) THEN
     RAISE EXCEPTION 'la liquidación la ven solo la supervisión y la administración' USING ERRCODE = 'insufficient_privilege';
   END IF;
+  IF p_cierre IS NOT NULL AND NOT EXISTS (SELECT 1 FROM invoke.liquidacion_cierre c WHERE c.id = p_cierre AND c.mes = v_mes) THEN
+    RAISE EXCEPTION 'el cierre % no es de %', p_cierre, invoke.liquidacion_texto_mes(v_mes);
+  END IF;
   WITH l AS MATERIALIZED (
-    SELECT * FROM invoke.liquidacion_mes(p_uid, v_mes, p_zona)
+    SELECT * FROM invoke.liquidacion_mes(p_uid, v_mes, p_zona, NULL, p_cierre)
   ), por AS (
     SELECT l.participante_id,
            COALESCE(sum(l.completas) FILTER (WHERE l.clase = 'dia'), 0)::int AS completas,
@@ -1216,10 +1236,11 @@ BEGIN
                 SELECT g::date AS mes FROM generate_series(v_actual - interval '23 months', v_actual, interval '1 month') g
                 UNION SELECT v_mes) m),
     'estado', CASE WHEN v_cierre IS NULL THEN 'abierto' ELSE 'cerrado' END,
+    'vigente', v_cierre IS NOT DISTINCT FROM v_vigente,
     'anterior_al_inicio', v_inicio IS NOT NULL AND v_mes < v_inicio,
     'cierre', (SELECT jsonb_build_object('id', c.id, 'cerrado_por', c.cerrado_por, 'nombre', COALESCE(u.nombre, c.cerrado_por),
                                          'cerrado_en', c.cerrado_en, 'total', c.total, 'encuestadores', c.encuestadores,
-                                         'zona', c.zona)
+                                         'zona', c.zona, 'numero', invoke.liquidacion_numero_cierre(c.id))
                FROM invoke.liquidacion_cierre c LEFT JOIN invoke.usuario u ON u.uid = c.cerrado_por WHERE c.id = v_cierre),
     'historial', COALESCE((
       SELECT jsonb_agg(jsonb_build_object(
@@ -1228,7 +1249,8 @@ BEGIN
                'cierre_id', (e.datos ->> 'cierre_id')::bigint,
                'total', COALESCE(e.datos -> 'total', e.datos -> 'total_cerrado'),
                'encuestadores', c.encuestadores, 'motivo', e.datos ->> 'motivo',
-               'vigente', (e.datos ->> 'cierre_id')::bigint IS NOT DISTINCT FROM v_cierre AND e.tipo = 'liquidacion_cerrada')
+               'numero', CASE WHEN e.tipo = 'liquidacion_cerrada' THEN invoke.liquidacion_numero_cierre(c.id) END,
+               'vigente', (e.datos ->> 'cierre_id')::bigint IS NOT DISTINCT FROM v_vigente AND e.tipo = 'liquidacion_cerrada')
              ORDER BY e.id)
       FROM invoke.evento e
       LEFT JOIN invoke.usuario u ON u.uid = e.autor
@@ -1257,6 +1279,46 @@ BEGIN
   RETURN v_r;
 END $$;
 
+-- R104.5 (DI-254): cada descarga deja su hecho antes de armar el archivo, en la misma transacción. La base decide qué se
+-- baja: con p_cierre, ese cierre del mes (vigente o anterior, ya reabierto); sin él, el cierre vigente del mes o, si
+-- está abierto, el cálculo de ahora. El candado del cierre, compartido, hasta el final de la transacción: un cierre o
+-- una reapertura no se cuela entre el hecho y las líneas que se bajan (el estado del hecho es el del archivo).
+-- Devuelve el mes, el estado ('abierta' o 'cerrada'), el cierre, si es el vigente y su número en el mes (para el
+-- nombre del archivo), y el hecho.
+CREATE FUNCTION invoke.registrar_liquidacion_descargada(p_uid text, p_mes date, p_formato text, p_cierre bigint DEFAULT NULL)
+RETURNS jsonb
+LANGUAGE plpgsql AS $$
+DECLARE
+  v_mes     date := date_trunc('month', p_mes)::date;
+  v_vigente bigint;
+  v_cierre  bigint;
+  v_datos   jsonb;
+  v_id      bigint;
+BEGIN
+  IF NOT invoke.puede_ver_liquidacion(p_uid) THEN
+    RAISE EXCEPTION 'la liquidación la ven y la descargan solo la supervisión y la administración'
+      USING ERRCODE = 'insufficient_privilege';
+  END IF;
+  IF v_mes IS NULL THEN
+    RAISE EXCEPTION 'falta el mes que se descarga';
+  END IF;
+  IF p_formato IS NULL OR p_formato NOT IN ('xlsx', 'csv') THEN
+    RAISE EXCEPTION 'la liquidación se descarga en xlsx o csv' USING ERRCODE = 'check_violation';
+  END IF;
+  PERFORM pg_advisory_xact_lock_shared(hashtextextended('invoke.liquidacion', 0));
+  v_vigente := invoke.liquidacion_cierre_vigente(v_mes);
+  IF p_cierre IS NOT NULL AND NOT EXISTS (SELECT 1 FROM invoke.liquidacion_cierre c WHERE c.id = p_cierre AND c.mes = v_mes) THEN
+    RAISE EXCEPTION 'el cierre % no es de %', p_cierre, invoke.liquidacion_texto_mes(v_mes);
+  END IF;
+  v_cierre := COALESCE(p_cierre, v_vigente);
+  v_datos := jsonb_build_object('mes', v_mes, 'estado', CASE WHEN v_cierre IS NULL THEN 'abierta' ELSE 'cerrada' END,
+                                'formato', p_formato, 'vigente', v_cierre IS NOT DISTINCT FROM v_vigente)
+             || CASE WHEN v_cierre IS NULL THEN '{}'::jsonb ELSE jsonb_build_object('cierre_id', v_cierre) END;
+  INSERT INTO invoke.evento (tipo, autor, datos) VALUES ('liquidacion_descargada', p_uid, v_datos) RETURNING id INTO v_id;
+  RETURN v_datos || jsonb_build_object('evento_id', v_id, 'numero',
+                                       CASE WHEN v_cierre IS NOT NULL THEN invoke.liquidacion_numero_cierre(v_cierre) END);
+END $$;
+
 -- ═════════════════════════════ K. Los hechos de la liquidación (DI-249) ═════════════════════════════
 
 -- Hechos sin caso ni llamada, con autor de la administración. liquidacion_configurada: solo con una vigencia real de
@@ -1266,6 +1328,9 @@ END $$;
 -- encuestadores; la cabecera la inserta solo cerrar_liquidacion, así que un cierre falso es imposible.
 -- liquidacion_reabierta (DI-253): con motivo, solo el último mes cerrado y con el candado del cierre; el disparador
 -- completa el cierre que se reabre y su total. Los dos llevan solo agregados (DI-249), sin estudio ni encuestador.
+-- liquidacion_descargada (R104.5, DI-254): de la supervisión o la administración, con el mes, el formato y el estado de
+-- lo que se bajó, que tiene que ser el que dice la base (un cierre de ese mes, si es el vigente; o el mes abierto). Sin
+-- montos: lo escribe registrar_liquidacion_descargada.
 CREATE FUNCTION invoke.tg_evento_liquidacion() RETURNS trigger LANGUAGE plpgsql AS $$
 DECLARE
   d         jsonb := NEW.datos;
@@ -1280,6 +1345,29 @@ DECLARE
 BEGIN
   IF NEW.caso_id IS NOT NULL OR NEW.llamada_id IS NOT NULL THEN
     RAISE EXCEPTION 'la liquidación es un hecho sin caso ni llamada' USING ERRCODE = 'check_violation';
+  END IF;
+  IF NEW.tipo = 'liquidacion_descargada' THEN
+    IF NOT invoke.puede_ver_liquidacion(NEW.autor) THEN
+      RAISE EXCEPTION 'la liquidación la descargan solo la supervisión y la administración' USING ERRCODE = 'insufficient_privilege';
+    END IF;
+    IF NEW.estudio_id IS NOT NULL OR NEW.participante_id IS NOT NULL OR jsonb_typeof(d) IS DISTINCT FROM 'object'
+       OR EXISTS (SELECT 1 FROM jsonb_object_keys(d) k WHERE k NOT IN ('mes', 'estado', 'formato', 'vigente', 'cierre_id'))
+       OR jsonb_typeof(d -> 'mes') IS DISTINCT FROM 'string' OR jsonb_typeof(d -> 'vigente') IS DISTINCT FROM 'boolean'
+       OR d ->> 'formato' IS NULL OR d ->> 'formato' NOT IN ('xlsx', 'csv')
+       OR d ->> 'estado' IS NULL OR d ->> 'estado' NOT IN ('abierta', 'cerrada')
+       OR (d ? 'cierre_id') <> (d ->> 'estado' = 'cerrada')
+       OR (d ? 'cierre_id' AND jsonb_typeof(d -> 'cierre_id') IS DISTINCT FROM 'number') THEN
+      RAISE EXCEPTION 'una descarga se registra con invoke.registrar_liquidacion_descargada' USING ERRCODE = 'check_violation';
+    END IF;
+    v_mes := (d ->> 'mes')::date;
+    v_previa := invoke.liquidacion_cierre_vigente(v_mes);
+    IF v_mes <> date_trunc('month', v_mes)::date
+       OR (d ? 'cierre_id' AND NOT EXISTS (SELECT 1 FROM invoke.liquidacion_cierre x
+                                          WHERE x.id = (d ->> 'cierre_id')::bigint AND x.mes = v_mes))
+       OR (d -> 'vigente')::boolean IS DISTINCT FROM ((d ->> 'cierre_id')::bigint IS NOT DISTINCT FROM v_previa) THEN
+      RAISE EXCEPTION 'una descarga se registra con invoke.registrar_liquidacion_descargada' USING ERRCODE = 'check_violation';
+    END IF;
+    RETURN NEW;
   END IF;
   IF NOT invoke.es_administrador(NEW.autor) THEN
     IF NEW.tipo = 'liquidacion_configurada' THEN
@@ -1365,7 +1453,8 @@ BEGIN
   RETURN NEW;
 END $$;
 CREATE TRIGGER evento_validar_liquidacion BEFORE INSERT ON invoke.evento
-  FOR EACH ROW WHEN (NEW.tipo IN ('liquidacion_configurada', 'liquidacion_cerrada', 'liquidacion_reabierta'))
+  FOR EACH ROW WHEN (NEW.tipo IN ('liquidacion_configurada', 'liquidacion_cerrada', 'liquidacion_reabierta',
+                                  'liquidacion_descargada'))
   EXECUTE FUNCTION invoke.tg_evento_liquidacion();
 
 -- ═════════════════════════════ L. Quién ejecuta como el dueño ═════════════════════════════
@@ -1385,10 +1474,13 @@ ALTER FUNCTION invoke.liquidacion_historial(text, text, text, text) SECURITY DEF
 ALTER FUNCTION invoke.liquidacion_condiciones(text, text) SECURITY DEFINER SET search_path = invoke, pg_temp;
 ALTER FUNCTION invoke.liquidacion_mes(text, date, text, bigint, bigint)
   SECURITY DEFINER SET search_path = invoke, pg_temp SET jit = off;
-ALTER FUNCTION invoke.liquidacion_resumen(text, date, text) SECURITY DEFINER SET search_path = invoke, pg_temp SET jit = off;
+ALTER FUNCTION invoke.liquidacion_resumen(text, date, text, bigint)
+  SECURITY DEFINER SET search_path = invoke, pg_temp SET jit = off;
 ALTER FUNCTION invoke.cerrar_liquidacion(text, date, text, numeric, integer)
   SECURITY DEFINER SET search_path = invoke, pg_temp SET jit = off;
 ALTER FUNCTION invoke.reabrir_liquidacion(text, date, text, numeric) SECURITY DEFINER SET search_path = invoke, pg_temp;
+ALTER FUNCTION invoke.registrar_liquidacion_descargada(text, date, text, bigint)
+  SECURITY DEFINER SET search_path = invoke, pg_temp;
 ALTER FUNCTION invoke.tg_evento_liquidacion() SECURITY DEFINER SET search_path = invoke, pg_temp;
 
 -- ═════════════════════════════ M. Accesos (también en db/accesos_esperados.txt) ═════════════════════════════
@@ -1400,13 +1492,15 @@ GRANT EXECUTE ON FUNCTION invoke.configurar_parametros(text, date, numeric, nume
 GRANT EXECUTE ON FUNCTION invoke.liquidacion_historial(text, text, text, text) TO invoke_app;
 GRANT EXECUTE ON FUNCTION invoke.liquidacion_condiciones(text, text) TO invoke_app;
 GRANT EXECUTE ON FUNCTION invoke.liquidacion_mes(text, date, text, bigint, bigint) TO invoke_app;
-GRANT EXECUTE ON FUNCTION invoke.liquidacion_resumen(text, date, text) TO invoke_app;
+GRANT EXECUTE ON FUNCTION invoke.liquidacion_resumen(text, date, text, bigint) TO invoke_app;
 GRANT EXECUTE ON FUNCTION invoke.cerrar_liquidacion(text, date, text, numeric, integer) TO invoke_app;
 GRANT EXECUTE ON FUNCTION invoke.reabrir_liquidacion(text, date, text, numeric) TO invoke_app;
+GRANT EXECUTE ON FUNCTION invoke.registrar_liquidacion_descargada(text, date, text, bigint) TO invoke_app;
 
 -- ═════════════════════════════ N. Hechos: los tipos nuevos (último, NOT VALID) ═════════════════════════════
--- La lista de 0048 más liquidacion_configurada (R104.1), liquidacion_cerrada y liquidacion_reabierta (R104.4). NOT VALID y al final, como en la 0046, la 0047 y la 0048: no
--- recorre el log con las escrituras frenadas; el VALIDATE va aparte en la guía.
+-- La lista de 0048 más liquidacion_configurada (R104.1), liquidacion_cerrada y liquidacion_reabierta (R104.4) y
+-- liquidacion_descargada (R104.5). NOT VALID y al final, como en la 0046, la 0047 y la 0048: no recorre el log con las
+-- escrituras frenadas; el VALIDATE va aparte en la guía.
 ALTER TABLE invoke.evento DROP CONSTRAINT evento_tipo_check;
 ALTER TABLE invoke.evento ADD CONSTRAINT evento_tipo_check CHECK (tipo IN (
   'muestra_cargada', 'caso_creado', 'telefono_agregado',
@@ -1431,4 +1525,4 @@ ALTER TABLE invoke.evento ADD CONSTRAINT evento_tipo_check CHECK (tipo IN (
   'limpieza_fuera_de_recorrido',
   'auditoria_consultada', 'auditoria_descargada',
   'recalculo_iniciado', 'caso_recalculado', 'recalculo_terminado',
-  'liquidacion_configurada', 'liquidacion_cerrada', 'liquidacion_reabierta')) NOT VALID;
+  'liquidacion_configurada', 'liquidacion_cerrada', 'liquidacion_reabierta', 'liquidacion_descargada')) NOT VALID;

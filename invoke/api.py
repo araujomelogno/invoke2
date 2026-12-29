@@ -177,6 +177,22 @@ def liquidacion_encuestador(p):
         return liquidacion.encuestador(cur, p.usuario, p.entero("participante"), p.query.get("mes"))
 
 
+# P1: lo cobrado en el mes en la card de cada puesto (?mes=AAAA-MM, sin él el actual; ?participantes=1,2).
+@app.ruta("GET", "/api/liquidacion/totales", *SUPERV)
+def liquidacion_totales(p):
+    with db.transaccion() as cur:
+        return liquidacion.totales(cur, p.usuario, p.query.get("mes"), p.query.get("participantes"))
+
+
+# R104.5: el Excel o el CSV de un mes (o de un cierre del historial), directo, sin la cola. Cada descarga deja su hecho
+# en la misma transacción que la arma.
+@app.ruta("POST", "/api/liquidacion/descargar", *SUPERV)
+def liquidacion_descargar(p):
+    with db.transaccion() as cur:
+        contenido, tipo, nombre = liquidacion.descargar(cur, p.usuario, p.json())
+    return Respuesta(200, contenido, tipo, {"Content-Disposition": f'attachment; filename="{nombre}"'})
+
+
 # R104.4: cerrar y reabrir el mes, solo administración (la base lo vuelve a mirar). El cuerpo trae lo que se confirmó:
 # el total y los encuestadores al cerrar; el motivo y el total cerrado al reabrir. 409 con el porqué si no se puede.
 @app.ruta("POST", "/api/liquidacion/cerrar", *ADMIN)

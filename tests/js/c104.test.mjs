@@ -10,6 +10,7 @@ import {
   textoConfirmar, textoDia, textoEstadoMes, textoFecha, textoJornal, textoMes, textoMinimo, textoValores,
   RUTA_CERRAR, RUTA_REABRIR, cuerpoCierre, cuerpoReapertura, motivoValido, textoConfirmarCierre, textoConfirmarReapertura,
   textoEncuestadores, textoHistorial, textoPorQueNo,
+  COBRADO_CADA_MS, RUTA_DESCARGAR, cuerpoDescarga, rutaTotales, seLiquida, textoCobrado,
 } from '../../web/js/liquidacion-reglas.js';
 
 const fuente = (/** @type {string} */ f) => readFileSync(new URL(`../../web/${f}`, import.meta.url), 'utf8');
@@ -296,4 +297,39 @@ test('R104.4: la pantalla del mes muestra su historial de cierres y reaperturas'
     'Reabierto el cuando t2 por Otra 2 (el cierre era de $1.430,00): «faltaba una corrección»');
   assert.equal(textoHistorial({ tipo: 'cerrado', cuando: 't3', quien: 'Otra 2', total: 1200, encuestadores: 1, vigente: true }, fh),
     'Cerrado el cuando t3 por Otra 2: $1.200,00 para 1 encuestador (vigente)');
+});
+
+// ─────────────────────────── R104.5: la descarga ───────────────────────────
+
+test('R104.5: se baja el mes como está o un cierre del historial; el nombre y el hecho los pone el servidor', () => {
+  const diciembre = { mes: '2026-12-01', nombre: { xlsx: 'liquidacion_2026-12_abierta.xlsx', csv: 'liquidacion_2026-12_abierta.csv' } };
+  assert.equal(RUTA_DESCARGAR, '/api/liquidacion/descargar');
+  assert.deepEqual(cuerpoDescarga(diciembre, 'xlsx'), { mes: '2026-12', formato: 'xlsx' });
+  assert.deepEqual(cuerpoDescarga({ mes: '2026-11-01' }, 'csv', 7), { mes: '2026-11', formato: 'csv', cierre: 7 });
+  const js = fuente('js/supervision.js');
+  assert.match(js, /id="liq-csv"[^>]*>Descargar CSV</);
+  assert.match(js, /id="liq-xlsx"[^>]*>Descargar Excel</);
+  assert.match(js, /guardarArchivo\(await api\('POST', RUTA_DESCARGAR, cuerpoDescarga\(d, formato, cierre\)\)/);
+  assert.match(js, /data-liq-cierre="\$\{h\.cierre_id\}"/);
+});
+
+// ─────────────────────────── P1: lo cobrado en la card del puesto ───────────────────────────
+
+test('P1: la card del encuestador dice lo que lleva cobrado en el mes, como la liquidación', () => {
+  assert.equal(textoCobrado('2026-12-01', 4240), 'cobrado en diciembre $4.240,00');
+  assert.equal(textoCobrado('2026-11-01', '1200.0'), 'cobrado en noviembre $1.200,00');
+  assert.equal(textoCobrado('2026-12-01', -230), `cobrado en diciembre ${MENOS}$230,00`);
+  assert.equal(textoCobrado('2026-12-01', undefined), 'cobrado en diciembre $0,00');   // sin fila: todavía nada
+  assert.equal(rutaTotales(), '/api/liquidacion/totales');
+  assert.equal(rutaTotales([3, 9]), '/api/liquidacion/totales?participantes=3,9');
+  assert.equal(seLiquida({ tipo: 'encuestador_webrtc' }), true);
+  assert.equal(seLiquida({ tipo: 'agente_ia' }), false);
+  assert.equal(COBRADO_CADA_MS, 300000);
+  // Solo en la consola de supervisión (supervisión y administración), cada 5 minutos y al entrar a la Sala; si falla,
+  // no aparece.
+  const js = fuente('js/supervision.js');
+  assert.match(js, /S\.cobrado && seLiquida\(p\) \? `<span class="p-cobrado"/);
+  assert.match(js, /if \(!S\.superv \|\| S\.cobradoPidiendo/);
+  assert.match(js, /\.catch\(\(\) => \{ S\.cobrado = null; \}\)/);
+  assert.match(fuente('css/equipos.css'), /\.puesto \.p-cobrado \{/);
 });

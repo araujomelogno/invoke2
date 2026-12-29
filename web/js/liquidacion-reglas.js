@@ -419,3 +419,37 @@ export function textoHistorial(h, fechaHora) {
   }
   return `Reabierto el ${fechaHora(h.cuando)} por ${h.quien} (el cierre era de ${pesos(h.total)}): «${h.motivo}»`;
 }
+
+// ─────────────────────────── R104.5: la descarga ───────────────────────────
+// El Excel (tres hojas, la leyenda primero) y el CSV del detalle los arma el servidor, que deja el hecho de cada
+// descarga y da el nombre del archivo (`nombre` del resumen y de cada cierre del historial): acá solo se pide.
+
+export const RUTA_DESCARGAR = '/api/liquidacion/descargar';
+
+/**
+ * Lo que se manda para bajar el mes como está (sin cierre) o un cierre del historial.
+ * @param {any} d el resumen @param {'xlsx'|'csv'} formato @param {number|null} [cierre]
+ */
+export const cuerpoDescarga = (d, formato, cierre) => ({ mes: mesDeRuta(d.mes), formato, ...(cierre ? { cierre } : {}) });
+
+// ─────────────────────────── P1: lo cobrado en la card del puesto ───────────────────────────
+
+/** Cada cuánto se vuelve a pedir lo cobrado de la sala (y al entrar a la Sala). */
+export const COBRADO_CADA_MS = 5 * 60 * 1000;
+
+/** Lo cobrado de los puestos de la sala en el mes actual (lo decide la base en la zona del sistema). @param {number[]} [participantes] */
+export const rutaTotales = (participantes) =>
+  `/api/liquidacion/totales${participantes?.length ? `?participantes=${participantes.join(',')}` : ''}`;
+
+/** Un agente no se liquida: su card no dice nada de lo cobrado. @param {any} p el puesto */
+export const seLiquida = (p) => p?.tipo !== 'agente_ia';
+
+/**
+ * «cobrado en diciembre $1.200,00»: lo que lleva cobrado en el mes, el total de su fila en la liquidación. Sin fila
+ * todavía (ni completas ni horas en el mes), $0,00.
+ * @param {string} mes AAAA-MM-DD @param {number|string|null|undefined} total
+ */
+export function textoCobrado(mes, total) {
+  const m = /^\d{4}-(\d{2})/.exec(String(mes ?? ''));
+  return `cobrado en ${m ? MESES[Number(m[1]) - 1] : 'el mes'} ${pesos(total ?? 0)}`;
+}

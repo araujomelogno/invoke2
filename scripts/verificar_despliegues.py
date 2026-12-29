@@ -403,6 +403,8 @@ GUIAS: tuple[Guia, ...] = (
         Ruta("/api/liquidacion/encuestadores/1"),
         Ruta("/api/liquidacion/cerrar", "POST"),
         Ruta("/api/liquidacion/reabrir", "POST"),
+        Ruta("/api/liquidacion/descargar", "POST"),
+        Ruta("/api/liquidacion/totales"),
         Web("admin.js", "parametrosSistema"),
         Web("admin.js", "/liquidacion"),
         Web("liquidacion-reglas.js", "export function textoCondicion"),
@@ -411,6 +413,9 @@ GUIAS: tuple[Guia, ...] = (
         Web("supervision.js", "pintarLiquidacion"),
         Web("liquidacion-reglas.js", "export function textoConfirmarCierre"),
         Web("supervision.js", "botonesCierre"),
+        Web("supervision.js", "p-cobrado"),
+        Web("supervision.js", "bajarLiquidacion"),
+        Web("liquidacion-reglas.js", "export function textoCobrado"),
         Validada("invoke.evento", "evento_tipo_check"),
     )),
 )

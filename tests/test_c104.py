@@ -150,7 +150,8 @@ def test_r104_1_vigente_e_historial_estudio(cur, esc):
     # En la auditoría del estudio, en palabras y sin el monto.
     texto = dom.describir({"tipo": "liquidacion_configurada", "datos": evs[1]["datos"]}, dom.Contexto())
     assert texto == f"Liquidación: valor del caso, nueva vigencia desde el {hoy.strftime('%d/%m/%Y')}"
-    assert dom.CATEGORIAS["Liquidación"] == ("liquidacion_configurada", "liquidacion_cerrada", "liquidacion_reabierta")
+    assert dom.CATEGORIAS["Liquidación"] == ("liquidacion_configurada", "liquidacion_cerrada", "liquidacion_reabierta",
+                                            "liquidacion_descargada")
     assert dom.grupo("liquidacion_configurada") == "operativo"
 
 
@@ -1690,6 +1691,351 @@ def test_r104_4_cierre_inmutable_y_hechos_falsos_rechazados(cur, esc):
         assert db.uno(cur, "SELECT has_function_privilege('invoke_app', %s, 'EXECUTE') AS ok", (f"invoke.{firma}",))["ok"] is False
 
 
+# ═════════════════════════════ R104.5 descarga ═════════════════════════════
+
+@pytest.fixture
+def bajar(monkeypatch):
+    """POST /api/liquidacion/descargar con el usuario de desarrollo: (estado, cabeceras, cuerpo en bytes o el json del
+    error)."""
+    from invoke import api as rutas
+    from invoke.enrutador import Peticion
+
+    monkeypatch.setenv("INVOKE_AUTH_DEV", "1")
+
+    def llamar(u, cuerpo):
+        r = rutas.despachar(Peticion("POST", "/api/liquidacion/descargar", {}, json.dumps(cuerpo).encode(),
+                                     {"X-Dev-Uid": u.uid}))
+        cab = {**r.cabeceras, "Content-Type": r.tipo}
+        if r.tipo.startswith("application/json"):
+            return r.estado, cab, json.loads(r.cuerpo)
+        return r.estado, cab, r.cuerpo
+    return llamar
+
+
+def _libro(cuerpo: bytes):
+    import io
+
+    from openpyxl import load_workbook
+
+    return load_workbook(io.BytesIO(cuerpo))
+
+
+def _filas_hoja(ws, desde: int) -> list[list]:
+    return [list(f) for f in ws.iter_rows(min_row=desde, values_only=True)]
+
+
+def _encabezado(ws, titulo="Encuestador") -> int:
+    """La fila del encabezado (la primera que empieza con «Encuestador»)."""
+    return next(i for i, f in enumerate(ws.iter_rows(values_only=True), start=1) if f and f[0] == titulo)
+
+
+def _csv(cuerpo: bytes) -> list[dict]:
+    import csv
+    import io
+
+    assert cuerpo.startswith("\ufeff".encode())
+    texto = cuerpo.decode("utf-8")[1:]
+    assert "\r\n" in texto and "\n" not in texto.replace("\r\n", "")
+    return list(csv.DictReader(io.StringIO(texto, newline=""), delimiter=";"))
+
+
+def _archivo(cab) -> str:
+    return re.fullmatch(r'attachment; filename="(.+)"', cab["Content-Disposition"]).group(1)
+
+
+def ana_en_el_mes(cur, esc, mes):
+    """El ejemplo de Ana en la primera semana completa de `mes` (lunes, martes, sábado y domingo): $4.240,00."""
+    lun = mes + dt.timedelta(days=(8 - mes.isoweekday()) % 7)
+    s = {"lun": lun, "mar": lun + dt.timedelta(days=1), "sab": lun + dt.timedelta(days=5), "dom": lun + dt.timedelta(days=6)}
+    x = cargar_ejemplo_de_ana(cur, esc, mes)
+    x["lunes_a"] = jornada_de_ana(cur, esc, x, s)
+    x["sup"] = esc.usuario("Sup", roles=("supervisor",))
+    return x, s
+
+
+def _seg(v) -> int | None:
+    """Una duración de una celda [h]:mm, en segundos (openpyxl la lee como timedelta, time o días)."""
+    if v is None:
+        return None
+    if isinstance(v, dt.timedelta):
+        return round(v.total_seconds())
+    if isinstance(v, dt.time):
+        return v.hour * 3600 + v.minute * 60 + v.second
+    return round(v * 86400)
+
+
+@pytest.mark.usefixtures("dsn_base")
+def test_r104_5_excel_tres_hojas_con_la_leyenda_primero(cur, esc, bajar):
+    """Un Excel con tres hojas (resumen por encuestador, detalle diario y ajustes) y la leyenda de R104.3 en la primera,
+    en A1 y en negrita; arriba de la tabla, el mes, su estado y la zona. El encabezado queda congelado."""
+    mes = _mes_pasado(cur)
+    x, _ = ana_en_el_mes(cur, esc, mes)
+    estado, cab, cuerpo = bajar(x["sup"], {"mes": f"{mes:%Y-%m}", "formato": "xlsx"})
+    assert estado == 200, cuerpo
+    from invoke.servicios import tablero_excel
+
+    assert cab["Content-Type"] == tablero_excel.TIPO_XLSX
+    wb = _libro(cuerpo)
+    assert wb.sheetnames == ["Resumen", "Detalle diario", "Ajustes"]
+    ws = wb["Resumen"]
+    assert ws["A1"].value == LEYENDA and ws["A1"].font.bold
+    arriba = {f[0]: f[1] for f in ws.iter_rows(min_row=2, max_row=4, values_only=True)}
+    assert arriba["Mes"] == _texto_mes(mes) and arriba["Zona"] == ZONA
+    assert arriba["Estado"].startswith("Abierto: cifras al ")
+    h = _encabezado(ws)
+    assert _filas_hoja(ws, h)[0] == ["Encuestador", "Condición", "Completas", "Por casos", "Complementos", "Ajustes", "Total"]
+    assert ws.freeze_panes == f"A{h + 1}"
+    d = wb["Detalle diario"]
+    assert _filas_hoja(d, 1)[0] == ["Encuestador", "Día", "Estudio", "Completas", "Valor del caso", "Antigüedad %", "Idiomas %",
+                                    "Por casos", "Horas del estudio", "Horas del día", "Por casos del día", "Mínimo de horas",
+                                    "Jornal", "Jornal $", "Complemento", "Total del día"]
+    assert d.freeze_panes == "A2"
+    assert _filas_hoja(wb["Ajustes"], 1) == [["Encuestador", "Mes de origen", "Día", "Caso", "Motivo", "Monto"]]
+
+
+@pytest.mark.usefixtures("dsn_base")
+def test_r104_5_excel_y_csv_con_los_montos_de_ana(cur, esc, bajar):
+    """Los montos del ejemplo de Ana, exactos, en las dos descargas: lunes $862,50 + $337,50 = $1.200,00 (3 en A y 1 en
+    B); martes $460,00; sábado $1.200,00 (3 h exactas, ninguna completa); domingo $1.380,00. Mes $4.240,00. Las
+    columnas del día van solo en la primera fila de cada día: la suma de «Total del día» da el mes."""
+    mes = _mes_pasado(cur)
+    x, s = ana_en_el_mes(cur, esc, mes)
+    ana, a, b = x["ana"], x["a"], x["b"]
+    estado, _, cuerpo = bajar(x["sup"], {"mes": f"{mes:%Y-%m}", "formato": "xlsx"})
+    assert estado == 200, cuerpo
+    wb = _libro(cuerpo)
+    ws = wb["Resumen"]
+    filas = _filas_hoja(ws, _encabezado(ws) + 1)
+    [fila] = [f for f in filas if f[0] == ana.nombre]
+    assert fila[1] == "fijo" and fila[2] == 12
+    assert [D(str(v)) for v in fila[3:]] == [D("2702.50"), D("1537.50"), D("0"), D("4240.00")]
+    assert filas[-1][0] == "Total" and D(str(filas[-1][6])) == D(str(sum(D(str(f[6])) for f in filas[:-1])))
+    assert ws.cell(row=_encabezado(ws) + 1, column=4).number_format == "#,##0.00"
+    det = [f for f in _filas_hoja(wb["Detalle diario"], 2) if f[0] == ana.nombre]
+    dias = [(f[1].date(), f[2], f[3]) for f in det]
+    assert dias == [(s["lun"], a["codigo"], 3), (s["lun"], b["codigo"], 1), (s["mar"], a["codigo"], 2), (s["sab"], a["codigo"], 0),
+                    (s["dom"], a["codigo"], 6)]
+    lun_a, lun_b, mar, sab, dom_ = det
+    # Estudio por estudio: el valor, los sobreprecios, el por casos sin redondear y las horas del estudio.
+    assert [D(str(v)) for v in lun_a[4:8]] == [D("200"), D("10"), D("5"), D("690")] and _seg(lun_a[8]) == 3 * 3600
+    assert [D(str(v)) for v in lun_b[4:8]] == [D("150"), D("10"), D("5"), D("172.5")] and _seg(lun_b[8]) == 2 * 3600
+    # El día, solo en su primera fila: horas, por casos del día, mínimo, jornal, complemento y total.
+    assert _seg(lun_a[9]) == 5 * 3600 and _seg(lun_a[11]) == 4 * 3600
+    assert (D(str(lun_a[10])), lun_a[12], D(str(lun_a[13])), D(str(lun_a[14])), D(str(lun_a[15]))) == \
+        (D("862.50"), "común", D("1200"), D("337.50"), D("1200.00"))
+    assert lun_b[9:] == [None] * 7
+    assert [D(str(f[15])) for f in (mar, sab, dom_)] == [D("460.00"), D("1200.00"), D("1380.00")]
+    assert _seg(sab[11]) == 3 * 3600 and D(str(sab[14])) == D("1200.00")
+    assert sum(D(str(f[15])) for f in det if f[15] is not None) == D("4240.00")
+    hoja = wb["Detalle diario"]
+    assert hoja.cell(row=2, column=9).number_format == "[h]:mm" and hoja.cell(row=2, column=6).number_format == "0.00"
+    # El CSV del detalle: los mismos números, con coma decimal, y las horas en h:mm y en segundos.
+    estado, cab, cuerpo = bajar(x["sup"], {"mes": f"{mes:%Y-%m}", "formato": "csv"})
+    assert estado == 200 and cab["Content-Type"].startswith("text/csv")
+    filas = [f for f in _csv(cuerpo) if f["encuestador"] == ana.nombre]
+    assert list(filas[0]) == ["encuestador", "dia", "estudio", "completas", "valor_caso", "antiguedad_pct", "idiomas_pct",
+                              "por_casos", "horas_estudio", "horas_estudio_s", "horas_dia", "horas_dia_s", "por_casos_dia",
+                              "minimo_horas", "minimo_horas_s", "jornal_tipo", "jornal", "complemento", "total_dia"]
+    l = filas[0]
+    assert (l["dia"], l["estudio"], l["completas"], l["valor_caso"], l["antiguedad_pct"], l["por_casos"], l["horas_estudio"],
+            l["horas_estudio_s"], l["horas_dia"], l["horas_dia_s"], l["por_casos_dia"], l["minimo_horas"], l["jornal_tipo"],
+            l["jornal"], l["complemento"], l["total_dia"]) == \
+        (s["lun"].isoformat(), a["codigo"], "3", "200,00", "10,00", "690,00", "3:00", "10800", "5:00", "18000", "862,50",
+         "4:00", "comun", "1200,00", "337,50", "1200,00")
+    assert filas[1]["total_dia"] == "" and filas[2]["horas_dia"] == "3:30" and filas[2]["total_dia"] == "460,00"
+    assert sum(D(f["total_dia"].replace(",", ".")) for f in filas if f["total_dia"]) == D("4240.00")
+
+
+def test_r104_5_nombre_dice_mes_y_estado():
+    """El nombre dice el mes y si está cerrado, como el pedido; un cierre anterior ya reabierto lleva su número."""
+    from invoke.servicios import liquidacion
+
+    assert liquidacion.nombre_archivo(dt.date(2026, 12, 1), "abierta", "xlsx") == "liquidacion_2026-12_abierta.xlsx"
+    assert liquidacion.nombre_archivo(dt.date(2026, 11, 1), "cerrada", "xlsx") == "liquidacion_2026-11_cerrada.xlsx"
+    assert liquidacion.nombre_archivo(dt.date(2026, 11, 1), "cerrada", "csv") == "liquidacion_2026-11_cerrada.csv"
+    assert liquidacion.nombre_archivo(dt.date(2026, 11, 1), "cerrada", "xlsx", 1) == "liquidacion_2026-11_cerrada_cierre-1.xlsx"
+
+
+@pytest.mark.usefixtures("dsn_base")
+def test_r104_5_nombre_del_archivo_lo_da_el_servidor(cur, esc, api, bajar):
+    """Con «noviembre» cerrado y «diciembre» abierto: liquidacion_<noviembre>_cerrada.xlsx y
+    liquidacion_<diciembre>_abierta.xlsx, en el Content-Disposition y en el resumen (para el botón)."""
+    x = noviembre(cur, esc)
+    adm, sup, m0, m1 = x["adm"], x["sup"], x["m0"], x["m1"]
+    _cerrar(cur, adm, m0)
+    for mes, estado in ((m0, "cerrada"), (m1, "abierta")):
+        for formato in ("xlsx", "csv"):
+            codigo, cab, _ = bajar(sup, {"mes": f"{mes:%Y-%m}", "formato": formato})
+            assert codigo == 200 and _archivo(cab) == f"liquidacion_{mes:%Y-%m}_{estado}.{formato}"
+        assert api(sup, "GET", f"/api/liquidacion?mes={mes:%Y-%m}")[1]["nombre"] == {
+            "xlsx": f"liquidacion_{mes:%Y-%m}_{estado}.xlsx", "csv": f"liquidacion_{mes:%Y-%m}_{estado}.csv"}
+
+
+@pytest.mark.usefixtures("dsn_base")
+def test_r104_5_cada_descarga_deja_un_evento(cur, esc, bajar):
+    """Cada descarga deja un evento con quién, qué mes, qué estado y qué formato (sin montos), que la auditoría traduce.
+    La investigación y el encuestador no descargan (403, sin evento); un pedido mal formado tampoco deja nada. Un
+    liquidacion_descargada escrito a mano solo entra si dice el estado que dice la base."""
+    x = noviembre(cur, esc)
+    adm, sup, m0, m1 = x["adm"], x["sup"], x["m0"], x["m1"]
+    inv = _sin_participante(cur, "Ines", ("investigador",))
+    cierre = _cerrar(cur, adm, m0)
+    assert bajar(sup, {"mes": f"{m0:%Y-%m}", "formato": "xlsx"})[0] == 200
+    assert bajar(adm, {"mes": f"{m1:%Y-%m}", "formato": "csv"})[0] == 200
+    assert bajar(inv, {"mes": f"{m0:%Y-%m}", "formato": "xlsx"})[0] == 403
+    assert bajar(x["ana"], {"mes": f"{m0:%Y-%m}", "formato": "xlsx"})[0] == 403
+    for malo in ({"formato": "xlsx"}, {"mes": f"{m0:%Y-%m}", "formato": "pdf"}, {"mes": f"{m0:%Y-%m}", "formato": "csv", "cierre": "1"}):
+        assert bajar(sup, malo)[0] == 400, malo
+    evs = db.todos(cur, """SELECT autor, estudio_id, caso_id, participante_id, datos FROM invoke.evento
+                           WHERE tipo = 'liquidacion_descargada' ORDER BY id""")
+    assert evs == [
+        {"autor": sup.uid, "estudio_id": None, "caso_id": None, "participante_id": None,
+         "datos": {"mes": m0.isoformat(), "estado": "cerrada", "formato": "xlsx", "vigente": True, "cierre_id": cierre}},
+        {"autor": adm.uid, "estudio_id": None, "caso_id": None, "participante_id": None,
+         "datos": {"mes": m1.isoformat(), "estado": "abierta", "formato": "csv", "vigente": True}}]
+    assert dom.PLANTILLAS["liquidacion_descargada"]({"datos": evs[0]["datos"]}, None) == \
+        f"Liquidación de {_texto_mes(m0)} descargada en Excel (cerrada)"
+    assert dom.PLANTILLAS["liquidacion_descargada"]({"datos": evs[1]["datos"]}, None) == \
+        f"Liquidación de {_texto_mes(m1)} descargada en CSV (abierta)"
+    assert "liquidacion_descargada" in dom.CATEGORIAS["Liquidación"] and "liquidacion_descargada" in dom.OPERATIVOS
+
+    def falso(error, datos, autor=sup.uid, **kw):
+        with pytest.raises(error), cur.connection.transaction():
+            db.evento(cur, "liquidacion_descargada", autor=autor, datos=datos, **kw)
+
+    abierta = {"mes": m1.isoformat(), "estado": "abierta", "formato": "xlsx", "vigente": True}
+    cerrada = {"mes": m0.isoformat(), "estado": "cerrada", "formato": "xlsx", "vigente": True, "cierre_id": cierre}
+    falso(psycopg.errors.InsufficientPrivilege, abierta, autor=inv.uid)
+    falso(psycopg.errors.InsufficientPrivilege, abierta, autor=x["ana"].uid)
+    falso(psycopg.errors.CheckViolation, {**abierta, "mes": m0.isoformat()})                 # noviembre está cerrado
+    falso(psycopg.errors.CheckViolation, {**cerrada, "mes": m1.isoformat()})                 # el cierre es de noviembre
+    falso(psycopg.errors.CheckViolation, {**cerrada, "vigente": False})
+    falso(psycopg.errors.CheckViolation, {**cerrada, "estado": "abierta"})
+    falso(psycopg.errors.CheckViolation, {**abierta, "formato": "pdf"})
+    falso(psycopg.errors.CheckViolation, {**abierta, "total": 1430.0})                        # sin montos
+    falso(psycopg.errors.CheckViolation, abierta, estudio_id=x["a"]["id"])
+    db.evento(cur, "liquidacion_descargada", autor=sup.uid, datos=cerrada)                    # lo que dice la base, entra
+
+
+@pytest.mark.usefixtures("dsn_base")
+def test_r104_5_un_mes_cerrado_baja_lo_guardado(cur, esc, bajar):
+    """Un mes cerrado baja lo que se guardó al cerrarlo, aunque después cambie algo: la corrección de una completa del
+    12 de noviembre no cambia el Excel de noviembre ($1.430,00) y aparece en la hoja Ajustes del de diciembre, con su
+    motivo y −$230,00."""
+    from invoke.servicios import reclasificar
+
+    x = noviembre(cur, esc)
+    adm, sup, beto, m0, m1 = x["adm"], x["sup"], x["beto"], x["m0"], x["m1"]
+    _cerrar(cur, adm, m0)
+    antes = bajar(sup, {"mes": f"{m0:%Y-%m}", "formato": "csv"})[2]
+    caso_b, ll_b = x["beto_12"]
+    reclasificar.corregir(cur, sup, ll_b, 4, "no era completa")
+    _, _, cuerpo = bajar(sup, {"mes": f"{m0:%Y-%m}", "formato": "xlsx"})
+    ws = _libro(cuerpo)["Resumen"]
+    assert ws["B3"].value.startswith("Cerrado el ")
+    filas = _filas_hoja(ws, _encabezado(ws) + 1)
+    assert filas[-1][0] == "Total" and D(str(filas[-1][6])) == D("1430.00")
+    assert {f[0]: D(str(f[6])) for f in filas[:-1]} == {x["ana"].nombre: D("1200.00"), beto.nombre: D("230.00")}
+    assert bajar(sup, {"mes": f"{m0:%Y-%m}", "formato": "csv"})[2] == antes
+    _, _, cuerpo = bajar(sup, {"mes": f"{m1:%Y-%m}", "formato": "xlsx"})
+    aj = [f for f in _filas_hoja(_libro(cuerpo)["Ajustes"], 2) if f[0] == beto.nombre]
+    assert len(aj) == 1
+    assert (aj[0][1], aj[0][2].date(), aj[0][3], D(str(aj[0][5]))) == (_texto_mes(m0), x["d12"], caso_b["id"], D("-230.00"))
+    assert aj[0][4] == f"Corrección del caso {caso_b['id']} del {x['d12']:%d/%m}: completa → rechazada, −$230,00"
+
+
+@pytest.mark.usefixtures("dsn_base")
+def test_r104_5_la_descarga_de_un_cierre_anterior_sigue_tras_reabrir(cur, esc, api, bajar):
+    """El cierre anterior no se borra y su descarga sigue disponible después de reabrir el mes (y después de volver a
+    cerrarlo): baja lo que se guardó, con su nombre (…_cerrada_cierre-1) y lo dice en el estado. El mes reabierto
+    baja lo de ahora, abierto. El historial del resumen trae el nombre de cada cierre."""
+    from invoke.servicios import reclasificar
+
+    x = noviembre(cur, esc)
+    adm, sup, m0, m1 = x["adm"], x["sup"], x["m0"], x["m1"]
+    viejo = _cerrar(cur, adm, m0)
+    reclasificar.corregir(cur, sup, x["beto_12"][1], 4, "no era completa")
+    _reabrir(cur, adm, m0)
+
+    def total(cuerpo):
+        ws = _libro(cuerpo)["Resumen"]
+        return ws["B3"].value, D(str(_filas_hoja(ws, _encabezado(ws) + 1)[-1][6]))
+
+    codigo, cab, cuerpo = bajar(sup, {"mes": f"{m0:%Y-%m}", "formato": "xlsx"})
+    assert (codigo, _archivo(cab)) == (200, f"liquidacion_{m0:%Y-%m}_abierta.xlsx")
+    assert total(cuerpo)[0].startswith("Abierto") and total(cuerpo)[1] == D("1200.00")
+    codigo, cab, cuerpo = bajar(sup, {"mes": f"{m0:%Y-%m}", "formato": "xlsx", "cierre": viejo})
+    assert (codigo, _archivo(cab)) == (200, f"liquidacion_{m0:%Y-%m}_cerrada_cierre-1.xlsx")
+    assert total(cuerpo)[0].startswith("Cierre anterior, ya reabierto: cerrado el ") and total(cuerpo)[1] == D("1430.00")
+    ev = db.uno(cur, "SELECT datos FROM invoke.evento WHERE tipo = 'liquidacion_descargada' ORDER BY id DESC LIMIT 1")["datos"]
+    assert ev == {"mes": m0.isoformat(), "estado": "cerrada", "formato": "xlsx", "vigente": False, "cierre_id": viejo}
+    assert dom.PLANTILLAS["liquidacion_descargada"]({"datos": ev}, None) == \
+        f"Liquidación de {_texto_mes(m0)} descargada en Excel (un cierre anterior, ya reabierto)"
+    nuevo = _cerrar(cur, adm, m0)
+    assert _archivo(bajar(sup, {"mes": f"{m0:%Y-%m}", "formato": "csv"})[1]) == f"liquidacion_{m0:%Y-%m}_cerrada.csv"
+    assert _archivo(bajar(sup, {"mes": f"{m0:%Y-%m}", "formato": "csv", "cierre": nuevo})[1]) == f"liquidacion_{m0:%Y-%m}_cerrada.csv"
+    codigo, cab, cuerpo = bajar(sup, {"mes": f"{m0:%Y-%m}", "formato": "xlsx", "cierre": viejo})
+    assert _archivo(cab) == f"liquidacion_{m0:%Y-%m}_cerrada_cierre-1.xlsx" and total(cuerpo)[1] == D("1430.00")
+    h = [(e["tipo"], e.get("nombre")) for e in api(sup, "GET", f"/api/liquidacion?mes={m0:%Y-%m}")[1]["historial"]]
+    assert h == [("cerrado", {"xlsx": f"liquidacion_{m0:%Y-%m}_cerrada_cierre-1.xlsx", "csv": f"liquidacion_{m0:%Y-%m}_cerrada_cierre-1.csv"}),
+                 ("reabierto", None),
+                 ("cerrado", {"xlsx": f"liquidacion_{m0:%Y-%m}_cerrada.xlsx", "csv": f"liquidacion_{m0:%Y-%m}_cerrada.csv"})]
+    # Un cierre de otro mes no se baja como si fuera de este.
+    codigo, _, cuerpo = bajar(sup, {"mes": f"{m1:%Y-%m}", "formato": "xlsx", "cierre": viejo})
+    assert codigo == 409 and "no es de" in cuerpo["error"]
+
+
+# ═════════════════════════════ P1 lo cobrado en la card del puesto ═════════════════════════════
+
+@pytest.mark.usefixtures("dsn_base")
+def test_p1_totales_del_mes_por_participante(cur, esc, api):
+    """En la card del encuestador en la sala, lo que lleva cobrado en el mes: el total de su fila en la liquidación
+    (el mismo número), solo para supervisión y administración. Sin mes, el actual."""
+    x = noviembre(cur, esc)
+    sup, ana, beto, m0 = x["sup"], x["ana"], x["beto"], x["m0"]
+    estado, r = api(sup, "GET", f"/api/liquidacion/totales?mes={m0:%Y-%m}")
+    assert estado == 200 and r["mes"] == m0.isoformat()
+    assert {k: v for k, v in r["totales"].items() if k in (str(ana.participante_id), str(beto.participante_id))} == \
+        {str(ana.participante_id): 1200.0, str(beto.participante_id): 230.0}
+    filas = {str(f["participante_id"]): f["total"] for f in api(sup, "GET", f"/api/liquidacion?mes={m0:%Y-%m}")[1]["filas"]}
+    assert r["totales"] == filas
+    estado, r = api(x["adm"], "GET", f"/api/liquidacion/totales?mes={m0:%Y-%m}&participantes={ana.participante_id}")
+    assert estado == 200 and r["totales"] == {str(ana.participante_id): 1200.0}
+    estado, r = api(sup, "GET", "/api/liquidacion/totales")
+    assert estado == 200 and r["mes"] == _hoy(cur).replace(day=1).isoformat()
+    assert api(sup, "GET", "/api/liquidacion/totales?participantes=a,b")[0] == 400
+    assert api(_sin_participante(cur, "Ines", ("investigador",)), "GET", "/api/liquidacion/totales")[0] == 403
+    assert api(ana, "GET", "/api/liquidacion/totales")[0] == 403
+    js = (RAIZ / "web" / "js" / "supervision.js").read_text()
+    assert "p-cobrado" in js and "rutaTotales" in js
+
+
+def test_tablero_excel_hoja_sin_antes_no_cambia():
+    """`_Libro.hoja` sin `antes` ni `formatos` escribe lo mismo de siempre (encabezado en la fila 1, congelado debajo,
+    el formato que elige cada celda); con `antes`, el encabezado baja y la primera celda va en negrita; `formatos` pisa
+    el formato de los números de su columna."""
+    import io
+
+    from openpyxl import load_workbook
+
+    from invoke.servicios import tablero_excel
+
+    libro = tablero_excel._Libro(ZONA)
+    libro.hoja("Vieja", ["A", "B", "C"], [["x", D("1.5"), dt.timedelta(hours=2)]])
+    libro.hoja("Nueva", ["A", "B", "C"], [["x", D("1.5"), dt.timedelta(hours=2)], ["y", None, None]],
+               antes=[["Leyenda"], ["Mes", "noviembre de 2026"], []], formatos={"B": "#,##0.00", "C": "[h]:mm"})
+    wb = load_workbook(io.BytesIO(libro.bytes()))
+    v = wb["Vieja"]
+    assert [list(f) for f in v.iter_rows(values_only=True)] == [["A", "B", "C"], ["x", 1.5, dt.timedelta(hours=2)]]
+    assert v.freeze_panes == "A2" and v["A1"].font.bold and v["B2"].number_format == "General"
+    assert v["C2"].number_format == "[h]:mm:ss"
+    n = wb["Nueva"]
+    assert n["A1"].value == "Leyenda" and n["A1"].font.bold and n["B2"].value == "noviembre de 2026"
+    assert [c.value for c in n[4]] == ["A", "B", "C"] and n.freeze_panes == "A5"
+    assert (n["B5"].value, n["B5"].number_format, n["C5"].number_format) == (1.5, "#,##0.00", "[h]:mm")
+    assert n["B6"].value is None
+
+
 # ═════════════════════════════ R104.6 acceso ═════════════════════════════
 
 @pytest.mark.usefixtures("dsn_base")
@@ -1830,7 +2176,8 @@ def test_r104_6_acceso_en_la_base(cur, esc, api):
                   "liquidacion_calculo(date, date, text, bigint[])", "liquidacion_inicio()", "pesos_texto(numeric)"):
         assert db.uno(cur, "SELECT has_function_privilege('invoke_app', %s, 'EXECUTE') AS ok", (f"invoke.{firma}",))["ok"] is False
         assert db.uno(cur, "SELECT has_function_privilege('invoke_lectura', %s, 'EXECUTE') AS ok", (f"invoke.{firma}",))["ok"] is False
-    for firma in ("liquidacion_mes(text, date, text, bigint, bigint)", "liquidacion_resumen(text, date, text)"):
+    for firma in ("liquidacion_mes(text, date, text, bigint, bigint)", "liquidacion_resumen(text, date, text, bigint)",
+                  "registrar_liquidacion_descargada(text, date, text, bigint)"):
         assert db.uno(cur, "SELECT has_function_privilege('invoke_lectura', %s, 'EXECUTE') AS ok", (f"invoke.{firma}",))["ok"] is False
 
 
@@ -1839,7 +2186,7 @@ def test_r104_6_acceso_en_la_base(cur, esc, api):
 def test_0049_forma():
     """Candados primero (evento esperando sin tener nada; estudio, usuario y participante con NOWAIT), los GRANT
     exactos (solo EXECUTE a invoke_app; ninguno sobre tablas, a invoke_lectura ni a PUBLIC), las funciones que corren
-    como el dueño, y el CHECK al final NOT VALID con la lista de la 0048 más los tres tipos nuevos, sin VALIDATE."""
+    como el dueño, y el CHECK al final NOT VALID con la lista de la 0048 más los cuatro tipos nuevos, sin VALIDATE."""
     from tests.test_c91_c99 import _sentencias
     from tests.test_c102_c103 import _tipos_en
 
@@ -1867,14 +2214,16 @@ def test_0049_forma():
         "GRANT EXECUTE ON FUNCTION invoke.liquidacion_historial(text, text, text, text) TO invoke_app",
         "GRANT EXECUTE ON FUNCTION invoke.liquidacion_condiciones(text, text) TO invoke_app",
         "GRANT EXECUTE ON FUNCTION invoke.liquidacion_mes(text, date, text, bigint, bigint) TO invoke_app",
-        "GRANT EXECUTE ON FUNCTION invoke.liquidacion_resumen(text, date, text) TO invoke_app",
+        "GRANT EXECUTE ON FUNCTION invoke.liquidacion_resumen(text, date, text, bigint) TO invoke_app",
         "GRANT EXECUTE ON FUNCTION invoke.cerrar_liquidacion(text, date, text, numeric, integer) TO invoke_app",
-        "GRANT EXECUTE ON FUNCTION invoke.reabrir_liquidacion(text, date, text, numeric) TO invoke_app"]
+        "GRANT EXECUTE ON FUNCTION invoke.reabrir_liquidacion(text, date, text, numeric) TO invoke_app",
+        "GRANT EXECUTE ON FUNCTION invoke.registrar_liquidacion_descargada(text, date, text, bigint) TO invoke_app"]
     definer = re.findall(r"ALTER FUNCTION (invoke\.\w+)\([^)]*\)\s+SECURITY DEFINER SET search_path = invoke, pg_temp", texto)
     assert definer == ["invoke.puede_ver_liquidacion", "invoke.configurar_valor_estudio", "invoke.configurar_condicion",
                        "invoke.configurar_parametros", "invoke.liquidacion_historial", "invoke.liquidacion_condiciones",
                        "invoke.liquidacion_mes", "invoke.liquidacion_resumen", "invoke.cerrar_liquidacion",
-                       "invoke.reabrir_liquidacion", "invoke.tg_evento_liquidacion"]
+                       "invoke.reabrir_liquidacion", "invoke.registrar_liquidacion_descargada",
+                       "invoke.tg_evento_liquidacion"]
     # La sala y el cierre, con JIT apagado (compilar el plan cuesta más que correrlo).
     assert len(re.findall(r"SECURITY DEFINER SET search_path = invoke, pg_temp SET jit = off", texto)) == 3
     # Los GRANT van todos juntos, después de las funciones y antes del CHECK.
@@ -1885,8 +2234,14 @@ def test_0049_forma():
         assert f"CREATE TRIGGER {tabla}_inmutable BEFORE UPDATE OR DELETE ON invoke.{tabla}" in texto
         assert f"CREATE TRIGGER {tabla}_inmutable_truncate BEFORE TRUNCATE ON invoke.{tabla}" in texto
     m48 = next((RAIZ / "db" / "migrations").glob("0048_*.sql")).read_text()
-    assert _tipos_en(M0049.read_text()) == _tipos_en(m48) | {"liquidacion_configurada", "liquidacion_cerrada",
-                                                              "liquidacion_reabierta"}
+    tipos = _tipos_en(M0049.read_text())
+    assert tipos == _tipos_en(m48) | {"liquidacion_configurada", "liquidacion_cerrada", "liquidacion_reabierta",
+                                      "liquidacion_descargada"}
+    assert len(tipos) == 69
+    # El disparador valida los cuatro.
+    assert re.search(r"CREATE TRIGGER evento_validar_liquidacion BEFORE INSERT ON invoke\.evento\s+FOR EACH ROW WHEN "
+                     r"\(NEW\.tipo IN \('liquidacion_configurada', 'liquidacion_cerrada', 'liquidacion_reabierta',\s+"
+                     r"'liquidacion_descargada'\)\)", texto)
 
 
 @pytest.mark.usefixtures("dsn_base")
@@ -1894,7 +2249,7 @@ def test_0049_el_check_queda_not_valid_y_validarlo_pasa(cur, esc):
     from tests.test_c91_c99 import _tipos_del_check
 
     tipos, validada = _tipos_del_check(cur)
-    assert "liquidacion_configurada" in tipos and validada is False
+    assert {"liquidacion_configurada", "liquidacion_descargada"} <= tipos and len(tipos) == 69 and validada is False
     with pytest.raises(psycopg.errors.CheckViolation), cur.connection.transaction():
         db.evento(cur, "liquidacion_inventada", autor="sistema")
     with _como_superusuario(cur):

@@ -49,27 +49,41 @@ class _Libro:
             return float(v), None
         return v, None
 
-    def hoja(self, titulo: str, columnas: list[str], filas: list[list]) -> None:
+    def hoja(self, titulo: str, columnas: list[str], filas: list[list], *, antes: list[list] = (),
+             formatos: dict[str, str] | None = None) -> None:
+        """Una hoja con el encabezado en negrita sobre naranja y las filas debajo, congelada bajo el encabezado.
+
+        C104 (R104.5): `antes`, filas que van arriba del encabezado (la leyenda de la liquidación en A1, en negrita, y el
+        mes y su estado); el encabezado baja y lo congelado también. `formatos`, el formato de número de cada columna
+        por su título (montos en «#,##0.00», porcentajes en «0.00», horas en «[h]:mm»), que pisa el que elige la celda.
+        Sin ninguno de los dos, la hoja es la misma de siempre."""
         from openpyxl.styles import Font, PatternFill
         from openpyxl.utils import get_column_letter
 
         ws = self.wb.create_sheet(titulo[:31])
+        for i, fila in enumerate(antes):
+            ws.append([self._celda(v)[0] for v in fila])
+            if i == 0:
+                ws.cell(row=1, column=1).font = Font(bold=True)
+        cab = len(antes) + 1
         ws.append(columnas)
-        for c in ws[1]:
+        for c in ws[cab]:
             c.font = Font(bold=True, color="FFFFFF")
             c.fill = PatternFill("solid", fgColor="E96436")
+        por_columna = {i: (formatos or {}).get(t) for i, t in enumerate(columnas)}
         anchos = [len(str(c)) for c in columnas]
         for fila in filas:
             valores = [self._celda(v) for v in fila]
             ws.append([v for v, _ in valores])
             for i, (v, fmt) in enumerate(valores):
+                fmt = (por_columna.get(i) if isinstance(v, (int, float)) and not isinstance(v, bool) else None) or fmt
                 if fmt:
                     ws.cell(row=ws.max_row, column=i + 1).number_format = fmt
                 if i < len(anchos):
                     anchos[i] = max(anchos[i], min(60, len(str(v)) if v is not None else 0))
         for i, a in enumerate(anchos):
             ws.column_dimensions[get_column_letter(i + 1)].width = max(10, a + 2)
-        ws.freeze_panes = "A2"
+        ws.freeze_panes = f"A{cab + 1}"
 
     def ficha(self, vista: str, est: dict | None, periodo: str, corte, notas: list[str]) -> None:
         filas = [["Vista", vista]]
