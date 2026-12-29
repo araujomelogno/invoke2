@@ -723,4 +723,6 @@ tr.resaltada td:first-child { box-shadow: inset 3px 0 0 var(--orange); }
 .liq-subtitulo { margin: 0.8rem 0 0.3rem; font-size: 0.85rem; }
 .liq-ajustes { margin: 0; padding-left: 1.2rem; }
 .liq-avisos { list-style: none; margin: 0; padding: 0; display: grid; gap: 0.4rem; }
+.liq-cierre { margin-top: 0.8rem; gap: 0.6rem; align-items: center; flex-wrap: wrap; }
+.liq-historial { margin: 0; padding-left: 1.2rem; display: grid; gap: 0.2rem; }
 .liq-negativo { color: var(--red); }

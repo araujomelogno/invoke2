@@ -40,7 +40,8 @@ OPERATIVOS: frozenset[str] = frozenset({
     "inactividad_iniciada", "inactividad_terminada", "escucha_iniciada", "escucha_finalizada", "estudio_modificado",
     "guia_activada", "guia_desactivada", "cuestionario_importado", "limpieza_fuera_de_recorrido", "descarga_pedida",
     "descarga_enlace", "detalle_llamadas_descargado", "auditoria_consultada", "auditoria_descargada",
-    "recalculo_iniciado", "caso_recalculado", "recalculo_terminado", "liquidacion_configurada",
+    "recalculo_iniciado", "caso_recalculado", "recalculo_terminado", "liquidacion_configurada", "liquidacion_cerrada",
+    "liquidacion_reabierta",
 })
 TECNICOS: frozenset[str] = frozenset({
     "llamada_timbrando", "grabacion", "grabacion_subida", "estado_participante", "audio_conectado",
@@ -65,7 +66,7 @@ CATEGORIAS: dict[str, tuple[str, ...]] = {
     "Descargas y auditorías": ("descarga_pedida", "descarga_enlace", "detalle_llamadas_descargado",
                                "auditoria_consultada", "auditoria_descargada"),
     "Recálculos": ("recalculo_iniciado", "caso_recalculado", "recalculo_terminado"),
-    "Liquidación": ("liquidacion_configurada",),
+    "Liquidación": ("liquidacion_configurada", "liquidacion_cerrada", "liquidacion_reabierta"),
     "Técnicos": tuple(sorted(TECNICOS)),
 }
 
@@ -581,6 +582,37 @@ def _liquidacion_configurada(ev, ctx):
     return texto + (" (corrige la cargada para ese día)" if d.get("corrige") else "")
 
 
+def _mes_liquidacion(d) -> str:
+    m = dt.date.fromisoformat(str(_req(d.get("mes")))[:10])
+    return f"{_MESES[m.month - 1]} de {m.year}"
+
+
+_MESES = ("enero", "febrero", "marzo", "abril", "mayo", "junio", "julio", "agosto", "septiembre", "octubre", "noviembre",
+          "diciembre")
+
+
+def _pesos(n) -> str:
+    """«$4.240,00», «−$230,00» (el menos tipográfico, como en la pantalla)."""
+    from decimal import Decimal
+
+    x = Decimal(str(_req(n))).quantize(Decimal("0.01"))
+    texto = "$" + f"{abs(x):,.2f}".replace(",", "_").replace(".", ",").replace("_", ".")
+    return ("\u2212" if x < 0 else "") + texto
+
+
+# C104 (R104.4, DI-251 y DI-253): el cierre y la reapertura llevan solo agregados (el total del mes y los encuestadores).
+def _liquidacion_cerrada(ev, ctx):
+    d = _datos(ev)
+    return (f"Liquidación de {_mes_liquidacion(d)} cerrada: {_pesos(d.get('total'))}, "
+            f"{_plural(d.get('encuestadores'), 'encuestador', 'encuestadores')}")
+
+
+def _liquidacion_reabierta(ev, ctx):
+    d = _datos(ev)
+    return (f"Liquidación de {_mes_liquidacion(d)} reabierta (el cierre era de {_pesos(d.get('total_cerrado'))}): "
+            f"{_req(d.get('motivo'))}")
+
+
 def _estado_participante(ev, ctx):
     d = _datos(ev)
     return _con(f"Estado: {_req(d.get('estado'))}", d.get("motivo"), " ({})")
@@ -676,6 +708,8 @@ PLANTILLAS: dict[str, Callable[[Mapping, Contexto], str]] = {
     "caso_recalculado": _caso_recalculado,
     "recalculo_terminado": _recalculo_terminado,
     "liquidacion_configurada": _liquidacion_configurada,
+    "liquidacion_cerrada": _liquidacion_cerrada,
+    "liquidacion_reabierta": _liquidacion_reabierta,
     # técnicos
     "llamada_timbrando": _fijo("Timbrando"),
     "grabacion": _fijo("Grabación terminada"),

@@ -16,6 +16,10 @@ la pantalla le pide a la base el resumen del mes (`invoke.liquidacion_resumen`: 
 detalle de un encuestador (`invoke.liquidacion_mes`). Python no suma ni redondea ningún monto: solo agrupa por día las
 líneas que da la base y les pone el código del estudio.
 
+R104.4, el cierre y la reapertura: `invoke.cerrar_liquidacion` (con el total y los encuestadores que se confirmaron) e
+`invoke.reabrir_liquidacion` (con el motivo y el total cerrado). Qué mes se puede cerrar o reabrir, los bloqueos, la
+foto, las líneas guardadas y los ajustes los decide la base (DI-251 a DI-253); un porqué vuelve 409 con su texto.
+
 R104.6: antes de llamar, la misma función de la base que vuelve a mirar el rol (`invoke.es_administrador` para
 configurar, `invoke.puede_ver_liquidacion` para ver), para responder 403: `insufficient_privilege` no está mapeado en el
 enrutador y saldría como 500 (DI-250).
@@ -31,6 +35,9 @@ from ..enrutador import ErrorHttp, Usuario
 
 SIN_ACCESO_CONFIGURAR = "solo la administración configura la liquidación"
 SIN_ACCESO_VER = "la liquidación la ven solo la supervisión y la administración"
+SIN_ACCESO_CERRAR = "solo la administración cierra y reabre el mes"
+TEXTO_TOTAL = "falta el total que se confirmó, en pesos con hasta dos decimales"
+TEXTO_MOTIVO = "reabrir un mes pide un motivo"
 TEXTO_MONTO = "los montos van en pesos, de 0 en adelante y con hasta dos decimales"
 TEXTO_PORCENTAJE = "los porcentajes van de 0 a 100, con hasta dos decimales"
 TEXTO_MINUTOS = "las horas mínimas van de 0:00 a 24:00"
@@ -45,11 +52,11 @@ def _zona() -> str:
     return config().zona_horaria
 
 
-def _exigir(cur, u: Usuario, admin: bool = False) -> None:
-    """403 si quien pide no puede (configurar, con admin=True; ver, si no). La base lo vuelve a mirar."""
+def _exigir(cur, u: Usuario, admin: bool = False, texto: str | None = None) -> None:
+    """403 si quien pide no puede (configurar o cerrar, con admin=True; ver, si no). La base lo vuelve a mirar."""
     funcion = "es_administrador" if admin else "puede_ver_liquidacion"
     if not db.uno(cur, f"SELECT invoke.{funcion}(%s) AS ok", (u.uid,))["ok"]:
-        raise ErrorHttp(403, SIN_ACCESO_CONFIGURAR if admin else SIN_ACCESO_VER)
+        raise ErrorHttp(403, texto or (SIN_ACCESO_CONFIGURAR if admin else SIN_ACCESO_VER))
 
 
 def _desde(datos: dict) -> dt.date:
@@ -229,3 +236,52 @@ def encuestador(cur, u: Usuario, participante_id: int, mes: str | None) -> dict:
                                   "motivo")} for x in lineas if x["clase"] == "ajuste"]
     return {"participante_id": participante_id, "nombre": p["nombre"],
             "mes": m.isoformat() if m else None, "dias": [dias[d] for d in sorted(dias)], "ajustes": ajustes}
+
+
+# ─────────────────────────── el cierre y la reapertura (R104.4) ───────────────────────────
+
+def _total(valor: Any) -> Decimal:
+    """El total que se confirmó, tal como lo mostró la pantalla: puede ser negativo (un mes con ajustes)."""
+    if valor is None or isinstance(valor, bool) or (isinstance(valor, str) and not valor.strip()):
+        raise ErrorHttp(400, TEXTO_TOTAL)
+    try:
+        d = Decimal(str(valor).strip())
+    except InvalidOperation as e:
+        raise ErrorHttp(400, TEXTO_TOTAL) from e
+    if not d.is_finite() or d != d.quantize(Decimal("0.01")):
+        raise ErrorHttp(400, TEXTO_TOTAL)
+    return d
+
+
+def _mes_requerido(datos: dict) -> dt.date:
+    m = mes_de(datos.get("mes"))
+    if m is None:
+        raise ErrorHttp(400, "falta el mes (AAAA-MM)")
+    return m
+
+
+def cerrar(cur, u: Usuario, datos: dict) -> dict:
+    """Cierra el mes con lo que se confirmó: `{mes, total, encuestadores}`. Si mientras se confirmaba cambió el total,
+    o el mes no se puede cerrar, la base lo dice (409) y no guarda nada."""
+    _exigir(cur, u, admin=True, texto=SIN_ACCESO_CERRAR)
+    datos = datos or {}
+    mes = _mes_requerido(datos)
+    n = datos.get("encuestadores")
+    if isinstance(n, bool) or not isinstance(n, int) or n < 0:
+        raise ErrorHttp(400, "falta la cantidad de encuestadores que se confirmó")
+    cierre_id = db.uno(cur, "SELECT invoke.cerrar_liquidacion(%s, %s, %s, %s, %s) AS id",
+                       (u.uid, mes, _zona(), _total(datos.get("total")), n))["id"]
+    return {"cierre_id": cierre_id, "mes": mes.isoformat()}
+
+
+def reabrir(cur, u: Usuario, datos: dict) -> dict:
+    """Reabre el último mes cerrado: `{mes, motivo, total}` (el total cerrado que se mostró)."""
+    _exigir(cur, u, admin=True, texto=SIN_ACCESO_CERRAR)
+    datos = datos or {}
+    mes = _mes_requerido(datos)
+    motivo = datos.get("motivo")
+    if not isinstance(motivo, str) or not motivo.strip():
+        raise ErrorHttp(400, TEXTO_MOTIVO)
+    evento_id = db.uno(cur, "SELECT invoke.reabrir_liquidacion(%s, %s, %s, %s) AS id",
+                       (u.uid, mes, motivo.strip(), _total(datos.get("total"))))["id"]
+    return {"evento_id": evento_id, "mes": mes.isoformat()}

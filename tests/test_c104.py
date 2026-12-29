@@ -150,7 +150,8 @@ def test_r104_1_vigente_e_historial_estudio(cur, esc):
     # En la auditoría del estudio, en palabras y sin el monto.
     texto = dom.describir({"tipo": "liquidacion_configurada", "datos": evs[1]["datos"]}, dom.Contexto())
     assert texto == f"Liquidación: valor del caso, nueva vigencia desde el {hoy.strftime('%d/%m/%Y')}"
-    assert dom.CATEGORIAS["Liquidación"] == ("liquidacion_configurada",) and dom.grupo("liquidacion_configurada") == "operativo"
+    assert dom.CATEGORIAS["Liquidación"] == ("liquidacion_configurada", "liquidacion_cerrada", "liquidacion_reabierta")
+    assert dom.grupo("liquidacion_configurada") == "operativo"
 
 
 @pytest.mark.usefixtures("dsn_base")
@@ -271,13 +272,22 @@ def test_r104_1_carga_inicial_antes_de_la_primera(cur, esc):
     assert _condicion_del_dia(cur, ana.uid, hoy - dt.timedelta(days=11)) is None
 
 
-def _cerrar_a_mano(cur, mes, cierre_id=1, reabrir=False):
-    """Un mes cerrado (o reabierto) como lo cuenta la base: por los hechos liquidacion_cerrada y liquidacion_reabierta.
-    Hasta que existan sus tipos, se insertan como el dueño sin el CHECK de tipos, dentro de la transacción del test."""
-    with _como_superusuario(cur):
-        cur.execute("ALTER TABLE invoke.evento DROP CONSTRAINT IF EXISTS evento_tipo_check")
-        db.evento(cur, "liquidacion_reabierta" if reabrir else "liquidacion_cerrada", autor="sistema",
-                  datos={"mes": mes.isoformat(), "cierre_id": cierre_id})
+def _cerrar(cur, u, mes, total=None, encuestadores=None, zona=ZONA):
+    """Cierra el mes como la pantalla: con el total y los encuestadores que muestra el resumen (o los que se pasen)."""
+    if total is None or encuestadores is None:
+        t = _resumen(cur, u, mes, zona)["totales"]
+        total = t["total"] if total is None else total
+        encuestadores = t["encuestadores"] if encuestadores is None else encuestadores
+    return db.uno(cur, "SELECT invoke.cerrar_liquidacion(%s, %s, %s, %s, %s) AS id",
+                  (u.uid, mes, zona, Decimal(str(total)), encuestadores))["id"]
+
+
+def _reabrir(cur, u, mes, motivo="faltaba una corrección", total=None, zona=ZONA):
+    """Reabre el mes con el total cerrado que muestra el resumen (o el que se pase)."""
+    if total is None:
+        total = _resumen(cur, u, mes, zona)["cierre"]["total"]
+    return db.uno(cur, "SELECT invoke.reabrir_liquidacion(%s, %s, %s, %s) AS id",
+                  (u.uid, mes, motivo, Decimal(str(total))))["id"]
 
 
 @pytest.mark.usefixtures("dsn_base")
@@ -289,7 +299,7 @@ def test_r104_1_no_en_mes_cerrado(cur, esc):
     hoy = _hoy(cur)
     mes_pasado = (hoy.replace(day=1) - dt.timedelta(days=1)).replace(day=1)
     ultimo_dia = hoy.replace(day=1) - dt.timedelta(days=1)
-    _cerrar_a_mano(cur, mes_pasado)
+    _cerrar(cur, adm, mes_pasado)
     assert db.uno(cur, "SELECT invoke.liquidacion_historial(%s, 'sistema', NULL, %s) ->> 'ultimo_cerrado' AS m",
                   (adm.uid, ZONA))["m"] == mes_pasado.isoformat()
     for desde in (ultimo_dia, mes_pasado):
@@ -297,7 +307,7 @@ def test_r104_1_no_en_mes_cerrado(cur, esc):
                 f"{desde.strftime('%d/%m/%Y')} cae en un mes cerrado")), cur.connection.transaction():
             _valor(cur, adm, e, desde, "200")
     assert _valor(cur, adm, e, hoy.replace(day=1), "200")       # el mes abierto, desde su primer día
-    _cerrar_a_mano(cur, mes_pasado, reabrir=True)
+    _reabrir(cur, adm, mes_pasado)
     assert _valor(cur, adm, e, ultimo_dia, "190")                # antes de la primera, con el mes reabierto
 
 
@@ -1190,6 +1200,496 @@ INSERT INTO invoke.evento (tipo, ocurrido_en, registrado_en, estudio_id, caso_id
   ORDER BY x.t
 """
 
+# ═════════════════════════════ R104.4 cierre del mes, ajustes y reapertura ═════════════════════════════
+
+def _meses(cur) -> tuple[dt.date, dt.date, dt.date]:
+    """«Noviembre», «diciembre» y el mes actual del ejemplo, relativos a hoy: hace dos meses, el pasado y el actual
+    (los dos primeros ya terminaron y se pueden cerrar)."""
+    m2 = _hoy(cur).replace(day=1)
+    m1 = (m2 - dt.timedelta(days=1)).replace(day=1)
+    return (m1 - dt.timedelta(days=1)).replace(day=1), m1, m2
+
+
+def _texto_mes(mes: dt.date, mayuscula=False) -> str:
+    meses = ("enero", "febrero", "marzo", "abril", "mayo", "junio", "julio", "agosto", "septiembre", "octubre",
+             "noviembre", "diciembre")
+    t = f"{meses[mes.month - 1]} de {mes.year}"
+    return t[0].upper() + t[1:] if mayuscula else t
+
+
+def _ajustes(cur, u, mes, zona=ZONA):
+    return [x for x in db.todos(cur, "SELECT * FROM invoke.liquidacion_mes(%s, %s, %s)", (u.uid, mes, zona))
+            if x["clase"] == "ajuste"]
+
+
+def _lineas(cur, u, mes, cierre=None, zona=ZONA):
+    return db.todos(cur, "SELECT * FROM invoke.liquidacion_mes(%s, %s, %s, NULL, %s)", (u.uid, mes, zona, cierre))
+
+
+def noviembre(cur, esc):
+    """El ejemplo del pedido: el 12 de «noviembre» Ana (fija, 10 % + 5 %) hace 3 completas en A ($230 cada una) con
+    5 h: $690 por casos y $510 de complemento, $1.200. Beto (variable, 10 % + 5 %) hace 1 completa: $230. Total
+    $1.430,00 para 2 encuestadores."""
+    m0, m1, m2 = _meses(cur)
+    x = cargar_ejemplo_de_ana(cur, esc, m0)
+    adm, ana, a = x["adm"], x["ana"], x["a"]
+    beto = esc.usuario("Beto")
+    _condicion(cur, adm, beto, m0, "variable", "10", "5")
+    d12 = m0 + dt.timedelta(days=11)
+    _sesion(cur, a, ana, _h(cur, d12, "09:00"), _h(cur, d12, "14:00"))
+    x["ana_12"] = [_entrevista(cur, esc, a, ana, _h(cur, d12, f"{9 + i}:10")) for i in range(3)]
+    x["beto_12"] = _entrevista(cur, esc, a, beto, _h(cur, d12, "10:30"))
+    x.update(beto=beto, sup=esc.usuario("Sup", roles=("supervisor",)), d12=d12, m0=m0, m1=m1, m2=m2)
+    return x
+
+
+@pytest.mark.usefixtures("dsn_base")
+def test_r104_4_no_se_cierra_con_estudio_sin_valor_ni_con_el_mes_anterior_abierto(cur, esc):
+    """No se puede cerrar un mes si queda un estudio con completas y sin valor, ni si el mes anterior está abierto
+    (los cerrados son un tramo seguido desde el primero que se cerró; el primer cierre es libre). Tampoco un mes que
+    no terminó, uno ya cerrado, uno anterior al inicio ni con un fijo sin parámetros. El resumen dice lo mismo."""
+    x = noviembre(cur, esc)
+    adm, m0, m1, m2 = x["adm"], x["m0"], x["m1"], x["m2"]
+    m_1 = (m0 - dt.timedelta(days=1)).replace(day=1)
+    sin_valor = esc.estudio(codigo="SINVALOR" + m0.strftime("%y%m"))
+    _entrevista(cur, esc, sin_valor, x["beto"], _h(cur, x["d12"], "16:00"))
+    texto = f"Hay estudios con completas y sin valor del caso: {sin_valor['codigo']}"
+    r = _resumen(cur, adm, m0)
+    assert (r["puede_cerrar"], r["por_que_no_cerrar"]) == (False, [texto])
+    with pytest.raises(psycopg.errors.RaiseException, match=re.escape(texto)), cur.connection.transaction():
+        _cerrar(cur, adm, m0)
+    _valor(cur, adm, sin_valor, m0, "100")
+    # El primer cierre de todos es libre: se cierra el mes anterior al ejemplo, sin nada.
+    _cerrar(cur, adm, m_1)
+    texto = f"Primero se cierra {_texto_mes(m0)}: el mes anterior está abierto"
+    assert _resumen(cur, adm, m1)["por_que_no_cerrar"] == [texto]
+    with pytest.raises(psycopg.errors.RaiseException, match=re.escape(texto)), cur.connection.transaction():
+        _cerrar(cur, adm, m1)
+    otros = {
+        m2: f"{_texto_mes(m2, True)} todavía no terminó: se puede cerrar desde el "
+            f"{(m2 + dt.timedelta(days=32)).replace(day=1):%d/%m/%Y}",
+        m_1: f"{_texto_mes(m_1, True)} ya está cerrado",
+        (m_1 - dt.timedelta(days=1)).replace(day=1):
+            f"{_texto_mes((m_1 - dt.timedelta(days=1)).replace(day=1), True)} es anterior al inicio de la liquidación "
+            f"({_texto_mes(m_1)})",
+    }
+    for mes, texto in otros.items():
+        assert _resumen(cur, adm, mes)["por_que_no_cerrar"] == [texto]
+        with pytest.raises(psycopg.errors.RaiseException, match=re.escape(texto)), cur.connection.transaction():
+            _cerrar(cur, adm, mes, 0, 0)
+    # Un fijo sin parámetros del sistema vigentes tampoco: los parámetros empiezan después del día 12.
+    with _como_superusuario(cur):
+        cur.execute("SET LOCAL session_replication_role = replica")
+        cur.execute("DELETE FROM invoke.liquidacion_parametros")
+        cur.execute("SET LOCAL session_replication_role = origin")
+    texto = f"Hay fijos sin parámetros del sistema: {x['ana'].nombre}"
+    assert _resumen(cur, adm, m0)["por_que_no_cerrar"] == [texto]
+    with pytest.raises(psycopg.errors.RaiseException, match=re.escape(texto)), cur.connection.transaction():
+        _cerrar(cur, adm, m0)
+
+
+@pytest.mark.usefixtures("dsn_base")
+def test_r104_4_cierre_pide_confirmacion_con_total_y_encuestadores(cur, esc, api):
+    """El cierre pide confirmación con el total del mes y la cantidad de encuestadores: la base cierra solo con los
+    que se confirmaron, y si cambiaron mientras tanto (una completa más) dice los de ahora y no guarda nada."""
+    x = noviembre(cur, esc)
+    adm, m0 = x["adm"], x["m0"]
+    r = _resumen(cur, adm, m0)
+    assert (r["totales"]["total"], r["totales"]["encuestadores"], r["puede_cerrar"], r["por_que_no_cerrar"]) == \
+        (D("1430.00"), 2, True, [])
+    _entrevista(cur, esc, x["a"], x["beto"], _h(cur, x["d12"], "15:00"))
+    with pytest.raises(psycopg.errors.RaiseException, match=re.escape(
+            "el total cambió mientras confirmabas: ahora es $1.660,00 para 2 encuestadores")), cur.connection.transaction():
+        _cerrar(cur, adm, m0, "1430.00", 2)
+    with pytest.raises(psycopg.errors.RaiseException, match="ahora es"), cur.connection.transaction():
+        _cerrar(cur, adm, m0, "1660.00", 3)
+    assert _resumen(cur, adm, m0)["estado"] == "abierto"
+    estado, cuerpo = api(adm, "POST", "/api/liquidacion/cerrar", {"mes": f"{m0:%Y-%m}", "total": 1430, "encuestadores": 2})
+    assert estado == 409 and "ahora es $1.660,00 para 2 encuestadores" in cuerpo["error"]
+    estado, cuerpo = api(adm, "POST", "/api/liquidacion/cerrar", {"mes": f"{m0:%Y-%m}", "total": "1660.00", "encuestadores": 2})
+    assert estado == 200, cuerpo
+    r = _resumen(cur, adm, m0)
+    assert (r["estado"], r["cierre"]["id"], r["cierre"]["total"], r["cierre"]["encuestadores"], r["cierre"]["cerrado_por"]) == \
+        ("cerrado", cuerpo["cierre_id"], D("1660.00"), 2, adm.uid)
+    [ev] = db.todos(cur, "SELECT autor, estudio_id, participante_id, datos FROM invoke.evento WHERE tipo = 'liquidacion_cerrada'")
+    assert ev == {"autor": adm.uid, "estudio_id": None, "participante_id": None,
+                  "datos": {"mes": m0.isoformat(), "cierre_id": cuerpo["cierre_id"], "zona": ZONA, "total": 1660.00,
+                            "encuestadores": 2}}
+
+
+@pytest.mark.usefixtures("dsn_base")
+def test_r104_4_el_cierre_guarda_lo_mismo_que_se_veia(cur, esc):
+    """Al cerrar se guardan las líneas por encuestador, día y estudio (las mismas que se veían abierto) y las completas
+    pagadas; el mes cerrado devuelve lo guardado y no se recalcula: una completa nueva del mes no lo cambia."""
+    x = noviembre(cur, esc)
+    adm, m0 = x["adm"], x["m0"]
+    antes = _lineas(cur, adm, m0)
+    cierre = _cerrar(cur, adm, m0)
+    assert _lineas(cur, adm, m0) == antes == _lineas(cur, adm, m0, cierre)
+    with _como_superusuario(cur):
+        completas = db.todos(cur, "SELECT caso_id, participante_id, dia, origen FROM invoke.liquidacion_completa WHERE cierre_id = %s ORDER BY caso_id",
+                             (cierre,))
+    casos = sorted([c["id"] for c, _ in x["ana_12"]] + [x["beto_12"][0]["id"]])
+    assert [c["caso_id"] for c in completas] == casos and {c["dia"] for c in completas} == {x["d12"]}
+    _entrevista(cur, esc, x["a"], x["ana"], _h(cur, x["d12"], "13:00"))     # llega tarde (una sincronización)
+    r = _resumen(cur, adm, m0)
+    assert (r["estado"], r["totales"]["total"], _lineas(cur, adm, m0) == antes) == ("cerrado", D("1430.00"), True)
+
+
+@pytest.mark.usefixtures("dsn_base")
+def test_r104_4_ejemplo_noviembre_correccion_entra_como_ajuste_en_diciembre(cur, esc, api):
+    """Se cierra noviembre; en diciembre se corrige una completa del 12 de noviembre. Noviembre no cambia; diciembre
+    muestra el ajuste de ese encuestador con su motivo: «Corrección del caso N del 12/11: completa → rechazada,
+    −$230,00». A Ana (fija) la misma corrección le baja $230 y le sube el complemento $230: su total no cambia y
+    cada peso se explica."""
+    from invoke.servicios import reclasificar
+
+    x = noviembre(cur, esc)
+    adm, sup, ana, beto, m0, m1 = x["adm"], x["sup"], x["ana"], x["beto"], x["m0"], x["m1"]
+    _cerrar(cur, adm, m0)
+    caso_b, ll_b = x["beto_12"]
+    caso_a, ll_a = x["ana_12"][0]
+    reclasificar.corregir(cur, sup, ll_b, 4, "no era completa")
+    reclasificar.corregir(cur, sup, ll_a, 4, "no era completa")
+    r0 = _resumen(cur, sup, m0)
+    assert (r0["estado"], r0["totales"]["total"]) == ("cerrado", D("1430.00"))
+    dd = x["d12"].strftime("%d/%m")
+    aj = {(a["participante_id"], a["caso_id"]): a for a in _ajustes(cur, sup, m1)}
+    assert set(aj) == {(beto.participante_id, caso_b["id"]), (ana.participante_id, caso_a["id"]), (ana.participante_id, None)}
+    b = aj[(beto.participante_id, caso_b["id"])]
+    assert (b["monto"], b["completas_delta"], b["mes_origen"], b["dia"], b["estudio_id"]) == (D("-230.00"), -1, m0, x["d12"], x["a"]["id"])
+    assert b["motivo"] == f"Corrección del caso {caso_b['id']} del {dd}: completa → rechazada, −$230,00"
+    assert aj[(ana.participante_id, caso_a["id"])]["motivo"] == f"Corrección del caso {caso_a['id']} del {dd}: completa → rechazada, −$230,00"
+    resto = aj[(ana.participante_id, None)]
+    assert (resto["monto"], resto["completas_delta"], resto["horas_delta_s"]) == (D("230.00"), 0, 0)
+    assert resto["motivo"] == f"Complemento del {dd} recalculado: $510,00 → $740,00, +$230,00"
+    r1 = _resumen(cur, sup, m1)
+    f = _filas(r1, ana, beto)
+    assert (f[beto.nombre]["ajustes"], f[beto.nombre]["total"], f[ana.nombre]["ajustes"], f[ana.nombre]["total"]) == \
+        (D("-230.00"), D("-230.00"), D("0.00"), D("0.00"))
+    # Un total negativo se muestra así; no se arrastra solo.
+    assert r1["totales"]["total"] == D("-230.00")
+    # El detalle de la fila, por la ruta.
+    estado, det = api(sup, "GET", f"/api/liquidacion/encuestadores/{beto.participante_id}?mes={m1:%Y-%m}")
+    assert estado == 200 and [(a["monto"], a["motivo"]) for a in det["ajustes"]] == [(-230.0, b["motivo"])]
+
+
+@pytest.mark.usefixtures("dsn_base")
+def test_r104_4_ajustes_se_recalculan_abierto_y_quedan_fijos_al_cerrar(cur, esc):
+    """Los ajustes se calculan de nuevo mientras el mes donde caen está abierto (se deshace la corrección: el ajuste
+    desaparece; se vuelve a corregir: vuelve) y quedan fijos cuando se cierra: un cambio posterior sobre el mismo caso
+    entra en el mes siguiente, sin tocar lo guardado."""
+    from invoke.servicios import reclasificar
+
+    x = noviembre(cur, esc)
+    adm, sup, beto, m0, m1, m2 = x["adm"], x["sup"], x["beto"], x["m0"], x["m1"], x["m2"]
+    _cerrar(cur, adm, m0)
+    caso, ll = x["beto_12"]
+    reclasificar.corregir(cur, sup, ll, 4, "no era completa")
+    assert [a["monto"] for a in _ajustes(cur, sup, m1)] == [D("-230.00")]
+    reclasificar.corregir(cur, sup, ll, 3, "sí era completa")
+    assert _ajustes(cur, sup, m1) == []
+    reclasificar.corregir(cur, sup, ll, 4, "al final no")
+    assert [a["monto"] for a in _ajustes(cur, sup, m1)] == [D("-230.00")]
+    cierre1 = _cerrar(cur, adm, m1)
+    guardado = _lineas(cur, adm, m1)
+    assert [(a["monto"], a["caso_id"]) for a in guardado if a["clase"] == "ajuste"] == [(D("-230.00"), caso["id"])]
+    reclasificar.corregir(cur, sup, ll, 3, "era completa, de verdad")
+    assert _lineas(cur, adm, m1) == guardado == _lineas(cur, adm, m1, cierre1)
+    [a] = _ajustes(cur, sup, m2)
+    assert (a["monto"], a["mes_origen"], a["participante_id"]) == (D("230.00"), m0, beto.participante_id)
+    assert a["motivo"] == f"Corrección del caso {caso['id']} del {x['d12']:%d/%m}: rechazada → completa, +$230,00"
+
+
+@pytest.mark.usefixtures("dsn_base")
+def test_r104_4_promocion_y_horas_tras_el_cierre(cur, esc):
+    """Una promoción de una Interrumpida del mes cerrado suma la completa como ajuste; una sesión del último día que
+    se cierra después del cierre (el cierre por vencimiento escribe el fin con la hora del último latido) cambia las
+    horas del día: entra como resto del día con sus horas."""
+    from invoke.servicios import supervision
+
+    x = noviembre(cur, esc)
+    adm, sup, beto, ana, m0, m1 = x["adm"], x["sup"], x["beto"], x["ana"], x["m0"], x["m1"]
+    caso, _ = _entrevista(cur, esc, x["a"], beto, _h(cur, x["d12"], "12:00"), codigo=7)
+    ultimo = m1 - dt.timedelta(days=1)
+    ini = _h(cur, ultimo, "10:00")
+    import uuid
+    sid = str(uuid.uuid4())
+    db.evento(cur, "sesion_iniciada", estudio_id=x["a"]["id"], participante_id=ana.participante_id, ocurrido_en=ini,
+              datos={"sesion_id": sid})
+    db.evento(cur, "estado_participante", estudio_id=x["a"]["id"], participante_id=ana.participante_id, ocurrido_en=ini,
+              datos={"estado": "disponible"})
+    _cerrar(cur, adm, m0)
+    supervision.promover_parcial(cur, sup, caso["id"], "la terminó")
+    db.evento(cur, "sesion_finalizada", estudio_id=x["a"]["id"], participante_id=ana.participante_id,
+              ocurrido_en=ini + dt.timedelta(hours=2), datos={"sesion_id": sid, "motivo": "vencida"})
+    aj = {(a["participante_id"], a["caso_id"]): a for a in _ajustes(cur, sup, m1)}
+    p = aj[(beto.participante_id, caso["id"])]
+    assert (p["monto"], p["completas_delta"]) == (D("230.00"), 1)
+    assert p["motivo"] == f"Promoción del caso {caso['id']} del {x['d12']:%d/%m}: interrumpida → completa, +$230,00"
+    # Al cerrar, la sesión abierta contaba hasta el fin del día; cerrada a las 12:00 son 2 h, que no llegan al mínimo:
+    # el complemento del día se cae y el resto lo explica, con las horas.
+    [guardada] = [f for f in _lineas(cur, adm, m0) if f["clase"] == "dia" and f["participante_id"] == ana.participante_id
+                  and f["dia"] == ultimo]
+    h = aj[(ana.participante_id, None)]
+    assert (h["dia"], h["horas_delta_s"], h["monto"]) == (ultimo, 7200 - guardada["logueado_s"], -guardada["total"])
+    assert guardada["logueado_s"] == 14 * 3600 and guardada["total"] == D("1200.00")
+    assert h["motivo"] == f"Complemento del {ultimo:%d/%m} recalculado: $1.200,00 → $0,00, horas 14 h → 2 h, −$1.200,00"
+
+
+@pytest.mark.usefixtures("dsn_base")
+def test_r104_4_ajuste_suma_cuadra_con_redondeo(cur, esc):
+    """La suma de los ajustes de un mes es exactamente lo de hoy menos lo cerrado: B vale $150 y Beto tiene 10 % +
+    5,25 %; dos completas el mismo día pagan round(2 × 172,875) = $345,75 y cada una, sola, $172,88. Corregida una,
+    el día pasa a $172,88 (−$172,87): la fila del intento dice −$172,88 y el resto del día, «Redondeo del dd/mm»,
+    +$0,01."""
+    from invoke.servicios import reclasificar
+
+    x = noviembre(cur, esc)
+    adm, sup, beto, m0, m1 = x["adm"], x["sup"], x["beto"], x["m0"], x["m1"]
+    otro = esc.usuario("Otro")
+    _condicion(cur, adm, otro, m0, "variable", "10", "5.25")
+    d = x["d12"] + dt.timedelta(days=1)
+    _, ll = _entrevista(cur, esc, x["b"], otro, _h(cur, d, "10:00"))
+    _entrevista(cur, esc, x["b"], otro, _h(cur, d, "11:00"))
+    assert _filas(_resumen(cur, adm, m0), otro)[otro.nombre]["total"] == D("345.75")
+    _cerrar(cur, adm, m0)
+    reclasificar.corregir(cur, sup, ll, 4, "no era completa")
+    aj = [a for a in _ajustes(cur, sup, m1) if a["participante_id"] == otro.participante_id]
+    assert sorted((a["monto"], a["motivo"].split(":")[0] if a["caso_id"] is None else "intento") for a in aj) == \
+        [(D("-172.88"), "intento"), (D("0.01"), f"Redondeo del {d:%d/%m}, +$0,01")]
+    assert sum(a["monto"] for a in aj) == D("172.88") - D("345.75")
+    assert beto.participante_id not in {a["participante_id"] for a in aj}
+
+
+@pytest.mark.usefixtures("dsn_base")
+def test_r104_4_no_se_reabre_si_el_siguiente_esta_cerrado(cur, esc, api):
+    """Solo el último mes cerrado: para reabrir noviembre con diciembre cerrado, primero se reabre diciembre. El
+    botón lo explica (el resumen trae el porqué) y la ruta responde 409 con el mismo texto."""
+    x = noviembre(cur, esc)
+    adm, m0, m1 = x["adm"], x["m0"], x["m1"]
+    _cerrar(cur, adm, m0)
+    _cerrar(cur, adm, m1)
+    texto = f"Para reabrir {_texto_mes(m0)}, primero se reabre {_texto_mes(m1)}"
+    r = _resumen(cur, adm, m0)
+    assert (r["puede_reabrir"], r["por_que_no_reabrir"]) == (False, [texto])
+    with pytest.raises(psycopg.errors.RaiseException, match=re.escape(texto)), cur.connection.transaction():
+        _reabrir(cur, adm, m0)
+    estado, cuerpo = api(adm, "POST", "/api/liquidacion/reabrir", {"mes": f"{m0:%Y-%m}", "motivo": "x", "total": 1430})
+    assert estado == 409 and cuerpo["error"] == texto
+    assert _resumen(cur, adm, m1)["puede_reabrir"] is True
+    _reabrir(cur, adm, m1)
+    assert _resumen(cur, adm, m0)["puede_reabrir"] is True
+    texto = f"{_texto_mes(m1, True)} no está cerrado"
+    assert _resumen(cur, adm, m1)["por_que_no_reabrir"] == [texto]
+    with pytest.raises(psycopg.errors.RaiseException, match=re.escape(texto)), cur.connection.transaction():
+        _reabrir(cur, adm, m1, total=0)
+
+
+@pytest.mark.usefixtures("dsn_base")
+def test_r104_4_reabrir_pide_motivo_y_el_total_cerrado(cur, esc, api):
+    """Reabrir pide el motivo y muestra el total cerrado que se va a reabrir: sin motivo no reabre, y con otro total
+    (una pantalla vieja) tampoco. El hecho liquidacion_reabierta guarda quién, cuándo, motivo, el cierre y su total."""
+    x = noviembre(cur, esc)
+    adm, m0 = x["adm"], x["m0"]
+    cierre = _cerrar(cur, adm, m0)
+    for motivo in ("", "   ", None):
+        with pytest.raises(psycopg.errors.RaiseException, match="reabrir un mes pide un motivo"), cur.connection.transaction():
+            _reabrir(cur, adm, m0, motivo=motivo)
+    assert api(adm, "POST", "/api/liquidacion/reabrir", {"mes": f"{m0:%Y-%m}", "motivo": " ", "total": 1430})[0] == 400
+    texto = f"el cierre de {_texto_mes(m0)} es de $1.430,00: volvé a cargar la pantalla antes de reabrirlo"
+    with pytest.raises(psycopg.errors.RaiseException, match=re.escape(texto)), cur.connection.transaction():
+        _reabrir(cur, adm, m0, total="1200")
+    estado, cuerpo = api(adm, "POST", "/api/liquidacion/reabrir", {"mes": f"{m0:%Y-%m}", "motivo": "  faltaba una corrección ",
+                                                                   "total": 1430})
+    assert estado == 200, cuerpo
+    ev = db.uno(cur, "SELECT id, autor, datos FROM invoke.evento WHERE tipo = 'liquidacion_reabierta'")
+    assert (ev["id"], ev["autor"]) == (cuerpo["evento_id"], adm.uid)
+    assert ev["datos"] == {"mes": m0.isoformat(), "motivo": "faltaba una corrección", "cierre_id": cierre, "total_cerrado": 1430.00}
+    assert _resumen(cur, adm, m0)["estado"] == "abierto"
+
+
+@pytest.mark.usefixtures("dsn_base")
+def test_r104_4_ejemplo_reabrir_noviembre_absorbe_el_ajuste(cur, esc):
+    """Noviembre cerrado, diciembre abierto con un ajuste de −$230 que viene de noviembre. Se reabre noviembre: el
+    ajuste desaparece de diciembre y noviembre muestra la corrección en su día. El cierre anterior no se borra: sus
+    líneas siguen y su descarga también; al volver a cerrarlo se guarda un cierre nuevo."""
+    from invoke.servicios import reclasificar
+
+    x = noviembre(cur, esc)
+    adm, sup, beto, ana, m0, m1 = x["adm"], x["sup"], x["beto"], x["ana"], x["m0"], x["m1"]
+    viejo = _cerrar(cur, adm, m0)
+    guardado = _lineas(cur, adm, m0)
+    reclasificar.corregir(cur, sup, x["beto_12"][1], 4, "no era completa")
+    assert [a["monto"] for a in _ajustes(cur, sup, m1)] == [D("-230.00")]
+    _reabrir(cur, adm, m0)
+    assert _ajustes(cur, sup, m1) == []
+    r = _resumen(cur, sup, m0)
+    f = _filas(r, ana, beto)
+    assert (r["estado"], r["totales"]["total"], beto.nombre in f, f[ana.nombre]["total"]) == ("abierto", D("1200.00"), False, D("1200.00"))
+    assert _lineas(cur, adm, m0, viejo) == guardado
+    nuevo = _cerrar(cur, adm, m0)
+    assert nuevo != viejo and _resumen(cur, adm, m0)["cierre"]["id"] == nuevo
+    with _como_superusuario(cur):
+        assert db.uno(cur, "SELECT count(*) AS n FROM invoke.liquidacion_cierre WHERE mes = %s", (m0,))["n"] == 2
+
+
+@pytest.mark.usefixtures("dsn_base")
+def test_r104_4_historial_de_cierres_y_reaperturas(cur, esc, api):
+    """La pantalla del mes muestra su historial de cierres y reaperturas: quién, cuándo, total, encuestadores y
+    motivo, en orden; el vigente marcado. Lo da la ruta del resumen."""
+    x = noviembre(cur, esc)
+    adm, m0 = x["adm"], x["m0"]
+    otra = _admin(esc, "Otra")
+    c1 = _cerrar(cur, adm, m0)
+    _reabrir(cur, otra, m0, motivo="faltaba una corrección")
+    c2 = _cerrar(cur, otra, m0)
+    estado, r = api(x["sup"], "GET", f"/api/liquidacion?mes={m0:%Y-%m}")
+    assert estado == 200
+    h = [(e["tipo"], e["autor"], e["quien"], e["cierre_id"], e["total"], e["encuestadores"], e["motivo"], e["vigente"])
+         for e in r["historial"]]
+    assert h == [("cerrado", adm.uid, adm.nombre, c1, 1430.0, 2, None, False),
+                 ("reabierto", otra.uid, otra.nombre, c1, 1430.0, 2, "faltaba una corrección", False),
+                 ("cerrado", otra.uid, otra.nombre, c2, 1430.0, 2, None, True)]
+    assert all(e["cuando"] for e in r["historial"])
+    assert (r["cierre"]["id"], r["cierre"]["nombre"]) == (c2, otra.nombre)
+    assert _resumen(cur, adm, x["m1"])["historial"] == []
+
+
+@pytest.mark.usefixtures("dsn_base")
+def test_r104_4_auditoria_del_cierre_y_la_reapertura(cur, esc):
+    """Los dos hechos quedan en la auditoría, con solo agregados (DI-249)."""
+    x = noviembre(cur, esc)
+    adm, m0 = x["adm"], x["m0"]
+    _cerrar(cur, adm, m0)
+    _reabrir(cur, adm, m0, motivo="faltaba una corrección")
+    evs = db.todos(cur, "SELECT tipo, datos FROM invoke.evento WHERE tipo IN ('liquidacion_cerrada', 'liquidacion_reabierta') ORDER BY id")
+    assert [e["tipo"] for e in evs] == ["liquidacion_cerrada", "liquidacion_reabierta"]
+    assert dom.PLANTILLAS["liquidacion_cerrada"]({"datos": evs[0]["datos"]}, None) == \
+        f"Liquidación de {_texto_mes(m0)} cerrada: $1.430,00, 2 encuestadores"
+    assert dom.PLANTILLAS["liquidacion_reabierta"]({"datos": evs[1]["datos"]}, None) == \
+        f"Liquidación de {_texto_mes(m0)} reabierta (el cierre era de $1.430,00): faltaba una corrección"
+    assert {"liquidacion_cerrada", "liquidacion_reabierta"} <= set(dom.CATEGORIAS["Liquidación"]) and \
+        {"liquidacion_cerrada", "liquidacion_reabierta"} <= dom.OPERATIVOS
+
+
+@pytest.mark.usefixtures("dsn_base")
+def test_r104_4_cierres_a_la_vez(dsn_base):
+    """Dos administradores cierran el mismo mes a la vez: el candado de la liquidación los ordena; el segundo espera,
+    ve el mes cerrado y no guarda nada. (Un mes lejano y vacío de la base compartida; se limpia al final.)"""
+    import threading
+    import time
+    import uuid
+
+    from psycopg.rows import dict_row
+
+    uid = f"uid-{uuid.uuid4().hex[:10]}"
+    mes = dt.date(2001, 1, 1)
+    with psycopg.connect(dsn_base, autocommit=True) as c:
+        c.execute("INSERT INTO invoke.usuario (uid, email, nombre, roles) VALUES (%s, %s, 'Adm', ARRAY['administrador'])",
+                  (uid, f"{uid}@equipos.test"))
+    res = {}
+    try:
+        with psycopg.connect(dsn_base, row_factory=dict_row) as a:
+            a.execute("SET ROLE invoke_app")
+            a.execute("SELECT invoke.cerrar_liquidacion(%s, %s, %s, 0, 0)", (uid, mes, ZONA))
+
+            def segundo():
+                try:
+                    with psycopg.connect(dsn_base) as b:
+                        b.execute("SET ROLE invoke_app")
+                        b.execute("SELECT invoke.cerrar_liquidacion(%s, %s, %s, 0, 0)", (uid, mes, ZONA))
+                    res["b"] = "ok"
+                except psycopg.Error as ex:
+                    res["b"] = str(ex).splitlines()[0]
+
+            h = threading.Thread(target=segundo)
+            h.start()
+            time.sleep(0.8)
+            assert "b" not in res          # espera el candado
+            a.commit()
+            h.join(30)
+        assert res["b"] == "Enero de 2001 ya está cerrado"
+        with psycopg.connect(dsn_base) as c:
+            assert c.execute("SELECT count(*) FROM invoke.liquidacion_cierre WHERE mes = %s", (mes,)).fetchone()[0] == 1
+    finally:
+        with psycopg.connect(dsn_base, autocommit=True) as c:
+            c.execute("SET session_replication_role = replica")
+            ids = [r[0] for r in c.execute("SELECT id FROM invoke.liquidacion_cierre WHERE cerrado_por = %s", (uid,))]
+            c.execute("DELETE FROM invoke.liquidacion_completa WHERE cierre_id = ANY (%s)", (ids,))
+            c.execute("DELETE FROM invoke.liquidacion_linea WHERE cierre_id = ANY (%s)", (ids,))
+            c.execute("DELETE FROM invoke.evento WHERE tipo IN ('liquidacion_cerrada', 'liquidacion_reabierta') AND autor = %s", (uid,))
+            c.execute("DELETE FROM invoke.liquidacion_cierre WHERE id = ANY (%s)", (ids,))
+            c.execute("DELETE FROM invoke.usuario WHERE uid = %s", (uid,))
+
+
+@pytest.mark.usefixtures("dsn_base")
+def test_r104_4_solo_administracion_cierra_y_reabre(cur, esc, api):
+    """La supervisión ve la liquidación pero no cierra ni reabre: la base lo rechaza (insufficient_privilege), la ruta
+    da 403 y el resumen lo dice para el botón."""
+    x = noviembre(cur, esc)
+    adm, sup, m0 = x["adm"], x["sup"], x["m0"]
+    r = _resumen(cur, sup, m0)
+    assert (r["puede_cerrar"], r["por_que_no_cerrar"]) == (False, ["Solo la administración cierra el mes"])
+    with pytest.raises(psycopg.errors.InsufficientPrivilege, match="solo la administración cierra el mes"), cur.connection.transaction():
+        _cerrar(cur, sup, m0)
+    assert api(sup, "POST", "/api/liquidacion/cerrar", {"mes": f"{m0:%Y-%m}", "total": 1430, "encuestadores": 2})[0] == 403
+    _cerrar(cur, adm, m0)
+    r = _resumen(cur, sup, m0)
+    assert (r["puede_reabrir"], r["por_que_no_reabrir"]) == (False, ["Solo la administración reabre el mes"])
+    with pytest.raises(psycopg.errors.InsufficientPrivilege, match="solo la administración reabre el mes"), cur.connection.transaction():
+        _reabrir(cur, sup, m0, total=1430)
+    assert api(sup, "POST", "/api/liquidacion/reabrir", {"mes": f"{m0:%Y-%m}", "motivo": "x", "total": 1430})[0] == 403
+    # Cuerpos mal formados: 400 antes de llegar a la base.
+    for cuerpo in ({}, {"mes": f"{m0:%Y-%m}"}, {"mes": f"{m0:%Y-%m}", "total": "1.430,00", "encuestadores": 2},
+                   {"mes": f"{m0:%Y-%m}", "total": 1430, "encuestadores": "2"}, {"mes": f"{m0:%Y-%m}", "total": 1430.001, "encuestadores": 2}):
+        assert api(adm, "POST", "/api/liquidacion/cerrar", cuerpo)[0] == 400, cuerpo
+
+
+@pytest.mark.usefixtures("dsn_base")
+def test_r104_4_cierre_inmutable_y_hechos_falsos_rechazados(cur, esc):
+    """Lo guardado en un cierre no cambia: UPDATE, DELETE y TRUNCATE fallan aunque los intente el dueño, y la
+    aplicación no lo lee ni lo escribe directo. Un liquidacion_cerrada o liquidacion_reabierta escrito a mano no
+    entra: el cierre lo escribe solo cerrar_liquidacion y la reapertura pide motivo y el último mes cerrado."""
+    x = noviembre(cur, esc)
+    adm, m0, m1 = x["adm"], x["m0"], x["m1"]
+    cierre = _cerrar(cur, adm, m0)
+    for tabla, cambio in (("liquidacion_cierre", "total = 0"), ("liquidacion_linea", "monto = 0"),
+                          ("liquidacion_completa", "dia = dia")):
+        with _como_superusuario(cur):
+            for sql, op in ((f"UPDATE invoke.{tabla} SET {cambio}", "UPDATE"), (f"DELETE FROM invoke.{tabla}", "DELETE"),
+                            (f"TRUNCATE invoke.{tabla} CASCADE", "TRUNCATE")):
+                with pytest.raises(psycopg.errors.RaiseException, match=r"liquidacion_\w+ es inmutable: " + op), \
+                        cur.connection.transaction():
+                    cur.execute(sql)
+        for sql in (f"SELECT * FROM invoke.{tabla}", f"INSERT INTO invoke.{tabla} DEFAULT VALUES"):
+            with pytest.raises(psycopg.errors.InsufficientPrivilege), cur.connection.transaction():
+                cur.execute(sql)
+
+    def falso(error, tipo, datos, autor=adm.uid, **kw):
+        with pytest.raises(error), cur.connection.transaction():
+            db.evento(cur, tipo, autor=autor, datos=datos, **kw)
+
+    bueno = {"mes": m0.isoformat(), "cierre_id": cierre, "zona": ZONA, "total": 1430.0, "encuestadores": 2}
+    falso(psycopg.errors.CheckViolation, "liquidacion_cerrada", bueno)                         # ya tiene su hecho
+    falso(psycopg.errors.CheckViolation, "liquidacion_cerrada", {**bueno, "cierre_id": 999999})
+    falso(psycopg.errors.CheckViolation, "liquidacion_cerrada", {**bueno, "mes": m1.isoformat()})
+    falso(psycopg.errors.CheckViolation, "liquidacion_cerrada", {**bueno, "detalle": [1]})
+    falso(psycopg.errors.InsufficientPrivilege, "liquidacion_cerrada", bueno, autor=x["sup"].uid)
+    falso(psycopg.errors.CheckViolation, "liquidacion_reabierta", {"mes": m0.isoformat()})
+    falso(psycopg.errors.CheckViolation, "liquidacion_reabierta", {"mes": m1.isoformat(), "motivo": "x"})
+    falso(psycopg.errors.CheckViolation, "liquidacion_reabierta", {"mes": m0.isoformat(), "motivo": "x"},
+          participante_id=x["ana"].participante_id)
+    # Una reapertura con motivo del último cerrado sí entra (como la de la función), y el disparador completa el cierre.
+    db.evento(cur, "liquidacion_reabierta", autor=adm.uid, datos={"mes": m0.isoformat(), "motivo": "a mano", "total_cerrado": 1})
+    ev = db.uno(cur, "SELECT datos FROM invoke.evento WHERE tipo = 'liquidacion_reabierta'")
+    assert ev["datos"] == {"mes": m0.isoformat(), "motivo": "a mano", "cierre_id": cierre, "total_cerrado": 1430.0}
+    for firma in ("liquidacion_ajustes(date)", "liquidacion_viva(date, text, bigint[])",
+                  "liquidacion_cambios(bigint, date, text, bigint[])", "liquidacion_codigo_vigente(bigint, bigint)",
+                  "liquidacion_motivos_cierre(date, text)", "liquidacion_motivos_reapertura(date)"):
+        assert db.uno(cur, "SELECT has_function_privilege('invoke_app', %s, 'EXECUTE') AS ok", (f"invoke.{firma}",))["ok"] is False
+
+
 # ═════════════════════════════ R104.6 acceso ═════════════════════════════
 
 @pytest.mark.usefixtures("dsn_base")
@@ -1339,7 +1839,7 @@ def test_r104_6_acceso_en_la_base(cur, esc, api):
 def test_0049_forma():
     """Candados primero (evento esperando sin tener nada; estudio, usuario y participante con NOWAIT), los GRANT
     exactos (solo EXECUTE a invoke_app; ninguno sobre tablas, a invoke_lectura ni a PUBLIC), las funciones que corren
-    como el dueño, y el CHECK al final NOT VALID con la lista de la 0048 más el tipo nuevo, sin VALIDATE."""
+    como el dueño, y el CHECK al final NOT VALID con la lista de la 0048 más los tres tipos nuevos, sin VALIDATE."""
     from tests.test_c91_c99 import _sentencias
     from tests.test_c102_c103 import _tipos_en
 
@@ -1367,21 +1867,26 @@ def test_0049_forma():
         "GRANT EXECUTE ON FUNCTION invoke.liquidacion_historial(text, text, text, text) TO invoke_app",
         "GRANT EXECUTE ON FUNCTION invoke.liquidacion_condiciones(text, text) TO invoke_app",
         "GRANT EXECUTE ON FUNCTION invoke.liquidacion_mes(text, date, text, bigint, bigint) TO invoke_app",
-        "GRANT EXECUTE ON FUNCTION invoke.liquidacion_resumen(text, date, text) TO invoke_app"]
+        "GRANT EXECUTE ON FUNCTION invoke.liquidacion_resumen(text, date, text) TO invoke_app",
+        "GRANT EXECUTE ON FUNCTION invoke.cerrar_liquidacion(text, date, text, numeric, integer) TO invoke_app",
+        "GRANT EXECUTE ON FUNCTION invoke.reabrir_liquidacion(text, date, text, numeric) TO invoke_app"]
     definer = re.findall(r"ALTER FUNCTION (invoke\.\w+)\([^)]*\)\s+SECURITY DEFINER SET search_path = invoke, pg_temp", texto)
     assert definer == ["invoke.puede_ver_liquidacion", "invoke.configurar_valor_estudio", "invoke.configurar_condicion",
                        "invoke.configurar_parametros", "invoke.liquidacion_historial", "invoke.liquidacion_condiciones",
-                       "invoke.liquidacion_mes", "invoke.liquidacion_resumen", "invoke.tg_evento_liquidacion"]
-    # La sala, con JIT apagado (compilar el plan cuesta más que correrlo).
-    assert len(re.findall(r"SECURITY DEFINER SET search_path = invoke, pg_temp SET jit = off", texto)) == 2
+                       "invoke.liquidacion_mes", "invoke.liquidacion_resumen", "invoke.cerrar_liquidacion",
+                       "invoke.reabrir_liquidacion", "invoke.tg_evento_liquidacion"]
+    # La sala y el cierre, con JIT apagado (compilar el plan cuesta más que correrlo).
+    assert len(re.findall(r"SECURITY DEFINER SET search_path = invoke, pg_temp SET jit = off", texto)) == 3
     # Los GRANT van todos juntos, después de las funciones y antes del CHECK.
     assert texto.index("GRANT ") > texto.index("CREATE TRIGGER evento_validar_liquidacion")
-    # Las tres vigencias, protegidas por fila y contra TRUNCATE.
-    for tabla in ("liquidacion_valor_estudio", "liquidacion_condicion", "liquidacion_parametros"):
+    # Las tres vigencias y las tres tablas del cierre, protegidas por fila y contra TRUNCATE.
+    for tabla in ("liquidacion_valor_estudio", "liquidacion_condicion", "liquidacion_parametros", "liquidacion_cierre",
+                  "liquidacion_linea", "liquidacion_completa"):
         assert f"CREATE TRIGGER {tabla}_inmutable BEFORE UPDATE OR DELETE ON invoke.{tabla}" in texto
         assert f"CREATE TRIGGER {tabla}_inmutable_truncate BEFORE TRUNCATE ON invoke.{tabla}" in texto
     m48 = next((RAIZ / "db" / "migrations").glob("0048_*.sql")).read_text()
-    assert _tipos_en(M0049.read_text()) == _tipos_en(m48) | {"liquidacion_configurada"}
+    assert _tipos_en(M0049.read_text()) == _tipos_en(m48) | {"liquidacion_configurada", "liquidacion_cerrada",
+                                                              "liquidacion_reabierta"}
 
 
 @pytest.mark.usefixtures("dsn_base")

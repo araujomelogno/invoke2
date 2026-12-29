@@ -8,6 +8,8 @@ import {
   horasDeMinutos, htmlFormulario, htmlHistorial, htmlVigente, leerFormulario, mesDeRuta, minutosDeHoras, montoValido, pesos,
   porcentaje, porcentajeValido, rutaEncuestador, rutaLiquidacion, textoCompletasPorEstudio, textoCondicion, textoCondicionMes,
   textoConfirmar, textoDia, textoEstadoMes, textoFecha, textoJornal, textoMes, textoMinimo, textoValores,
+  RUTA_CERRAR, RUTA_REABRIR, cuerpoCierre, cuerpoReapertura, motivoValido, textoConfirmarCierre, textoConfirmarReapertura,
+  textoEncuestadores, textoHistorial, textoPorQueNo,
 } from '../../web/js/liquidacion-reglas.js';
 
 const fuente = (/** @type {string} */ f) => readFileSync(new URL(`../../web/${f}`, import.meta.url), 'utf8');
@@ -213,6 +215,7 @@ test('R104.3: la condición del mes y quien no tiene condición cargada', () => 
   assert.equal(textoCondicionMes({ condicion: 'fijo y variable', sin_condicion: false }), 'fijo y variable');
   assert.equal(textoCondicionMes({ condicion: null, sin_condicion: true }), 'Sin condición cargada');
   assert.equal(textoCondicionMes({ condicion: 'variable', sin_condicion: true }), 'variable · algunos días sin condición');
+  assert.equal(textoCondicionMes({ condicion: null, sin_condicion: false }), 'Solo ajustes');   // R104.4
 });
 
 test('R104.3: el estado del mes y los avisos (estudios sin valor, sin condición, fijos sin parámetros)', () => {
@@ -236,4 +239,61 @@ test('R104.4: un monto negativo se muestra así, en rojo y con el menos tipográ
   assert.equal(claseMonto('0'), '');
   assert.equal(claseMonto(4240), '');
   assert.equal(pesos(-230), '\u2212$230,00');
+});
+
+// ─────────────────────────── R104.4: el cierre y la reapertura ───────────────────────────
+
+const noviembre = {
+  mes: '2026-11-01', estado: 'abierto', totales: { total: 1430, encuestadores: 2 },
+  cierre: { id: 7, nombre: 'Adm 1', cerrado_en: '2026-12-01T12:00:00Z', total: 1430, encuestadores: 2 },
+};
+
+test('R104.4: el cierre pide confirmación con el total del mes y la cantidad de encuestadores', () => {
+  assert.equal(textoConfirmarCierre(noviembre),
+    'Vas a cerrar noviembre de 2026 con un total de $1.430,00 para 2 encuestadores. Después no cambia: lo que se corrija entra como ajuste en el mes siguiente, con su motivo.');
+  assert.match(textoConfirmarCierre({ ...noviembre, totales: { total: -230, encuestadores: 1 } }), /un total de \u2212\$230,00 para 1 encuestador\./);
+  // Se manda lo que se vio: la base no cierra si cambió.
+  assert.deepEqual(cuerpoCierre(noviembre), { mes: '2026-11', total: 1430, encuestadores: 2 });
+  assert.equal(RUTA_CERRAR, '/api/liquidacion/cerrar');
+  assert.equal(textoEncuestadores(1), '1 encuestador');
+  assert.equal(textoEncuestadores(0), '0 encuestadores');
+});
+
+test('R104.4: reabrir pide el motivo y muestra el total cerrado que se va a reabrir', () => {
+  const d = { ...noviembre, estado: 'cerrado' };
+  assert.equal(textoConfirmarReapertura(d, fh),
+    'Vas a reabrir noviembre de 2026, cerrado el cuando 2026-12-01T12:00:00Z por Adm 1 con un total de $1.430,00 para 2 encuestadores. '
+    + 'Vuelve a calcularse en vivo, como un mes abierto, y los ajustes que generó en el mes siguiente desaparecen. El cierre anterior no se borra: queda en el historial.');
+  assert.equal(motivoValido(''), false);
+  assert.equal(motivoValido('   '), false);
+  assert.equal(motivoValido(null), false);
+  assert.equal(motivoValido('faltaba una corrección'), true);
+  assert.deepEqual(cuerpoReapertura(d, '  faltaba una corrección '), { mes: '2026-11', motivo: 'faltaba una corrección', total: 1430 });
+  assert.equal(RUTA_REABRIR, '/api/liquidacion/reabrir');
+});
+
+test('R104.4: el mes cerrado dice quién y cuándo lo cerró, y con qué total', () => {
+  assert.equal(textoEstadoMes({ ...noviembre, estado: 'cerrado' }, fh),
+    'noviembre de 2026: cerrado el cuando 2026-12-01T12:00:00Z por Adm 1, con $1.430,00 para 2 encuestadores. No cambia salvo que la administración lo reabra.');
+});
+
+test('R104.4: no se puede reabrir si el siguiente está cerrado; el botón lo explica', () => {
+  assert.equal(textoPorQueNo(['Para reabrir octubre de 2026, primero se reabre noviembre de 2026']),
+    'Para reabrir octubre de 2026, primero se reabre noviembre de 2026');
+  assert.equal(textoPorQueNo(['Solo la administración cierra el mes', 'Diciembre de 2026 todavía no terminó: se puede cerrar desde el 01/01/2027']),
+    'Solo la administración cierra el mes · Diciembre de 2026 todavía no terminó: se puede cerrar desde el 01/01/2027');
+  assert.equal(textoPorQueNo(null), '');
+  // La pantalla: botones solo para la administración, deshabilitados con el porqué.
+  const js = fuente('js/supervision.js');
+  assert.match(js, /S\.admin \? botonesCierre\(d\)/);
+  assert.match(js, /disabled title="\$\{esc\(textoPorQueNo\(porque\)\)\}"/);
+});
+
+test('R104.4: la pantalla del mes muestra su historial de cierres y reaperturas', () => {
+  assert.equal(textoHistorial({ tipo: 'cerrado', cuando: 't1', quien: 'Adm 1', total: 1430, encuestadores: 2, vigente: false }, fh),
+    'Cerrado el cuando t1 por Adm 1: $1.430,00 para 2 encuestadores');
+  assert.equal(textoHistorial({ tipo: 'reabierto', cuando: 't2', quien: 'Otra 2', total: 1430, motivo: 'faltaba una corrección' }, fh),
+    'Reabierto el cuando t2 por Otra 2 (el cierre era de $1.430,00): «faltaba una corrección»');
+  assert.equal(textoHistorial({ tipo: 'cerrado', cuando: 't3', quien: 'Otra 2', total: 1200, encuestadores: 1, vigente: true }, fh),
+    'Cerrado el cuando t3 por Otra 2: $1.200,00 para 1 encuestador (vigente)');
 });

@@ -293,10 +293,12 @@ export function textoDia(iso) {
 
 /**
  * La condición de una fila en el mes: «fijo», «variable» o «fijo y variable» (cambió en el mes). Sin condición
- * ningún día, «Sin condición cargada»; algunos días sin condición, lo dice al lado.
+ * ningún día, «Sin condición cargada»; algunos días sin condición, lo dice al lado. Sin días (solo ajustes de un
+ * mes cerrado), «Solo ajustes».
  * @param {any} f una fila del resumen
  */
 export function textoCondicionMes(f) {
+  if (!f.condicion && !f.sin_condicion) return 'Solo ajustes';   // R104.4: sin días en el mes, solo lo que trae de un mes cerrado
   if (!f.condicion) return SIN_VIGENTE.encuestador;
   return f.sin_condicion ? `${f.condicion} · algunos días sin condición` : f.condicion;
 }
@@ -332,6 +334,10 @@ export const claseMonto = (n) => ((aNumero(n) ?? 0) < 0 ? 'liq-negativo' : '');
  * @param {any} d el resumen @param {(t: string) => string} fechaHora
  */
 export function textoEstadoMes(d, fechaHora) {
+  if (d.estado === 'cerrado' && d.cierre) {
+    return `${textoMes(d.mes)}: cerrado el ${fechaHora(d.cierre.cerrado_en)} por ${d.cierre.nombre}, con ${pesos(d.cierre.total)} para ${
+      textoEncuestadores(d.cierre.encuestadores)}. No cambia salvo que la administración lo reabra.`;
+  }
   if (d.estado === 'cerrado') return `${textoMes(d.mes)}: cerrado. No cambia salvo que la administración lo reabra.`;
   return `${textoMes(d.mes)}: abierto. Se recalcula cada vez que se abre: cifras al ${fechaHora(d.calculado_en)}.`;
 }
@@ -359,4 +365,57 @@ export function avisosLiquidacion(av) {
       fp.map((/** @type {any} */ e) => e.nombre).join(', ')}`);
   }
   return r;
+}
+
+// ─────────────────────────── R104.4: el cierre y la reapertura ───────────────────────────
+// Qué mes se puede cerrar o reabrir, y por qué no, lo dice la base (`puede_cerrar`, `por_que_no_cerrar`, …): acá solo
+// se escriben las confirmaciones y lo que se manda de vuelta, que es lo que se vio (la base no cierra si cambió).
+
+export const RUTA_CERRAR = '/api/liquidacion/cerrar';
+export const RUTA_REABRIR = '/api/liquidacion/reabrir';
+
+/** «1 encuestador», «3 encuestadores». @param {number|string|null|undefined} n */
+export const textoEncuestadores = (n) => `${Number(n) || 0} ${Number(n) === 1 ? 'encuestador' : 'encuestadores'}`;
+
+/**
+ * La confirmación del cierre, con el total del mes y la cantidad de encuestadores (criterio de R104.4).
+ * @param {any} d el resumen del mes
+ */
+export function textoConfirmarCierre(d) {
+  return `Vas a cerrar ${textoMes(d.mes)} con un total de ${pesos(d.totales.total)} para ${textoEncuestadores(d.totales.encuestadores)}. `
+    + 'Después no cambia: lo que se corrija entra como ajuste en el mes siguiente, con su motivo.';
+}
+
+/** Lo que se manda al cerrar: el mes y lo que se confirmó. @param {any} d el resumen */
+export const cuerpoCierre = (d) => ({ mes: mesDeRuta(d.mes), total: d.totales.total, encuestadores: d.totales.encuestadores });
+
+/** Reabrir pide un motivo. @param {string|null|undefined} texto */
+export const motivoValido = (texto) => String(texto ?? '').trim().length > 0;
+
+/**
+ * La confirmación de la reapertura, con el total cerrado que se va a reabrir (criterio de R104.4).
+ * @param {any} d el resumen de un mes cerrado @param {(t: string) => string} fechaHora
+ */
+export function textoConfirmarReapertura(d, fechaHora) {
+  const c = d.cierre || {};
+  return `Vas a reabrir ${textoMes(d.mes)}, cerrado el ${fechaHora(c.cerrado_en)} por ${c.nombre} con un total de ${pesos(c.total)} para ${
+    textoEncuestadores(c.encuestadores)}. Vuelve a calcularse en vivo, como un mes abierto, y los ajustes que generó en el mes `
+    + 'siguiente desaparecen. El cierre anterior no se borra: queda en el historial.';
+}
+
+/** Lo que se manda al reabrir. @param {any} d el resumen @param {string} motivo */
+export const cuerpoReapertura = (d, motivo) => ({ mes: mesDeRuta(d.mes), motivo: String(motivo).trim(), total: d.cierre?.total });
+
+/** Por qué un botón está deshabilitado (los textos de la base). @param {string[]|null|undefined} lista */
+export const textoPorQueNo = (lista) => (lista || []).join(' · ');
+
+/**
+ * Una línea del historial del mes: cierres y reaperturas, con quién, cuándo, total y motivo.
+ * @param {any} h @param {(t: string) => string} fechaHora
+ */
+export function textoHistorial(h, fechaHora) {
+  if (h.tipo === 'cerrado') {
+    return `Cerrado el ${fechaHora(h.cuando)} por ${h.quien}: ${pesos(h.total)} para ${textoEncuestadores(h.encuestadores)}${h.vigente ? ' (vigente)' : ''}`;
+  }
+  return `Reabierto el ${fechaHora(h.cuando)} por ${h.quien} (el cierre era de ${pesos(h.total)}): «${h.motivo}»`;
 }

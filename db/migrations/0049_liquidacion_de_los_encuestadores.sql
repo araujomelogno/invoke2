@@ -32,6 +32,18 @@
 -- `liquidacion_resumen` (filas por encuestador, totales, estado del mes y avisos, de un solo cálculo). Las dos con
 -- `SET jit = off`: compilar el plan con JIT suma unos 2 s a cada apertura.
 --
+-- R104.4, cierre, ajustes y reapertura (DI-251, DI-252, DI-253):
+--
+-- * `cerrar_liquidacion` guarda, de una sola foto, las líneas del mes (las mismas que se ven abierto), las completas
+--   pagadas y el hecho `liquidacion_cerrada` con quién y los totales confirmados, en tres tablas protegidas como
+--   `invoke.respuesta` (`liquidacion_cierre`, `liquidacion_linea`, `liquidacion_completa`), sin GRANT. Solo un mes
+--   terminado, en orden (el primer cierre es libre) y sin estudios con completas y sin valor ni fijos sin parámetros.
+-- * El estado del mes sale solo de los hechos `liquidacion_cerrada` y `liquidacion_reabierta`. Un mes cerrado devuelve
+--   lo guardado; lo que cambia después (una corrección, una promoción, horas que cierran tarde) entra como ajuste en el
+--   primer mes abierto (`liquidacion_ajustes`): una fila por intento y una de resto por día, con su motivo. Se
+--   recalculan mientras ese mes está abierto y quedan guardados al cerrarlo.
+-- * `reabrir_liquidacion`: solo el último mes cerrado, con motivo y el total cerrado; no borra nada.
+--
 -- R104.6, acceso (DI-250): cada función mira el rol en la base, con `p_uid` como primer parámetro
 -- (`puede_ver_liquidacion` para ver; `es_administrador`, de la 0029, para configurar); `insufficient_privilege` si no.
 -- Ningún GRANT a `invoke_lectura` ni sobre las tablas.
@@ -178,6 +190,94 @@ CREATE TRIGGER liquidacion_parametros_inmutable BEFORE UPDATE OR DELETE ON invok
 CREATE TRIGGER liquidacion_parametros_inmutable_truncate BEFORE TRUNCATE ON invoke.liquidacion_parametros
   FOR EACH STATEMENT EXECUTE FUNCTION invoke.tg_inmutable();
 
+-- ═════════════════════════════ E. Los hechos del cierre (R104.4, DI-251) ═════════════════════════════
+-- Protegidas como invoke.respuesta (ni UPDATE ni DELETE, aunque alguien tenga el privilegio) y además contra TRUNCATE,
+-- como evento. Sin ningún GRANT: las escribe solo cerrar_liquidacion y las leen las funciones de la pantalla, que miran
+-- el rol. Un mes reabierto no se borra: volver a cerrarlo agrega otra cabecera con sus líneas.
+
+-- La cabecera: un cierre de un mes, con la zona en que se cortaron los días (los ajustes de ese mes se recalculan con
+-- ella aunque INVOKE_TZ cambie), quién y cuándo, y los totales que se confirmaron.
+CREATE TABLE invoke.liquidacion_cierre (
+  id             bigserial PRIMARY KEY,
+  mes            date NOT NULL CHECK (mes = date_trunc('month', mes)::date),
+  zona           text NOT NULL,
+  cerrado_por    text NOT NULL REFERENCES invoke.usuario,
+  cerrado_en     timestamptz NOT NULL DEFAULT clock_timestamp(),
+  encuestadores  integer NOT NULL CHECK (encuestadores >= 0),
+  total          numeric NOT NULL CHECK (total = round(total, 2)),
+  total_dias     numeric NOT NULL CHECK (total_dias = round(total_dias, 2)),
+  total_ajustes  numeric NOT NULL CHECK (total_ajustes = round(total_ajustes, 2)),
+  CHECK (total = total_dias + total_ajustes)
+);
+CREATE INDEX liquidacion_cierre_mes_idx ON invoke.liquidacion_cierre (mes, id);
+CREATE TRIGGER liquidacion_cierre_inmutable BEFORE UPDATE OR DELETE ON invoke.liquidacion_cierre
+  FOR EACH ROW EXECUTE FUNCTION invoke.tg_inmutable();
+CREATE TRIGGER liquidacion_cierre_inmutable_truncate BEFORE TRUNCATE ON invoke.liquidacion_cierre
+  FOR EACH STATEMENT EXECUTE FUNCTION invoke.tg_inmutable();
+
+-- Las líneas: las mismas columnas que da liquidacion_calculo ('estudio' por encuestador, día y estudio; 'dia' por
+-- encuestador y día) más las de los ajustes que el mes trajo de meses cerrados antes ('ajuste': el día de origen, el
+-- caso y el intento, cuántas completas y cuántos segundos cambiaron, el monto, el motivo, el evento que lo causó y la
+-- disposición vigente que refleja). El cierre es un INSERT … SELECT de lo que se ve: un mes cerrado devuelve estas filas
+-- tal cual, iguales a las que daba abierto.
+CREATE TABLE invoke.liquidacion_linea (
+  id               bigserial PRIMARY KEY,
+  cierre_id        bigint NOT NULL REFERENCES invoke.liquidacion_cierre,
+  clase            text NOT NULL CHECK (clase IN ('estudio', 'dia', 'ajuste')),
+  participante_id  bigint NOT NULL REFERENCES invoke.participante,
+  usuario_uid      text NOT NULL,
+  dia              date NOT NULL,
+  estudio_id       bigint REFERENCES invoke.estudio,
+  condicion        text CHECK (condicion IN ('fijo', 'variable')),
+  pct_antiguedad   numeric,
+  pct_idiomas      numeric,
+  completas        integer,
+  valor_caso       numeric,
+  calificado       boolean,
+  por_casos        numeric,
+  logueado_s       integer,
+  minimo_horas_s   integer,
+  jornal_tipo      text CHECK (jornal_tipo IN ('comun', 'calificado')),
+  jornal           numeric,
+  complemento      numeric,
+  total            numeric CHECK (total = round(total, 2)),
+  mes_origen       date,
+  caso_id          bigint,
+  intento_id       bigint,
+  completas_delta  integer,
+  horas_delta_s    integer,
+  monto            numeric CHECK (monto = round(monto, 2)),
+  motivo           text,
+  causa_evento_id  bigint,
+  vigente_id       bigint,
+  CHECK (clase <> 'estudio' OR (estudio_id IS NOT NULL AND total IS NULL AND monto IS NULL)),
+  CHECK (clase <> 'dia' OR (estudio_id IS NULL AND total IS NOT NULL AND monto IS NULL)),
+  CHECK (clase <> 'ajuste' OR (mes_origen IS NOT NULL AND monto IS NOT NULL AND motivo IS NOT NULL AND total IS NULL))
+);
+CREATE INDEX liquidacion_linea_cierre_idx ON invoke.liquidacion_linea (cierre_id, participante_id, dia);
+CREATE TRIGGER liquidacion_linea_inmutable BEFORE UPDATE OR DELETE ON invoke.liquidacion_linea
+  FOR EACH ROW EXECUTE FUNCTION invoke.tg_inmutable();
+CREATE TRIGGER liquidacion_linea_inmutable_truncate BEFORE TRUNCATE ON invoke.liquidacion_linea
+  FOR EACH STATEMENT EXECUTE FUNCTION invoke.tg_inmutable();
+
+-- Las completas que se pagaron en ese cierre, una por caso, con el intento al que se acreditaron y la disposición
+-- vigente al cerrar. Es lo que se sabía: de acá salen los ajustes de cada caso que cambie después, con su motivo.
+CREATE TABLE invoke.liquidacion_completa (
+  cierre_id        bigint NOT NULL REFERENCES invoke.liquidacion_cierre,
+  caso_id          bigint NOT NULL,
+  intento_id       bigint NOT NULL,
+  vigente_id       bigint NOT NULL,
+  participante_id  bigint NOT NULL REFERENCES invoke.participante,
+  estudio_id       bigint NOT NULL REFERENCES invoke.estudio,
+  dia              date NOT NULL,
+  origen           text NOT NULL,
+  PRIMARY KEY (cierre_id, caso_id)
+);
+CREATE TRIGGER liquidacion_completa_inmutable BEFORE UPDATE OR DELETE ON invoke.liquidacion_completa
+  FOR EACH ROW EXECUTE FUNCTION invoke.tg_inmutable();
+CREATE TRIGGER liquidacion_completa_inmutable_truncate BEFORE TRUNCATE ON invoke.liquidacion_completa
+  FOR EACH STATEMENT EXECUTE FUNCTION invoke.tg_inmutable();
+
 -- ═════════════════════════════ F. Estado del mes: sale solo de los eventos ═════════════════════════════
 
 -- El cierre vigente de un mes: el del último liquidacion_cerrada o liquidacion_reabierta de ese mes (por id). Si el
@@ -212,6 +312,29 @@ CREATE FUNCTION invoke.pesos_texto(p_monto numeric) RETURNS text
 LANGUAGE sql IMMUTABLE AS $$
   SELECT CASE WHEN round(p_monto, 2) < 0 THEN chr(8722) ELSE '' END || '$'
          || translate(to_char(abs(round(p_monto, 2)), 'FM999,999,999,999,990.00'), ',.', '.,')
+$$;
+
+-- Lo mismo con el signo de un ajuste: «+$230,00», «−$230,00» (cero, «$0,00»).
+CREATE FUNCTION invoke.pesos_con_signo(p_monto numeric) RETURNS text
+LANGUAGE sql IMMUTABLE AS $$
+  SELECT CASE WHEN round(p_monto, 2) > 0 THEN '+' ELSE '' END || invoke.pesos_texto(p_monto)
+$$;
+
+-- Un mes en palabras, para los porqués del cierre y la reapertura: «noviembre de 2026» («Noviembre de 2026» al
+-- principio de una frase). Sin to_char('TMMonth'), que depende de lc_time.
+CREATE FUNCTION invoke.liquidacion_texto_mes(p_mes date, p_mayuscula boolean DEFAULT false) RETURNS text
+LANGUAGE sql IMMUTABLE AS $$
+  SELECT CASE WHEN p_mayuscula THEN upper(left(m, 1)) || substr(m, 2) ELSE m END
+  FROM (SELECT (ARRAY['enero', 'febrero', 'marzo', 'abril', 'mayo', 'junio', 'julio', 'agosto', 'septiembre', 'octubre',
+                      'noviembre', 'diciembre'])[EXTRACT(month FROM p_mes)::int]
+               || ' de ' || EXTRACT(year FROM p_mes)::int AS m) x
+$$;
+
+-- Segundos en horas, como la pantalla: «5 h», «3 h 30 min», «45 min» (los motivos de los ajustes de horas).
+CREATE FUNCTION invoke.liquidacion_horas_texto(p_segundos integer) RETURNS text
+LANGUAGE sql IMMUTABLE AS $$
+  SELECT CASE WHEN h = 0 AND m > 0 THEN m || ' min' WHEN m > 0 THEN h || ' h ' || m || ' min' ELSE h || ' h' END
+  FROM (SELECT t / 60 AS h, t % 60 AS m FROM (SELECT round(GREATEST(COALESCE(p_segundos, 0), 0) / 60.0)::int AS t) x) y
 $$;
 
 -- ═════════════════════════════ G. El cálculo (R104.2) ═════════════════════════════
@@ -369,6 +492,248 @@ LANGUAGE sql STABLE AS $$
          m.calificado, m.por_casos, m.s, m.minimo_s, m.jornal_tipo, m.jornal, COALESCE(m.complemento, 0),
          m.por_casos + COALESCE(m.complemento, 0)
   FROM dm m
+$$;
+
+-- ─────────── Los ajustes (R104.4, DI-252): lo que cambió de un mes cerrado entra en el primer mes abierto ───────────
+
+-- El código de la disposición de encuesta vigente de un caso (la regla de liquidacion_completas y de clasificar_casos),
+-- con lo que había hasta el evento p_hasta (NULL: hoy). Para las etiquetas de los motivos: «completa → rechazada».
+CREATE FUNCTION invoke.liquidacion_codigo_vigente(p_caso bigint, p_hasta bigint DEFAULT NULL) RETURNS smallint
+LANGUAGE sql STABLE AS $$
+  SELECT (e.datos ->> 'codigo')::smallint
+  FROM invoke.evento e
+  WHERE e.caso_id = p_caso AND e.tipo = 'disposicion_encuesta' AND (p_hasta IS NULL OR e.id <= p_hasta)
+    AND e.id > COALESCE((SELECT max(r.id) FROM invoke.evento r
+                         WHERE r.caso_id = p_caso AND r.tipo = 'caso_recalculado' AND r.datos ->> 'accion' = 'reabierto'
+                           AND r.datos ->> 'motivo' = 'fuera_de_cuota' AND (p_hasta IS NULL OR r.id <= p_hasta)), 0)
+  ORDER BY invoke.posicion_disp_enc(e.id, e.datos) DESC, e.id DESC
+  LIMIT 1
+$$;
+
+-- Las completas de un mes cerrado que cambiaron, entre los casos p_casos (los tocados desde la última foto):
+-- * Lo que se sabía, K: las completas guardadas en su cierre vigente p_cierre, más y menos las que sumaron o restaron
+--   los ajustes ya congelados de ese mes en los cierres vigentes posteriores (por caso e intento, el neto).
+-- * Lo de hoy, C: liquidacion_completas del mes, con la zona de su cierre, de encuestadores que se liquidan.
+-- Una fila −1 por cada (caso, intento) de K que ya no está en C y una +1 por cada uno de C que no estaba en K, con el
+-- encuestador, el día y el estudio del intento y la disposición vigente que refleja (la de K en un −1, la de hoy en un
+-- +1). Lo que no cambió no aparece.
+CREATE FUNCTION invoke.liquidacion_cambios(p_cierre bigint, p_mes date, p_zona text, p_casos bigint[])
+RETURNS TABLE (completas_delta integer, caso_id bigint, intento_id bigint, participante_id bigint, estudio_id bigint,
+               dia date, vigente_id bigint)
+LANGUAGE sql STABLE AS $$
+  WITH cong AS (
+    SELECT l.caso_id, l.intento_id, l.participante_id, l.estudio_id, l.dia, l.vigente_id, l.completas_delta, l.cierre_id
+    FROM invoke.liquidacion_linea l
+    JOIN invoke.liquidacion_cierre c ON c.id = l.cierre_id
+    WHERE l.clase = 'ajuste' AND l.mes_origen = p_mes AND l.caso_id = ANY (p_casos) AND l.completas_delta <> 0
+      AND c.mes > p_mes AND c.id = invoke.liquidacion_cierre_vigente(c.mes)
+  ), k AS (
+    SELECT x.caso_id, x.intento_id, x.participante_id, x.estudio_id, x.dia,
+           (array_agg(x.vigente_id ORDER BY x.orden DESC))[1] AS vigente_id
+    FROM (SELECT lc.caso_id, lc.intento_id, lc.participante_id, lc.estudio_id, lc.dia, lc.vigente_id, 1 AS n,
+                 0::bigint AS orden
+          FROM invoke.liquidacion_completa lc WHERE lc.cierre_id = p_cierre AND lc.caso_id = ANY (p_casos)
+          UNION ALL
+          SELECT g.caso_id, g.intento_id, g.participante_id, g.estudio_id, g.dia, g.vigente_id, g.completas_delta,
+                 g.cierre_id
+          FROM cong g) x
+    GROUP BY x.caso_id, x.intento_id, x.participante_id, x.estudio_id, x.dia
+    HAVING sum(x.n) > 0
+  ), c AS (
+    SELECT c.* FROM invoke.liquidacion_completas(p_mes, (p_mes + interval '1 month' - interval '1 day')::date, p_zona,
+                                                 p_casos) c
+    JOIN invoke.participante p ON p.id = c.participante_id AND p.tipo = 'encuestador_webrtc' AND p.usuario_uid IS NOT NULL
+  )
+  SELECT -1, k.caso_id, k.intento_id, k.participante_id, k.estudio_id, k.dia, k.vigente_id FROM k
+  WHERE NOT EXISTS (SELECT 1 FROM c WHERE c.caso_id = k.caso_id AND c.intento_id = k.intento_id)
+  UNION ALL
+  SELECT 1, c.caso_id, c.intento_id, c.participante_id, c.estudio_id, c.dia, c.vigente_id FROM c
+  WHERE NOT EXISTS (SELECT 1 FROM k WHERE k.caso_id = c.caso_id AND k.intento_id = c.intento_id)
+$$;
+
+-- Los ajustes que trae p_destino: solo si es el primer mes abierto (el último cerrado + 1). Para cada mes S con cierre
+-- vigente, con la zona de su cabecera:
+-- 1. Casos tocados T, uno solo para todos: los que tienen una corrección, una promoción, un estado extendido o un
+--    recálculo registrado desde un día antes de la foto del último cierre vigente (el margen cubre una transacción que
+--    escribió antes de la foto y confirmó después; no depende del orden de los ids). Todo lo anterior ya está en algún
+--    cierre vigente: en el de S o congelado en un ajuste de un cierre posterior. Un caso que no está en T no cambió de
+--    completa: una entrevista nueva de otro mes no le saca la completa a un caso cerrado (no se vuelve a llamar) y,
+--    si completa, cuenta el día de ese intento, no en S.
+-- 2. liquidacion_cambios(S, T): una fila por intento que ganó o perdió la completa, ±round(valor × (1 + % antigüedad
+--    + % idiomas), 2) con lo vigente ese día (las vigencias de un mes cerrado ya no cambian). Sin valor del caso ese
+--    día, monto 0 (aviso; no bloquea el cierre del mes destino: en un mes cerrado no se carga una vigencia). Motivo
+--    «Corrección|Promoción|Estado extendido «…»|Recálculo del caso N del dd/mm: antes → ahora, ±$X» según el último
+--    evento de T sobre el caso, con las etiquetas del diccionario del estudio en minúscula.
+-- 3. Una fila por día (estudio NULL) para los encuestadores de esas filas y los que tienen una sesión de S registrada
+--    desde la foto (el cierre por vencimiento escribe el fin con la hora del último latido): Δ = total de hoy − (total
+--    guardado + ajustes ya congelados de ese día) − las filas del paso 2 de ese día. Si no es cero: «Complemento del
+--    dd/mm recalculado: $a → $b» (más «, horas x → y» si cambiaron), o «Redondeo del dd/mm».
+-- Así Σ ajustes de S = total de S hoy − total cerrado − ajustes ya congelados: cada peso se explica. Al reabrir S su
+-- cierre deja de ser vigente y sus ajustes desaparecen del mes siguiente (abierto, nunca se congelaron); al cerrar el
+-- destino, quedan guardados como líneas 'ajuste' de su cierre.
+CREATE FUNCTION invoke.liquidacion_ajustes(p_destino date)
+RETURNS TABLE (clase text, participante_id bigint, usuario_uid text, dia date, estudio_id bigint, condicion text,
+               pct_antiguedad numeric, pct_idiomas numeric, completas integer, valor_caso numeric, calificado boolean,
+               por_casos numeric, logueado_s integer, minimo_horas_s integer, jornal_tipo text, jornal numeric,
+               complemento numeric, total numeric, mes_origen date, caso_id bigint, intento_id bigint,
+               completas_delta integer, horas_delta_s integer, monto numeric, motivo text, causa_evento_id bigint,
+               vigente_id bigint)
+LANGUAGE plpgsql STABLE AS $$
+#variable_conflict use_column
+DECLARE
+  v_ultimo date := invoke.liquidacion_ultimo_cerrado();
+  v_desde  timestamptz;
+  v_casos  bigint[];
+  v_p      bigint[];
+  v_fin    date;
+  s        record;
+BEGIN
+  IF v_ultimo IS NULL OR p_destino IS DISTINCT FROM (v_ultimo + interval '1 month')::date THEN
+    RETURN;
+  END IF;
+  SELECT c.cerrado_en - interval '1 day' INTO v_desde
+  FROM invoke.liquidacion_cierre c WHERE c.id = invoke.liquidacion_cierre_vigente(v_ultimo);
+  SELECT COALESCE(array_agg(DISTINCT e.caso_id), '{}') INTO v_casos
+  FROM invoke.evento e
+  WHERE e.tipo IN ('disposicion_encuesta', 'caso_recalculado') AND e.ocurrido_en >= v_desde
+    AND e.registrado_en >= v_desde AND e.caso_id IS NOT NULL
+    AND (e.tipo = 'caso_recalculado' OR COALESCE(e.datos ->> 'origen', 'encuestador') NOT IN ('encuestador', 'sistema'));
+  FOR s IN SELECT c.id, c.mes, c.zona FROM invoke.liquidacion_cierre c
+           WHERE c.id = invoke.liquidacion_cierre_vigente(c.mes) ORDER BY c.mes LOOP
+    v_fin := (s.mes + interval '1 month' - interval '1 day')::date;
+    SELECT array_agg(DISTINCT x.p) INTO v_p FROM (
+      SELECT d.participante_id AS p FROM invoke.liquidacion_cambios(s.id, s.mes, s.zona, v_casos) d
+      UNION
+      SELECT e.participante_id FROM invoke.evento e
+      WHERE e.tipo IN ('sesion_iniciada', 'sesion_finalizada') AND e.participante_id IS NOT NULL
+        AND e.ocurrido_en >= s.mes::timestamp AT TIME ZONE s.zona AND e.ocurrido_en < (v_fin + 1)::timestamp AT TIME ZONE s.zona
+        AND e.registrado_en >= v_desde) x;
+    CONTINUE WHEN v_p IS NULL;
+    RETURN QUERY
+    WITH dif AS (
+      SELECT * FROM invoke.liquidacion_cambios(s.id, s.mes, s.zona, v_casos)
+    ), causa AS (
+      SELECT DISTINCT ON (e.caso_id) e.caso_id, e.id, e.tipo, e.datos
+      FROM invoke.evento e
+      WHERE e.caso_id IN (SELECT dif.caso_id FROM dif) AND e.tipo IN ('disposicion_encuesta', 'caso_recalculado')
+        AND e.ocurrido_en >= v_desde AND e.registrado_en >= v_desde
+        AND (e.tipo = 'caso_recalculado' OR COALESCE(e.datos ->> 'origen', 'encuestador') NOT IN ('encuestador', 'sistema'))
+      ORDER BY e.caso_id, e.id DESC
+    ), f AS (
+      SELECT d.*, p.usuario_uid AS uid, est.version_diccionario AS version, cond.condicion AS cond,
+             COALESCE(cond.pct_antiguedad, 0) AS pa, COALESCE(cond.pct_idiomas, 0) AS pi, v.valor_caso AS valor,
+             COALESCE(v.calificado, false) AS calif, ca.id AS causa_id, ca.tipo AS causa_tipo, ca.datos AS causa_datos,
+             CASE WHEN v.valor_caso IS NULL THEN 0
+                  ELSE d.completas_delta * round(v.valor_caso * (1 + (COALESCE(cond.pct_antiguedad, 0)
+                                                                     + COALESCE(cond.pct_idiomas, 0)) / 100), 2)
+             END AS m,
+             CASE WHEN d.completas_delta < 0
+                  THEN (SELECT (x.datos ->> 'codigo')::smallint FROM invoke.evento x WHERE x.id = d.vigente_id)
+                  ELSE invoke.liquidacion_codigo_vigente(d.caso_id, ca.id - 1) END AS cod_antes,
+             invoke.liquidacion_codigo_vigente(d.caso_id) AS cod_ahora
+      FROM dif d
+      JOIN invoke.participante p ON p.id = d.participante_id
+      JOIN invoke.estudio est ON est.id = d.estudio_id
+      LEFT JOIN causa ca ON ca.caso_id = d.caso_id
+      LEFT JOIN LATERAL (SELECT x.valor_caso, x.calificado FROM invoke.liquidacion_valor_estudio x
+                         WHERE x.estudio_id = d.estudio_id AND x.desde <= d.dia
+                         ORDER BY x.desde DESC, x.id DESC LIMIT 1) v ON true
+      LEFT JOIN LATERAL (SELECT x.condicion, x.pct_antiguedad, x.pct_idiomas FROM invoke.liquidacion_condicion x
+                         WHERE x.usuario_uid = p.usuario_uid AND x.desde <= d.dia
+                         ORDER BY x.desde DESC, x.id DESC LIMIT 1) cond ON true
+    ), intento AS (
+      SELECT f.*,
+             CASE WHEN f.causa_tipo IS DISTINCT FROM 'disposicion_encuesta' THEN 'Recálculo'
+                  WHEN f.causa_datos ->> 'origen' = 'reclasificacion' THEN 'Corrección'
+                  WHEN f.causa_datos ->> 'origen' = 'promocion' THEN 'Promoción'
+                  ELSE 'Estado extendido «' || COALESCE(ec.etiqueta, f.causa_datos ->> 'codigo') || '»' END
+             || ' del caso ' || f.caso_id || ' del ' || to_char(f.dia, 'DD/MM') || ': '
+             || COALESCE(lower(ea.etiqueta), 'sin clasificar') || ' → ' || COALESCE(lower(eh.etiqueta), 'sin clasificar')
+             || ', ' || invoke.pesos_con_signo(f.m)
+             || CASE WHEN f.valor IS NULL THEN ' (el estudio no tenía valor del caso ese día)' ELSE '' END AS texto
+      FROM f
+      LEFT JOIN invoke.disposicion_encuesta ea ON ea.version_diccionario = f.version AND ea.codigo = f.cod_antes
+      LEFT JOIN invoke.disposicion_encuesta eh ON eh.version_diccionario = f.version AND eh.codigo = f.cod_ahora
+      LEFT JOIN invoke.disposicion_encuesta ec ON ec.version_diccionario = f.version
+                                              AND ec.codigo = (f.causa_datos ->> 'codigo')::smallint
+    ), vivo AS (
+      SELECT c.participante_id, c.dia, c.total, c.complemento, c.logueado_s
+      FROM invoke.liquidacion_calculo(s.mes, v_fin, s.zona, v_p) c WHERE c.clase = 'dia'
+    ), guardado AS (
+      SELECT l.participante_id, l.dia, l.total, l.complemento, l.logueado_s
+      FROM invoke.liquidacion_linea l
+      WHERE l.cierre_id = s.id AND l.clase = 'dia' AND l.participante_id = ANY (v_p)
+    ), congelado AS (
+      SELECT l.participante_id, l.dia, sum(l.monto) AS monto, sum(COALESCE(l.horas_delta_s, 0)) AS horas,
+             COALESCE(sum(l.monto) FILTER (WHERE l.caso_id IS NULL), 0) AS residuo,
+             count(*) FILTER (WHERE l.caso_id IS NOT NULL) AS intentos
+      FROM invoke.liquidacion_linea l
+      JOIN invoke.liquidacion_cierre c ON c.id = l.cierre_id
+      WHERE l.clase = 'ajuste' AND l.mes_origen = s.mes AND l.participante_id = ANY (v_p)
+        AND c.mes > s.mes AND c.id = invoke.liquidacion_cierre_vigente(c.mes)
+      GROUP BY l.participante_id, l.dia
+    ), nuevo AS (
+      SELECT i.participante_id, i.dia, sum(i.m) AS monto, count(*) AS intentos FROM intento i
+      GROUP BY i.participante_id, i.dia
+    ), claves AS (
+      SELECT vivo.participante_id, vivo.dia FROM vivo UNION SELECT guardado.participante_id, guardado.dia FROM guardado
+      UNION SELECT congelado.participante_id, congelado.dia FROM congelado
+      UNION SELECT nuevo.participante_id, nuevo.dia FROM nuevo
+    ), resto AS (
+      SELECT k.participante_id, k.dia, p.usuario_uid AS uid,
+             COALESCE(v.total, 0) - COALESCE(g.total, 0) - COALESCE(cg.monto, 0) - COALESCE(n.monto, 0) AS delta,
+             COALESCE(g.complemento, 0) + COALESCE(cg.residuo, 0) AS comp_antes, COALESCE(v.complemento, 0) AS comp_ahora,
+             COALESCE(g.logueado_s, 0) + COALESCE(cg.horas, 0)::int AS horas_antes, COALESCE(v.logueado_s, 0) AS horas_ahora,
+             COALESCE(cg.intentos, 0) + COALESCE(n.intentos, 0) AS intentos
+      FROM claves k
+      JOIN invoke.participante p ON p.id = k.participante_id
+      LEFT JOIN vivo v ON v.participante_id = k.participante_id AND v.dia = k.dia
+      LEFT JOIN guardado g ON g.participante_id = k.participante_id AND g.dia = k.dia
+      LEFT JOIN congelado cg ON cg.participante_id = k.participante_id AND cg.dia = k.dia
+      LEFT JOIN nuevo n ON n.participante_id = k.participante_id AND n.dia = k.dia
+    )
+    SELECT 'ajuste'::text, i.participante_id, i.uid, i.dia, i.estudio_id, i.cond, i.pa, i.pi, NULL::integer, i.valor,
+           i.calif, NULL::numeric, NULL::integer, NULL::integer, NULL::text, NULL::numeric, NULL::numeric, NULL::numeric,
+           s.mes, i.caso_id, i.intento_id, i.completas_delta, NULL::integer, i.m, i.texto, i.causa_id, i.vigente_id
+    FROM intento i
+    UNION ALL
+    SELECT 'ajuste'::text, r.participante_id, r.uid, r.dia, NULL::bigint, NULL::text, NULL::numeric, NULL::numeric,
+           NULL::integer, NULL::numeric, NULL::boolean, NULL::numeric, NULL::integer, NULL::integer, NULL::text,
+           NULL::numeric, NULL::numeric, NULL::numeric, s.mes, NULL::bigint, NULL::bigint, 0,
+           r.horas_ahora - r.horas_antes, r.delta,
+           CASE WHEN r.comp_ahora <> r.comp_antes
+                  THEN 'Complemento del ' || to_char(r.dia, 'DD/MM') || ' recalculado: ' || invoke.pesos_texto(r.comp_antes)
+                       || ' → ' || invoke.pesos_texto(r.comp_ahora)
+                WHEN r.horas_ahora = r.horas_antes AND r.intentos > 0 THEN 'Redondeo del ' || to_char(r.dia, 'DD/MM')
+                ELSE 'Recálculo del ' || to_char(r.dia, 'DD/MM') END
+           || CASE WHEN r.horas_ahora <> r.horas_antes
+                   THEN ', horas ' || invoke.liquidacion_horas_texto(r.horas_antes) || ' → '
+                        || invoke.liquidacion_horas_texto(r.horas_ahora)
+                   ELSE '' END
+           || ', ' || invoke.pesos_con_signo(r.delta),
+           NULL::bigint, NULL::bigint
+    FROM resto r
+    WHERE r.delta <> 0;
+  END LOOP;
+END $$;
+
+-- Lo que vale hoy un mes abierto: el cálculo del mes y los ajustes que trae (solo el primer mes abierto los trae).
+CREATE FUNCTION invoke.liquidacion_viva(p_mes date, p_zona text, p_participantes bigint[] DEFAULT NULL)
+RETURNS TABLE (clase text, participante_id bigint, usuario_uid text, dia date, estudio_id bigint, condicion text,
+               pct_antiguedad numeric, pct_idiomas numeric, completas integer, valor_caso numeric, calificado boolean,
+               por_casos numeric, logueado_s integer, minimo_horas_s integer, jornal_tipo text, jornal numeric,
+               complemento numeric, total numeric, mes_origen date, caso_id bigint, intento_id bigint,
+               completas_delta integer, horas_delta_s integer, monto numeric, motivo text, causa_evento_id bigint,
+               vigente_id bigint)
+LANGUAGE sql STABLE AS $$
+  SELECT c.clase, c.participante_id, c.usuario_uid, c.dia, c.estudio_id, c.condicion, c.pct_antiguedad, c.pct_idiomas,
+         c.completas, c.valor_caso, c.calificado, c.por_casos, c.logueado_s, c.minimo_horas_s, c.jornal_tipo, c.jornal,
+         c.complemento, c.total, NULL::date, NULL::bigint, NULL::bigint, NULL::integer, NULL::integer, NULL::numeric,
+         NULL::text, NULL::bigint, NULL::bigint
+  FROM invoke.liquidacion_calculo(p_mes, (p_mes + interval '1 month' - interval '1 day')::date, p_zona, p_participantes) c
+  UNION ALL
+  SELECT a.* FROM invoke.liquidacion_ajustes(p_mes) a
+  WHERE p_participantes IS NULL OR a.participante_id = ANY (p_participantes)
 $$;
 
 -- ═════════════════════════════ H. Configuración (R104.1, DI-248) ═════════════════════════════
@@ -571,50 +936,240 @@ BEGIN
   ORDER BY u.nombre, u.uid;
 END $$;
 
+-- ═════════════════════════════ I. Cierre y reapertura (R104.4, DI-251, DI-253) ═════════════════════════════
+
+-- Por qué no se puede cerrar un mes, por su estado (vacío: se puede). Solo un mes terminado en la zona del sistema, que
+-- no esté cerrado y, si ya hubo cierres, el inicio de la liquidación (el primer mes que se cerró alguna vez) o el
+-- siguiente al último cerrado: los cerrados son siempre un tramo seguido. El primer cierre de todos es libre. Lo que
+-- depende de los números (estudios sin valor, fijos sin parámetros) lo agrega liquidacion_bloqueos.
+CREATE FUNCTION invoke.liquidacion_motivos_cierre(p_mes date, p_zona text) RETURNS text[]
+LANGUAGE plpgsql STABLE AS $$
+DECLARE
+  v_actual   date := date_trunc('month', clock_timestamp() AT TIME ZONE p_zona)::date;
+  v_inicio   date := invoke.liquidacion_inicio();
+  v_ultimo   date := invoke.liquidacion_ultimo_cerrado();
+  v_anterior date := (p_mes - interval '1 month')::date;
+BEGIN
+  IF invoke.liquidacion_cierre_vigente(p_mes) IS NOT NULL THEN
+    RETURN ARRAY[invoke.liquidacion_texto_mes(p_mes, true) || ' ya está cerrado'];
+  END IF;
+  IF p_mes >= v_actual THEN
+    RETURN ARRAY[invoke.liquidacion_texto_mes(p_mes, true) || ' todavía no terminó: se puede cerrar desde el '
+                 || to_char((p_mes + interval '1 month')::date, 'DD/MM/YYYY')];
+  END IF;
+  IF v_inicio IS NOT NULL AND p_mes < v_inicio THEN
+    RETURN ARRAY[invoke.liquidacion_texto_mes(p_mes, true) || ' es anterior al inicio de la liquidación ('
+                 || invoke.liquidacion_texto_mes(v_inicio) || ')'];
+  END IF;
+  IF v_inicio IS NOT NULL AND p_mes > v_inicio AND v_ultimo IS DISTINCT FROM v_anterior THEN
+    RETURN ARRAY['Primero se cierra ' || invoke.liquidacion_texto_mes(v_anterior) || ': el mes anterior está abierto'];
+  END IF;
+  RETURN '{}';
+END $$;
+
+-- Los porqués que dependen de los números del mes: estudios con completas y sin valor del caso, fijos sin parámetros
+-- del sistema (los ids, de la foto del cierre o del resumen). Los ajustes sin valor no bloquean (DI-252).
+CREATE FUNCTION invoke.liquidacion_bloqueos(p_estudios bigint[], p_fijos bigint[]) RETURNS text[]
+LANGUAGE sql STABLE AS $$
+  SELECT array_remove(ARRAY[
+    (SELECT 'Hay estudios con completas y sin valor del caso: ' || string_agg(e.codigo, ', ' ORDER BY e.codigo)
+     FROM invoke.estudio e WHERE e.id = ANY (p_estudios)),
+    (SELECT 'Hay fijos sin parámetros del sistema: ' || string_agg(COALESCE(u.nombre, p.nombre), ', '
+                                                                   ORDER BY COALESCE(u.nombre, p.nombre))
+     FROM invoke.participante p LEFT JOIN invoke.usuario u ON u.uid = p.usuario_uid WHERE p.id = ANY (p_fijos))], NULL)
+$$;
+
+-- Por qué no se puede reabrir un mes (vacío: se puede): tiene que estar cerrado y ser el último cerrado.
+CREATE FUNCTION invoke.liquidacion_motivos_reapertura(p_mes date) RETURNS text[]
+LANGUAGE plpgsql STABLE AS $$
+DECLARE
+  v_ultimo date := invoke.liquidacion_ultimo_cerrado();
+BEGIN
+  IF invoke.liquidacion_cierre_vigente(p_mes) IS NULL THEN
+    RETURN ARRAY[invoke.liquidacion_texto_mes(p_mes, true) || ' no está cerrado'];
+  END IF;
+  IF v_ultimo IS DISTINCT FROM p_mes THEN
+    RETURN ARRAY['Para reabrir ' || invoke.liquidacion_texto_mes(p_mes) || ', primero se reabre '
+                 || invoke.liquidacion_texto_mes(v_ultimo)];
+  END IF;
+  RETURN '{}';
+END $$;
+
+-- Cierra un mes (R104.4): guarda sus líneas, las completas pagadas y el hecho liquidacion_cerrada, con quién y los
+-- totales. Solo la administración, con el candado de la configuración (una vigencia no se cuela en un mes que se está
+-- cerrando, y dos cierres no se pisan). Todo sale de una sola foto: en READ COMMITTED cada sentencia de plpgsql toma la
+-- suya, así que el mes (cálculo y ajustes que trae) y sus completas se materializan en una sola sentencia y los
+-- bloqueos, los totales, las líneas y las completas se leen de ahí. p_total y p_encuestadores son los que vio quien
+-- confirma: si cambiaron mientras confirmaba (una corrección en el medio), no cierra y dice los de ahora.
+CREATE FUNCTION invoke.cerrar_liquidacion(p_uid text, p_mes date, p_zona text, p_total numeric, p_encuestadores integer)
+RETURNS bigint
+LANGUAGE plpgsql AS $$
+DECLARE
+  v_mes      date := date_trunc('month', p_mes)::date;
+  v_motivos  text[];
+  v_dias     numeric;
+  v_ajustes  numeric;
+  v_total    numeric;
+  v_enc      integer;
+  v_id       bigint;
+BEGIN
+  IF NOT invoke.es_administrador(p_uid) THEN
+    RAISE EXCEPTION 'solo la administración cierra el mes' USING ERRCODE = 'insufficient_privilege';
+  END IF;
+  IF v_mes IS NULL THEN
+    RAISE EXCEPTION 'falta el mes que se cierra';
+  END IF;
+  PERFORM pg_advisory_xact_lock(hashtextextended('invoke.liquidacion', 0));
+  v_motivos := invoke.liquidacion_motivos_cierre(v_mes, p_zona);
+  IF cardinality(v_motivos) > 0 THEN
+    RAISE EXCEPTION '%', v_motivos[1];
+  END IF;
+  DROP TABLE IF EXISTS pg_temp.liquidacion_foto;
+  CREATE TEMP TABLE liquidacion_foto ON COMMIT DROP AS
+    SELECT v.*, NULL::text AS origen FROM invoke.liquidacion_viva(v_mes, p_zona) v
+    UNION ALL
+    SELECT 'completa', c.participante_id, p.usuario_uid, c.dia, c.estudio_id, NULL, NULL, NULL, NULL, NULL, NULL, NULL,
+           NULL, NULL, NULL, NULL, NULL, NULL, NULL, c.caso_id, c.intento_id, NULL, NULL, NULL, NULL, NULL, c.vigente_id,
+           c.origen
+    FROM invoke.liquidacion_completas(v_mes, (v_mes + interval '1 month' - interval '1 day')::date, p_zona) c
+    JOIN invoke.participante p ON p.id = c.participante_id AND p.tipo = 'encuestador_webrtc' AND p.usuario_uid IS NOT NULL;
+  v_motivos := invoke.liquidacion_bloqueos(
+    ARRAY(SELECT DISTINCT f.estudio_id FROM pg_temp.liquidacion_foto f
+          WHERE f.clase = 'estudio' AND f.completas > 0 AND f.valor_caso IS NULL),
+    ARRAY(SELECT DISTINCT f.participante_id FROM pg_temp.liquidacion_foto f
+          WHERE f.clase = 'dia' AND f.condicion = 'fijo' AND f.jornal IS NULL));
+  IF cardinality(v_motivos) > 0 THEN
+    RAISE EXCEPTION '%', array_to_string(v_motivos, '. ');
+  END IF;
+  SELECT COALESCE(sum(f.total) FILTER (WHERE f.clase = 'dia'), 0), COALESCE(sum(f.monto) FILTER (WHERE f.clase = 'ajuste'), 0),
+         count(DISTINCT f.participante_id) FILTER (WHERE f.clase <> 'completa')
+  INTO v_dias, v_ajustes, v_enc
+  FROM pg_temp.liquidacion_foto f;
+  v_total := v_dias + v_ajustes;
+  IF p_total IS DISTINCT FROM v_total OR p_encuestadores IS DISTINCT FROM v_enc THEN
+    RAISE EXCEPTION 'el total cambió mientras confirmabas: ahora es % para % %', invoke.pesos_texto(v_total), v_enc,
+      CASE WHEN v_enc = 1 THEN 'encuestador' ELSE 'encuestadores' END;
+  END IF;
+  INSERT INTO invoke.liquidacion_cierre (mes, zona, cerrado_por, encuestadores, total, total_dias, total_ajustes)
+  VALUES (v_mes, p_zona, p_uid, v_enc, v_total, v_dias, v_ajustes)
+  RETURNING id INTO v_id;
+  INSERT INTO invoke.liquidacion_linea (cierre_id, clase, participante_id, usuario_uid, dia, estudio_id, condicion,
+         pct_antiguedad, pct_idiomas, completas, valor_caso, calificado, por_casos, logueado_s, minimo_horas_s,
+         jornal_tipo, jornal, complemento, total, mes_origen, caso_id, intento_id, completas_delta, horas_delta_s, monto,
+         motivo, causa_evento_id, vigente_id)
+  SELECT v_id, f.clase, f.participante_id, f.usuario_uid, f.dia, f.estudio_id, f.condicion, f.pct_antiguedad,
+         f.pct_idiomas, f.completas, f.valor_caso, f.calificado, f.por_casos, f.logueado_s, f.minimo_horas_s,
+         f.jornal_tipo, f.jornal, f.complemento, f.total, f.mes_origen, f.caso_id, f.intento_id, f.completas_delta,
+         f.horas_delta_s, f.monto, f.motivo, f.causa_evento_id, f.vigente_id
+  FROM pg_temp.liquidacion_foto f WHERE f.clase <> 'completa';
+  INSERT INTO invoke.liquidacion_completa (cierre_id, caso_id, intento_id, vigente_id, participante_id, estudio_id, dia, origen)
+  SELECT v_id, f.caso_id, f.intento_id, f.vigente_id, f.participante_id, f.estudio_id, f.dia, f.origen
+  FROM pg_temp.liquidacion_foto f WHERE f.clase = 'completa';
+  DROP TABLE pg_temp.liquidacion_foto;
+  INSERT INTO invoke.evento (tipo, autor, datos)
+  VALUES ('liquidacion_cerrada', p_uid, jsonb_build_object('mes', v_mes, 'cierre_id', v_id, 'zona', p_zona,
+                                                           'total', v_total, 'encuestadores', v_enc));
+  RETURN v_id;
+END $$;
+
+-- Reabre el último mes cerrado (DI-253): solo la administración, con un motivo y con el total cerrado que se mostró
+-- (si no es ese, la pantalla está vieja). No borra nada: deja liquidacion_reabierta (quién, cuándo, motivo, el cierre y
+-- su total) y el mes vuelve a calcularse en vivo; las líneas del cierre quedan como historial. Devuelve el id del hecho.
+CREATE FUNCTION invoke.reabrir_liquidacion(p_uid text, p_mes date, p_motivo text, p_total numeric) RETURNS bigint
+LANGUAGE plpgsql AS $$
+DECLARE
+  v_mes      date := date_trunc('month', p_mes)::date;
+  v_motivos  text[];
+  v_total    numeric;
+  v_id       bigint;
+BEGIN
+  IF NOT invoke.es_administrador(p_uid) THEN
+    RAISE EXCEPTION 'solo la administración reabre el mes' USING ERRCODE = 'insufficient_privilege';
+  END IF;
+  IF btrim(COALESCE(p_motivo, '')) = '' THEN
+    RAISE EXCEPTION 'reabrir un mes pide un motivo';
+  END IF;
+  IF v_mes IS NULL THEN
+    RAISE EXCEPTION 'falta el mes que se reabre';
+  END IF;
+  PERFORM pg_advisory_xact_lock(hashtextextended('invoke.liquidacion', 0));
+  v_motivos := invoke.liquidacion_motivos_reapertura(v_mes);
+  IF cardinality(v_motivos) > 0 THEN
+    RAISE EXCEPTION '%', v_motivos[1];
+  END IF;
+  SELECT c.total INTO v_total FROM invoke.liquidacion_cierre c WHERE c.id = invoke.liquidacion_cierre_vigente(v_mes);
+  IF p_total IS DISTINCT FROM v_total THEN
+    RAISE EXCEPTION 'el cierre de % es de %: volvé a cargar la pantalla antes de reabrirlo',
+      invoke.liquidacion_texto_mes(v_mes), invoke.pesos_texto(v_total);
+  END IF;
+  INSERT INTO invoke.evento (tipo, autor, datos)
+  VALUES ('liquidacion_reabierta', p_uid, jsonb_build_object('mes', v_mes, 'motivo', btrim(p_motivo)))
+  RETURNING id INTO v_id;
+  RETURN v_id;
+END $$;
+
 -- ═════════════════════════════ J. Lo que ve la sala (R104.3) ═════════════════════════════
 
 -- Las líneas de un mes (el de p_mes; NULL, el actual en p_zona), con las columnas que guarda el cierre: 'dia' y
--- 'estudio' del cálculo y, con los ajustes, 'ajuste'. Un mes abierto se calcula al pedirlo, con lo que se sabe en ese
--- momento. p_participante acota a un encuestador (el detalle de una fila). p_cierre pide las líneas guardadas de un
--- cierre: todavía no hay ninguno.
+-- 'estudio' del cálculo y 'ajuste' (lo que trae de meses cerrados). Un mes cerrado devuelve las líneas guardadas de su
+-- cierre vigente, tal cual (no se recalcula); uno abierto se calcula al pedirlo, con lo que se sabe en ese momento, más
+-- los ajustes si es el primero abierto. p_participante acota a un encuestador (el detalle de una fila). p_cierre pide
+-- las líneas guardadas de un cierre, aunque se haya reabierto (su descarga sigue disponible).
 CREATE FUNCTION invoke.liquidacion_mes(p_uid text, p_mes date, p_zona text, p_participante bigint DEFAULT NULL,
                                        p_cierre bigint DEFAULT NULL)
 RETURNS TABLE (clase text, participante_id bigint, usuario_uid text, dia date, estudio_id bigint, condicion text,
                pct_antiguedad numeric, pct_idiomas numeric, completas integer, valor_caso numeric, calificado boolean,
                por_casos numeric, logueado_s integer, minimo_horas_s integer, jornal_tipo text, jornal numeric,
                complemento numeric, total numeric, mes_origen date, caso_id bigint, intento_id bigint,
-               completas_delta integer, horas_delta_s integer, monto numeric, motivo text, causa_evento_id bigint)
+               completas_delta integer, horas_delta_s integer, monto numeric, motivo text, causa_evento_id bigint,
+               vigente_id bigint)
 LANGUAGE plpgsql STABLE AS $$
 DECLARE
-  v_mes date := date_trunc('month', COALESCE(p_mes, (clock_timestamp() AT TIME ZONE p_zona)::date))::date;
+  v_mes    date := date_trunc('month', COALESCE(p_mes, (clock_timestamp() AT TIME ZONE p_zona)::date))::date;
+  v_cierre bigint;
 BEGIN
   IF NOT invoke.puede_ver_liquidacion(p_uid) THEN
     RAISE EXCEPTION 'la liquidación la ven solo la supervisión y la administración' USING ERRCODE = 'insufficient_privilege';
   END IF;
   IF p_cierre IS NOT NULL THEN
-    RAISE EXCEPTION 'cierre de liquidación inexistente: %', p_cierre;
+    IF NOT EXISTS (SELECT 1 FROM invoke.liquidacion_cierre c WHERE c.id = p_cierre) THEN
+      RAISE EXCEPTION 'cierre de liquidación inexistente: %', p_cierre;
+    END IF;
+    v_cierre := p_cierre;
+  ELSE
+    v_cierre := invoke.liquidacion_cierre_vigente(v_mes);
+  END IF;
+  IF v_cierre IS NOT NULL THEN
+    RETURN QUERY
+    SELECT l.clase, l.participante_id, l.usuario_uid, l.dia, l.estudio_id, l.condicion, l.pct_antiguedad, l.pct_idiomas,
+           l.completas, l.valor_caso, l.calificado, l.por_casos, l.logueado_s, l.minimo_horas_s, l.jornal_tipo, l.jornal,
+           l.complemento, l.total, l.mes_origen, l.caso_id, l.intento_id, l.completas_delta, l.horas_delta_s, l.monto,
+           l.motivo, l.causa_evento_id, l.vigente_id
+    FROM invoke.liquidacion_linea l
+    WHERE l.cierre_id = v_cierre AND (p_participante IS NULL OR l.participante_id = p_participante)
+    ORDER BY l.participante_id, l.clase = 'ajuste', l.dia, l.estudio_id NULLS FIRST, l.caso_id NULLS LAST;
+    RETURN;
   END IF;
   RETURN QUERY
-  SELECT c.clase, c.participante_id, c.usuario_uid, c.dia, c.estudio_id, c.condicion, c.pct_antiguedad, c.pct_idiomas,
-         c.completas, c.valor_caso, c.calificado, c.por_casos, c.logueado_s, c.minimo_horas_s, c.jornal_tipo, c.jornal,
-         c.complemento, c.total, NULL::date, NULL::bigint, NULL::bigint, NULL::integer, NULL::integer, NULL::numeric,
-         NULL::text, NULL::bigint
-  FROM invoke.liquidacion_calculo(v_mes, (v_mes + interval '1 month' - interval '1 day')::date, p_zona,
-                                  CASE WHEN p_participante IS NOT NULL THEN ARRAY[p_participante] END) c
-  ORDER BY c.participante_id, c.dia, c.estudio_id NULLS FIRST;
+  SELECT v.* FROM invoke.liquidacion_viva(v_mes, p_zona, CASE WHEN p_participante IS NOT NULL THEN ARRAY[p_participante] END) v
+  ORDER BY v.participante_id, v.clase = 'ajuste', v.dia, v.estudio_id NULLS FIRST, v.caso_id NULLS LAST;
 END $$;
 
 -- Lo que carga la pantalla, de un solo cálculo del mes: el mes, el actual (en p_zona) y los 24 últimos para el
 -- selector; el estado (abierto o cerrado) y cuándo se calculó; una fila por encuestador con producción u horas
 -- (condición del mes, completas, por casos, complementos, ajustes y total), los totales y los avisos: estudios con
 -- completas y sin valor, encuestadores sin condición cargada y fijos sin parámetros del sistema vigentes. Todos los
--- montos los suma la base: la pantalla no suma nada.
+-- montos los suma la base: la pantalla no suma nada. R104.4: el cierre vigente (quién, cuándo, total y encuestadores),
+-- el historial del mes (cierres y reaperturas, con quién, cuándo, total y motivo) y si quien pide puede cerrarlo o
+-- reabrirlo, con los porqués para el botón deshabilitado (los mismos textos con que rechazan las funciones).
 CREATE FUNCTION invoke.liquidacion_resumen(p_uid text, p_mes date, p_zona text) RETURNS jsonb
 LANGUAGE plpgsql STABLE AS $$
 DECLARE
   v_actual date := date_trunc('month', clock_timestamp() AT TIME ZONE p_zona)::date;
   v_mes    date := COALESCE(date_trunc('month', p_mes)::date, v_actual);
   v_inicio date := invoke.liquidacion_inicio();
+  v_cierre bigint := invoke.liquidacion_cierre_vigente(COALESCE(date_trunc('month', p_mes)::date, v_actual));
+  v_admin  boolean := invoke.es_administrador(p_uid);
   v_r      jsonb;
 BEGIN
   IF NOT invoke.puede_ver_liquidacion(p_uid) THEN
@@ -644,14 +1199,43 @@ BEGIN
     FROM l WHERE l.clase IN ('estudio', 'ajuste') AND l.estudio_id IS NOT NULL AND l.valor_caso IS NULL
     GROUP BY l.estudio_id
     HAVING sum(COALESCE(l.completas, 0) + COALESCE(abs(l.completas_delta), 0)) > 0
+  ), no_cerrar AS (
+    SELECT CASE WHEN v_admin THEN '{}'::text[] ELSE ARRAY['Solo la administración cierra el mes'] END
+           || invoke.liquidacion_motivos_cierre(v_mes, p_zona)
+           || CASE WHEN v_cierre IS NOT NULL THEN '{}'::text[] ELSE invoke.liquidacion_bloqueos(
+                ARRAY(SELECT DISTINCT l.estudio_id FROM l WHERE l.clase = 'estudio' AND l.completas > 0 AND l.valor_caso IS NULL),
+                ARRAY(SELECT DISTINCT l.participante_id FROM l WHERE l.clase = 'dia' AND l.condicion = 'fijo' AND l.jornal IS NULL))
+              END AS m
+  ), no_reabrir AS (
+    SELECT CASE WHEN v_admin THEN '{}'::text[] ELSE ARRAY['Solo la administración reabre el mes'] END
+           || invoke.liquidacion_motivos_reapertura(v_mes) AS m
   )
   SELECT jsonb_build_object(
     'mes', v_mes, 'mes_actual', v_actual, 'zona', p_zona, 'calculado_en', clock_timestamp(),
     'meses', (SELECT jsonb_agg(m.mes ORDER BY m.mes DESC) FROM (
                 SELECT g::date AS mes FROM generate_series(v_actual - interval '23 months', v_actual, interval '1 month') g
                 UNION SELECT v_mes) m),
-    'estado', CASE WHEN invoke.liquidacion_cierre_vigente(v_mes) IS NULL THEN 'abierto' ELSE 'cerrado' END,
+    'estado', CASE WHEN v_cierre IS NULL THEN 'abierto' ELSE 'cerrado' END,
     'anterior_al_inicio', v_inicio IS NOT NULL AND v_mes < v_inicio,
+    'cierre', (SELECT jsonb_build_object('id', c.id, 'cerrado_por', c.cerrado_por, 'nombre', COALESCE(u.nombre, c.cerrado_por),
+                                         'cerrado_en', c.cerrado_en, 'total', c.total, 'encuestadores', c.encuestadores,
+                                         'zona', c.zona)
+               FROM invoke.liquidacion_cierre c LEFT JOIN invoke.usuario u ON u.uid = c.cerrado_por WHERE c.id = v_cierre),
+    'historial', COALESCE((
+      SELECT jsonb_agg(jsonb_build_object(
+               'tipo', CASE WHEN e.tipo = 'liquidacion_cerrada' THEN 'cerrado' ELSE 'reabierto' END,
+               'cuando', e.ocurrido_en, 'autor', e.autor, 'quien', COALESCE(u.nombre, e.autor),
+               'cierre_id', (e.datos ->> 'cierre_id')::bigint,
+               'total', COALESCE(e.datos -> 'total', e.datos -> 'total_cerrado'),
+               'encuestadores', c.encuestadores, 'motivo', e.datos ->> 'motivo',
+               'vigente', (e.datos ->> 'cierre_id')::bigint IS NOT DISTINCT FROM v_cierre AND e.tipo = 'liquidacion_cerrada')
+             ORDER BY e.id)
+      FROM invoke.evento e
+      LEFT JOIN invoke.usuario u ON u.uid = e.autor
+      LEFT JOIN invoke.liquidacion_cierre c ON c.id = (e.datos ->> 'cierre_id')::bigint
+      WHERE e.tipo IN ('liquidacion_cerrada', 'liquidacion_reabierta') AND (e.datos ->> 'mes')::date = v_mes), '[]'::jsonb),
+    'puede_cerrar', (SELECT cardinality(m) = 0 FROM no_cerrar), 'por_que_no_cerrar', (SELECT to_jsonb(m) FROM no_cerrar),
+    'puede_reabrir', (SELECT cardinality(m) = 0 FROM no_reabrir), 'por_que_no_reabrir', (SELECT to_jsonb(m) FROM no_reabrir),
     'filas', COALESCE((SELECT jsonb_agg(jsonb_build_object(
                 'participante_id', f.participante_id, 'usuario_uid', f.usuario_uid, 'nombre', f.nombre,
                 'condicion', f.condicion, 'sin_condicion', f.sin_condicion, 'completas', f.completas,
@@ -678,6 +1262,10 @@ END $$;
 -- Hechos sin caso ni llamada, con autor de la administración. liquidacion_configurada: solo con una vigencia real de
 -- ese autor, en la tabla de su ámbito, con su misma clave y su mismo desde, un solo hecho por vigencia, y sin montos
 -- (las claves de datos son exactamente las que dejan las configurar_*). Así solo la escriben esas funciones.
+-- liquidacion_cerrada (DI-251): solo con una cabecera que ningún otro hecho usó, del mismo mes, zona, autor, total y
+-- encuestadores; la cabecera la inserta solo cerrar_liquidacion, así que un cierre falso es imposible.
+-- liquidacion_reabierta (DI-253): con motivo, solo el último mes cerrado y con el candado del cierre; el disparador
+-- completa el cierre que se reabre y su total. Los dos llevan solo agregados (DI-249), sin estudio ni encuestador.
 CREATE FUNCTION invoke.tg_evento_liquidacion() RETURNS trigger LANGUAGE plpgsql AS $$
 DECLARE
   d         jsonb := NEW.datos;
@@ -686,14 +1274,51 @@ DECLARE
   v_desde   date;
   v_ok      boolean;
   v_previa  bigint;
+  v_mes     date;
+  v_motivos text[];
+  c         invoke.liquidacion_cierre;
 BEGIN
   IF NEW.caso_id IS NOT NULL OR NEW.llamada_id IS NOT NULL THEN
     RAISE EXCEPTION 'la liquidación es un hecho sin caso ni llamada' USING ERRCODE = 'check_violation';
   END IF;
   IF NOT invoke.es_administrador(NEW.autor) THEN
-    RAISE EXCEPTION 'solo la administración configura la liquidación' USING ERRCODE = 'insufficient_privilege';
+    IF NEW.tipo = 'liquidacion_configurada' THEN
+      RAISE EXCEPTION 'solo la administración configura la liquidación' USING ERRCODE = 'insufficient_privilege';
+    END IF;
+    RAISE EXCEPTION 'solo la administración cierra y reabre el mes' USING ERRCODE = 'insufficient_privilege';
   END IF;
-  IF NEW.tipo = 'liquidacion_configurada' THEN
+  IF NEW.tipo IN ('liquidacion_cerrada', 'liquidacion_reabierta') THEN
+    IF NEW.estudio_id IS NOT NULL OR NEW.participante_id IS NOT NULL OR jsonb_typeof(d) IS DISTINCT FROM 'object'
+       OR jsonb_typeof(d -> 'mes') IS DISTINCT FROM 'string' THEN
+      RAISE EXCEPTION '% es un hecho del mes, sin estudio ni encuestador', NEW.tipo USING ERRCODE = 'check_violation';
+    END IF;
+    v_mes := (d ->> 'mes')::date;
+    PERFORM pg_advisory_xact_lock(hashtextextended('invoke.liquidacion', 0));
+  END IF;
+  IF NEW.tipo = 'liquidacion_cerrada' THEN
+    IF EXISTS (SELECT 1 FROM jsonb_object_keys(d) k WHERE k NOT IN ('mes', 'cierre_id', 'zona', 'total', 'encuestadores'))
+       OR jsonb_typeof(d -> 'cierre_id') IS DISTINCT FROM 'number' THEN
+      RAISE EXCEPTION 'un cierre se hace con invoke.cerrar_liquidacion' USING ERRCODE = 'check_violation';
+    END IF;
+    SELECT * INTO c FROM invoke.liquidacion_cierre x WHERE x.id = (d ->> 'cierre_id')::bigint;
+    IF c.id IS NULL OR c.mes <> v_mes OR c.cerrado_por <> NEW.autor OR c.zona IS DISTINCT FROM d ->> 'zona'
+       OR c.total IS DISTINCT FROM (d ->> 'total')::numeric OR c.encuestadores IS DISTINCT FROM (d ->> 'encuestadores')::int
+       OR EXISTS (SELECT 1 FROM invoke.evento e WHERE e.tipo = 'liquidacion_cerrada' AND e.datos ->> 'cierre_id' = c.id::text) THEN
+      RAISE EXCEPTION 'un cierre se hace con invoke.cerrar_liquidacion' USING ERRCODE = 'check_violation';
+    END IF;
+  ELSIF NEW.tipo = 'liquidacion_reabierta' THEN
+    IF EXISTS (SELECT 1 FROM jsonb_object_keys(d) k WHERE k NOT IN ('mes', 'motivo', 'cierre_id', 'total_cerrado'))
+       OR btrim(COALESCE(d ->> 'motivo', '')) = '' THEN
+      RAISE EXCEPTION 'reabrir un mes pide un motivo' USING ERRCODE = 'check_violation';
+    END IF;
+    v_motivos := invoke.liquidacion_motivos_reapertura(v_mes);
+    IF cardinality(v_motivos) > 0 THEN
+      RAISE EXCEPTION '%', v_motivos[1] USING ERRCODE = 'check_violation';
+    END IF;
+    SELECT * INTO c FROM invoke.liquidacion_cierre x WHERE x.id = invoke.liquidacion_cierre_vigente(v_mes);
+    NEW.datos := jsonb_build_object('mes', v_mes, 'motivo', btrim(d ->> 'motivo'), 'cierre_id', c.id,
+                                    'total_cerrado', c.total);
+  ELSIF NEW.tipo = 'liquidacion_configurada' THEN
     IF jsonb_typeof(d) IS DISTINCT FROM 'object'
        OR EXISTS (SELECT 1 FROM jsonb_object_keys(d) k WHERE k NOT IN ('ambito', 'vigencia_id', 'desde', 'uid', 'corrige'))
        OR jsonb_typeof(d -> 'vigencia_id') IS DISTINCT FROM 'number'
@@ -740,14 +1365,15 @@ BEGIN
   RETURN NEW;
 END $$;
 CREATE TRIGGER evento_validar_liquidacion BEFORE INSERT ON invoke.evento
-  FOR EACH ROW WHEN (NEW.tipo IN ('liquidacion_configurada'))
+  FOR EACH ROW WHEN (NEW.tipo IN ('liquidacion_configurada', 'liquidacion_cerrada', 'liquidacion_reabierta'))
   EXECUTE FUNCTION invoke.tg_evento_liquidacion();
 
 -- ═════════════════════════════ L. Quién ejecuta como el dueño ═════════════════════════════
 -- Las de las pantallas y el disparador leen y escriben tablas sin GRANT; cada una mira el rol antes (R104.6). Las
--- internas (liquidacion_validar_desde, liquidacion_cierre_vigente, liquidacion_ultimo_cerrado, liquidacion_inicio,
--- pesos_texto y las del cálculo: logueado_por_dia, liquidacion_completas, liquidacion_calculo) no llevan GRANT: las
--- llaman estas, que ya corren como el dueño. Las de la sala con jit apagado: compilar el plan cuesta más que correrlo.
+-- internas (liquidacion_validar_desde, el estado del mes, los textos, los porqués del cierre y la reapertura, y las del
+-- cálculo y los ajustes: logueado_por_dia, liquidacion_completas, liquidacion_calculo, liquidacion_codigo_vigente,
+-- liquidacion_cambios, liquidacion_ajustes, liquidacion_viva) no llevan GRANT: las llaman estas, que ya corren como el
+-- dueño. Las de la sala y el cierre con jit apagado: compilar el plan cuesta más que correrlo.
 ALTER FUNCTION invoke.puede_ver_liquidacion(text) SECURITY DEFINER SET search_path = invoke, pg_temp;
 ALTER FUNCTION invoke.configurar_valor_estudio(text, bigint, date, numeric, boolean, text)
   SECURITY DEFINER SET search_path = invoke, pg_temp;
@@ -760,6 +1386,9 @@ ALTER FUNCTION invoke.liquidacion_condiciones(text, text) SECURITY DEFINER SET s
 ALTER FUNCTION invoke.liquidacion_mes(text, date, text, bigint, bigint)
   SECURITY DEFINER SET search_path = invoke, pg_temp SET jit = off;
 ALTER FUNCTION invoke.liquidacion_resumen(text, date, text) SECURITY DEFINER SET search_path = invoke, pg_temp SET jit = off;
+ALTER FUNCTION invoke.cerrar_liquidacion(text, date, text, numeric, integer)
+  SECURITY DEFINER SET search_path = invoke, pg_temp SET jit = off;
+ALTER FUNCTION invoke.reabrir_liquidacion(text, date, text, numeric) SECURITY DEFINER SET search_path = invoke, pg_temp;
 ALTER FUNCTION invoke.tg_evento_liquidacion() SECURITY DEFINER SET search_path = invoke, pg_temp;
 
 -- ═════════════════════════════ M. Accesos (también en db/accesos_esperados.txt) ═════════════════════════════
@@ -772,9 +1401,11 @@ GRANT EXECUTE ON FUNCTION invoke.liquidacion_historial(text, text, text, text) T
 GRANT EXECUTE ON FUNCTION invoke.liquidacion_condiciones(text, text) TO invoke_app;
 GRANT EXECUTE ON FUNCTION invoke.liquidacion_mes(text, date, text, bigint, bigint) TO invoke_app;
 GRANT EXECUTE ON FUNCTION invoke.liquidacion_resumen(text, date, text) TO invoke_app;
+GRANT EXECUTE ON FUNCTION invoke.cerrar_liquidacion(text, date, text, numeric, integer) TO invoke_app;
+GRANT EXECUTE ON FUNCTION invoke.reabrir_liquidacion(text, date, text, numeric) TO invoke_app;
 
--- ═════════════════════════════ N. Hechos: el tipo nuevo (último, NOT VALID) ═════════════════════════════
--- La lista de 0048 más liquidacion_configurada (R104.1). NOT VALID y al final, como en la 0046, la 0047 y la 0048: no
+-- ═════════════════════════════ N. Hechos: los tipos nuevos (último, NOT VALID) ═════════════════════════════
+-- La lista de 0048 más liquidacion_configurada (R104.1), liquidacion_cerrada y liquidacion_reabierta (R104.4). NOT VALID y al final, como en la 0046, la 0047 y la 0048: no
 -- recorre el log con las escrituras frenadas; el VALIDATE va aparte en la guía.
 ALTER TABLE invoke.evento DROP CONSTRAINT evento_tipo_check;
 ALTER TABLE invoke.evento ADD CONSTRAINT evento_tipo_check CHECK (tipo IN (
@@ -800,4 +1431,4 @@ ALTER TABLE invoke.evento ADD CONSTRAINT evento_tipo_check CHECK (tipo IN (
   'limpieza_fuera_de_recorrido',
   'auditoria_consultada', 'auditoria_descargada',
   'recalculo_iniciado', 'caso_recalculado', 'recalculo_terminado',
-  'liquidacion_configurada')) NOT VALID;
+  'liquidacion_configurada', 'liquidacion_cerrada', 'liquidacion_reabierta')) NOT VALID;

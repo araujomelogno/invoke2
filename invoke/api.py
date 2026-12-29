@@ -162,7 +162,7 @@ def liquidacion_parametros_configurar(p):
         return liquidacion.configurar_parametros(cur, p.usuario, p.json())
 
 
-# ─────────────── C104: la liquidación del mes en la sala (R104.2, R104.3) ───────────────
+# ─────────────── C104: la liquidación del mes en la sala (R104.2, R104.3, R104.4) ───────────────
 # Supervisión y administración (R104.6); la base vuelve a mirar el rol en cada función.
 
 @app.ruta("GET", "/api/liquidacion", *SUPERV)
@@ -175,6 +175,20 @@ def liquidacion_resumen(p):
 def liquidacion_encuestador(p):
     with db.transaccion() as cur:
         return liquidacion.encuestador(cur, p.usuario, p.entero("participante"), p.query.get("mes"))
+
+
+# R104.4: cerrar y reabrir el mes, solo administración (la base lo vuelve a mirar). El cuerpo trae lo que se confirmó:
+# el total y los encuestadores al cerrar; el motivo y el total cerrado al reabrir. 409 con el porqué si no se puede.
+@app.ruta("POST", "/api/liquidacion/cerrar", *ADMIN)
+def liquidacion_cerrar(p):
+    with db.transaccion() as cur:
+        return liquidacion.cerrar(cur, p.usuario, p.json())
+
+
+@app.ruta("POST", "/api/liquidacion/reabrir", *ADMIN)
+def liquidacion_reabrir(p):
+    with db.transaccion() as cur:
+        return liquidacion.reabrir(cur, p.usuario, p.json())
 
 
 # ─────────────── C100: recálculo de casos al cambiar reintentos, franjas, topes y cuota ───────────────

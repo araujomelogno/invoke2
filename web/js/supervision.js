@@ -18,8 +18,9 @@ import { LIMITE_PARTE, avisoSinGrabacion, duracionTotal, estadoPedido, hayEnCurs
   from './descargas-reglas.js';
 import { SIN_CASOS, filasVisibles, formularioDePedido, pedidoDeFormulario, pedidoDescargaCaso, textoCuantos, textoEstadoCaso, textoEventos, textoFiltroAuditoria,
   textoPorQue } from './auditoria-reglas.js';
-import { LEYENDA, avisosLiquidacion, claseMonto, horas as horasLiq, pesos, rutaEncuestador, rutaLiquidacion, textoCompletasPorEstudio,
-  textoCondicionMes, textoDia, textoEstadoMes, textoJornal, textoMes, textoMinimo } from './liquidacion-reglas.js';
+import { LEYENDA, RUTA_CERRAR, RUTA_REABRIR, avisosLiquidacion, claseMonto, cuerpoCierre, cuerpoReapertura, horas as horasLiq, motivoValido, pesos,
+  rutaEncuestador, rutaLiquidacion, textoCompletasPorEstudio, textoCondicionMes, textoConfirmarCierre, textoConfirmarReapertura, textoDia,
+  textoEstadoMes, textoHistorial, textoJornal, textoMes, textoMinimo, textoPorQueNo } from './liquidacion-reglas.js';
 
 /** @type {any} */
 const S = { yo: null, estudios: [], estudio: null, foto: null, vista: 'sala', telefono: null, sala: null, vivo: false };
@@ -1730,8 +1731,60 @@ async function cargarLiquidacion() {
   $('#liq-estado').innerHTML = `<p class="mb"><span class="badge ${d.estado === 'cerrado' ? 'badge-off' : 'badge-on'}">${d.estado === 'cerrado' ? 'Cerrado' : 'Abierto'}</span>
       ${esc(textoEstadoMes(d, fechaHora))} <span class="small muted">Días en ${esc(d.zona)}.</span></p>
     ${avisos.length ? `<ul class="liq-avisos">${avisos.map((a) => `<li class="alert alert-warn">${esc(a)}</li>`).join('')}</ul>`
-      : '<p class="small muted">Sin avisos: todos los estudios con completas tienen valor y todos los encuestadores, condición.</p>'}`;
+      : '<p class="small muted">Sin avisos: todos los estudios con completas tienen valor y todos los encuestadores, condición.</p>'}
+    ${S.admin ? botonesCierre(d) : ''}${d.historial.length ? `<h4 class="liq-subtitulo">Historial del mes</h4><ul class="liq-historial" id="liq-historial">${
+      d.historial.map((/** @type {any} */ h) => `<li>${esc(textoHistorial(h, fechaHora))}</li>`).join('')}</ul>` : ''}`;
+  if (S.admin) enlazarCierre(d);
   pintarTablaLiquidacion();
+}
+
+// R104.4: cerrar y reabrir, solo administración. Si no se puede, el botón queda deshabilitado con el porqué de la base.
+/** @param {any} d */
+function botonesCierre(d) {
+  const boton = (/** @type {string} */ id, /** @type {string} */ texto, /** @type {boolean} */ puede, /** @type {string[]} */ porque, /** @type {string} */ clase) =>
+    `<button class="btn ${clase} btn-sm" id="${id}" ${puede ? '' : `disabled title="${esc(textoPorQueNo(porque))}"`}>${texto}</button>`;
+  const motivos = [...(d.estado === 'cerrado' ? d.por_que_no_reabrir : d.por_que_no_cerrar)];
+  return `<div class="row liq-cierre" id="liq-cierre">${d.estado === 'cerrado'
+    ? boton('liq-reabrir', 'Reabrir el mes', d.puede_reabrir, d.por_que_no_reabrir, 'btn-outline')
+    : boton('liq-cerrar', 'Cerrar el mes', d.puede_cerrar, d.por_que_no_cerrar, 'btn-orange')}
+    ${motivos.length ? `<span class="small muted" id="liq-por-que-no">${esc(textoPorQueNo(motivos))}</span>` : ''}</div>`;
+}
+
+/** @param {any} d */
+function enlazarCierre(d) {
+  const cerrarBtn = $('#liq-cerrar');
+  if (cerrarBtn && d.puede_cerrar) {
+    cerrarBtn.onclick = async () => {
+      const ok = await modal({ titulo: `Cerrar ${textoMes(d.mes)}`, cuerpo: `<p>${esc(textoConfirmarCierre(d))}</p>`,
+        pie: '<button class="btn btn-outline" data-no>Cancelar</button><button class="btn btn-orange" data-ok>Cerrar el mes</button>' },
+      (caja, cerrar) => { $('[data-ok]', caja).onclick = () => cerrar(true); $('[data-no]', caja).onclick = () => cerrar(false); });
+      if (!ok) return;
+      try { await api('POST', RUTA_CERRAR, cuerpoCierre(d)); toast(`${textoMes(d.mes)} quedó cerrado.`, 'ok'); }
+      catch (e) { toast(/** @type {any} */ (e).message, 'err'); }
+      cargarLiquidacion();
+    };
+  }
+  const reabrirBtn = $('#liq-reabrir');
+  if (reabrirBtn && d.puede_reabrir) {
+    reabrirBtn.onclick = async () => {
+      const motivo = await modal({ titulo: `Reabrir ${textoMes(d.mes)}`, cuerpo: `<p class="mb">${esc(textoConfirmarReapertura(d, fechaHora))}</p>
+          <div class="form-group"><label for="liq-motivo">Motivo (queda registrado con tu nombre y la hora)</label>
+          <textarea class="finput" id="liq-motivo"></textarea><div class="small muted" id="liq-motivo-error" role="alert"></div></div>`,
+        pie: '<button class="btn btn-outline" data-no>Cancelar</button><button class="btn btn-danger" data-ok>Reabrir el mes</button>' },
+      (caja, cerrar) => {
+        $('[data-no]', caja).onclick = () => cerrar(null);
+        $('[data-ok]', caja).onclick = () => {
+          const texto = $('#liq-motivo', caja).value;
+          if (!motivoValido(texto)) { $('#liq-motivo-error', caja).textContent = 'Escribí por qué se reabre.'; return; }
+          cerrar(texto.trim());
+        };
+      });
+      if (!motivo) return;
+      try { await api('POST', RUTA_REABRIR, cuerpoReapertura(d, motivo)); toast(`${textoMes(d.mes)} quedó abierto otra vez.`, 'ok'); }
+      catch (e) { toast(/** @type {any} */ (e).message, 'err'); }
+      cargarLiquidacion();
+    };
+  }
 }
 
 function pintarTablaLiquidacion() {
@@ -1745,7 +1798,7 @@ function pintarTablaLiquidacion() {
     const abierta = S.liqAbiertos.has(f.participante_id);
     return `<tr class="liq-fila" data-liq-pid="${f.participante_id}" tabindex="0" role="button" aria-expanded="${abierta}">
         <td><span class="liq-flecha" aria-hidden="true">${abierta ? '▾' : '▸'}</span> ${esc(f.nombre)}</td>
-        <td>${f.condicion ? esc(textoCondicionMes(f)) : `<span class="badge badge-warn">${esc(textoCondicionMes(f))}</span>`}</td>
+        <td>${f.condicion || !f.sin_condicion ? esc(textoCondicionMes(f)) : `<span class="badge badge-warn">${esc(textoCondicionMes(f))}</span>`}</td>
         <td class="td-num">${f.completas}</td>${monto(f.por_casos)}${monto(f.complementos)}${monto(f.ajustes)}
         <td class="td-num td-strong ${claseMonto(f.total)}">${esc(pesos(f.total))}</td></tr>
       ${abierta ? `<tr class="liq-detalle" data-liq-detalle="${f.participante_id}"><td colspan="7"><div class="empty-state">Cargando…</div></td></tr>` : ''}`;
