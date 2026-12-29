@@ -156,10 +156,14 @@ def operativo(cur, esc):
         campo.ev("pacer_ajuste", local(dia, 18), datos={"n_anterior": n, "n_nuevo": n - 0.5, "origen": "supervisor",
                                                         "motivo": "ajuste manual desde la consola"})
         n -= 0.5
-    # Hoy, a medias: llamadas de la última hora.
+    # Hoy, a medias: llamadas de la última hora, pero siempre de hoy. Pasada la medianoche (antes de las 00:50 en
+    # Montevideo) la última hora empieza ayer: las llamadas se reparten entre las 00:00 y ahora, para que hoy no
+    # quede vacío (el test del Excel espera un día con poca base).
+    inicio = max(ahora - dt.timedelta(minutes=50), local(hoy, 0))
+    paso = min(dt.timedelta(minutes=5), (ahora - inicio) / 6)
     for j in range(6):
         caso = pendientes.pop(0)
-        campo.llamada(caso, ahora - dt.timedelta(minutes=50 - 5 * j), random.choice(resultados), quien=[a, b][j % 2])
+        campo.llamada(caso, inicio + paso * j, random.choice(resultados), quien=[a, b][j % 2])
     return {"estudio": e, "campo": campo, "hoy": hoy, "encuestadores": (a, b), "llamadas": llamadas, "casos": casos}
 
 
