@@ -40,6 +40,7 @@ OPERATIVOS: frozenset[str] = frozenset({
     "inactividad_iniciada", "inactividad_terminada", "escucha_iniciada", "escucha_finalizada", "estudio_modificado",
     "guia_activada", "guia_desactivada", "cuestionario_importado", "limpieza_fuera_de_recorrido", "descarga_pedida",
     "descarga_enlace", "detalle_llamadas_descargado", "auditoria_consultada", "auditoria_descargada",
+    "recalculo_iniciado", "caso_recalculado", "recalculo_terminado",
 })
 TECNICOS: frozenset[str] = frozenset({
     "llamada_timbrando", "grabacion", "grabacion_subida", "estado_participante", "audio_conectado",
@@ -63,6 +64,7 @@ CATEGORIAS: dict[str, tuple[str, ...]] = {
     "Lista negra": ("lista_negra_reporte", "lista_negra_validada", "lista_negra_descartada", "lista_negra_baja"),
     "Descargas y auditorías": ("descarga_pedida", "descarga_enlace", "detalle_llamadas_descargado",
                                "auditoria_consultada", "auditoria_descargada"),
+    "Recálculos": ("recalculo_iniciado", "caso_recalculado", "recalculo_terminado"),
     "Técnicos": tuple(sorted(TECNICOS)),
 }
 
@@ -77,6 +79,8 @@ class Contexto:
     zona: str = "America/Montevideo"
     etiquetas_tel: dict[int, str] = field(default_factory=dict)
     etiquetas_enc: dict[int, str] = field(default_factory=dict)
+    # C100 (R100.7): los nombres de las cuotas del estudio, para la 6 que las nombra y su reapertura.
+    cuotas: dict[int, str] = field(default_factory=dict)
 
 
 def grupo(tipo: str) -> str:
@@ -213,6 +217,7 @@ _LIBERADO_SESION = {
     "estudio_pausado": "Liberado: estudio pausado",
     "estudio_cerrado": "Liberado: estudio cerrado",
     "encuestador_fuera_del_estudio": "Liberado: encuestador quitado del estudio",
+    "recalculo": "Liberado: con la configuración nueva ya no corresponde llamarlo",
 }
 
 
@@ -310,6 +315,13 @@ def _aviso_confirmado(ev, ctx):
 _ORIGEN_DISP_ENC = {"promocion": None, "supervisor": " (estado extendido)", "no_discable": " (teléfono no discable)"}
 
 
+def _cuotas(ids: Any, ctx: Contexto) -> str | None:
+    """C100 (R100.7): «Mujeres 18–29, Norte» con los nombres de hoy; una cuota borrada, por su número."""
+    if not isinstance(ids, list) or not ids:
+        return None
+    return ", ".join(ctx.cuotas.get(int(i), f"cuota {i}") if str(i).isdigit() else str(i) for i in ids)
+
+
 def _disposicion_encuesta(ev, ctx):
     d = _datos(ev)
     codigo = _codigo(ctx.etiquetas_enc, d.get("codigo"))
@@ -325,6 +337,7 @@ def _disposicion_encuesta(ev, ctx):
         if d.get("agenda_desde") and d.get("agenda_hasta"):
             texto += f", agendada del {_cuando(d['agenda_desde'], ctx)} al {_cuando(d['agenda_hasta'], ctx)}"
             texto = _con(texto, d.get("clase"), " ({})")
+        texto = _con(texto, _cuotas(d.get("cuotas"), ctx), " (cuotas llenas: {})")
     return _con(texto, d.get("motivo"), ". Motivo: {}")
 
 
@@ -333,6 +346,8 @@ def _respuesta_descartada(ev, ctx):
     variable = _req(d.get("variable"))
     if "valor_recalculado" in d:
         return f"Fórmula recalculada: {variable}"
+    if d.get("regla") == "reapertura":
+        return f"Respuesta descartada: {variable} (el caso volvió por cuota y la entrevista empieza de cero)"
     return _con(f"Respuesta descartada: {variable} (fuera del recorrido", d.get("regla"), ", regla {}") + ")"
 
 
@@ -352,6 +367,73 @@ _CIERRE = {"tope_intentos": "Cerrado: tope de intentos",
 def _caso_cerrado(ev, ctx):
     motivo = _datos(ev).get("motivo")
     return _CIERRE.get(motivo) or _con("Cerrado", motivo, ": {}")
+
+
+# C100 (R100.4): el recálculo de casos. La línea de la ficha del caso es la de `caso_recalculado`.
+_TOPE_RECALCULO = {"tope_intentos": "tope de intentos", "tope_disposicion": "tope de intentos de la disposición",
+                   "tope_franjas": "no quedan franjas con intentos"}
+_REABIERTO = {"tope": "ya no supera los topes", "fuera_de_cuota": "su cuota ya no está llena"}
+
+
+def _accion_recalculo(d: Mapping, ctx: Contexto) -> str:
+    accion, motivo = d.get("accion"), d.get("motivo")
+    if accion == "reprogramado" and motivo == "franjas":
+        return "intentos por franja recontados con las franjas nuevas (el próximo intento no cambia)"
+    if accion == "reprogramado":
+        return f"reprogramado para el {_cuando(d['disponible_desde'], ctx)}"
+    if accion == "cerrado":
+        return f"cerrado ({_TOPE_RECALCULO[motivo]})"
+    if accion == "reabierto":
+        texto = f"reabierto ({_REABIERTO[motivo]}"
+        texto = _con(texto, _cuotas(d.get("cuotas"), ctx), ": {}") + ")"
+        if d.get("estado") == "agendado":
+            texto += f"; vuelve agendado para el {_cuando(d['agenda_desde'], ctx)}"
+        return texto
+    if accion == "sacado_de_pantalla":
+        if motivo in _TOPE_RECALCULO:
+            return f"sacado de la pantalla del encuestador y cerrado ({_TOPE_RECALCULO[motivo]})"
+        return f"sacado de la pantalla del encuestador; próximo intento el {_cuando(d['disponible_desde'], ctx)}"
+    raise _Falta()
+
+
+def _caso_recalculado(ev, ctx):
+    return f"Recalculado por cambio de configuración de {_quien(ev)}: {_accion_recalculo(_datos(ev), ctx)}"
+
+
+_MOTIVO_RECALCULO = {"configuracion": "por cambio de configuración", "logradas": "porque bajaron las logradas de una cuota",
+                     "reapertura": "por la reapertura del estudio", "pedido": "a pedido"}
+_CAMBIO_RECALCULO = {"zona": "zona horaria", "tope_caso": "tope por caso", "tope_franja": "tope por franja",
+                     "control_franjas": "control de franjas", "franjas": "franjas", "reglas": "reglas de reintento",
+                     "cuotas": "cuotas"}
+
+
+def _recalculo_iniciado(ev, ctx):
+    d = _datos(ev)
+    texto = f"Recálculo de casos iniciado {_MOTIVO_RECALCULO.get(d.get('motivo'), '')}".rstrip()
+    cambios = d.get("cambios")
+    if isinstance(cambios, Mapping) and cambios:
+        texto += ": " + ", ".join(_CAMBIO_RECALCULO.get(k, k) for k in sorted(cambios))
+    return _con(texto, d.get("total"), " ({} casos)")
+
+
+def _recalculo_terminado(ev, ctx):
+    d = _datos(ev)
+    if d.get("resultado") == "abandonado":
+        return _con("Recálculo de casos abandonado", d.get("reemplazado_por"), ": lo reemplazó el recálculo {}")
+    t = d.get("totales")
+    if not isinstance(t, Mapping):
+        raise _Falta()
+    cerrados = sum(int(v) for v in (t.get("cerrado") or {}).values())
+    reabiertos = sum(int(v) for v in (t.get("reabierto") or {}).values())
+    partes = [_plural(t.get("reprogramado", 0), "reprogramado", "reprogramados"),
+              _plural(cerrados, "cerrado", "cerrados"), _plural(reabiertos, "reabierto", "reabiertos")]
+    if t.get("sacado_de_pantalla"):
+        partes.append(_plural(t["sacado_de_pantalla"], "sacado de la pantalla", "sacados de la pantalla"))
+    if t.get("no_reabre_suplente"):
+        partes.append(_plural(t["no_reabre_suplente"], "no se reabre por su suplente", "no se reabren por su suplente"))
+    texto = "Recálculo de casos terminado: " + ", ".join(partes)
+    seg = d.get("segundos")
+    return texto + (f" en {str(seg).replace('.', ',')} s" if seg is not None else "")
 
 
 def _suplente_activado(ev, ctx):
@@ -415,6 +497,12 @@ def _estudio_modificado(ev, ctx):
         return "Estudio creado"
     if accion == "correcciones_revisadas":
         return "Correcciones revisadas"
+    # C100, DI-244: las cuotas dejan rastro.
+    if accion in ("cuota_creada", "cuota_modificada", "cuota_borrada"):
+        q = d.get("despues") or d.get("antes")
+        nombre = f" «{q['nombre']}»" if isinstance(q, Mapping) and q.get("nombre") else ""
+        return {"cuota_creada": "Cuota creada", "cuota_modificada": "Cuota modificada",
+                "cuota_borrada": "Cuota borrada"}[accion] + nombre
     cambios = d.get("cambios")
     if accion == "parametros" and isinstance(cambios, Mapping) and cambios:
         return f"Parámetros cambiados: {', '.join(sorted(map(str, cambios)))}"
@@ -566,6 +654,9 @@ PLANTILLAS: dict[str, Callable[[Mapping, Contexto], str]] = {
     "detalle_llamadas_descargado": _detalle_llamadas_descargado,
     "auditoria_consultada": _auditoria_consultada,
     "auditoria_descargada": _auditoria_descargada,
+    "recalculo_iniciado": _recalculo_iniciado,
+    "caso_recalculado": _caso_recalculado,
+    "recalculo_terminado": _recalculo_terminado,
     # técnicos
     "llamada_timbrando": _fijo("Timbrando"),
     "grabacion": _fijo("Grabación terminada"),

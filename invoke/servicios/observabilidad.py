@@ -33,12 +33,16 @@ UMBRAL_JITTER = supervision.UMBRAL_JITTER     # jitter > 30 ms
 REGLAS = {
     "servicios": "Verde: último latido hace menos de 60 s. Amarillo: hasta 3 min. Rojo: más de 3 min o nunca, "
                  "o ari sin Asterisk, o el tronco fuera de línea. Una instancia vieja que ya tiene reemplazo "
-                 "no cuenta. descargas corre a pedido: amarillo si su última ejecución falló.",
+                 "no cuenta. descargas corre a pedido (arma descargas y recalcula casos): amarillo si su última "
+                 "ejecución falló.",
     "base": "Rojo: conexiones en uso ≥ 90 % del máximo, o disco ≥ 80 %. Amarillo: conexiones ≥ 75 %, alguna "
             "consulta de más de 30 s, o menos de 30 días para llegar al 80 % del disco.",
     "telefonia": "De la última hora, con al menos 10 llamadas originadas. Rojo: fallas del tronco ≥ 20 % de las "
                  "originadas. Amarillo: ≥ 5 %, o abandono del predictivo de hoy > 3 %, o alguna llamada sin "
                  "terminar hace más que el umbral de huérfanas (el tope las ignora: algo se rompió).",
+    "recalculos": "C100: los recálculos de casos de las últimas 24 h y los que siguen vivos o fallidos. Amarillo: "
+                  "uno fallido sin reintentar, o uno trabado (pendiente sin tomar hace más de 1 min, o corriendo sin "
+                  "avanzar hace más de 2 min: al mirarlo se vuelve a lanzar el trabajo descargas). Sin recálculos, gris.",
     "calidad": f"Muestra degradada: pérdida > {UMBRAL_PERDIDA:g} % o jitter > {UMBRAL_JITTER:g} ms. De la última "
                "hora, en cualquiera de los dos tramos: rojo con ≥ 15 % de muestras degradadas, amarillo con ≥ 5 %. "
                "Sin muestras, gris.",
@@ -327,6 +331,23 @@ def _calidad(cur, t_hora, t_hoy) -> dict:
             "umbral_perdida_pct": UMBRAL_PERDIDA, "umbral_jitter_ms": UMBRAL_JITTER, "regla": REGLAS["calidad"]}
 
 
+def semaforo_recalculos(filas: list[dict]) -> tuple[str, list[str]]:
+    """P1: amarillo con un fallido o un trabado; verde si los hay y andan; gris si no hubo ninguno."""
+    if not filas:
+        return GRIS, []
+    motivos = [f"{f['estudio']}: el recálculo {f['id']} falló" for f in filas if f["estado"] == "fallido"]
+    motivos += [f"{f['estudio']}: el recálculo {f['id']} está trabado" for f in filas if f["trabado"]]
+    return (AMARILLO if motivos else VERDE), motivos
+
+
+def _recalculos(cur) -> dict:
+    from . import recalculo
+
+    filas = recalculo.lista(cur)
+    color, motivos = semaforo_recalculos(filas)
+    return {"semaforo": color, "motivos": motivos, "regla": REGLAS["recalculos"], "recalculos": filas}
+
+
 def _zona() -> str:
     from ..config import config
     return config().zona_horaria
@@ -334,7 +355,8 @@ def _zona() -> str:
 
 def general(bloques: dict) -> dict:
     """El semáforo de la pantalla: el peor de los bloques, y qué lo pinta."""
-    nombres = {"servicios": "Servicios", "base": "Base", "telefonia": "Telefonía", "calidad": "Calidad del audio"}
+    nombres = {"servicios": "Servicios", "base": "Base", "telefonia": "Telefonía", "calidad": "Calidad del audio",
+               "recalculos": "Recálculos"}
     color = peor(*(b["semaforo"] for b in bloques.values()))
     motivos = [f"{nombres[k]}: {m}" for k, b in bloques.items() if b["semaforo"] == color and color != VERDE
                for m in (b["motivos"] or [])]
@@ -342,12 +364,13 @@ def general(bloques: dict) -> dict:
 
 
 def estado(cur) -> dict:
-    """R57.4: los cuatro bloques de la pantalla de Observabilidad."""
+    """R57.4: los bloques de la pantalla de Observabilidad (C100, P1: más el de recálculos)."""
     zona = _zona()
     t = db.uno(cur, """SELECT clock_timestamp() AS ahora, clock_timestamp() - interval '1 hour' AS hora,
                               date_trunc('day', clock_timestamp() AT TIME ZONE %(z)s) AT TIME ZONE %(z)s AS hoy""",
                {"z": zona})
     bloques = {"servicios": _servicios(cur), "base": _base(cur),
-               "telefonia": _telefonia(cur, t["hora"], t["hoy"]), "calidad": _calidad(cur, t["hora"], t["hoy"])}
+               "telefonia": _telefonia(cur, t["hora"], t["hoy"]), "calidad": _calidad(cur, t["hora"], t["hoy"]),
+               "recalculos": _recalculos(cur)}
     return {"ahora": t["ahora"], "zona": zona, "general": general(bloques), **bloques,
             "panel_infra": os.environ.get("INVOKE_PANEL_MONITOREO_URL") or None}

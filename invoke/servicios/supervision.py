@@ -180,7 +180,17 @@ def aplicar_estado_extendido(cur, u: Usuario, caso_id: int, codigo: int, motivo:
     # C101 (R101.4): un estado extendido que cierra el caso descarta como un cierre lo que la regla de tramo había
     # conservado. Después del hecho: la base ya validó.
     fdr.descartar_al_corregir(cur, caso_id, eid, int(codigo), autor=u.uid, origen="supervisor")
+    _confirmar_recalculo(cur)
     return {"ok": True}
+
+
+def _confirmar_recalculo(cur) -> None:
+    """C100, R100.1: un estado extendido o un cierre que baja las logradas de una cuota de entrevista llena puede dejar
+    un recálculo (lo decide la base); la ruta lanza el trabajo después del commit. Import tardío: la sala importa este
+    módulo y no usa el recálculo."""
+    from . import recalculo
+
+    recalculo.confirmar(cur)
 
 
 FILTRADA = 20
@@ -195,6 +205,7 @@ def cerrar_no_discable(cur, u: Usuario, caso_id: int, motivo: str) -> dict:
                     datos={"codigo": FILTRADA, "origen": "no_discable", "motivo": str(motivo).strip()})
     # C101 (R101.4): la 20 cierra; si el caso traía respuestas de una entrevista anterior, se descarta como un cierre.
     fdr.descartar_al_corregir(cur, caso_id, eid, FILTRADA, autor=u.uid, origen="no_discable")
+    _confirmar_recalculo(cur)
     return {"ok": True}
 
 

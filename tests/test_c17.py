@@ -164,6 +164,8 @@ def test_r17_2_cambiar_la_plantilla_afecta_solo_a_las_llamadas_que_empiezan_desp
     db.evento(cur, "llamada_finalizada", caso_id=c["id"], llamada_id=ll["llamada_id"], participante_id=a.participante_id,
               datos={"causa": 16})
     estacion.finalizar(cur, a, {"caso_id": c["id"], "llamada_id": ll["llamada_id"], "disposicion_telefono": 6})
+    # C100, R100.6: el caso espera su reintento; se vuelve a discar antes de hora solo con la reserva del supervisor.
+    db.uno(cur, "SELECT invoke.reservar_caso(%s, %s, 'sup-prueba', NULL)", (c["id"], a.participante_id))
     db.evento(cur, "caso_asignado", estudio_id=e["id"], caso_id=c["id"], participante_id=a.participante_id,
               datos={"paso": "prueba"})
     tel = db.uno(cur, "SELECT id FROM invoke.telefono WHERE caso_id = %s AND numero_normalizado = '1930'", (c["id"],))["id"]

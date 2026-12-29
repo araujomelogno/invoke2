@@ -1088,6 +1088,30 @@ La consola de supervisión suma la sección **Auditoría**, solo para supervisi�
 
 El paso desde un entorno ya desplegado está en `docs/DESPLIEGUE - C102 y C103 auditoría de caso y de estudio.md`. Incluye la copia de la base, la foto de antes (cuántos eventos y cuánto disco), los dos índices con la definición exacta que exige la guarda de la `0047` y cómo rehacer uno que quedó inválido, por qué el trabajo `descargas` va antes que Functions, la prueba de cada requisito en un estudio de prueba y la medición de la búsqueda y la vista previa en el estudio más grande. En un despliegue de cero la `0047` arma los índices sola; hay una sola cosa que se hace aparte: validar el CHECK de `invoke.evento` con `psql` (parte F).
 
+### Una sola vez: C100, recálculo de casos al cambiar reintentos, franjas, topes y cuota
+
+Guardar un cambio en las reglas de reintento (espera, ventana o tope de una disposición), en el tope por caso o por franja, en las franjas, en la casilla nueva **Control de franjas**, en la zona horaria o en una cuota de entrevista **recalcula todos los casos del estudio** con la configuración nueva (R100.1). También el objetivo de completas, si hay cuotas de entrevista por porcentaje, y una corrección que baja las logradas de una cuota. Las cuotas de pool no recalculan, y un estudio cerrado tampoco. Antes de guardar, si algún caso cambia, la pantalla muestra cuántos se reprograman, se cierran, se reabren y salen de la pantalla de un encuestador, y **Volver** no guarda nada (R100.2). El recálculo corre en segundo plano en el trabajo `descargas`, por tandas, mientras el pool y el discador siguen entregando. Cada caso que cambia deja un hecho `caso_recalculado`: reconstruir da lo mismo aunque la configuración cambie después (R100.3 y R100.4). Junto a **Guardar** se ve el avance y el resultado, y **Observabilidad** suma el bloque **Recálculos de casos**, con **Reintentar** en el que falló (P1).
+
+Además:
+
+- Las franjas se cambian con el estudio en campo. Cada llamada guarda la franja en que se hizo, así que el tablero, el CDR y la tasa de contacto del discador no se mueven (R100.5).
+- Con **Control de franjas** apagado, el reintento solo respeta la espera; las franjas quedan para los reportes y el cierre del día (R100.8).
+- Si un recálculo cierra o atrasa el caso que un encuestador tiene en pantalla sin llamar, el puesto avisa «Este caso ya no corresponde llamarlo: …» y pide otro. La base rechaza discar un caso que ya no corresponde (R100.6).
+- Cuando una cuota de entrevista deja de estar llena, sus Fuera de Cuota vuelven al pool y la entrevista empieza de cero (R100.7).
+
+Trae la migración `0048`, la imagen nueva de la `sala` y del trabajo `descargas`, una revisión nueva del `pacer` con la misma imagen, Functions y Hosting, en ese orden. **No corta llamadas** (`ari` no se toca), pero va fuera de horario de campo: la migración frena los eventos mientras dura, y entre la migración y los reinicios la sala y el discador pueden dar errores de planes cacheados.
+
+El paso desde un entorno ya desplegado está en `docs/DESPLIEGUE - C100 recálculo de casos al cambiar reintentos, franjas, topes y cuota.md`. Incluye:
+
+- la copia de la base y la foto de antes (eventos, casos por estado y las franjas del estudio con más llamadas);
+- el prellenado por tandas de `invoke.evento_franja_previa`, la franja de cada evento anterior, obligatorio con más de un millón de eventos (sin él la `0048` no se aplica);
+- la comparación de casos y franjas antes y después de migrar;
+- lo que haría el primer recálculo de cada estudio;
+- por qué la `sala` y el `pacer` van enseguida de la migración y el trabajo `descargas` antes que Functions;
+- la prueba de cada criterio en un estudio de prueba, la medición del aviso en el estudio más grande y la de 20.000 casos en Cloud SQL (`scripts/medir_recalculo.py`).
+
+En un despliegue de cero la `0048` llena esa tabla sola. Hay una sola cosa que se hace aparte: validar el CHECK de `invoke.evento` con `psql` (parte G).
+
 ## Operar
 
 ### Qué mirar todos los días

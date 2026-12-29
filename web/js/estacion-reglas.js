@@ -223,3 +223,39 @@ export function textoFueraDeRecorrido(n) {
     ? 'Este cambio deja 1 respuesta fuera del recorrido. Si volvés a la opción anterior, se recupera.'
     : `Este cambio deja ${n} respuestas fuera del recorrido. Si volvés a la opción anterior, se recuperan.`;
 }
+
+/** C100, R100.6: el comienzo de lo que lee el encuestador cuando un caso sale de su pantalla o no se deja discar. */
+export const NO_CORRESPONDE = 'Este caso ya no corresponde llamarlo';
+/** El motivo del `caso_liberado` que escribe el recálculo (invoke.recalcular_tanda). */
+export const LIBERADO_POR_RECALCULO = 'recalculo';
+
+/**
+ * C100, R100.6: «Este caso ya no corresponde llamarlo: <motivo>». El servidor ya manda la frase entera (la arma la
+ * base); si llega solo el motivo, se completa, y sin nada queda la frase sola.
+ * @param {string | null | undefined} detalle @returns {string}
+ */
+export function textoNoCorresponde(detalle) {
+  const d = String(detalle ?? '').trim();
+  if (!d) return `${NO_CORRESPONDE}.`;
+  return d.startsWith(NO_CORRESPONDE) ? d : `${NO_CORRESPONDE}: ${d}`;
+}
+
+/**
+ * C100, R100.6: ¿este aviso de la sala es un recálculo que le saca al puesto el caso que tiene en pantalla? Solo si es
+ * el mismo caso y todavía no salió la llamada (con la llamada originada o conectada el servidor no lo saca).
+ * @param {any} m el mensaje de la sala
+ * @param {{casoId: number | null | undefined, llamada: string | null | undefined}} pantalla lo que muestra el puesto
+ * @returns {boolean}
+ */
+export function liberadoPorRecalculo(m, { casoId, llamada }) {
+  return m?.tipo === 'caso_liberado' && m?.datos?.motivo === LIBERADO_POR_RECALCULO
+    && casoId != null && m.caso_id === casoId && !llamada;
+}
+
+/**
+ * C100, R100.6: el servidor rechazó el discado porque el caso ya no corresponde llamarlo (409 con ese detalle).
+ * @param {any} e lo que lanzó `api` @returns {boolean}
+ */
+export function esNoElegible(e) {
+  return e?.detalle?.motivo === 'no_elegible';
+}

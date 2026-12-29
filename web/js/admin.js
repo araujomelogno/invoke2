@@ -16,12 +16,13 @@ import { desdeArbol, leer, operandos } from './condiciones.js';
 import { REFRESCO_MS, htmlObservabilidad } from './observabilidad.js';
 import { textoMarca } from './reclasificar-reglas.js';
 import { coincideBusqueda, destinoPorTexto, htmlTiposEstudio, internacionalesNuevos, textoAvisoInternacional } from './tipos-estudio.js';
-import { filaFranja, franjasParaGuardar, htmlFranjas } from './franjas.js';
+import { filaFranja, franjasParaGuardar, htmlControlFranjas, htmlFranjas } from './franjas.js';
 import { NOTA_INTERVENCIONES, NOTA_MAYUSCULAS, TEXTO_INTERVENCIONES, TEXTO_MAYUSCULAS, rutaExportar } from './exportar-reglas.js';
 import { TEXTO_SEGUNDO_PLANO, TEXTO_TARJETA, cuerpoLimpiar, estadoPedido, pasoASegundoPlano, puedeLimpiar, rutaInforme, textoBotonLimpiar, textoConfirmacion, textoValor } from './fuera-recorrido-reglas.js';
 import { montarDiccionario } from './diccionario.js';
 import { cuerpoPlantilla, htmlPlantilla, htmlVistaPrevia, problemaLogo, problemaPie } from './plantilla-documento.js';
 import { MODOS_SUPLENTES, ayudaModo, htmlCondiciones, leerCondicion, marcaGuia, textoModoFijo } from './suplentes.js';
+import { CONSULTA_MS, enCurso, hayConsecuencias, htmlConsecuencias, textoEstadoRecalculo } from './recalculo-reglas.js';
 
 /** @type {any} */
 const S = { yo: null, vista: 'estudios', estudio: null };
@@ -202,7 +203,7 @@ async function parametros() {
           <td><select class="fselect" data-k="ventana" ${ADMIN ? '' : 'disabled'}>${['misma', 'rotar', 'cualquiera'].map((v) => `<option ${v === r.ventana ? 'selected' : ''}>${v}</option>`).join('')}</select></td></tr>`).join('')}
         </tbody></table></div></div></div>
       <div class="card"><div class="card-header"><span class="card-header-title">Franjas horarias</span></div>
-        <div class="card-body" id="franjas">${htmlFranjas(e, ADMIN, fechaHora)}</div></div>
+        <div class="card-body"><div id="control-franjas">${htmlControlFranjas(e, ADMIN)}</div><div id="franjas">${htmlFranjas(e, ADMIN)}</div></div></div>
     </div>
     <div class="card mt${e.sustitutos_habilitados ? '' : ' hidden'}" id="suplentes-condiciones"><div class="card-header"><span class="card-header-title">Cuándo se pasa a suplente</span>
       <span class="small muted">Por estudio: sin elegir, vale lo que dice el diccionario</span></div><div class="card-body tight">
@@ -220,8 +221,11 @@ async function parametros() {
         <div><div class="pick-name">${esc(u.nombre)}${u.activo ? '' : ' <span class="badge badge-off">inactivo</span>'}</div><div class="pick-email">${esc(u.email)}</div></div></label>`).join('') || '<div class="empty-state">No hay encuestadores dados de alta.</div>'}</div>
       <button class="btn btn-outline btn-sm mt" id="guardar-enc">Guardar asignación</button></div></div>` : ''}`;
   await tiposEstudio(e);
+  // C100, P1: el estado del último recálculo, junto a Guardar (también para quien solo mira).
+  const lineaRecalculo = '<span class="small muted" id="recalculo-estado" aria-live="polite"></span>';
+  if (!ADMIN) $('#ph-acciones').innerHTML = lineaRecalculo;
   if (ADMIN) {
-    $('#ph-acciones').innerHTML = `${e.estado !== 'activo' ? '<button class="btn btn-green" data-estado="activo">Activar</button>' : '<button class="btn btn-outline" data-estado="pausado">Pausar</button>'}
+    $('#ph-acciones').innerHTML = `${lineaRecalculo}${e.estado !== 'activo' ? '<button class="btn btn-green" data-estado="activo">Activar</button>' : '<button class="btn btn-outline" data-estado="pausado">Pausar</button>'}
       ${e.estado !== 'cerrado' ? '<button class="btn btn-outline btn-del" data-estado="cerrado">Cerrar</button>' : ''}<button class="btn btn-orange" id="guardar">Guardar</button>`;
     $$('[data-estado]').forEach((b) => { b.onclick = async () => {
       if (b.dataset.estado !== 'activo' && e.estado === 'activo' && !(await confirmarPausa(b.dataset.estado))) return;
@@ -234,6 +238,9 @@ async function parametros() {
         const rep = await api('GET', `/api/estudios/${e.id}/telefonos-repetidos`);
         if (rep.length && !(await confirmarRepetidos(rep.length))) return;
       }
+      // C100, R100.2: si el cambio recalcula casos, primero lo que va a pasar (lo cuenta la base, sin escribir).
+      // «Volver» no guarda nada.
+      if (!(await confirmarRecalculo(`/api/estudios/${e.id}/recalculo/consecuencias`, d))) return;
       guardarParametros(d);
     };
     // R25.2: los parámetros del discador, solo en los escalones 4 y 5.
@@ -291,6 +298,40 @@ async function parametros() {
       parametros();
     };
   }
+  pintarEstadoRecalculo(e, e.recalculo);
+}
+
+/**
+ * C100, P1: «Recalculando: 4.200 de 12.000 casos» mientras corre (se vuelve a mirar cada 3 s, solo con la pantalla a
+ * la vista) y «Recalculado el … por …» al terminar.
+ * @param {any} e @param {any} r
+ */
+function pintarEstadoRecalculo(e, r) {
+  const el = $('#recalculo-estado');
+  if (!el) return;
+  el.textContent = textoEstadoRecalculo(r, e.zona_horaria);
+  clearTimeout(S.refresco);
+  if (!enCurso(r)) return;
+  S.refresco = setTimeout(async () => {
+    if (S.vista !== 'parametros' || !$('#recalculo-estado')) return;
+    try {
+      pintarEstadoRecalculo(e, (await api('GET', `/api/estudios/${e.id}/recalculo`)).recalculo);
+    } catch { pintarEstadoRecalculo(e, r); }
+  }, CONSULTA_MS);
+}
+
+/**
+ * C100, R100.2: pregunta a la base qué haría el recálculo con este guardado y, si algún caso cambia, lo muestra
+ * con «Volver» (no guarda nada) y «Guardar y recalcular». Devuelve si se sigue con el guardado.
+ * @param {string} ruta @param {any} cuerpo
+ */
+async function confirmarRecalculo(ruta, cuerpo) {
+  let c;
+  try { c = await api('POST', ruta, cuerpo); } catch (err) { toast(/** @type {any} */ (err).message, 'err'); return false; }
+  if (!hayConsecuencias(c)) return true;
+  return modal({ titulo: 'Este cambio recalcula los casos del estudio', ancho: 640, cuerpo: htmlConsecuencias(c),
+    pie: '<button class="btn btn-ghost" data-no>Volver</button><button class="btn btn-orange" data-si>Guardar y recalcular</button>' },
+  (caja, fin) => { $('[data-no]', caja).onclick = () => fin(false); $('[data-si]', caja).onclick = () => fin(true); }).then(Boolean);
 }
 
 /** C64: qué tipos de número disca el estudio. Lo cambia solo el administrador. @param {any} e */
@@ -348,11 +389,11 @@ function leerParametros() {
   // C93, R93.10: la anulación por estudio; las que no cambiaron no se tocan (estudios._condiciones_suplente).
   const conds = $$('[data-cond]');
   if (conds.length) d.condiciones_suplente = conds.map((sel) => leerCondicion(sel.dataset.cond, sel.value));
-  // C67: con las franjas fijas (primera llamada ya hecha) no se mandan: la base las rechazaría.
-  if (!S.estudio?.franjas_fijas_desde) {
-    d.franjas = franjasParaGuardar($$('[data-franja]').map((r) => ({ tipo_dia: r.dataset.tipoDia, nombre: $('[data-k=nombre]', r).value,
-      desde: $('[data-k=desde]', r).value, hasta: $('[data-k=hasta]', r).value })));
-  }
+  // C67 y C100 (R100.5): las franjas van siempre; si no cambiaron, el servidor no toca la tabla. El control de franjas
+  // (R100.8) viaja con los demás `p-`. Un estudio sin franjas que sigue sin ninguna no las manda (R100.8: guarda igual).
+  const franjas = franjasParaGuardar($$('[data-franja]').map((r) => ({ tipo_dia: r.dataset.tipoDia, nombre: $('[data-k=nombre]', r).value,
+    desde: $('[data-k=desde]', r).value, hasta: $('[data-k=hasta]', r).value })));
+  if (franjas.length || (S.estudio?.franjas || []).length) d.franjas = franjas;
   return d;
 }
 
@@ -386,7 +427,7 @@ async function guardarParametros(d) {
   const antes = S.estudio.estado;
   try {
     S.estudio = await api('PATCH', `/api/estudios/${S.estudio.id}`, d);
-    toast('Estudio actualizado.', 'ok');
+    toast(S.estudio.recalculo_iniciado ? 'Estudio actualizado. Los casos se recalculan en segundo plano.' : 'Estudio actualizado.', 'ok');
     parametros();
     if (d.estado !== 'activo' || antes === 'activo') {
       // C19: quién quedó en llamada y sale al clasificar. C61: cuántos repetidos ya había.
@@ -1034,7 +1075,12 @@ async function cuotas() {
         <td>${q.logradas_fuera_marco}</td><td style="white-space:nowrap">${ADMIN ? `<button class="btn btn-outline btn-sm" data-editar="${q.cuota_id}">Editar</button>
           <button class="btn btn-outline btn-sm btn-del" data-borrar="${q.cuota_id}">Borrar</button>` : ''}</td></tr>`;
     }).join('');
-    $$('[data-borrar]').forEach((b) => { b.onclick = async () => { await api('DELETE', `/api/cuotas/${b.dataset.borrar}`); cuotas(); }; });
+    $$('[data-borrar]').forEach((b) => { b.onclick = async () => {
+      // C100, R100.2: borrar una cuota de entrevista puede reabrir casos: primero el aviso.
+      if (!(await confirmarRecalculo(`/api/estudios/${S.estudio.id}/cuotas/consecuencias`, { cuota_id: Number(b.dataset.borrar), borrar: true }))) return;
+      try { await api('DELETE', `/api/cuotas/${b.dataset.borrar}`); } catch (e) { toast(/** @type {any} */ (e).message, 'err'); }
+      cuotas();
+    }; });
     $$('[data-editar]').forEach((b) => { b.onclick = () => editarCuota(lista.find((/** @type {any} */ q) => String(q.cuota_id) === b.dataset.editar), ops); });
   }
   filas();
@@ -1092,6 +1138,8 @@ async function editarCuota(q, ops) {
   });
   clearTimeout(reloj);
   if (!d) return;
+  // C100, R100.2: una cuota de entrevista recalcula; antes de guardar, lo que va a pasar.
+  if (!(await confirmarRecalculo(`/api/estudios/${S.estudio.id}/cuotas/consecuencias`, { ...d, cuota_id: q?.cuota_id ?? null }))) return;
   try {
     if (q) await api('PATCH', `/api/cuotas/${q.cuota_id}`, d);
     else await api('POST', `/api/estudios/${S.estudio.id}/cuotas`, d);
@@ -1474,6 +1522,17 @@ async function observabilidad() {
       }
     }
     S.refresco = setTimeout(refrescar, REFRESCO_MS);
+  };
+  // C100, P1: Reintentar un recálculo fallido (vuelve a pendiente y retoma desde donde quedó).
+  $('#obs').onclick = async (/** @type {any} */ ev) => {
+    const b = ev.target.closest('[data-reintentar-recalculo]');
+    if (!b) return;
+    b.disabled = true;
+    try {
+      await api('POST', `/api/recalculos/${b.dataset.reintentarRecalculo}/reintentar`);
+      toast('Recálculo reintentado: retoma desde donde quedó.', 'ok');
+    } catch (e) { toast(/** @type {any} */ (e).message, 'err'); }
+    refrescar();
   };
   if (!S.visibilidad) {
     S.visibilidad = true;

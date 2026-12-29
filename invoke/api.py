@@ -12,7 +12,7 @@ from .auth import autenticar
 from .config import config
 from .enrutador import Enrutador, ErrorHttp, Peticion, Respuesta
 from .servicios import (agendas, auditoria, cuestionarios, cuotas, descargas, desde_word, detalle_llamadas, diccionario, documento, estacion, estudios, exportacion, fuera_de_recorrido, grabaciones, inactividad, libreria, lista_negra,
-                        mis_numeros, muestra, observabilidad, parametros, plantilla_documento, propiedades, pruebas, reclasificar, simulacion,
+                        mis_numeros, muestra, observabilidad, parametros, plantilla_documento, propiedades, pruebas, recalculo, reclasificar, simulacion,
                         reportes, sesiones, supervision, tablero, tablero_excel, telefonia, usuarios)
 
 log = logging.getLogger("invoke.api")
@@ -52,7 +52,11 @@ def salud_sistema(p: Peticion):
 @app.ruta("GET", "/api/observabilidad", *ADMIN)
 def ver_observabilidad(p: Peticion):
     with db.transaccion() as cur:
-        return observabilidad.estado(cur)
+        r = observabilidad.estado(cur)
+    # C100, P1: un recálculo trabado (el trabajo no arrancó o se cortó) se vuelve a lanzar al mirarlo.
+    if any(x["trabado"] for x in r["recalculos"]["recalculos"]):
+        recalculo.lanzar_si_hay(solo_trabados=True)
+    return r
 
 
 @app.ruta("GET", "/api/yo")
@@ -107,7 +111,39 @@ def estudios_obtener(p):
 @app.ruta("PATCH", "/api/estudios/{id}", *ADMIN)
 def estudios_actualizar(p):
     with db.transaccion() as cur:
-        return estudios.actualizar(cur, p.entero("id"), p.json(), p.usuario.uid)
+        r = estudios.actualizar(cur, p.entero("id"), p.json(), p.usuario.uid)
+    recalculo.lanzar_si_hay()           # C100: después del commit, el trabajo tiene que ver el recálculo
+    return r
+
+
+# ─────────────── C100: recálculo de casos al cambiar reintentos, franjas, topes y cuota ───────────────
+# La configuración del estudio y las cuotas siguen siendo de administración (DI-237); el estado lo ve la gestión.
+
+@app.ruta("POST", "/api/estudios/{id}/recalculo/consecuencias", *ADMIN)
+def estudios_recalculo_consecuencias(p):
+    """R100.2: el aviso antes de guardar, con el mismo cuerpo que el PATCH. No escribe nada."""
+    with db.transaccion() as cur:
+        return estudios.consecuencias(cur, p.entero("id"), p.json() or {})
+
+
+@app.ruta("GET", "/api/estudios/{id}/recalculo", *GESTION)
+def estudios_recalculo(p):
+    """P1: el último recálculo del estudio (la línea de estado junto a Guardar). Si está trabado, relanza el trabajo."""
+    with db.transaccion() as cur:
+        estudios.obtener_basico(cur, p.entero("id"))
+        r = recalculo.estado(cur, p.entero("id"))
+    if r and r["trabado"]:
+        recalculo.lanzar_si_hay(solo_trabados=True)
+    return {"recalculo": r}
+
+
+@app.ruta("POST", "/api/recalculos/{id}/reintentar", *ADMIN)
+def recalculos_reintentar(p):
+    """P1: Reintentar, desde Observabilidad. 409 si no es un fallido que sigue vigente."""
+    with db.transaccion() as cur:
+        r = recalculo.reintentar(cur, p.usuario.uid, p.entero("id"))
+    recalculo.lanzar_si_hay()
+    return r
 
 
 @app.ruta("PUT", "/api/estudios/{id}/encuestadores", *ADMIN)
@@ -322,7 +358,17 @@ def cuotas_avance(p):
 @app.ruta("POST", "/api/estudios/{id}/cuotas", *ADMIN)
 def cuotas_crear(p):
     with db.transaccion() as cur:
-        return cuotas.crear(cur, p.entero("id"), p.json())
+        r = cuotas.crear(cur, p.entero("id"), p.json(), p.usuario.uid)
+    recalculo.lanzar_si_hay()           # C100: una cuota de entrevista puede dejar un recálculo
+    return r
+
+
+@app.ruta("POST", "/api/estudios/{id}/cuotas/consecuencias", *ADMIN)
+def cuotas_consecuencias(p):
+    """C100, R100.2: el aviso antes de guardar o borrar una cuota. `{cuota_id?, borrar?, …datos de la cuota}`."""
+    d = p.json() or {}
+    with db.transaccion() as cur:
+        return cuotas.consecuencias(cur, p.entero("id"), d.get("cuota_id"), d, borrar=bool(d.get("borrar")))
 
 
 @app.ruta("POST", "/api/estudios/{id}/cuotas/vista-previa", *ADMIN)
@@ -334,13 +380,17 @@ def cuotas_vista_previa(p):
 @app.ruta("PATCH", "/api/cuotas/{id}", *ADMIN)
 def cuotas_actualizar(p):
     with db.transaccion() as cur:
-        return cuotas.actualizar(cur, p.entero("id"), p.json())
+        r = cuotas.actualizar(cur, p.entero("id"), p.json(), p.usuario.uid)
+    recalculo.lanzar_si_hay()
+    return r
 
 
 @app.ruta("DELETE", "/api/cuotas/{id}", *ADMIN)
 def cuotas_borrar(p):
     with db.transaccion() as cur:
-        cuotas.borrar(cur, p.entero("id"))
+        r = cuotas.borrar(cur, p.entero("id"), p.usuario.uid)
+    recalculo.lanzar_si_hay()
+    return r
 
 
 @app.ruta("GET", "/api/estudios/{id}/disposiciones-fin", "administrador", "investigador")
@@ -792,14 +842,18 @@ def sup_promover(p):
 @app.ruta("POST", "/api/supervision/casos/{id}/cerrar-no-discable", *SUPERV)
 def sup_cerrar_no_discable(p):
     with db.transaccion() as cur:
-        return supervision.cerrar_no_discable(cur, p.usuario, p.entero("id"), (p.json() or {}).get("motivo", ""))
+        r = supervision.cerrar_no_discable(cur, p.usuario, p.entero("id"), (p.json() or {}).get("motivo", ""))
+    recalculo.lanzar_si_hay()           # C100: puede bajar las logradas de una cuota de entrevista
+    return r
 
 
 @app.ruta("POST", "/api/supervision/casos/{id}/estado-extendido", *SUPERV)
 def sup_extendido(p):
     d = p.json()
     with db.transaccion() as cur:
-        return supervision.aplicar_estado_extendido(cur, p.usuario, p.entero("id"), d["codigo"], d.get("motivo", ""))
+        r = supervision.aplicar_estado_extendido(cur, p.usuario, p.entero("id"), d["codigo"], d.get("motivo", ""))
+    recalculo.lanzar_si_hay()           # C100: puede bajar las logradas de una cuota de entrevista
+    return r
 
 
 # ─────────────── C60: corregir la disposición de encuesta de un intento ───────────────
@@ -827,14 +881,18 @@ def sup_corr_consecuencias(p):
 def sup_corr_corregir(p):
     d = p.json()
     with db.transaccion() as cur:
-        return reclasificar.corregir(cur, p.usuario, p.params["id"], d.get("codigo"), d.get("motivo", ""), d.get("desde"))
+        r = reclasificar.corregir(cur, p.usuario, p.params["id"], d.get("codigo"), d.get("motivo", ""), d.get("desde"))
+    recalculo.lanzar_si_hay()           # C100: puede bajar las logradas de una cuota de entrevista
+    return r
 
 
 @app.ruta("POST", "/api/supervision/estudios/{id}/corregir", *SUPERV)
 def sup_corr_varios(p):
     d = p.json()
     with db.transaccion() as cur:
-        return reclasificar.corregir_varios(cur, p.usuario, d.get("llamadas") or [], d.get("codigo"), d.get("motivo", ""))
+        r = reclasificar.corregir_varios(cur, p.usuario, d.get("llamadas") or [], d.get("codigo"), d.get("motivo", ""))
+    recalculo.lanzar_si_hay()
+    return r
 
 
 @app.ruta("GET", "/api/supervision/casos/{id}/correcciones", *SUPERV)
@@ -1155,8 +1213,10 @@ def est_agendas_hoy(p):
 @app.ruta("GET", "/api/estacion/caso", *ENC)
 def est_caso(p):
     with db.transaccion() as cur:
-        return {"caso": estacion.caso_actual(cur, p.usuario),
-                "respuestas": None}
+        caso = estacion.caso_actual(cur, p.usuario)
+        # C100, R100.6: sin caso porque un recálculo se lo sacó de la pantalla, el puesto dice por qué.
+        return {"caso": caso, "respuestas": None,
+                "liberado": None if caso else estacion.liberado_por_recalculo(cur, p.usuario)}
 
 
 @app.ruta("GET", "/api/estacion/casos/{id}/respuestas", *ENC)
@@ -1185,7 +1245,10 @@ def _sin_prohibidos(p, hacer):
     discan, no queda nada de lo que se iba a hacer, pero sí el intento y quién (C17, R17.4).
 
     C90, R90.6: si el tope global de llamadas está lleno tampoco queda nada (ni evento, ni intento, ni
-    disposición: el caso sigue como estaba), y el rechazo se cuenta aparte, para Observabilidad (R90.11)."""
+    disposición: el caso sigue como estaba), y el rechazo se cuenta aparte, para Observabilidad (R90.11).
+
+    C100, R100.6: lo mismo si el caso ya no corresponde llamarlo (la base lo rechazó): se cuenta en
+    `invoke.discado_rechazado` y el puesto recibe el 409 con el texto."""
     try:
         with db.transaccion() as cur:
             return hacer(cur)
@@ -1196,6 +1259,10 @@ def _sin_prohibidos(p, hacer):
     except estacion.SinCanales as e:
         with db.transaccion() as cur:
             estacion.registrar_sin_canales(cur, e)
+        raise
+    except estacion.CasoNoElegible as e:
+        with db.transaccion() as cur:
+            estacion.registrar_no_elegible(cur, e)
         raise
 
 

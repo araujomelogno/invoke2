@@ -153,6 +153,14 @@ class Enrutador:
                 # C90, R90.6: el tope global de llamadas simultáneas. Las rutas del puesto lo atrapan antes
                 # (y lo cuentan); esto es la red de seguridad de un camino que origine sin pasar por ellas.
                 return Respuesta.json({"error": SIN_CANALES, "detalle": {"motivo": "sin_canales"}}, 409)
+            except psycopg.errors.ObjectNotInPrerequisiteState as e:
+                # C100, R100.6: la base rechazó discar un caso que ya no corresponde llamar. Las rutas del puesto lo
+                # atrapan antes (y lo cuentan); esto es la red de seguridad de cualquier otro camino.
+                pista = e.diag.message_hint or ""
+                if not pista.startswith("caso_no_elegible:"):
+                    raise
+                return Respuesta.json({"error": e.diag.message_primary,
+                                       "detalle": {"motivo": "no_elegible", "por": pista.split(":", 1)[1]}}, 409)
             except psycopg.errors.RaiseException as e:
                 # Invariante de dominio violada en la base: el mensaje es para el usuario.
                 return Respuesta.json({"error": e.diag.message_primary}, 409)

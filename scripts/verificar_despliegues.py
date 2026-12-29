@@ -365,6 +365,31 @@ GUIAS: tuple[Guia, ...] = (
         Web("auditoria-reglas.js", "export function formularioDePedido"),
         Validada("invoke.evento", "evento_tipo_check"),
     )),
+    Guia("DESPLIEGUE - C100 recálculo de casos al cambiar reintentos, franjas, topes y cuota.md", (
+        _migraciones("0048"),
+        # El trabajo vacía la cola de recálculos y la sala empuja la liberación al puesto: el último commit que toca lo
+        # que copian sus Dockerfile (invoke/, schemas/, services/descargas o services/sala, requirements.txt) es el de la
+        # revisión. El pacer conserva su imagen: solo una revisión nueva, que el verificador no distingue (a mano).
+        Imagen("descargas", "3c6e20f2f1d36709fb5934a1d3b893e054e0b829", trabajo=True),
+        Imagen("sala", "3c6e20f2f1d36709fb5934a1d3b893e054e0b829"),
+        Ruta("/api/estudios/1/recalculo"),
+        Ruta("/api/estudios/1/recalculo/consecuencias", "POST"),
+        Ruta("/api/estudios/1/cuotas/consecuencias", "POST"),
+        Ruta("/api/recalculos/1/reintentar", "POST"),
+        Web("franjas.js", "LEYENDA_CONTROL_FRANJAS"),
+        Web("franjas.js", "htmlControlFranjas"),
+        Web("recalculo-reglas.js", "export function textoEstadoRecalculo"),
+        Web("recalculo-reglas.js", "export function htmlRecalculos"),
+        Web("admin.js", "recalculo-estado"),
+        Web("admin.js", "/cuotas/consecuencias"),
+        Web("admin.js", "data-reintentar-recalculo"),
+        Web("observabilidad.js", "Recálculos de casos"),
+        Web("estacion-reglas.js", "export function liberadoPorRecalculo"),
+        Web("estacion.js", "casoSoltado"),
+        Web("supervision.js", "c.recalculos"),
+        Validada("invoke.evento", "evento_tipo_check"),
+        AMano("la revisión nueva del pacer con INVOKE_RENOVADO=c100 (parte C2 de la guía)"),
+    )),
 )
 
 

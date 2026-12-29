@@ -105,12 +105,14 @@ def contexto(cur, estudio_id: int) -> dominio.Contexto:
                COALESCE((SELECT jsonb_object_agg(d.codigo, d.etiqueta) FROM invoke.disposicion_telefono d
                          WHERE d.version_diccionario = e.version_diccionario), '{}') AS tel,
                COALESCE((SELECT jsonb_object_agg(d.codigo, d.etiqueta) FROM invoke.disposicion_encuesta d
-                         WHERE d.version_diccionario = e.version_diccionario), '{}') AS enc
+                         WHERE d.version_diccionario = e.version_diccionario), '{}') AS enc,
+               COALESCE((SELECT jsonb_object_agg(q.id, q.nombre) FROM invoke.cuota q WHERE q.estudio_id = e.id), '{}') AS cuotas
         FROM invoke.estudio e WHERE e.id = %s""", (estudio_id,))
     if not r:
         raise ErrorHttp(404, "estudio inexistente")
     return dominio.Contexto(zona=r["zona_horaria"], etiquetas_tel={int(k): v for k, v in r["tel"].items()},
-                            etiquetas_enc={int(k): v for k, v in r["enc"].items()})
+                            etiquetas_enc={int(k): v for k, v in r["enc"].items()},
+                            cuotas={int(k): v for k, v in r["cuotas"].items()})
 
 
 def _estudio(cur, u: Usuario, estudio_id: int) -> dict:

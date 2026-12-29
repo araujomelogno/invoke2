@@ -5,7 +5,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { CAMBIO_SIN_PRUEBA, cambioDeEstudio, estudiosParaCambiar, textoNoSeDisca } from '../../web/js/estacion-reglas.js';
 import { coincideBusqueda, destinoPorTexto, htmlTiposEstudio, internacionalesNuevos, textoAvisoInternacional } from '../../web/js/tipos-estudio.js';
-import { AVISO_ANTES, TIPOS_DIA, avisoFijas, franjasParaGuardar, htmlFranjas } from '../../web/js/franjas.js';
+import { TIPOS_DIA, franjasParaGuardar, htmlFranjas } from '../../web/js/franjas.js';
 import { finPrecargado, fueraDeLista, leerFin, opcionesFin, textoFin } from '../../web/js/disposiciones-fin.js';
 
 const fuente = (/** @type {string} */ f) => readFileSync(new URL(`../../web/${f}`, import.meta.url), 'utf8');
@@ -144,7 +144,7 @@ const franjas = [
 
 test('R67.1: un bloque por tipo de día; el que no tiene franjas dice que ese día no se llama', () => {
   assert.deepEqual(TIPOS_DIA.map(([t]) => t), ['semana', 'sabado', 'domingo']);
-  const h = htmlFranjas({ franjas, franjas_fijas_desde: null }, true);
+  const h = htmlFranjas({ franjas }, true);
   assert.equal((h.match(/data-tipo-dia="semana"/g) || []).length, 2);
   assert.equal((h.match(/data-tipo-dia="sabado"/g) || []).length, 1);
   assert.match(h, /data-franjas-de="domingo"><div class="small muted mb" data-sin-franjas>Sin franjas: ese día no se llama\./);
@@ -152,19 +152,7 @@ test('R67.1: un bloque por tipo de día; el que no tiene franjas dice que ese d�
   assert.match(h, /data-franja-mas="domingo"/);
 });
 
-test('R67.5: antes de la primera llamada avisa que van a quedar fijas', () => {
-  const h = htmlFranjas({ franjas, franjas_fijas_desde: null }, true);
-  assert.ok(h.includes(AVISO_ANTES));
-  assert.match(AVISO_ANTES, /primera llamada/);
-});
-
-test('R67.4: después de la primera llamada no se editan y dice desde cuándo', () => {
-  const h = htmlFranjas({ franjas, franjas_fijas_desde: '2026-11-10T20:00:00Z' }, true, () => '10/11/2026 17:00');
-  assert.ok(h.includes(avisoFijas('10/11/2026 17:00')));
-  assert.doesNotMatch(h, /data-franja-mas|data-quitar-franja/);
-  assert.match(h, /disabled/);
-  assert.ok(!h.includes(AVISO_ANTES));
-});
+// R67.4 y R67.5 (franjas fijas con la primera llamada) los reemplazó C100, R100.5: tests/js/c100.test.mjs.
 
 test('Guardar manda cada franja con su tipo de día y deja afuera las incompletas', () => {
   assert.deepEqual(franjasParaGuardar([

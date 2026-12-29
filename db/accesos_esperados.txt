@@ -2,12 +2,14 @@
 # y revisado a mano. Un privilegio nuevo se agrega acá en el mismo PR que la migración.
 funcion invoke_app EXECUTE invoke.abandonar_entrevistas_prueba(bigint)
 funcion invoke_app EXECUTE invoke.agregar_telefono(bigint,text,text)
+funcion invoke_app EXECUTE invoke.armar_config(jsonb,jsonb,jsonb,jsonb)
 funcion invoke_app EXECUTE invoke.asignar_caso(bigint,bigint)
 funcion invoke_app EXECUTE invoke.auditoria_casos_por_numero(bigint,text)
 funcion invoke_app EXECUTE invoke.auditoria_estudio_eventos(bigint,jsonb)
 funcion invoke_app EXECUTE invoke.auditoria_eventos_caso(bigint)
 funcion invoke_app EXECUTE invoke.autor_catalogo()
 funcion invoke_app EXECUTE invoke.avance_descarga(bigint,integer)
+funcion invoke_app EXECUTE invoke.aviso_recalculo(bigint,jsonb)
 funcion invoke_app EXECUTE invoke.buscar_intentos(bigint,jsonb)
 funcion invoke_app EXECUTE invoke.cadena_de_discado(text)
 funcion invoke_app EXECUTE invoke.cadena_de_discado(text,bigint)
@@ -16,6 +18,7 @@ funcion invoke_app EXECUTE invoke.caso_cumple(jsonb,bigint,jsonb)
 funcion invoke_app EXECUTE invoke.caso_en_cuota(invoke.cuota,invoke.caso)
 funcion invoke_app EXECUTE invoke.caso_excluido_por_cuota(bigint,jsonb)
 funcion invoke_app EXECUTE invoke.caso_guia(bigint)
+funcion invoke_app EXECUTE invoke.caso_no_discable(bigint,bigint)
 funcion invoke_app EXECUTE invoke.caso_respuestas(bigint)
 funcion invoke_app EXECUTE invoke.caso_tiene_telefono(bigint,boolean)
 funcion invoke_app EXECUTE invoke.cierre_de_operacion(bigint,timestamp with time zone)
@@ -28,9 +31,13 @@ funcion invoke_app EXECUTE invoke.condicion_eval(jsonb,jsonb,jsonb)
 funcion invoke_app EXECUTE invoke.condicion_operadores()
 funcion invoke_app EXECUTE invoke.condicion_variables(jsonb)
 funcion invoke_app EXECUTE invoke.condiciones_suplente(bigint)
+funcion invoke_app EXECUTE invoke.config_propuesta(bigint,jsonb)
+funcion invoke_app EXECUTE invoke.config_recalculo(bigint)
+funcion invoke_app EXECUTE invoke.confirmar_recalculos()
 funcion invoke_app EXECUTE invoke.consecuencias_desactivar(text)
 funcion invoke_app EXECUTE invoke.consecuencias_desactivar_guia(bigint)
 funcion invoke_app EXECUTE invoke.consecuencias_quitar_encuestadores(bigint,text[])
+funcion invoke_app EXECUTE invoke.consecuencias_recalculo(bigint,jsonb)
 funcion invoke_app EXECUTE invoke.consecuencias_reclasificar(uuid,smallint)
 funcion invoke_app EXECUTE invoke.conteo_tasas(bigint,text,timestamp with time zone)
 funcion invoke_app EXECUTE invoke.correcciones_resumen(bigint,timestamp with time zone,timestamp with time zone)
@@ -45,6 +52,7 @@ funcion invoke_app EXECUTE invoke.descarga_lista(bigint,jsonb,integer)
 funcion invoke_app EXECUTE invoke.detalle_llamadas(bigint,jsonb)
 funcion invoke_app EXECUTE invoke.detalle_llamadas_cdr(bigint,jsonb)
 funcion invoke_app EXECUTE invoke.detalle_llamadas_sistema(text,jsonb)
+funcion invoke_app EXECUTE invoke.diferencias_config(jsonb,jsonb)
 funcion invoke_app EXECUTE invoke.disposiciones_obligatorias()
 funcion invoke_app EXECUTE invoke.ejemplos_telefono()
 funcion invoke_app EXECUTE invoke.ejemplos_telefono(bigint)
@@ -59,9 +67,12 @@ funcion invoke_app EXECUTE invoke.evaluar_cuotas(bigint,jsonb)
 funcion invoke_app EXECUTE invoke.expr_igual(jsonb,jsonb)
 funcion invoke_app EXECUTE invoke.expr_numero(jsonb)
 funcion invoke_app EXECUTE invoke.expr_verdadero(jsonb)
+funcion invoke_app EXECUTE invoke.fallar_recalculo(bigint,text)
 funcion invoke_app EXECUTE invoke.fijar_parametro_global(text,integer)
 funcion invoke_app EXECUTE invoke.forma_nacional(text)
 funcion invoke_app EXECUTE invoke.franja_de(bigint,timestamp with time zone)
+funcion invoke_app EXECUTE invoke.franja_del_evento(bigint,jsonb)
+funcion invoke_app EXECUTE invoke.franja_en(jsonb,timestamp with time zone)
 funcion invoke_app EXECUTE invoke.inactividad_del_dia(bigint,bigint)
 funcion invoke_app EXECUTE invoke.inactividad_por_dia(date,date,text,bigint[])
 funcion invoke_app EXECUTE invoke.informe_inactividad(date,date,text,bigint[])
@@ -94,6 +105,7 @@ funcion invoke_app EXECUTE invoke.pedir_descarga(bigint,text,jsonb,text)
 funcion invoke_app EXECUTE invoke.pedir_detalle_llamadas(bigint,text,jsonb,text,bigint)
 funcion invoke_app EXECUTE invoke.pedir_detalle_sistema(text,jsonb,bigint)
 funcion invoke_app EXECUTE invoke.pedir_informe_fuera_de_recorrido(bigint,text)
+funcion invoke_app EXECUTE invoke.pedir_recalculo(bigint,text,text)
 funcion invoke_app EXECUTE invoke.plantilla_valida(text)
 funcion invoke_app EXECUTE invoke.pool_elegible(bigint,timestamp with time zone)
 funcion invoke_app EXECUTE invoke.por_que_no_discable(bigint)
@@ -103,17 +115,23 @@ funcion invoke_app EXECUTE invoke.presencia_editor_latir(bigint,text)
 funcion invoke_app EXECUTE invoke.problema_link_prueba(invoke.link_prueba)
 funcion invoke_app EXECUTE invoke.problemas_diccionario(bigint)
 funcion invoke_app EXECUTE invoke.productividad(bigint,timestamp with time zone,timestamp with time zone)
+funcion invoke_app EXECUTE invoke.proximo_intento_cfg(jsonb,timestamp with time zone,text,text,jsonb)
 funcion invoke_app EXECUTE invoke.publicar_diccionario(bigint,text,text)
 funcion invoke_app EXECUTE invoke.puede_auditar(text,bigint)
 funcion invoke_app EXECUTE invoke.puede_descargar(text,bigint)
 funcion invoke_app EXECUTE invoke.puede_descargar_detalle(text,bigint)
+funcion invoke_app EXECUTE invoke.recalcular_tanda(bigint,integer)
+funcion invoke_app EXECUTE invoke.recalculo_objetivos(bigint,jsonb,timestamp with time zone,bigint[],jsonb)
+funcion invoke_app EXECUTE invoke.recuento_por_franja(bigint,jsonb,bigint)
 funcion invoke_app EXECUTE invoke.registrar_detalle_llamadas(bigint,text,jsonb,text,integer)
 funcion invoke_app EXECUTE invoke.registrar_detalle_sistema(text,jsonb,integer)
+funcion invoke_app EXECUTE invoke.registrar_discado_rechazado(text,bigint,bigint,bigint,text)
 funcion invoke_app EXECUTE invoke.registrar_latido(bigint,double precision)
 funcion invoke_app EXECUTE invoke.registrar_rechazo_por_tope(text,bigint,bigint)
 funcion invoke_app EXECUTE invoke.regla_telefono()
 funcion invoke_app EXECUTE invoke.regla_telefono(bigint)
 funcion invoke_app EXECUTE invoke.reintentar_descarga(bigint,text)
+funcion invoke_app EXECUTE invoke.reintentar_recalculo(bigint,text)
 funcion invoke_app EXECUTE invoke.reloj_caso(bigint,timestamp with time zone,timestamp with time zone)
 funcion invoke_app EXECUTE invoke.reloj_tramos(bigint[],timestamp with time zone,timestamp with time zone,bigint)
 funcion invoke_app EXECUTE invoke.reparto_frescos(bigint,timestamp with time zone)
@@ -139,6 +157,7 @@ funcion invoke_app EXECUTE invoke.tipo_en_regla(bigint,text)
 funcion invoke_app EXECUTE invoke.tipo_habilitado(bigint,text)
 funcion invoke_app EXECUTE invoke.tomar_descarga()
 funcion invoke_app EXECUTE invoke.tomar_participante_para(uuid,interval)
+funcion invoke_app EXECUTE invoke.tomar_recalculo()
 funcion invoke_app EXECUTE invoke.ultima_version_diccionario()
 funcion invoke_app EXECUTE invoke.uso_del_tronco()
 funcion invoke_app EXECUTE invoke.valor_parametro(text)
@@ -160,6 +179,7 @@ funcion invoke_lectura EXECUTE invoke.expr_igual(jsonb,jsonb)
 funcion invoke_lectura EXECUTE invoke.expr_numero(jsonb)
 funcion invoke_lectura EXECUTE invoke.expr_verdadero(jsonb)
 funcion invoke_lectura EXECUTE invoke.franja_de(bigint,timestamp with time zone)
+funcion invoke_lectura EXECUTE invoke.franja_del_evento(bigint,jsonb)
 funcion invoke_lectura EXECUTE invoke.inactividad_por_dia(date,date,text,bigint[])
 funcion invoke_lectura EXECUTE invoke.informe_inactividad(date,date,text,bigint[])
 funcion invoke_lectura EXECUTE invoke.posicion_disp_enc(bigint,jsonb)
@@ -264,6 +284,7 @@ tabla invoke_app SELECT invoke.cuota_avance
 tabla invoke_app SELECT invoke.cuota_llena
 tabla invoke_app SELECT invoke.descarga
 tabla invoke_app SELECT invoke.diccionario_borrador
+tabla invoke_app SELECT invoke.discado_rechazado
 tabla invoke_app SELECT invoke.disposicion_encuesta
 tabla invoke_app SELECT invoke.disposicion_telefono
 tabla invoke_app SELECT invoke.entrevista_prueba
@@ -273,6 +294,7 @@ tabla invoke_app SELECT invoke.estudio_tipo_numero
 tabla invoke_app SELECT invoke.estudio_tipo_numero_cambio
 tabla invoke_app SELECT invoke.estudio_usuario
 tabla invoke_app SELECT invoke.evento
+tabla invoke_app SELECT invoke.evento_franja_previa
 tabla invoke_app SELECT invoke.franja
 tabla invoke_app SELECT invoke.grabacion_en_bucket
 tabla invoke_app SELECT invoke.grabacion_pendiente
@@ -298,6 +320,7 @@ tabla invoke_app SELECT invoke.presencia_editor
 tabla invoke_app SELECT invoke.propiedad_categoria
 tabla invoke_app SELECT invoke.propiedad_guia
 tabla invoke_app SELECT invoke.propiedad_guia_cambio
+tabla invoke_app SELECT invoke.recalculo
 tabla invoke_app SELECT invoke.rechazo_por_tope
 tabla invoke_app SELECT invoke.regla_reintento
 tabla invoke_app SELECT invoke.regla_reintento_defecto
@@ -355,6 +378,7 @@ tabla invoke_lectura SELECT invoke.disposicion_telefono
 tabla invoke_lectura SELECT invoke.estudio
 tabla invoke_lectura SELECT invoke.estudio_condicion_suplente
 tabla invoke_lectura SELECT invoke.evento
+tabla invoke_lectura SELECT invoke.evento_franja_previa
 tabla invoke_lectura SELECT invoke.grabacion_en_bucket
 tabla invoke_lectura SELECT invoke.grabacion_pendiente
 tabla invoke_lectura SELECT invoke.guia
