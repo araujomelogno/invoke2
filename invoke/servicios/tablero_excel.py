@@ -72,13 +72,17 @@ class _Libro:
             c.fill = PatternFill("solid", fgColor="E96436")
         por_columna = {i: (formatos or {}).get(t) for i, t in enumerate(columnas)}
         anchos = [len(str(c)) for c in columnas]
+        # La fila se lleva a mano: ws.max_row recorre todas las celdas de la hoja y, preguntado por cada celda con
+        # formato, volvía cuadrático el libro (3.000 filas del detalle de la liquidación, casi 40 s).
+        n = cab
         for fila in filas:
             valores = [self._celda(v) for v in fila]
             ws.append([v for v, _ in valores])
+            n += 1
             for i, (v, fmt) in enumerate(valores):
                 fmt = (por_columna.get(i) if isinstance(v, (int, float)) and not isinstance(v, bool) else None) or fmt
                 if fmt:
-                    ws.cell(row=ws.max_row, column=i + 1).number_format = fmt
+                    ws.cell(row=n, column=i + 1).number_format = fmt
                 if i < len(anchos):
                     anchos[i] = max(anchos[i], min(60, len(str(v)) if v is not None else 0))
         for i, a in enumerate(anchos):

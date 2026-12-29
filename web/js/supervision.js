@@ -5,7 +5,7 @@
  * tiempo en ese estado, la calidad de red de cada puesto, la escucha de llamadas
  * y, en power/predictivo, los indicadores del discador con el control de N.
  */
-import { $, $$, api, barraLateral, conectarSala, crearFiltro, descargar, duracion, encabezado, esc, exigir, fechaHora, guardarArchivo, hora, modal, salir, toast } from './comun.js';
+import { $, $$, api, apiArchivo, barraLateral, conectarSala, crearFiltro, descargar, duracion, encabezado, esc, exigir, fechaHora, guardarArchivo, hora, modal, salir, toast } from './comun.js';
 import { GENERAL, NOTA_MAX, OPCIONES_CLASE, OPCIONES_ENTREGA, OPCIONES_FECHA, encuestadorDe, entrega, motivosNoEntrega, rangosDeFecha, situacion,
   textoAlertaHard, textoNoSeEntregan, ventana } from './agendas-reglas.js';
 import { htmlNumeros } from './mis-numeros-reglas.js';
@@ -19,7 +19,7 @@ import { LIMITE_PARTE, avisoSinGrabacion, duracionTotal, estadoPedido, hayEnCurs
 import { SIN_CASOS, filasVisibles, formularioDePedido, pedidoDeFormulario, pedidoDescargaCaso, textoCuantos, textoEstadoCaso, textoEventos, textoFiltroAuditoria,
   textoPorQue } from './auditoria-reglas.js';
 import { COBRADO_CADA_MS, LEYENDA, RUTA_CERRAR, RUTA_DESCARGAR, RUTA_REABRIR, avisosLiquidacion, claseMonto, cuerpoCierre, cuerpoDescarga, cuerpoReapertura,
-  horas as horasLiq, motivoValido, pesos, rutaEncuestador, rutaLiquidacion, rutaTotales, seLiquida, textoCobrado, textoCompletasPorEstudio,
+  horas as horasLiq, motivoValido, nombreDeDisposicion, pesos, rutaEncuestador, rutaLiquidacion, rutaTotales, seLiquida, textoCobrado, textoCompletasPorEstudio,
   textoCondicionMes, textoConfirmarCierre, textoConfirmarReapertura, textoDia, textoEstadoMes, textoHistorial, textoJornal, textoMes, textoMinimo,
   textoPorQueNo } from './liquidacion-reglas.js';
 
@@ -1768,16 +1768,30 @@ async function cargarLiquidacion() {
 
 /**
  * R104.5: el Excel (tres hojas, la leyenda primero) o el CSV del detalle, del mes como está o de un cierre del
- * historial (aunque se haya reabierto). El servidor deja el hecho de la descarga y da el nombre del archivo.
+ * historial (aunque se haya reabierto). El servidor deja el hecho de la descarga y da el nombre del archivo, con el
+ * estado de ese momento: si el mes se cerró o se reabrió desde que se cargó la pantalla, el archivo dice lo que trae
+ * y la pantalla se pone al día. Los botones quedan deshabilitados mientras tanto: cada clic es una descarga (y un
+ * hecho) más.
  * @param {'xlsx'|'csv'} formato @param {number} [cierre]
  */
 async function bajarLiquidacion(formato, cierre) {
   const d = S.liq;
-  if (!d) return;
-  const nombre = cierre ? d.historial.find((/** @type {any} */ h) => h.cierre_id === cierre && h.tipo === 'cerrado')?.nombre?.[formato]
+  if (!d || S.liqBajando) return;
+  const local = cierre ? d.historial.find((/** @type {any} */ h) => h.cierre_id === cierre && h.tipo === 'cerrado')?.nombre?.[formato]
     : d.nombre?.[formato];
-  try { guardarArchivo(await api('POST', RUTA_DESCARGAR, cuerpoDescarga(d, formato, cierre)), nombre || `liquidacion.${formato}`); }
-  catch (e) { toast(/** @type {any} */ (e).message, 'err'); }
+  const botones = [$('#liq-csv'), $('#liq-xlsx'), ...$$('#liq-historial [data-liq-cierre]')].filter(Boolean);
+  S.liqBajando = true;
+  botones.forEach((/** @type {any} */ b) => { b.disabled = true; });
+  try {
+    const { blob, disposicion } = await apiArchivo('POST', RUTA_DESCARGAR, cuerpoDescarga(d, formato, cierre));
+    const nombre = nombreDeDisposicion(disposicion);
+    guardarArchivo(blob, nombre || local || `liquidacion.${formato}`);
+    if (nombre && local && nombre !== local) cargarLiquidacion();
+  } catch (e) { toast(/** @type {any} */ (e).message, 'err'); }
+  finally {
+    S.liqBajando = false;
+    botones.forEach((/** @type {any} */ b) => { b.disabled = false; });
+  }
 }
 
 // R104.4: cerrar y reabrir, solo administración. Si no se puede, el botón queda deshabilitado con el porqué de la base.

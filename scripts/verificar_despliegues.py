@@ -416,6 +416,7 @@ GUIAS: tuple[Guia, ...] = (
         Web("supervision.js", "p-cobrado"),
         Web("supervision.js", "bajarLiquidacion"),
         Web("liquidacion-reglas.js", "export function textoCobrado"),
+        Web("comun.js", "export async function apiArchivo"),
         Validada("invoke.evento", "evento_tipo_check"),
     )),
 )

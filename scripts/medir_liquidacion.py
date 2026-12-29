@@ -14,8 +14,9 @@ La carga va por SQL con los disparadores de usuario de `invoke.evento` y `invoke
 eventos y vigencias: regla 2) y en orden cronológico; después ANALYZE. Mide con JIT encendido en la sesión, como
 Cloud SQL con PostgreSQL 16 (las funciones de la pantalla lo apagan):
 
-  * el resumen del mes pasado (`invoke.liquidacion_resumen`, lo que carga la pantalla), dos veces: menos de 5 s;
-  * el detalle de un encuestador (`invoke.liquidacion_mes` con su participante);
+  * el resumen del mes pasado (`invoke.liquidacion_resumen`, lo que carga la pantalla), siete veces en la misma
+    conexión (como una del pool: plpgsql podía pasar al plan genérico desde la sexta): menos de 5 s cada una;
+  * el detalle de un encuestador (`invoke.liquidacion_mes` con su participante), seis veces;
   * como referencia, el cálculo sin el envoltorio con JIT encendido y apagado.
 
 Al terminar borra la base, aunque algo falle. Nunca toca la base del DSN. Sale con 1 si el resumen no cumple.
@@ -168,14 +169,18 @@ def medir(dsn: str, encuestadores: int, meses_antes: int, salida=print) -> dict:
             rol = "invoke_app" if _como_la_aplicacion(c) else c.execute("SELECT current_user").fetchone()[0]
             salida(f"mide como {rol}, con jit = {c.execute('SHOW jit').fetchone()[0]} en la sesión; mes medido {mes:%Y-%m}")
             tiempos = []
-            for _ in range(2):
+            for _ in range(7):
                 t, filas = _tiempo(c, "SELECT invoke.liquidacion_resumen('medir-sup', %s, %s)", (mes, ZONA))
                 tiempos.append(t)
             r = filas[0][0]
             salida(f"resumen: {', '.join(f'{x:.2f} s' for x in tiempos)} -> {r['totales']['encuestadores']} encuestadores, "
                    f"{r['totales']['completas']} completas, total {r['totales']['total']}")
-            t_det, det = _tiempo(c, "SELECT * FROM invoke.liquidacion_mes('medir-sup', %s, %s, 100001)", (mes, ZONA))
-            salida(f"detalle de un encuestador: {t_det:.2f} s ({len(det)} líneas)")
+            t_dets = []
+            for _ in range(6):
+                t, det = _tiempo(c, "SELECT * FROM invoke.liquidacion_mes('medir-sup', %s, %s, 100001)", (mes, ZONA))
+                t_dets.append(t)
+            t_det = max(t_dets)
+            salida(f"detalle de un encuestador: {', '.join(f'{x:.2f} s' for x in t_dets)} ({len(det)} líneas)")
             c.rollback()
             # Referencia: el cálculo sin el envoltorio (como el dueño), con JIT encendido y apagado.
             ref = {}

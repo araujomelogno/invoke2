@@ -50,6 +50,8 @@ TEXTO_TOTAL = "falta el total que se confirmó, en pesos con hasta dos decimales
 TEXTO_MOTIVO = "reabrir un mes pide un motivo"
 TEXTO_MONTO = "los montos van en pesos, de 0 en adelante y con hasta dos decimales"
 TEXTO_PORCENTAJE = "los porcentajes van de 0 a 100, con hasta dos decimales"
+# El mismo tope que los CHECK de la 0049 y que montoValido de la web: 12 cifras enteras.
+MONTO_MAXIMO = Decimal("999999999999.99")
 TEXTO_MINUTOS = "las horas mínimas van de 0:00 a 24:00"
 CONDICIONES = ("fijo", "variable")
 # R104.3 y R104.5: la leyenda literal del pedido, en la pantalla y en la primera hoja del Excel.
@@ -79,21 +81,22 @@ def _desde(datos: dict) -> dt.date:
         raise ErrorHttp(400, "la fecha desde la que rige es inválida: se espera AAAA-MM-DD") from e
 
 
-def _decimal(valor: Any, texto: str, maximo: Decimal | None = None) -> Decimal:
-    """Un número con hasta dos decimales, de 0 a `maximo`. Decimal(str(v)): 10.555 como float sigue siendo 10.555."""
+def _decimal(valor: Any, texto: str, maximo: Decimal) -> Decimal:
+    """Un número con hasta dos decimales, de 0 a `maximo`. Decimal(str(v)): 10.555 como float sigue siendo 10.555. El
+    tope va antes del quantize: con más de 26 cifras enteras, quantize se pasa de la precisión y lanza (era un 500)."""
     if valor is None or isinstance(valor, bool) or (isinstance(valor, str) and not valor.strip()):
         raise ErrorHttp(400, texto)
     try:
         d = Decimal(str(valor).strip().replace(",", "."))
+        if not d.is_finite() or d < 0 or d > maximo or d != d.quantize(Decimal("0.01")):
+            raise ErrorHttp(400, texto)
     except InvalidOperation as e:
         raise ErrorHttp(400, texto) from e
-    if not d.is_finite() or d < 0 or (maximo is not None and d > maximo) or d != d.quantize(Decimal("0.01")):
-        raise ErrorHttp(400, texto)
     return d
 
 
 def monto(valor: Any) -> Decimal:
-    return _decimal(valor, TEXTO_MONTO)
+    return _decimal(valor, TEXTO_MONTO, MONTO_MAXIMO)
 
 
 def porcentaje(valor: Any) -> Decimal:
@@ -494,10 +497,10 @@ def _total(valor: Any) -> Decimal:
         raise ErrorHttp(400, TEXTO_TOTAL)
     try:
         d = Decimal(str(valor).strip())
+        if not d.is_finite() or d != d.quantize(Decimal("0.01")):     # quantize lanza si se pasa de la precisión
+            raise ErrorHttp(400, TEXTO_TOTAL)
     except InvalidOperation as e:
         raise ErrorHttp(400, TEXTO_TOTAL) from e
-    if not d.is_finite() or d != d.quantize(Decimal("0.01")):
-        raise ErrorHttp(400, TEXTO_TOTAL)
     return d
 
 

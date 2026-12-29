@@ -397,6 +397,32 @@ def test_r104_1_porcentajes_y_montos(cur, esc, api):
 
 
 @pytest.mark.usefixtures("dsn_base")
+def test_r104_1_montos_finitos_y_con_tope(cur, esc, api):
+    """Los montos van en pesos con dos decimales: la base no guarda NaN ni Infinity (en numeric pasan «>= 0» y
+    «= round(x, 2)» y volverían NaN el mes entero) ni un monto de más de 12 cifras enteras, aunque se llame a la
+    función directamente. Por la ruta, un monto enorme es el 400 con el texto, no un error interno."""
+    adm = _admin(esc)
+    e = esc.estudio()
+    hoy = _hoy(cur)
+    assert _valor(cur, adm, e, hoy, "999999999999.99") and _parametros(cur, adm, hoy, "999999999999.99", "0", 240, 180)
+    for mal in ("NaN", "Infinity", "-Infinity", "1000000000000"):
+        with pytest.raises(psycopg.errors.CheckViolation), cur.connection.transaction():
+            _valor(cur, adm, e, hoy, mal)
+        with pytest.raises(psycopg.errors.CheckViolation), cur.connection.transaction():
+            _parametros(cur, adm, hoy, mal, "1500", 240, 180)
+        with pytest.raises(psycopg.errors.CheckViolation), cur.connection.transaction():
+            _parametros(cur, adm, hoy, "1200", mal, 240, 180)
+    texto = "los montos van en pesos, de 0 en adelante y con hasta dos decimales"
+    for mal in ("1" * 27, "1e30", 10 ** 30, "1000000000000", "NaN", "Infinity"):
+        estado, cuerpo = api(adm, "POST", f"/api/estudios/{e['id']}/liquidacion", {"desde": hoy.isoformat(), "valor_caso": mal})
+        assert (estado, cuerpo["error"]) == (400, texto), mal
+        estado, cuerpo = api(adm, "POST", "/api/liquidacion/parametros", {
+            "desde": hoy.isoformat(), "jornal_minimo": mal, "jornal_calificado": "1500", "minimo_semana_min": 240,
+            "minimo_finde_min": 180})
+        assert (estado, cuerpo["error"]) == (400, texto), mal
+
+
+@pytest.mark.usefixtures("dsn_base")
 def test_r104_1_fijo_pasa_a_variable_el_15(cur, esc):
     """Caso borde del pedido: un fijo pasa a variable el día 15; del 1 al 14 tiene mínimo, del 15 en adelante no."""
     adm = _admin(esc)
@@ -1135,18 +1161,36 @@ def test_r104_3_pantalla_en_menos_de_5_segundos(cur, esc):
     completas = db.uno(cur, """SELECT count(*) AS n FROM invoke.evento WHERE tipo = 'disposicion_encuesta'
                                AND datos ->> 'codigo' = '3' AND participante_id >= 900000""")["n"]
     assert completas == 30000
-    tiempos = []
-    for _ in range(2):
+    # Siete veces en la misma conexión, como una del pool que ya atendió varios pedidos: plpgsql guarda el plan y, desde
+    # la sexta, podía pasar al genérico (minutos). El tope de 20 s corta ese caso en vez de colgar el test.
+    cur.execute("SET LOCAL statement_timeout = '20s'")
+    tiempos, t_detalle = [], []
+    for _ in range(7):
         t = time.perf_counter()
         r = liquidacion.resumen(cur, sup, f"{mes:%Y-%m}")
         tiempos.append(time.perf_counter() - t)
-    t = time.perf_counter()
-    det = liquidacion.encuestador(cur, sup, 900001, f"{mes:%Y-%m}")
-    t_detalle = time.perf_counter() - t
+    for _ in range(6):
+        t = time.perf_counter()
+        det = liquidacion.encuestador(cur, sup, 900001, f"{mes:%Y-%m}")
+        t_detalle.append(time.perf_counter() - t)
     nuestros = [f for f in r["filas"] if f["participante_id"] >= 900000]
-    print("liquidación:", [round(x, 2) for x in tiempos], "detalle:", round(t_detalle, 2))
+    print("liquidación:", [round(x, 2) for x in tiempos], "detalle:", [round(x, 2) for x in t_detalle])
     assert len(nuestros) == 100 and sum(f["completas"] for f in nuestros) == 30000 and len(det["dias"]) == 25
-    assert max(tiempos) < 5.0 and t_detalle < 5.0, (tiempos, t_detalle)
+    assert max(tiempos) < 5.0 and max(t_detalle) < 5.0, (tiempos, t_detalle)
+
+
+@pytest.mark.usefixtures("dsn_base")
+def test_r104_3_cada_llamada_con_su_plan(cur):
+    """La pantalla carga en menos de 5 segundos también en una conexión del pool que ya la pidió varias veces: las
+    funciones de plpgsql que calculan el mes (el resumen, el detalle, el cierre y los ajustes) planifican cada
+    llamada con sus valores. Con el plan genérico que plpgsql elige desde la sexta ejecución, el resumen de 100
+    encuestadores y 30.000 completas pasaba de un segundo a minutos (el test lento lo mide)."""
+    filas = db.todos(cur, """SELECT p.proname, p.proconfig FROM pg_proc p
+                             WHERE p.pronamespace = 'invoke'::regnamespace
+                               AND p.proname IN ('liquidacion_resumen', 'liquidacion_mes', 'cerrar_liquidacion',
+                                                 'liquidacion_ajustes')""")
+    assert {f["proname"]: "plan_cache_mode=force_custom_plan" in (f["proconfig"] or []) for f in filas} == {
+        "liquidacion_resumen": True, "liquidacion_mes": True, "cerrar_liquidacion": True, "liquidacion_ajustes": True}
 
 
 def _sql_varias(cur, texto, params):
@@ -1464,6 +1508,62 @@ def test_r104_4_ajuste_suma_cuadra_con_redondeo(cur, esc):
 
 
 @pytest.mark.usefixtures("dsn_base")
+def test_r104_4_un_redondeo_congelado_no_es_complemento(cur, esc):
+    """Cada peso se explica (DI-252): un «Redondeo» que quedó congelado en un cierre no pasa por complemento en la
+    corrección siguiente del mismo día. Otro (variable, 10 % + 5,25 %) hace 4 completas en B el 13: round(4 ×
+    172,875) = $691,50. Cerrado noviembre, se corrige una: diciembre trae −$172,88 y «Redondeo del 13/mm, +$0,01».
+    Cerrado diciembre, se corrigen dos más: el mes actual trae dos −$172,88 y otra vez «Redondeo», no «Complemento
+    recalculado: $0,01 → $0,00» (un variable nunca tuvo complemento)."""
+    from invoke.servicios import reclasificar
+
+    x = noviembre(cur, esc)
+    adm, sup, m0, m1, m2 = x["adm"], x["sup"], x["m0"], x["m1"], x["m2"]
+    otro = esc.usuario("Otro")
+    _condicion(cur, adm, otro, m0, "variable", "10", "5.25")
+    d = x["d12"] + dt.timedelta(days=1)
+    lls = [_entrevista(cur, esc, x["b"], otro, _h(cur, d, f"1{i}:00"))[1] for i in range(4)]
+    assert _filas(_resumen(cur, adm, m0), otro)[otro.nombre]["total"] == D("691.50")
+    _cerrar(cur, adm, m0)
+    reclasificar.corregir(cur, sup, lls[0], 4, "no era completa")
+
+    def del_otro(mes):
+        return sorted(((a["monto"], a["motivo"] if a["caso_id"] is None else "intento")
+                       for a in _ajustes(cur, sup, mes) if a["participante_id"] == otro.participante_id),
+                      key=lambda t: (t[0], t[1]))
+
+    redondeo = (D("0.01"), f"Redondeo del {d:%d/%m}, +$0,01")
+    assert del_otro(m1) == [(D("-172.88"), "intento"), redondeo]
+    _cerrar(cur, adm, m1)
+    reclasificar.corregir(cur, sup, lls[1], 4, "no era completa")
+    reclasificar.corregir(cur, sup, lls[2], 4, "no era completa")
+    aj = del_otro(m2)
+    assert aj == [(D("-172.88"), "intento"), (D("-172.88"), "intento"), redondeo]
+    # Lo cerrado (691,50) + lo congelado en diciembre (−172,87) + lo de ahora (−345,75) = una completa sola, 172,88.
+    assert D("691.50") + D("-172.87") + sum(m for m, _ in aj) == D("172.88")
+
+
+@pytest.mark.usefixtures("dsn_base")
+def test_r104_4_corregir_y_rehacer_la_entrevista(cur, esc):
+    """El flujo de «Corregir» (18): cerrado noviembre, la supervisión le aplica 18 a la completa de Beto del 12 y Beto
+    rehace la entrevista del mismo caso el 4 de diciembre. Diciembre le paga la completa nueva por casos ($230) y el
+    ajuste dice por qué se le resta la de noviembre: «completa → corregir», no «completa → completa»."""
+    from invoke.servicios import supervision
+
+    x = noviembre(cur, esc)
+    adm, sup, beto, m0, m1 = x["adm"], x["sup"], x["beto"], x["m0"], x["m1"]
+    _cerrar(cur, adm, m0)
+    caso, _ = x["beto_12"]
+    supervision.aplicar_estado_extendido(cur, sup, caso["id"], 18, "retomar")
+    d4 = m1 + dt.timedelta(days=3)
+    _entrevista(cur, esc, x["a"], beto, _h(cur, d4, "10:00"), caso=caso)
+    aj = [(a["monto"], a["dia"], a["motivo"]) for a in _ajustes(cur, sup, m1)]
+    assert aj == [(D("-230.00"), x["d12"],
+                   f"Estado extendido «Corregir» del caso {caso['id']} del {x['d12']:%d/%m}: completa → corregir, −$230,00")]
+    f = _filas(_resumen(cur, sup, m1), beto)[beto.nombre]
+    assert (f["completas"], f["por_casos"], f["ajustes"], f["total"]) == (1, D("230.00"), D("-230.00"), D("0.00"))
+
+
+@pytest.mark.usefixtures("dsn_base")
 def test_r104_4_no_se_reabre_si_el_siguiente_esta_cerrado(cur, esc, api):
     """Solo el último mes cerrado: para reabrir noviembre con diciembre cerrado, primero se reabre diciembre. El
     botón lo explica (el resumen trae el porqué) y la ruta responde 409 con el mismo texto."""
@@ -1643,7 +1743,8 @@ def test_r104_4_solo_administracion_cierra_y_reabre(cur, esc, api):
     assert api(sup, "POST", "/api/liquidacion/reabrir", {"mes": f"{m0:%Y-%m}", "motivo": "x", "total": 1430})[0] == 403
     # Cuerpos mal formados: 400 antes de llegar a la base.
     for cuerpo in ({}, {"mes": f"{m0:%Y-%m}"}, {"mes": f"{m0:%Y-%m}", "total": "1.430,00", "encuestadores": 2},
-                   {"mes": f"{m0:%Y-%m}", "total": 1430, "encuestadores": "2"}, {"mes": f"{m0:%Y-%m}", "total": 1430.001, "encuestadores": 2}):
+                   {"mes": f"{m0:%Y-%m}", "total": 1430, "encuestadores": "2"}, {"mes": f"{m0:%Y-%m}", "total": 1430.001, "encuestadores": 2},
+                   {"mes": f"{m0:%Y-%m}", "total": "1e30", "encuestadores": 2}, {"mes": f"{m0:%Y-%m}", "total": 10 ** 30, "encuestadores": 2}):
         assert api(adm, "POST", "/api/liquidacion/cerrar", cuerpo)[0] == 400, cuerpo
 
 
@@ -1794,6 +1895,31 @@ def test_r104_5_excel_tres_hojas_con_la_leyenda_primero(cur, esc, bajar):
 
 
 @pytest.mark.usefixtures("dsn_base")
+def test_r104_5_excel_de_un_mes_entero_en_segundos(cur, esc):
+    """La descarga es directa (sin la cola) y pasa por Hosting, que corta a los 60 s: el Excel de un mes de 100
+    encuestadores (unas 3.000 filas del detalle, casi todas las columnas con formato) se arma en pocos segundos. Con
+    el lunes de Ana repetido 3.000 veces; el formato queda en la fila que corresponde, también en la última."""
+    import time
+
+    from invoke.servicios import liquidacion
+
+    mes = _mes_pasado(cur)
+    x, _ = ana_en_el_mes(cur, esc, mes)
+    datos = liquidacion._armar(cur, x["sup"], mes, None)
+    primera = datos["detalle"][0]
+    datos["detalle"] = [dict(primera) for _ in range(3000)]
+    t = time.perf_counter()
+    cuerpo = liquidacion.a_xlsx(datos)
+    tiempo = time.perf_counter() - t
+    assert tiempo < 10.0, tiempo
+    d = _libro(cuerpo)["Detalle diario"]
+    assert d.max_row == 3001
+    for fila in (2, 3001):
+        assert (d.cell(fila, 8).value, d.cell(fila, 8).number_format) == (float(primera["por_casos"]), "#,##0.00")
+        assert d.cell(fila, 6).number_format == "0.00" and d.cell(fila, 9).number_format == "[h]:mm"
+
+
+@pytest.mark.usefixtures("dsn_base")
 def test_r104_5_excel_y_csv_con_los_montos_de_ana(cur, esc, bajar):
     """Los montos del ejemplo de Ana, exactos, en las dos descargas: lunes $862,50 + $337,50 = $1.200,00 (3 en A y 1 en
     B); martes $460,00; sábado $1.200,00 (3 h exactas, ninguna completa); domingo $1.380,00. Mes $4.240,00. Las
@@ -1869,6 +1995,23 @@ def test_r104_5_nombre_del_archivo_lo_da_el_servidor(cur, esc, api, bajar):
             assert codigo == 200 and _archivo(cab) == f"liquidacion_{mes:%Y-%m}_{estado}.{formato}"
         assert api(sup, "GET", f"/api/liquidacion?mes={mes:%Y-%m}")[1]["nombre"] == {
             "xlsx": f"liquidacion_{mes:%Y-%m}_{estado}.xlsx", "csv": f"liquidacion_{mes:%Y-%m}_{estado}.csv"}
+
+
+@pytest.mark.usefixtures("dsn_base")
+def test_r104_5_nombre_del_servidor_aunque_la_pantalla_quede_vieja(cur, esc, api, bajar):
+    """El nombre dice el mes y si está cerrado, también si la pantalla quedó vieja: el supervisor abrió «noviembre»
+    abierto (el resumen dice _abierta), la administración lo cierra y él, sin recargar, baja el Excel. El servidor
+    arma el cierre y lo nombra _cerrada en el Content-Disposition; la web guarda el archivo con ese nombre (el de la
+    pantalla queda de respaldo: tests/js/c104.test.mjs)."""
+    x = noviembre(cur, esc)
+    adm, sup, m0 = x["adm"], x["sup"], x["m0"]
+    pantalla = api(sup, "GET", f"/api/liquidacion?mes={m0:%Y-%m}")[1]
+    assert pantalla["nombre"]["xlsx"] == f"liquidacion_{m0:%Y-%m}_abierta.xlsx"
+    _cerrar(cur, adm, m0)
+    codigo, cab, cuerpo = bajar(sup, {"mes": f"{m0:%Y-%m}", "formato": "xlsx"})
+    assert codigo == 200 and _archivo(cab) == f"liquidacion_{m0:%Y-%m}_cerrada.xlsx"
+    arriba = {f[0]: f[1] for f in _libro(cuerpo)["Resumen"].iter_rows(min_row=2, max_row=4, values_only=True)}
+    assert arriba["Estado"].startswith("Cerrado el ")
 
 
 @pytest.mark.usefixtures("dsn_base")

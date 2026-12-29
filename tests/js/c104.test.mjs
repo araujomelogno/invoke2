@@ -10,7 +10,7 @@ import {
   textoConfirmar, textoDia, textoEstadoMes, textoFecha, textoJornal, textoMes, textoMinimo, textoValores,
   RUTA_CERRAR, RUTA_REABRIR, cuerpoCierre, cuerpoReapertura, motivoValido, textoConfirmarCierre, textoConfirmarReapertura,
   textoEncuestadores, textoHistorial, textoPorQueNo,
-  COBRADO_CADA_MS, RUTA_DESCARGAR, cuerpoDescarga, rutaTotales, seLiquida, textoCobrado,
+  COBRADO_CADA_MS, RUTA_DESCARGAR, cuerpoDescarga, nombreDeDisposicion, rutaTotales, seLiquida, textoCobrado,
 } from '../../web/js/liquidacion-reglas.js';
 
 const fuente = (/** @type {string} */ f) => readFileSync(new URL(`../../web/${f}`, import.meta.url), 'utf8');
@@ -40,8 +40,10 @@ test('R104.1: los porcentajes van de 0 a 100 con hasta dos decimales', () => {
 });
 
 test('R104.1: los montos, en pesos con dos decimales (0 vale)', () => {
-  for (const ok of ['0', '200', '1200.5', '1200,50', '150']) assert.ok(montoValido(ok), ok);
+  for (const ok of ['0', '200', '1200.5', '1200,50', '150', '999999999999.99']) assert.ok(montoValido(ok), ok);
   for (const mal of ['1200.123', '-1', '', 'mil']) assert.ok(!montoValido(mal), mal);
+  // El mismo tope que la base y la API: sin él, un monto de 27 cifras llegaba a la API y salía un error interno.
+  for (const mal of ['1000000000000', '1'.repeat(27), '1e30', 'Infinity', 'NaN']) assert.ok(!montoValido(mal), mal);
 });
 
 test('R104.1: las horas mínimas se cargan en h:mm y se guardan en minutos', () => {
@@ -309,8 +311,23 @@ test('R104.5: se baja el mes como está o un cierre del historial; el nombre y e
   const js = fuente('js/supervision.js');
   assert.match(js, /id="liq-csv"[^>]*>Descargar CSV</);
   assert.match(js, /id="liq-xlsx"[^>]*>Descargar Excel</);
-  assert.match(js, /guardarArchivo\(await api\('POST', RUTA_DESCARGAR, cuerpoDescarga\(d, formato, cierre\)\)/);
+  assert.match(js, /const \{ blob, disposicion \} = await apiArchivo\('POST', RUTA_DESCARGAR, cuerpoDescarga\(d, formato, cierre\)\)/);
   assert.match(js, /data-liq-cierre="\$\{h\.cierre_id\}"/);
+});
+
+test('R104.5: el nombre dice el mes y si está cerrado aunque la pantalla haya quedado vieja: manda el del servidor', () => {
+  assert.equal(nombreDeDisposicion('attachment; filename="liquidacion_2026-11_cerrada.xlsx"'), 'liquidacion_2026-11_cerrada.xlsx');
+  assert.equal(nombreDeDisposicion('attachment; filename="liquidacion_2026-11_cierre-2.csv"'), 'liquidacion_2026-11_cierre-2.csv');
+  assert.equal(nombreDeDisposicion('attachment; filename=liquidacion_2026-12_abierta.csv'), 'liquidacion_2026-12_abierta.csv');
+  assert.equal(nombreDeDisposicion('attachment'), null);
+  assert.equal(nombreDeDisposicion(null), null);
+  // La pantalla cargó noviembre abierto y se cerró antes de bajar: el archivo se guarda con el nombre del servidor (el
+  // de la pantalla, solo si no vino ninguno), la pantalla se pone al día y no se baja dos veces con un doble clic.
+  const js = fuente('js/supervision.js');
+  assert.match(js, /guardarArchivo\(blob, nombre \|\| local \|\| `liquidacion\.\$\{formato\}`\)/);
+  assert.match(js, /const nombre = nombreDeDisposicion\(disposicion\);/);
+  assert.match(js, /if \(nombre && local && nombre !== local\) cargarLiquidacion\(\);/);
+  assert.match(js, /if \(!d \|\| S\.liqBajando\) return;/);
 });
 
 // ─────────────────────────── P1: lo cobrado en la card del puesto ───────────────────────────

@@ -145,12 +145,14 @@ LANGUAGE sql STABLE AS $$
 $$;
 
 -- ═════════════════════════════ D. Vigencias (R104.1): se agregan, nunca se cambian ═════════════════════════════
+-- Montos en pesos con dos decimales y con tope: en numeric, NaN e Infinity pasan «>= 0» y «= round(x, 2)», pero
+-- ordenan arriba de cualquier número, así que el BETWEEN los deja afuera (un NaN volvería NaN todo el mes).
 
 CREATE TABLE invoke.liquidacion_valor_estudio (
   id          bigserial PRIMARY KEY,
   estudio_id  bigint NOT NULL REFERENCES invoke.estudio,
   desde       date NOT NULL,
-  valor_caso  numeric NOT NULL CHECK (valor_caso >= 0 AND valor_caso = round(valor_caso, 2)),
+  valor_caso  numeric NOT NULL CHECK (valor_caso BETWEEN 0 AND 999999999999.99 AND valor_caso = round(valor_caso, 2)),
   calificado  boolean NOT NULL,
   creado_por  text NOT NULL REFERENCES invoke.usuario,
   creado_en   timestamptz NOT NULL DEFAULT clock_timestamp()
@@ -183,8 +185,10 @@ CREATE TRIGGER liquidacion_condicion_inmutable_truncate BEFORE TRUNCATE ON invok
 CREATE TABLE invoke.liquidacion_parametros (
   id                 bigserial PRIMARY KEY,
   desde              date NOT NULL,
-  jornal_minimo      numeric NOT NULL CHECK (jornal_minimo >= 0 AND jornal_minimo = round(jornal_minimo, 2)),
-  jornal_calificado  numeric NOT NULL CHECK (jornal_calificado >= 0 AND jornal_calificado = round(jornal_calificado, 2)),
+  jornal_minimo      numeric NOT NULL
+                     CHECK (jornal_minimo BETWEEN 0 AND 999999999999.99 AND jornal_minimo = round(jornal_minimo, 2)),
+  jornal_calificado  numeric NOT NULL
+                     CHECK (jornal_calificado BETWEEN 0 AND 999999999999.99 AND jornal_calificado = round(jornal_calificado, 2)),
   minimo_semana_min  integer NOT NULL CHECK (minimo_semana_min BETWEEN 0 AND 1440),
   minimo_finde_min   integer NOT NULL CHECK (minimo_finde_min BETWEEN 0 AND 1440),
   creado_por         text NOT NULL REFERENCES invoke.usuario,
@@ -577,11 +581,15 @@ $$;
 --    + % idiomas), 2) con lo vigente ese día (las vigencias de un mes cerrado ya no cambian). Sin valor del caso ese
 --    día, monto 0 (aviso; no bloquea el cierre del mes destino: en un mes cerrado no se carga una vigencia). Motivo
 --    «Corrección|Promoción|Estado extendido «…»|Recálculo del caso N del dd/mm: antes → ahora, ±$X» según el último
---    evento de T sobre el caso, con las etiquetas del diccionario del estudio en minúscula.
+--    evento de T sobre el caso, con las etiquetas del diccionario del estudio en minúscula. En un −1, «ahora» es lo que
+--    dejó ese evento (con «Corregir» y la entrevista rehecha, la completa vuelve a ser de hoy, pero de otro intento:
+--    «completa → corregir», no «completa → completa»); en un +1, lo vigente hoy.
 -- 3. Una fila por día (estudio NULL) para los encuestadores de esas filas y los que tienen una sesión de S registrada
 --    desde la foto (el cierre por vencimiento escribe el fin con la hora del último latido): Δ = total de hoy − (total
 --    guardado + ajustes ya congelados de ese día) − las filas del paso 2 de ese día. Si no es cero: «Complemento del
---    dd/mm recalculado: $a → $b» (más «, horas x → y» si cambiaron), o «Redondeo del dd/mm».
+--    dd/mm recalculado: $a → $b» (más «, horas x → y» si cambiaron), o «Redondeo del dd/mm». $a es el último
+--    complemento que se conoció: el guardado o el del último ajuste de ese día ya congelado (la fila del día guarda en
+--    complemento el de hoy). Un redondeo congelado no es complemento: un variable nunca lo tuvo.
 -- Así Σ ajustes de S = total de S hoy − total cerrado − ajustes ya congelados: cada peso se explica. Al reabrir S su
 -- cierre deja de ser vigente y sus ajustes desaparecen del mes siguiente (abierto, nunca se congelaron); al cerrar el
 -- destino, quedan guardados como líneas 'ajuste' de su cierre.
@@ -644,7 +652,9 @@ BEGIN
              CASE WHEN d.completas_delta < 0
                   THEN (SELECT (x.datos ->> 'codigo')::smallint FROM invoke.evento x WHERE x.id = d.vigente_id)
                   ELSE invoke.liquidacion_codigo_vigente(d.caso_id, ca.id - 1) END AS cod_antes,
-             invoke.liquidacion_codigo_vigente(d.caso_id) AS cod_ahora
+             CASE WHEN d.completas_delta < 0 AND ca.id IS NOT NULL
+                  THEN invoke.liquidacion_codigo_vigente(d.caso_id, ca.id)
+                  ELSE invoke.liquidacion_codigo_vigente(d.caso_id) END AS cod_ahora
       FROM dif d
       JOIN invoke.participante p ON p.id = d.participante_id
       JOIN invoke.estudio est ON est.id = d.estudio_id
@@ -679,7 +689,7 @@ BEGIN
       WHERE l.cierre_id = s.id AND l.clase = 'dia' AND l.participante_id = ANY (v_p)
     ), congelado AS (
       SELECT l.participante_id, l.dia, sum(l.monto) AS monto, sum(COALESCE(l.horas_delta_s, 0)) AS horas,
-             COALESCE(sum(l.monto) FILTER (WHERE l.caso_id IS NULL), 0) AS residuo,
+             (array_agg(l.complemento ORDER BY c.mes DESC) FILTER (WHERE l.caso_id IS NULL))[1] AS complemento,
              count(*) FILTER (WHERE l.caso_id IS NOT NULL) AS intentos
       FROM invoke.liquidacion_linea l
       JOIN invoke.liquidacion_cierre c ON c.id = l.cierre_id
@@ -696,7 +706,7 @@ BEGIN
     ), resto AS (
       SELECT k.participante_id, k.dia, p.usuario_uid AS uid,
              COALESCE(v.total, 0) - COALESCE(g.total, 0) - COALESCE(cg.monto, 0) - COALESCE(n.monto, 0) AS delta,
-             COALESCE(g.complemento, 0) + COALESCE(cg.residuo, 0) AS comp_antes, COALESCE(v.complemento, 0) AS comp_ahora,
+             COALESCE(cg.complemento, g.complemento, 0) AS comp_antes, COALESCE(v.complemento, 0) AS comp_ahora,
              COALESCE(g.logueado_s, 0) + COALESCE(cg.horas, 0)::int AS horas_antes, COALESCE(v.logueado_s, 0) AS horas_ahora,
              COALESCE(cg.intentos, 0) + COALESCE(n.intentos, 0) AS intentos
       FROM claves k
@@ -713,7 +723,7 @@ BEGIN
     UNION ALL
     SELECT 'ajuste'::text, r.participante_id, r.uid, r.dia, NULL::bigint, NULL::text, NULL::numeric, NULL::numeric,
            NULL::integer, NULL::numeric, NULL::boolean, NULL::numeric, NULL::integer, NULL::integer, NULL::text,
-           NULL::numeric, NULL::numeric, NULL::numeric, s.mes, NULL::bigint, NULL::bigint, 0,
+           NULL::numeric, r.comp_ahora, NULL::numeric, s.mes, NULL::bigint, NULL::bigint, 0,
            r.horas_ahora - r.horas_antes, r.delta,
            CASE WHEN r.comp_ahora <> r.comp_antes
                   THEN 'Complemento del ' || to_char(r.dia, 'DD/MM') || ' recalculado: ' || invoke.pesos_texto(r.comp_antes)
@@ -1462,7 +1472,10 @@ CREATE TRIGGER evento_validar_liquidacion BEFORE INSERT ON invoke.evento
 -- internas (liquidacion_validar_desde, el estado del mes, los textos, los porqués del cierre y la reapertura, y las del
 -- cálculo y los ajustes: logueado_por_dia, liquidacion_completas, liquidacion_calculo, liquidacion_codigo_vigente,
 -- liquidacion_cambios, liquidacion_ajustes, liquidacion_viva) no llevan GRANT: las llaman estas, que ya corren como el
--- dueño. Las de la sala y el cierre con jit apagado: compilar el plan cuesta más que correrlo.
+-- dueño. Las de la sala y el cierre con jit apagado: compilar el plan cuesta más que correrlo. Y con plan propio en
+-- cada llamada (plan_cache_mode): plpgsql guarda el plan de sus consultas por conexión y, desde la sexta ejecución,
+-- puede pasar al plan genérico, que sobre el cálculo del mes tarda minutos en lugar de un segundo; las conexiones del
+-- pool se reusan (y P1 pide el resumen cada 5 minutos), así que la pantalla se colgaba en una instancia caliente.
 ALTER FUNCTION invoke.puede_ver_liquidacion(text) SECURITY DEFINER SET search_path = invoke, pg_temp;
 ALTER FUNCTION invoke.configurar_valor_estudio(text, bigint, date, numeric, boolean, text)
   SECURITY DEFINER SET search_path = invoke, pg_temp;
@@ -1473,15 +1486,16 @@ ALTER FUNCTION invoke.configurar_parametros(text, date, numeric, numeric, intege
 ALTER FUNCTION invoke.liquidacion_historial(text, text, text, text) SECURITY DEFINER SET search_path = invoke, pg_temp;
 ALTER FUNCTION invoke.liquidacion_condiciones(text, text) SECURITY DEFINER SET search_path = invoke, pg_temp;
 ALTER FUNCTION invoke.liquidacion_mes(text, date, text, bigint, bigint)
-  SECURITY DEFINER SET search_path = invoke, pg_temp SET jit = off;
+  SECURITY DEFINER SET search_path = invoke, pg_temp SET jit = off SET plan_cache_mode = force_custom_plan;
 ALTER FUNCTION invoke.liquidacion_resumen(text, date, text, bigint)
-  SECURITY DEFINER SET search_path = invoke, pg_temp SET jit = off;
+  SECURITY DEFINER SET search_path = invoke, pg_temp SET jit = off SET plan_cache_mode = force_custom_plan;
 ALTER FUNCTION invoke.cerrar_liquidacion(text, date, text, numeric, integer)
-  SECURITY DEFINER SET search_path = invoke, pg_temp SET jit = off;
+  SECURITY DEFINER SET search_path = invoke, pg_temp SET jit = off SET plan_cache_mode = force_custom_plan;
 ALTER FUNCTION invoke.reabrir_liquidacion(text, date, text, numeric) SECURITY DEFINER SET search_path = invoke, pg_temp;
 ALTER FUNCTION invoke.registrar_liquidacion_descargada(text, date, text, bigint)
   SECURITY DEFINER SET search_path = invoke, pg_temp;
 ALTER FUNCTION invoke.tg_evento_liquidacion() SECURITY DEFINER SET search_path = invoke, pg_temp;
+ALTER FUNCTION invoke.liquidacion_ajustes(date) SET plan_cache_mode = force_custom_plan;
 
 -- ═════════════════════════════ M. Accesos (también en db/accesos_esperados.txt) ═════════════════════════════
 -- Solo invoke_app y solo EXECUTE: ninguno sobre las tablas ni las secuencias, ninguno a invoke_lectura.

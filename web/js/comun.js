@@ -171,6 +171,22 @@ export class ErrorApi extends Error {
  * @returns {Promise<any>}
  */
 export async function api(metodo, ruta, cuerpo) {
+  return (await pedir(metodo, ruta, cuerpo)).datos;
+}
+
+/**
+ * Como api(), pero para un archivo: además del contenido, el Content-Disposition con el que vino (null si no vino),
+ * que trae el nombre que le dio el servidor al armarlo (C104, R104.5: con el estado del mes en ese momento).
+ * @param {string} metodo @param {string} ruta @param {any} [cuerpo]
+ * @returns {Promise<{blob: any, disposicion: string|null}>}
+ */
+export async function apiArchivo(metodo, ruta, cuerpo) {
+  const { datos, r } = await pedir(metodo, ruta, cuerpo);
+  return { blob: datos, disposicion: r.headers.get('content-disposition') };
+}
+
+/** @param {string} metodo @param {string} ruta @param {any} [cuerpo] @returns {Promise<{datos: any, r: Response}>} */
+async function pedir(metodo, ruta, cuerpo) {
   /** @type {Record<string,string>} */
   const cab = { 'Content-Type': 'application/json' };
   if (sesion.devUid) cab['X-Dev-Uid'] = sesion.devUid;
@@ -179,11 +195,11 @@ export async function api(metodo, ruta, cuerpo) {
   const tipo = r.headers.get('content-type') || '';
   if (!tipo.includes('application/json')) {
     if (!r.ok) throw new ErrorApi(`Error ${r.status}`, r.status);
-    return r.blob();
+    return { datos: await r.blob(), r };
   }
   const datos = await r.json();
   if (!r.ok) throw new ErrorApi(datos.error || `Error ${r.status}`, r.status, datos.detalle);
-  return datos;
+  return { datos, r };
 }
 
 /** Descarga un archivo de la API. @param {string} ruta @param {string} nombre */

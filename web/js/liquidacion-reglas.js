@@ -59,8 +59,11 @@ function dosDecimales(texto, maximo = Infinity) {
 /** R104.1: los porcentajes van de 0 a 100 con hasta dos decimales. @param {string|number|null|undefined} texto */
 export const porcentajeValido = (texto) => dosDecimales(texto, 100);
 
+/** El tope de un monto, el mismo de la base y de la API: 12 cifras enteras. */
+export const MONTO_MAXIMO = 999999999999.99;
+
 /** R104.1: los montos, en pesos con dos decimales (0 vale: un estudio de prueba). @param {string|number|null|undefined} texto */
-export const montoValido = (texto) => dosDecimales(texto);
+export const montoValido = (texto) => dosDecimales(texto, MONTO_MAXIMO);
 
 /** «10,5» → «10.5», para mandarlo a la API como texto (sin pasar por un float). @param {string|number} texto */
 export const normalizar = (texto) => String(texto).trim().replace(',', '.');
@@ -425,6 +428,17 @@ export function textoHistorial(h, fechaHora) {
 // descarga y da el nombre del archivo (`nombre` del resumen y de cada cierre del historial): acá solo se pide.
 
 export const RUTA_DESCARGAR = '/api/liquidacion/descargar';
+
+/**
+ * El nombre del archivo que dio el servidor en el Content-Disposition (`attachment; filename="x.xlsx"`), o null. Lo
+ * arma al descargar, con el estado del mes en ese momento: manda sobre el de la pantalla, que puede haber quedado
+ * viejo si el mes se cerró o se reabrió mientras tanto.
+ * @param {string|null|undefined} cabecera
+ */
+export function nombreDeDisposicion(cabecera) {
+  const m = /filename="([^"]+)"/.exec(cabecera || '') || /filename=([^;\s]+)/.exec(cabecera || '');
+  return m ? m[1] : null;
+}
 
 /**
  * Lo que se manda para bajar el mes como está (sin cierre) o un cierre del historial.
