@@ -18,6 +18,8 @@ import { LIMITE_PARTE, avisoSinGrabacion, duracionTotal, estadoPedido, hayEnCurs
   from './descargas-reglas.js';
 import { SIN_CASOS, filasVisibles, formularioDePedido, pedidoDeFormulario, pedidoDescargaCaso, textoCuantos, textoEstadoCaso, textoEventos, textoFiltroAuditoria,
   textoPorQue } from './auditoria-reglas.js';
+import { LEYENDA, avisosLiquidacion, claseMonto, horas as horasLiq, pesos, rutaEncuestador, rutaLiquidacion, textoCompletasPorEstudio,
+  textoCondicionMes, textoDia, textoEstadoMes, textoJornal, textoMes, textoMinimo } from './liquidacion-reglas.js';
 
 /** @type {any} */
 const S = { yo: null, estudios: [], estudio: null, foto: null, vista: 'sala', telefono: null, sala: null, vivo: false };
@@ -65,11 +67,13 @@ function pintar() {
     { id: 'auditoria_caso', icono: '🔎', texto: 'Auditoría de caso', seccion: 'Auditoría' },
     // C103: el registro de todos los eventos de un estudio, con filtros, vista previa y descarga.
     { id: 'auditoria_estudio', icono: '🧾', texto: 'Auditoría de estudio' },
+    // C104: lo que lleva cobrado cada encuestador en el mes (solo supervisión y administración, R104.6).
+    { id: 'liquidacion', icono: '💲', texto: 'Liquidación', seccion: 'Liquidación' },
   ].filter((x) => S.superv || x.id === 'detalle');
   $('#app').innerHTML = barraLateral(S.yo, items, S.vista) + '<main class="main" id="main"></main>';
   $$('[data-nav]').forEach((b) => { b.onclick = () => { S.vista = b.dataset.nav; cerrarPanelPuesto(); pintar(); }; });
   $('#salir').onclick = salir;
-  ({ sala: pintarSala, inactividad: pintarInactividad, agendas: pintarAgendas, parciales: pintarParciales, correcciones: pintarCorrecciones, amd: pintarAmd, fuera: pintarFuera, nodiscables: pintarNoDiscables, listanegra: pintarListaNegra, disposiciones: () => montarDiccionario($('#main'), { puedeEditar: false }), descargas: pintarDescargas, detalle: pintarDetalle, auditoria_caso: pintarAuditoriaCaso, auditoria_estudio: pintarAuditoriaEstudio })[S.vista]();
+  ({ sala: pintarSala, inactividad: pintarInactividad, agendas: pintarAgendas, parciales: pintarParciales, correcciones: pintarCorrecciones, amd: pintarAmd, fuera: pintarFuera, nodiscables: pintarNoDiscables, listanegra: pintarListaNegra, disposiciones: () => montarDiccionario($('#main'), { puedeEditar: false }), descargas: pintarDescargas, detalle: pintarDetalle, auditoria_caso: pintarAuditoriaCaso, auditoria_estudio: pintarAuditoriaEstudio, liquidacion: pintarLiquidacion })[S.vista]();
 }
 
 function selectorEstudio(lista = S.estudios) {
@@ -1682,4 +1686,100 @@ async function bajarAuditoriaEstudio() {
     }
   } catch (e) { toast(/** @type {any} */ (e).message, 'err'); }
   finally { b.disabled = false; }
+}
+
+// ───────────────────────────── C104: la liquidación del mes ─────────────────────────────
+
+/**
+ * R104.3: una fila por encuestador con producción u horas en el mes, con el detalle día por día al abrirla. Todo lo
+ * calcula la base al pedirlo (un mes abierto refleja lo que se sabe en ese momento): la pantalla no suma ningún monto.
+ * Se vuelve a pedir al entrar, al cambiar de mes y con «Actualizar». Las filas abiertas siguen abiertas.
+ */
+function pintarLiquidacion() {
+  S.liqAbiertos ??= new Set();
+  $('#main').innerHTML = encabezado('Liquidación', 'de producción',
+    'Lo que lleva cobrado cada encuestador en el mes: completas por el valor del caso con sus sobreprecios y, si es fijo, el complemento hasta el jornal mínimo.') +
+    `<div class="alert alert-info mb" id="liq-leyenda">${esc(LEYENDA)}</div>
+    <div class="card mb"><div class="card-header"><span class="card-header-title">Estado del mes</span></div>
+      <div class="card-body" id="liq-estado" aria-live="polite"><div class="empty-state">Cargando…</div></div></div>
+    <div class="card"><div class="card-header"><span class="card-header-title">Encuestadores</span>
+      <span class="small muted">Tocá una fila para ver el detalle día por día.</span></div>
+      <div class="card-body" id="liq-tabla"></div></div>`;
+  $('#ph-acciones').innerHTML = `<select class="fselect" id="liq-mes" style="width:auto" aria-label="Mes"></select>
+    <button class="btn btn-outline btn-sm" id="liq-actualizar">Actualizar</button>`;
+  $('#liq-mes').onchange = () => { S.liqMes = $('#liq-mes').value; S.liqAbiertos.clear(); cargarLiquidacion(); };
+  $('#liq-actualizar').onclick = () => cargarLiquidacion();
+  cargarLiquidacion();
+}
+
+async function cargarLiquidacion() {
+  const pedido = S.liqMes || null;
+  /** @type {any} */
+  let d;
+  try { d = await api('GET', rutaLiquidacion(pedido)); }
+  catch (e) {
+    if (S.vista === 'liquidacion') $('#liq-estado').innerHTML = `<div class="alert alert-error">${esc(/** @type {any} */ (e).message)}</div>`;
+    return;
+  }
+  if (S.vista !== 'liquidacion' || (S.liqMes || null) !== pedido) return;   // cambió de vista o de mes mientras tanto
+  S.liq = d;
+  S.liqMes = d.mes;
+  $('#liq-mes').innerHTML = d.meses.map((/** @type {string} */ m) =>
+    `<option value="${esc(m)}" ${m === d.mes ? 'selected' : ''}>${esc(textoMes(m))}${m === d.mes_actual ? ' (actual)' : ''}</option>`).join('');
+  const avisos = avisosLiquidacion(d.avisos);
+  $('#liq-estado').innerHTML = `<p class="mb"><span class="badge ${d.estado === 'cerrado' ? 'badge-off' : 'badge-on'}">${d.estado === 'cerrado' ? 'Cerrado' : 'Abierto'}</span>
+      ${esc(textoEstadoMes(d, fechaHora))} <span class="small muted">Días en ${esc(d.zona)}.</span></p>
+    ${avisos.length ? `<ul class="liq-avisos">${avisos.map((a) => `<li class="alert alert-warn">${esc(a)}</li>`).join('')}</ul>`
+      : '<p class="small muted">Sin avisos: todos los estudios con completas tienen valor y todos los encuestadores, condición.</p>'}`;
+  pintarTablaLiquidacion();
+}
+
+function pintarTablaLiquidacion() {
+  const d = S.liq;
+  if (!d.filas.length) { $('#liq-tabla').innerHTML = '<div class="empty-state">Nadie tuvo completas ni horas en este mes.</div>'; return; }
+  const monto = (/** @type {any} */ n) => `<td class="td-num ${claseMonto(n)}">${esc(pesos(n))}</td>`;
+  const t = d.totales;
+  $('#liq-tabla').innerHTML = `<div class="table-wrap"><table class="liq-tabla"><thead><tr><th>Encuestador</th><th>Condición</th>
+      <th class="td-num">Completas</th><th class="td-num">Por casos</th><th class="td-num">Complementos</th><th class="td-num">Ajustes</th>
+      <th class="td-num">Total</th></tr></thead><tbody>${d.filas.map((/** @type {any} */ f) => {
+    const abierta = S.liqAbiertos.has(f.participante_id);
+    return `<tr class="liq-fila" data-liq-pid="${f.participante_id}" tabindex="0" role="button" aria-expanded="${abierta}">
+        <td><span class="liq-flecha" aria-hidden="true">${abierta ? '▾' : '▸'}</span> ${esc(f.nombre)}</td>
+        <td>${f.condicion ? esc(textoCondicionMes(f)) : `<span class="badge badge-warn">${esc(textoCondicionMes(f))}</span>`}</td>
+        <td class="td-num">${f.completas}</td>${monto(f.por_casos)}${monto(f.complementos)}${monto(f.ajustes)}
+        <td class="td-num td-strong ${claseMonto(f.total)}">${esc(pesos(f.total))}</td></tr>
+      ${abierta ? `<tr class="liq-detalle" data-liq-detalle="${f.participante_id}"><td colspan="7"><div class="empty-state">Cargando…</div></td></tr>` : ''}`;
+  }).join('')}</tbody><tfoot><tr class="td-strong"><td>Total</td><td>${t.encuestadores} ${t.encuestadores === 1 ? 'encuestador' : 'encuestadores'}</td>
+      <td class="td-num">${t.completas}</td>${monto(t.por_casos)}${monto(t.complementos)}${monto(t.ajustes)}${monto(t.total)}</tr></tfoot></table></div>`;
+  $$('#liq-tabla [data-liq-pid]').forEach((/** @type {any} */ tr) => {
+    const alternar = () => {
+      const pid = Number(tr.dataset.liqPid);
+      if (S.liqAbiertos.has(pid)) S.liqAbiertos.delete(pid); else S.liqAbiertos.add(pid);
+      pintarTablaLiquidacion();
+    };
+    tr.onclick = alternar;
+    tr.onkeydown = (/** @type {KeyboardEvent} */ e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); alternar(); } };
+  });
+  for (const pid of S.liqAbiertos) cargarDetalleLiquidacion(pid);
+}
+
+async function cargarDetalleLiquidacion(/** @type {number} */ pid) {
+  const mes = S.liq.mes;
+  /** @type {any} */
+  let r;
+  try { r = await api('GET', rutaEncuestador(pid, mes)); }
+  catch (e) { r = { error: /** @type {any} */ (e).message }; }
+  const celda = $(`#liq-tabla [data-liq-detalle="${pid}"] td`);
+  if (!celda || S.liq?.mes !== mes) return;
+  if (r.error) { celda.innerHTML = `<div class="alert alert-error">${esc(r.error)}</div>`; return; }
+  const dias = r.dias.length ? `<table class="tabla-mini liq-dias"><thead><tr><th>Día</th><th>Completas por estudio</th><th class="td-num">Por casos</th>
+      <th class="td-num">Horas</th><th class="td-num">Mínimo de horas</th><th>Jornal</th><th class="td-num">Complemento</th><th class="td-num">Total del día</th></tr></thead>
+      <tbody>${r.dias.map((/** @type {any} */ x) => `<tr><td>${esc(textoDia(x.dia))}</td><td>${esc(textoCompletasPorEstudio(x.estudios))}</td>
+        <td class="td-num">${esc(pesos(x.por_casos))}</td><td class="td-num">${esc(horasLiq(x.logueado_s))}</td><td class="td-num">${esc(textoMinimo(x))}</td>
+        <td>${esc(textoJornal(x))}</td><td class="td-num">${esc(pesos(x.complemento))}</td><td class="td-num td-strong">${esc(pesos(x.total))}</td></tr>`).join('')}</tbody></table>`
+    : '<p class="small muted">Sin días en este mes.</p>';
+  const ajustes = r.ajustes.length ? `<ul class="liq-ajustes">${r.ajustes.map((/** @type {any} */ a) =>
+      `<li><span class="${claseMonto(a.monto)}">${esc(pesos(a.monto))}</span> · ${esc(a.motivo)}</li>`).join('')}</ul>`
+    : '<p class="small muted">Sin ajustes en este mes.</p>';
+  celda.innerHTML = `<div class="liq-detalle-caja">${dias}<h4 class="liq-subtitulo">Ajustes</h4>${ajustes}</div>`;
 }

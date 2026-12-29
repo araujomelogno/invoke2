@@ -4,9 +4,10 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import {
-  MENOS, SIN_VIGENTE, avisoJornales, ayudaDesde, estadoVigencia, horas, horasDeMinutos, htmlFormulario, htmlHistorial,
-  htmlVigente, leerFormulario, minutosDeHoras, montoValido, pesos, porcentaje, porcentajeValido, textoCondicion,
-  textoConfirmar, textoFecha, textoMes, textoValores,
+  LEYENDA, MENOS, SIN_VIGENTE, avisoJornales, avisosLiquidacion, ayudaDesde, claseMonto, estadoVigencia, horas,
+  horasDeMinutos, htmlFormulario, htmlHistorial, htmlVigente, leerFormulario, mesDeRuta, minutosDeHoras, montoValido, pesos,
+  porcentaje, porcentajeValido, rutaEncuestador, rutaLiquidacion, textoCompletasPorEstudio, textoCondicion, textoCondicionMes,
+  textoConfirmar, textoDia, textoEstadoMes, textoFecha, textoJornal, textoMes, textoMinimo, textoValores,
 } from '../../web/js/liquidacion-reglas.js';
 
 const fuente = (/** @type {string} */ f) => readFileSync(new URL(`../../web/${f}`, import.meta.url), 'utf8');
@@ -159,4 +160,80 @@ test('R104.6: la tarjeta del estudio y «Parámetros del sistema» son solo de a
   // Usuarios (solo administración) trae la columna y el modal «Condición de liquidación».
   assert.match(admin, /<th>Liquidación<\/th>/);
   assert.match(admin, /titulo: 'Condición de liquidación'/);
+});
+
+// ─────────────────────────── R104.3: la pantalla de la sala ───────────────────────────
+
+test('R104.3: la leyenda literal del pedido, arriba de la pantalla de la sala', () => {
+  assert.equal(LEYENDA, 'Liquidación de producción: no incluye aportes ni impuestos y no es un recibo de sueldo');
+  const spec = readFileSync(new URL('../../specs/INVOKE 2 — C104 liquidación de los encuestadores.md', import.meta.url), 'utf8');
+  assert.ok(spec.includes(`«${LEYENDA}»`));
+  const sup = fuente('js/supervision.js');
+  assert.match(sup, /id: 'liquidacion', icono: '💲', texto: 'Liquidación'/);
+  assert.match(sup, /id="liq-leyenda">\$\{esc\(LEYENDA\)\}/);
+  assert.match(sup, /liquidacion: pintarLiquidacion/);
+});
+
+test('R104.3: el mes por omisión lo decide la base; con mes, la ruta lleva AAAA-MM', () => {
+  assert.equal(rutaLiquidacion(null), '/api/liquidacion');
+  assert.equal(rutaLiquidacion('2026-11-01'), '/api/liquidacion?mes=2026-11');
+  assert.equal(rutaEncuestador(7, '2026-12-01'), '/api/liquidacion/encuestadores/7?mes=2026-12');
+  assert.equal(mesDeRuta('2026-12-01'), '2026-12');
+});
+
+test('R104.3: el detalle día por día del ejemplo de Ana (lunes con B calificado)', () => {
+  const lunes = {
+    dia: '2026-11-02', condicion: 'fijo', completas: 4, por_casos: 862.5, logueado_s: 18000, minimo_horas_s: 14400,
+    jornal_tipo: 'calificado', jornal: 1500, complemento: 637.5, total: 1500,
+    estudios: [{ codigo: 'A', completas: 3, valor_caso: 200 }, { codigo: 'B', completas: 1, valor_caso: 150 }],
+  };
+  assert.equal(textoDia(lunes.dia), 'lun 02/11');
+  assert.equal(textoDia('2026-11-08'), 'dom 08/11');
+  assert.equal(textoCompletasPorEstudio(lunes.estudios), '3 en A, 1 en B');
+  assert.equal(pesos(lunes.por_casos), '$862,50');
+  assert.equal(horas(lunes.logueado_s), '5 h');
+  assert.equal(textoMinimo(lunes), '4 h');
+  assert.equal(textoJornal(lunes), 'calificado $1.500,00');
+  assert.equal(pesos(lunes.complemento), '$637,50');
+  assert.equal(pesos(lunes.total), '$1.500,00');
+  // Martes: 3 h 30 min, no llegó a 4 h; jornal común.
+  assert.equal(horas(12600), '3 h 30 min');
+  assert.equal(textoJornal({ condicion: 'fijo', jornal_tipo: 'comun', jornal: 1200 }), 'común $1.200,00');
+  // Sábado sin completas: «—»; un variable no tiene jornal ni mínimo.
+  assert.equal(textoCompletasPorEstudio([{ codigo: 'A', completas: 0, valor_caso: 200 }]), '—');
+  assert.equal(textoJornal({ condicion: 'variable', jornal: null }), '—');
+  assert.equal(textoMinimo({ minimo_horas_s: null }), '—');
+  // Un fijo sin parámetros del sistema y un estudio sin valor lo dicen.
+  assert.equal(textoJornal({ condicion: 'fijo', jornal: null }), 'Parámetros del sistema sin cargar');
+  assert.equal(textoCompletasPorEstudio([{ codigo: 'C', completas: 2, valor_caso: null }]), '2 en C (sin valor)');
+});
+
+test('R104.3: la condición del mes y quien no tiene condición cargada', () => {
+  assert.equal(textoCondicionMes({ condicion: 'fijo', sin_condicion: false }), 'fijo');
+  assert.equal(textoCondicionMes({ condicion: 'fijo y variable', sin_condicion: false }), 'fijo y variable');
+  assert.equal(textoCondicionMes({ condicion: null, sin_condicion: true }), 'Sin condición cargada');
+  assert.equal(textoCondicionMes({ condicion: 'variable', sin_condicion: true }), 'variable · algunos días sin condición');
+});
+
+test('R104.3: el estado del mes y los avisos (estudios sin valor, sin condición, fijos sin parámetros)', () => {
+  const d = { mes: '2026-12-01', estado: 'abierto', calculado_en: '2026-12-29T14:03:00Z' };
+  assert.equal(textoEstadoMes(d, fh), 'diciembre de 2026: abierto. Se recalcula cada vez que se abre: cifras al cuando 2026-12-29T14:03:00Z.');
+  assert.match(textoEstadoMes({ ...d, mes: '2026-11-01', estado: 'cerrado' }, fh), /^noviembre de 2026: cerrado\./);
+  assert.deepEqual(avisosLiquidacion({ estudios_sin_valor: [], sin_condicion: [], fijos_sin_parametros: [] }), []);
+  const av = avisosLiquidacion({
+    estudios_sin_valor: [{ codigo: 'A', completas: 1 }, { codigo: 'B', completas: 3 }],
+    sin_condicion: [{ nombre: 'Beto' }], fijos_sin_parametros: [{ nombre: 'Ana' }],
+  });
+  assert.equal(av.length, 3);
+  assert.equal(av[0], 'Estudios con completas y sin valor del caso (suman $0 hasta que se cargue el valor y el mes no se puede cerrar): A (1 completa), B (3 completas)');
+  // El nombre va al final: «Emilia B.» no deja dos puntos seguidos.
+  assert.equal(av[1], 'Sin condición cargada (se liquidan como variables, sin sobreprecios): Beto');
+  assert.match(av[2], /^Fijos con días sin parámetros del sistema \(.*\): Ana$/);
+});
+
+test('R104.4: un monto negativo se muestra así, en rojo y con el menos tipográfico', () => {
+  assert.equal(claseMonto(-230), 'liq-negativo');
+  assert.equal(claseMonto('0'), '');
+  assert.equal(claseMonto(4240), '');
+  assert.equal(pesos(-230), '\u2212$230,00');
 });

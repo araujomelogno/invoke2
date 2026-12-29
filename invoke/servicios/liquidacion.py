@@ -11,8 +11,14 @@ un mes cerrado), los rangos, el hecho `liquidacion_configurada` y el acceso los 
 un número que no es un número, o un monto o un porcentaje con más de dos decimales, vuelve 400 con el texto para la
 pantalla en lugar del 422 con el nombre de la restricción.
 
-R104.6: antes de llamar, la misma función de la base que vuelve a mirar el rol (`invoke.es_administrador`), para
-responder 403: `insufficient_privilege` no está mapeado en el enrutador y saldría como 500 (DI-250).
+R104.2 y R104.3, el cálculo y la pantalla de la sala: la regla es `invoke.liquidacion_calculo` (DI-245 a DI-247) y
+la pantalla le pide a la base el resumen del mes (`invoke.liquidacion_resumen`: filas, totales, estado y avisos) y el
+detalle de un encuestador (`invoke.liquidacion_mes`). Python no suma ni redondea ningún monto: solo agrupa por día las
+líneas que da la base y les pone el código del estudio.
+
+R104.6: antes de llamar, la misma función de la base que vuelve a mirar el rol (`invoke.es_administrador` para
+configurar, `invoke.puede_ver_liquidacion` para ver), para responder 403: `insufficient_privilege` no está mapeado en el
+enrutador y saldría como 500 (DI-250).
 """
 from __future__ import annotations
 
@@ -29,6 +35,8 @@ TEXTO_MONTO = "los montos van en pesos, de 0 en adelante y con hasta dos decimal
 TEXTO_PORCENTAJE = "los porcentajes van de 0 a 100, con hasta dos decimales"
 TEXTO_MINUTOS = "las horas mínimas van de 0:00 a 24:00"
 CONDICIONES = ("fijo", "variable")
+# R104.3 y R104.5: la leyenda literal del pedido, en la pantalla y en la primera hoja del Excel.
+LEYENDA = "Liquidación de producción: no incluye aportes ni impuestos y no es un recibo de sueldo"
 
 
 def _zona() -> str:
@@ -165,3 +173,59 @@ def configurar_parametros(cur, u: Usuario, datos: dict) -> dict:
            (u.uid, _desde(datos), monto(datos.get("jornal_minimo")), monto(datos.get("jornal_calificado")),
             minutos(datos.get("minimo_semana_min")), minutos(datos.get("minimo_finde_min")), _zona()))
     return _historial(cur, u, "sistema", None)
+
+
+# ─────────────────────────── la sala: el mes (R104.2, R104.3) ───────────────────────────
+
+def mes_de(texto: str | None) -> dt.date | None:
+    """«2026-11» (o «2026-11-01») → el día 1 de ese mes. Sin mes, None: la base usa el actual en la zona del sistema."""
+    if texto is None or not str(texto).strip():
+        return None
+    t = str(texto).strip()
+    try:
+        if len(t) == 7:
+            return dt.date.fromisoformat(t + "-01")
+        d = dt.date.fromisoformat(t)
+    except ValueError as e:
+        raise ErrorHttp(400, "el mes es inválido: se espera AAAA-MM") from e
+    return d.replace(day=1)
+
+
+def resumen(cur, u: Usuario, mes: str | None) -> dict:
+    """La pantalla «Liquidación» de un mes: lo que da `invoke.liquidacion_resumen` (calculado al pedirlo, si el mes
+    está abierto) más la leyenda."""
+    _exigir(cur, u)
+    d = db.uno(cur, "SELECT invoke.liquidacion_resumen(%s, %s, %s) AS r", (u.uid, mes_de(mes), _zona()))["r"]
+    return {**d, "leyenda": LEYENDA}
+
+
+def encuestador(cur, u: Usuario, participante_id: int, mes: str | None) -> dict:
+    """El detalle de una fila: día por día (completas por estudio, por casos, horas, mínimo de horas, jornal que aplicó
+    y complemento) y los ajustes con su motivo. Las líneas y sus montos son los de la base, tal cual."""
+    _exigir(cur, u)
+    p = db.uno(cur, """SELECT p.id, COALESCE(u.nombre, p.nombre) AS nombre FROM invoke.participante p
+                       LEFT JOIN invoke.usuario u ON u.uid = p.usuario_uid WHERE p.id = %s""", (participante_id,))
+    if not p:
+        raise ErrorHttp(404, "encuestador inexistente")
+    m = mes_de(mes)
+    lineas = db.todos(cur, "SELECT * FROM invoke.liquidacion_mes(%s, %s, %s, %s)", (u.uid, m, _zona(), participante_id))
+    ids = sorted({x["estudio_id"] for x in lineas if x["estudio_id"] is not None})
+    estudios = {e["id"]: e for e in db.todos(cur, "SELECT id, codigo, nombre FROM invoke.estudio WHERE id = ANY (%s::bigint[])",
+                                              (ids,))} if ids else {}
+    dias: dict[dt.date, dict] = {}
+    for x in lineas:
+        if x["clase"] == "dia":
+            dias[x["dia"]] = {k: x[k] for k in ("dia", "condicion", "pct_antiguedad", "pct_idiomas", "completas", "calificado",
+                                                "por_casos", "logueado_s", "minimo_horas_s", "jornal_tipo", "jornal",
+                                                "complemento", "total")} | {"estudios": []}
+    for x in lineas:
+        if x["clase"] == "estudio":
+            e = estudios.get(x["estudio_id"], {})
+            dias[x["dia"]]["estudios"].append({
+                "estudio_id": x["estudio_id"], "codigo": e.get("codigo"), "nombre": e.get("nombre"),
+                **{k: x[k] for k in ("completas", "valor_caso", "calificado", "pct_antiguedad", "pct_idiomas", "por_casos",
+                                     "logueado_s")}})
+    ajustes = [{k: x[k] for k in ("mes_origen", "dia", "estudio_id", "caso_id", "completas_delta", "horas_delta_s", "monto",
+                                  "motivo")} for x in lineas if x["clase"] == "ajuste"]
+    return {"participante_id": participante_id, "nombre": p["nombre"],
+            "mes": m.isoformat() if m else None, "dias": [dias[d] for d in sorted(dias)], "ajustes": ajustes}

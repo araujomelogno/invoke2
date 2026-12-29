@@ -707,3 +707,20 @@ tr.resaltada td:first-child { box-shadow: inset 3px 0 0 var(--orange); }
 .aud-grupo .aud-tipos > summary { cursor: pointer; }
 .aud-linea tr.aud-con-caso { cursor: pointer; }
 .aud-linea tr.aud-con-caso:hover td { background: var(--orange-light); }
+
+/* C104: la liquidación del mes en la sala (R104.3). */
+.liq-tabla .td-num, .liq-dias .td-num { text-align: right; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.liq-tabla tfoot td { border-top: 2px solid var(--dark); }
+.liq-fila { cursor: pointer; }
+.liq-fila:hover td, .liq-fila[aria-expanded="true"] td { background: var(--orange-light); }
+.liq-fila:focus-visible { outline: 2px solid var(--orange); outline-offset: -2px; }
+.liq-flecha { display: inline-block; width: 1em; color: var(--gray); }
+.liq-detalle > td { background: var(--gray-xlight); padding: 0.75rem 1rem 1rem 2rem; max-width: 0; }  /* el detalle no ensancha la tabla: se desplaza */
+.liq-detalle-caja { overflow-x: auto; }
+.liq-dias { font-size: 0.8rem; }
+.liq-dias th { font-size: 0.7rem; text-align: left; padding-right: 0.8rem; white-space: nowrap; }
+.liq-dias td { white-space: nowrap; }
+.liq-subtitulo { margin: 0.8rem 0 0.3rem; font-size: 0.85rem; }
+.liq-ajustes { margin: 0; padding-left: 1.2rem; }
+.liq-avisos { list-style: none; margin: 0; padding: 0; display: grid; gap: 0.4rem; }
+.liq-negativo { color: var(--red); }

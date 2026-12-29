@@ -264,3 +264,99 @@ export function textoConfirmar(desde, hoy) {
     ? `Rige desde el ${textoFecha(desde)}. Hasta entonces sigue la vigente; los días anteriores no cambian. ${correccion}`
     : `Rige desde el ${textoFecha(desde)}. Los días anteriores no cambian. ${correccion}`;
 }
+
+// ─────────────────────────── R104.3: la pantalla de la sala ───────────────────────────
+// Lo que muestra la sección «Liquidación» de la consola de supervisión. Los montos y los totales vienen de la base
+// (`invoke.liquidacion_resumen` y `invoke.liquidacion_mes`): acá solo se escriben.
+
+/** R104.3 y R104.5: la leyenda del pedido, tal cual, arriba de la pantalla y en la primera hoja del Excel. */
+export const LEYENDA = 'Liquidación de producción: no incluye aportes ni impuestos y no es un recibo de sueldo';
+
+/** «2026-11-01» → «2026-11», como lo pide la ruta. @param {string|null|undefined} iso */
+export const mesDeRuta = (iso) => String(iso ?? '').slice(0, 7);
+
+/** La ruta del resumen de un mes (sin mes, el actual en la zona del sistema: lo decide la base). @param {string|null} [mes] */
+export const rutaLiquidacion = (mes) => (mes ? `/api/liquidacion?mes=${mesDeRuta(mes)}` : '/api/liquidacion');
+
+/** La ruta del detalle de un encuestador. @param {number} participante @param {string} mes */
+export const rutaEncuestador = (participante, mes) => `/api/liquidacion/encuestadores/${participante}?mes=${mesDeRuta(mes)}`;
+
+const DIAS = ['dom', 'lun', 'mar', 'mié', 'jue', 'vie', 'sáb'];
+
+/** «2026-11-02» → «lun 02/11». @param {string|null|undefined} iso */
+export function textoDia(iso) {
+  const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(String(iso ?? ''));
+  if (!m) return '—';
+  const d = new Date(Date.UTC(Number(m[1]), Number(m[2]) - 1, Number(m[3])));
+  return `${DIAS[d.getUTCDay()]} ${m[3]}/${m[2]}`;
+}
+
+/**
+ * La condición de una fila en el mes: «fijo», «variable» o «fijo y variable» (cambió en el mes). Sin condición
+ * ningún día, «Sin condición cargada»; algunos días sin condición, lo dice al lado.
+ * @param {any} f una fila del resumen
+ */
+export function textoCondicionMes(f) {
+  if (!f.condicion) return SIN_VIGENTE.encuestador;
+  return f.sin_condicion ? `${f.condicion} · algunos días sin condición` : f.condicion;
+}
+
+/**
+ * Las completas de un día por estudio: «3 en A, 1 en B»; un estudio sin valor lo dice. Sin completas, «—».
+ * @param {any[]} estudios las líneas por estudio del día
+ */
+export function textoCompletasPorEstudio(estudios) {
+  const con = (estudios || []).filter((e) => Number(e.completas) > 0);
+  if (!con.length) return '—';
+  return con.map((e) => `${e.completas} en ${e.codigo ?? e.estudio_id}${e.valor_caso === null || e.valor_caso === undefined ? ' (sin valor)' : ''}`).join(', ');
+}
+
+/**
+ * El jornal que aplicó ese día: «común $1.200,00» o «calificado $1.500,00». Un variable no tiene jornal («—»); un
+ * fijo sin parámetros del sistema vigentes, lo dice.
+ * @param {any} d el día
+ */
+export function textoJornal(d) {
+  if (d.jornal === null || d.jornal === undefined) return d.condicion === 'fijo' ? 'Parámetros del sistema sin cargar' : '—';
+  return `${d.jornal_tipo === 'calificado' ? 'calificado' : 'común'} ${pesos(d.jornal)}`;
+}
+
+/** El mínimo de horas que aplicó ese día («4 h», «3 h 30 min»); «—» si no aplica (un variable). @param {any} d */
+export const textoMinimo = (d) => (d.minimo_horas_s === null || d.minimo_horas_s === undefined ? '—' : horas(d.minimo_horas_s));
+
+/** La clase de un monto: negativo en rojo (un ajuste o un total que da negativo se muestra así). @param {number|string|null|undefined} n */
+export const claseMonto = (n) => ((aNumero(n) ?? 0) < 0 ? 'liq-negativo' : '');
+
+/**
+ * El estado del mes, arriba: abierto (se recalcula al abrir, con la hora del cálculo) o cerrado.
+ * @param {any} d el resumen @param {(t: string) => string} fechaHora
+ */
+export function textoEstadoMes(d, fechaHora) {
+  if (d.estado === 'cerrado') return `${textoMes(d.mes)}: cerrado. No cambia salvo que la administración lo reabra.`;
+  return `${textoMes(d.mes)}: abierto. Se recalcula cada vez que se abre: cifras al ${fechaHora(d.calculado_en)}.`;
+}
+
+/**
+ * Los avisos del mes, en palabras: estudios con completas y sin valor (no dejan cerrar el mes), encuestadores sin
+ * condición y fijos sin parámetros del sistema.
+ * @param {any} av `avisos` del resumen
+ * @returns {string[]}
+ */
+export function avisosLiquidacion(av) {
+  const r = [];
+  const sv = av?.estudios_sin_valor || [];
+  if (sv.length) {
+    r.push(`Estudios con completas y sin valor del caso (suman $0 hasta que se cargue el valor y el mes no se puede cerrar): ${
+      sv.map((/** @type {any} */ e) => `${e.codigo} (${e.completas} ${e.completas === 1 ? 'completa' : 'completas'})`).join(', ')}`);
+  }
+  const sc = av?.sin_condicion || [];
+  if (sc.length) {
+    r.push(`Sin condición cargada (se liquidan como variables, sin sobreprecios): ${sc.map((/** @type {any} */ e) => e.nombre).join(', ')}`);
+  }
+  const fp = av?.fijos_sin_parametros || [];
+  if (fp.length) {
+    r.push(`Fijos con días sin parámetros del sistema (esos días no tienen complemento y el mes no se puede cerrar): ${
+      fp.map((/** @type {any} */ e) => e.nombre).join(', ')}`);
+  }
+  return r;
+}

@@ -101,8 +101,11 @@ def api(monkeypatch):
     monkeypatch.setenv("INVOKE_AUTH_DEV", "1")
 
     def llamar(u, metodo, ruta, cuerpo=None):
-        r = rutas.despachar(Peticion(metodo, ruta, {}, json.dumps(cuerpo).encode() if cuerpo is not None else b"",
-                                     {"X-Dev-Uid": u.uid}))
+        from urllib.parse import parse_qsl
+
+        ruta, _, query = ruta.partition("?")
+        r = rutas.despachar(Peticion(metodo, ruta, dict(parse_qsl(query)),
+                                     json.dumps(cuerpo).encode() if cuerpo is not None else b"", {"X-Dev-Uid": u.uid}))
         return r.estado, json.loads(r.cuerpo or b"null")
     return llamar
 
@@ -430,6 +433,763 @@ def test_r104_1_rutas_de_configuracion(cur, esc, api):
     assert estado == 200 and "valor_caso" not in json.dumps(est)
 
 
+# ═════════════════════════════ R104.2 el cálculo vive en la base ═════════════════════════════
+
+def _h(cur, dia, hhmm, zona=ZONA):
+    """El instante de `dia` a la hora `hhmm` en `zona` (los días de la liquidación son de la zona del sistema)."""
+    return db.uno(cur, "SELECT (%s::date + %s::time)::timestamp AT TIME ZONE %s AS t", (dia, hhmm, zona))["t"]
+
+
+def _semana(cur) -> dict:
+    """Lunes, martes, sábado y domingo de hace dos semanas (días cerrados: ninguna sesión abierta suma)."""
+    hoy = _hoy(cur)
+    lun = hoy - dt.timedelta(days=hoy.isoweekday() - 1 + 14)
+    return {"lun": lun, "mar": lun + dt.timedelta(days=1), "vie": lun + dt.timedelta(days=4),
+            "sab": lun + dt.timedelta(days=5), "dom": lun + dt.timedelta(days=6)}
+
+
+def _sesion(cur, e, u, ini, fin, escucha=False):
+    """Una sesión de `u` en `e`, de `ini` a `fin` (la de escucha no suma horas)."""
+    import uuid
+
+    sid = str(uuid.uuid4())
+    cur.execute("INSERT INTO invoke.estudio_usuario VALUES (%s, %s) ON CONFLICT DO NOTHING", (e["id"], u.uid))
+    db.evento(cur, "sesion_iniciada", estudio_id=e["id"], participante_id=u.participante_id, ocurrido_en=ini,
+              datos={"sesion_id": sid, **({"escucha": True} if escucha else {})})
+    if not escucha:
+        db.evento(cur, "estado_participante", estudio_id=e["id"], participante_id=u.participante_id, ocurrido_en=ini,
+                  datos={"estado": "disponible"})
+    db.evento(cur, "sesion_finalizada", estudio_id=e["id"], participante_id=u.participante_id, ocurrido_en=fin,
+              datos={"sesion_id": sid, "motivo": "salir"})
+
+
+def _entrevista(cur, esc, e, u, t, codigo=3, caso=None):
+    """Un intento del puesto en `t`: tomar el caso, llamar, conectar, clasificar (teléfono 4 y encuesta `codigo`) y
+    soltarlo. La disposición de encuesta queda con la hora de la clasificación (t + 6 min). Devuelve (caso, llamada)."""
+    import uuid
+
+    caso = caso or esc.caso(e)
+    ll = str(uuid.uuid4())
+    p = u.participante_id
+    db.evento(cur, "caso_asignado", caso_id=caso["id"], participante_id=p, ocurrido_en=t)
+    db.evento(cur, "llamada_originada", caso_id=caso["id"], llamada_id=ll, participante_id=p, ocurrido_en=t,
+              datos={"telefono_id": caso["telefono_id"], "modo": "preview"})
+    db.evento(cur, "llamada_conectada", caso_id=caso["id"], llamada_id=ll, participante_id=p, ocurrido_en=t)
+    db.evento(cur, "llamada_finalizada", caso_id=caso["id"], llamada_id=ll, participante_id=p,
+              ocurrido_en=t + dt.timedelta(minutes=5), datos={"causa": 16})
+    db.evento(cur, "disposicion_telefono", caso_id=caso["id"], llamada_id=ll, participante_id=p,
+              ocurrido_en=t + dt.timedelta(minutes=6), datos={"codigo": 4})
+    datos = {"codigo": codigo, "origen": "encuestador"}
+    if codigo == 7:
+        datos["motivo"] = "se cortó"
+    if codigo == 5:
+        datos.update({"agenda_desde": (t + dt.timedelta(days=1)).isoformat(), "clase": "soft"})
+    db.evento(cur, "disposicion_encuesta", caso_id=caso["id"], llamada_id=ll, participante_id=p,
+              ocurrido_en=t + dt.timedelta(minutes=6), datos=datos)
+    db.evento(cur, "caso_liberado", caso_id=caso["id"], participante_id=p, ocurrido_en=t + dt.timedelta(minutes=7))
+    return caso, ll
+
+
+def _crudo(cur, tipo, t, **cols):
+    """Un hecho insertado como el dueño y sin disparadores: para lo que la aplicación no escribe así (un recálculo, un
+    agente). El cálculo lee solo eventos (regla 2), así que alcanza con que esté en el log."""
+    with _como_superusuario(cur):
+        cur.execute("SET LOCAL session_replication_role = replica")
+        try:
+            k = {"tipo": tipo, "ocurrido_en": t, "registrado_en": t, **cols}
+            if "datos" in k:
+                k["datos"] = db.Jsonb(k["datos"])
+            return db.uno(cur, f"INSERT INTO invoke.evento ({', '.join(k)}) VALUES ({', '.join(['%s'] * len(k))}) RETURNING id",
+                          tuple(k.values()))["id"]
+        finally:
+            cur.execute("SET LOCAL session_replication_role = origin")
+
+
+def _vigencia(cur, tabla, quien, **cols):
+    """Una vigencia cargada como el dueño, en cualquier orden: lo que se prueba acá es qué rige cada día, no la regla
+    del desde (R104.1, probada arriba)."""
+    with _como_superusuario(cur):
+        k = {**cols, "creado_por": quien.uid}
+        return db.uno(cur, f"INSERT INTO invoke.{tabla} ({', '.join(k)}) VALUES ({', '.join(['%s'] * len(k))}) RETURNING id",
+                      tuple(k.values()))["id"]
+
+
+def _calculo(cur, desde, hasta, zona=ZONA):
+    """La regla tal cual (invoke.liquidacion_calculo, sin GRANT: la llaman las funciones de la pantalla y del cierre)."""
+    with _como_superusuario(cur):
+        return db.todos(cur, "SELECT * FROM invoke.liquidacion_calculo(%s, %s, %s) ORDER BY participante_id, dia, estudio_id NULLS FIRST",
+                        (desde, hasta, zona))
+
+
+def _dias(cur, u, desde, hasta, zona=ZONA) -> dict:
+    """Las filas 'dia' de un encuestador, por día."""
+    return {f["dia"]: f for f in _calculo(cur, desde, hasta, zona) if f["clase"] == "dia" and f["participante_id"] == u.participante_id}
+
+
+def _estudios(cur, u, desde, hasta, zona=ZONA) -> dict:
+    """Las filas 'estudio' de un encuestador, por (día, estudio)."""
+    return {(f["dia"], f["estudio_id"]): f for f in _calculo(cur, desde, hasta, zona)
+            if f["clase"] == "estudio" and f["participante_id"] == u.participante_id}
+
+
+def _montos(f):
+    return (f["completas"], f["por_casos"], f["complemento"], f["total"])
+
+
+def jornada_de_ana(cur, esc, x, s):
+    """Las horas y las completas del ejemplo: lunes 3 en A y 1 en B con 5 h (3 h en A y 2 h en B); martes 2 en A con
+    3 h 30 min; sábado ninguna con 3 h exactas; domingo 6 en A con 4 h. Devuelve las entrevistas del lunes en A."""
+    ana, a, b = x["ana"], x["a"], x["b"]
+    _sesion(cur, a, ana, _h(cur, s["lun"], "09:00"), _h(cur, s["lun"], "12:00"))
+    _sesion(cur, b, ana, _h(cur, s["lun"], "12:00"), _h(cur, s["lun"], "14:00"))
+    lunes_a = [_entrevista(cur, esc, a, ana, _h(cur, s["lun"], f"{9 + i}:10")) for i in range(3)]
+    _entrevista(cur, esc, b, ana, _h(cur, s["lun"], "12:30"))
+    _sesion(cur, a, ana, _h(cur, s["mar"], "09:00"), _h(cur, s["mar"], "12:30"))
+    for i in range(2):
+        _entrevista(cur, esc, a, ana, _h(cur, s["mar"], f"{9 + i}:10"))
+    _sesion(cur, a, ana, _h(cur, s["sab"], "10:00"), _h(cur, s["sab"], "13:00"))
+    _sesion(cur, a, ana, _h(cur, s["dom"], "10:00"), _h(cur, s["dom"], "14:00"))
+    for i in range(6):
+        _entrevista(cur, esc, a, ana, _h(cur, s["dom"], f"10:{10 + 5 * i:02d}"))
+    return lunes_a
+
+
+def _ana(cur, esc, b_calificado=False):
+    s = _semana(cur)
+    x = cargar_ejemplo_de_ana(cur, esc, s["lun"] - dt.timedelta(days=7), b_calificado=b_calificado)
+    x["lunes_a"] = jornada_de_ana(cur, esc, x, s)
+    x["sup"] = esc.usuario("Sup", roles=("supervisor",))
+    return x, s
+
+
+D = Decimal
+
+
+@pytest.mark.usefixtures("dsn_base")
+def test_r104_2_ejemplo_de_ana(cur, esc):
+    """El ejemplo del pedido, con montos exactos: lunes $862,50 + $337,50 = $1.200,00; martes $460,00 (no llegó a
+    4 h); sábado $1.200,00 (3 h exactas, ninguna completa); domingo $1.380,00 (superó el mínimo). Mes $4.240,00."""
+    x, s = _ana(cur, esc)
+    r = _dias(cur, x["ana"], s["lun"], s["dom"])
+    assert set(r) == {s["lun"], s["mar"], s["sab"], s["dom"]}
+    assert _montos(r[s["lun"]]) == (4, D("862.50"), D("337.50"), D("1200.00"))
+    assert _montos(r[s["mar"]]) == (2, D("460.00"), D("0"), D("460.00"))
+    assert _montos(r[s["sab"]]) == (0, D("0"), D("1200.00"), D("1200.00"))
+    assert _montos(r[s["dom"]]) == (6, D("1380.00"), D("0"), D("1380.00"))
+    assert sum(f["total"] for f in r.values()) == D("4240.00")
+    # Las horas, el mínimo y el jornal que aplicaron (R104.3: el detalle los muestra).
+    assert [(r[d]["logueado_s"], r[d]["minimo_horas_s"], r[d]["jornal_tipo"], r[d]["jornal"]) for d in sorted(r)] == [
+        (5 * 3600, 4 * 3600, "comun", D("1200")), (3 * 3600 + 1800, 4 * 3600, "comun", D("1200")),
+        (3 * 3600, 3 * 3600, "comun", D("1200")), (4 * 3600, 3 * 3600, "comun", D("1200"))]
+    assert all(f["condicion"] == "fijo" and (f["pct_antiguedad"], f["pct_idiomas"]) == (D("10"), D("5")) for f in r.values())
+    # Estudio por estudio: (600 + 150) × 1,15 el lunes, sin redondear.
+    e = _estudios(cur, x["ana"], s["lun"], s["dom"])
+    lun_a, lun_b = e[(s["lun"], x["a"]["id"])], e[(s["lun"], x["b"]["id"])]
+    assert (lun_a["completas"], lun_a["valor_caso"], lun_a["por_casos"], lun_a["logueado_s"]) == (3, D("200"), D("690"), 3 * 3600)
+    assert (lun_b["completas"], lun_b["valor_caso"], lun_b["por_casos"], lun_b["logueado_s"]) == (1, D("150"), D("172.5"), 2 * 3600)
+
+
+@pytest.mark.usefixtures("dsn_base")
+def test_r104_2_ejemplo_de_ana_variable(cur, esc):
+    """Si Ana fuera variable, cobraría solo la columna «Por casos»: 862,50 + 460,00 + 0 + 1.380,00 = $2.702,50."""
+    x, s = _ana(cur, esc)
+    _vigencia(cur, "liquidacion_condicion", x["adm"], usuario_uid=x["ana"].uid, desde=s["lun"], condicion="variable",
+              pct_antiguedad=10, pct_idiomas=5)
+    r = _dias(cur, x["ana"], s["lun"], s["dom"])
+    assert [_montos(r[d]) for d in sorted(r)] == [(4, D("862.50"), D("0"), D("862.50")), (2, D("460.00"), D("0"), D("460.00")),
+                                                 (0, D("0"), D("0"), D("0")), (6, D("1380.00"), D("0"), D("1380.00"))]
+    assert sum(f["total"] for f in r.values()) == D("2702.50")
+    assert all(f["condicion"] == "variable" and f["jornal"] is None and f["jornal_tipo"] is None for f in r.values())
+
+
+@pytest.mark.usefixtures("dsn_base")
+def test_r104_2_ejemplo_de_ana_con_b_calificado(cur, esc):
+    """Si B fuera calificado, con un jornal mínimo calificado de $1.500, el lunes rige ese jornal porque trabajó en B:
+    complemento $637,50 y total $1.500,00. Los otros días, solo en A, siguen con el común. Mes $4.540,00."""
+    x, s = _ana(cur, esc, b_calificado=True)
+    r = _dias(cur, x["ana"], s["lun"], s["dom"])
+    assert _montos(r[s["lun"]]) == (4, D("862.50"), D("637.50"), D("1500.00"))
+    assert (r[s["lun"]]["jornal_tipo"], r[s["lun"]]["jornal"], r[s["lun"]]["calificado"]) == ("calificado", D("1500"), True)
+    assert _montos(r[s["sab"]]) == (0, D("0"), D("1200.00"), D("1200.00")) and r[s["sab"]]["jornal_tipo"] == "comun"
+    assert [r[d]["total"] for d in (s["mar"], s["dom"])] == [D("460.00"), D("1380.00")]
+    assert sum(f["total"] for f in r.values()) == D("4540.00")
+
+
+@pytest.mark.usefixtures("dsn_base")
+def test_r104_2_horas_iguales_al_informe_c99(cur, esc):
+    """Las horas son las de inactividad_por_dia (C99): para cada día y encuestador, el logueado de la liquidación es el
+    del informe de inactividad del mismo día, y estudio por estudio el de inactividad_por_dia. El escenario del informe:
+    una sesión que cruza la medianoche, una de escucha que no suma y dos estudios."""
+    from tests.test_c91_c99 import _escenario_informe
+
+    x = _escenario_informe(cur, esc)
+    nuestros = {x["u1"].participante_id, x["u2"].participante_id}
+    filas = [f for f in _calculo(cur, x["d1"], x["d3"]) if f["participante_id"] in nuestros]
+    dias = {(f["dia"], f["participante_id"]): f["logueado_s"] for f in filas if f["clase"] == "dia"}
+    por_estudio = {(f["dia"], f["participante_id"], f["estudio_id"]): f["logueado_s"] for f in filas if f["clase"] == "estudio"}
+    informe, c99 = {}, {}
+    for d in (x["d1"], x["d2"], x["d3"]):
+        for f in db.todos(cur, "SELECT * FROM invoke.informe_inactividad(%s, %s, %s, NULL)", (d, d, ZONA)):
+            if f["participante_id"] in nuestros:
+                informe[(f["dia"], f["participante_id"])] = f["logueado_s"]
+    for f in db.todos(cur, "SELECT * FROM invoke.inactividad_por_dia(%s, %s, %s, NULL)", (x["d1"], x["d3"], ZONA)):
+        if f["participante_id"] in nuestros and f["logueado_s"] > 0:
+            c99[(f["dia"], f["participante_id"], f["estudio_id"])] = f["logueado_s"]
+    assert dias == informe and por_estudio == c99
+    u1, u2 = x["u1"].participante_id, x["u2"].participante_id
+    assert dias == {(x["d1"], u1): 7200, (x["d2"], u1): 3600, (x["d2"], u2): 3600, (x["d3"], u2): 3600}
+
+
+@pytest.mark.usefixtures("dsn_base")
+def test_r104_2_correccion_c60_deja_de_contar(cur, esc):
+    """Una completa corregida a otro código (C60) deja de contar: el lunes de Ana queda con 3 completas y $632,50 por
+    casos, y el complemento sube a $567,50 (el total sigue en el jornal)."""
+    from invoke.servicios import reclasificar
+
+    x, s = _ana(cur, esc)
+    reclasificar.corregir(cur, x["sup"], x["lunes_a"][0][1], 4, "no era completa")
+    r = _dias(cur, x["ana"], s["lun"], s["dom"])
+    assert _montos(r[s["lun"]]) == (3, D("632.50"), D("567.50"), D("1200.00"))
+    assert sum(f["total"] for f in r.values()) == D("4240.00")
+    assert x["sup"].participante_id not in {f["participante_id"] for f in _calculo(cur, s["lun"], _hoy(cur))}
+
+
+@pytest.mark.usefixtures("dsn_base")
+def test_r104_2_correccion_a_completa_cuenta_al_encuestador_del_intento_en_el_dia_de_la_entrevista(cur, esc):
+    """Un rechazo del domingo corregido a completa hoy por un supervisor cuenta para Ana el domingo, no hoy, y el
+    supervisor que corrigió no cobra nada."""
+    from invoke.servicios import reclasificar
+
+    x, s = _ana(cur, esc)
+    _, ll = _entrevista(cur, esc, x["a"], x["ana"], _h(cur, s["dom"], "13:00"), codigo=4)
+    assert _dias(cur, x["ana"], s["lun"], s["dom"])[s["dom"]]["completas"] == 6
+    reclasificar.corregir(cur, x["sup"], ll, 3, "sí era completa")
+    hoy = _hoy(cur)
+    r = _dias(cur, x["ana"], s["lun"], hoy)
+    assert (r[s["dom"]]["completas"], r[s["dom"]]["por_casos"]) == (7, D("1610.00"))
+    assert hoy not in r
+    assert x["sup"].participante_id not in {f["participante_id"] for f in _calculo(cur, s["lun"], hoy)}
+
+
+@pytest.mark.usefixtures("dsn_base")
+def test_r104_2_promocion_cuenta_al_encuestador_del_intento(cur, esc):
+    """Una Interrumpida del martes que un supervisor promueve hoy (sin encuestador ni llamada) suma una completa a Ana
+    el martes."""
+    from invoke.servicios import supervision
+
+    x, s = _ana(cur, esc)
+    caso, _ = _entrevista(cur, esc, x["a"], x["ana"], _h(cur, s["mar"], "11:40"), codigo=7)
+    assert _dias(cur, x["ana"], s["lun"], s["dom"])[s["mar"]]["completas"] == 2
+    supervision.promover_parcial(cur, x["sup"], caso["id"], "la terminó")
+    hoy = _hoy(cur)
+    r = _dias(cur, x["ana"], s["lun"], hoy)
+    assert (r[s["mar"]]["completas"], r[s["mar"]]["por_casos"]) == (3, D("690.00")) and hoy not in r
+    c = [f for f in _completas(cur, s["mar"], s["mar"]) if f["caso_id"] == caso["id"]]
+    assert [(f["participante_id"], f["dia"], f["origen"]) for f in c] == [(x["ana"].participante_id, s["mar"], "promocion")]
+
+
+def _completas(cur, desde, hasta, zona=ZONA):
+    with _como_superusuario(cur):
+        return db.todos(cur, "SELECT * FROM invoke.liquidacion_completas(%s, %s, %s)", (desde, hasta, zona))
+
+
+@pytest.mark.usefixtures("dsn_base")
+def test_r104_2_promocion_de_una_corregida(cur, esc):
+    """Una completa del lunes que un supervisor corrige a Interrumpida y después promueve: cuenta para Ana (el intento
+    original) el lunes, una sola vez."""
+    from invoke.servicios import reclasificar, supervision
+
+    x, s = _ana(cur, esc)
+    caso, ll = x["lunes_a"][1]
+    reclasificar.corregir(cur, x["sup"], ll, 7, "se cortó antes del final")
+    assert _dias(cur, x["ana"], s["lun"], s["dom"])[s["lun"]]["completas"] == 3
+    supervision.promover_parcial(cur, x["sup"], caso["id"], "estaba completa")
+    assert _dias(cur, x["ana"], s["lun"], _hoy(cur))[s["lun"]]["completas"] == 4
+    c = [f for f in _completas(cur, s["lun"], _hoy(cur)) if f["caso_id"] == caso["id"]]
+    assert len(c) == 1 and (c[0]["participante_id"], c[0]["dia"], c[0]["origen"]) == (x["ana"].participante_id, s["lun"], "promocion")
+    intento = db.uno(cur, "SELECT id FROM invoke.evento WHERE llamada_id = %s AND tipo = 'disposicion_encuesta' ORDER BY id LIMIT 1", (ll,))
+    assert c[0]["intento_id"] == intento["id"]
+
+
+@pytest.mark.usefixtures("dsn_base")
+def test_r104_2_dia_sin_completas_paga_jornal_al_fijo(cur, esc):
+    """Un día sin completas y con las horas mínimas paga el jornal completo a un fijo: el calificado si tuvo tiempo
+    logueado, por poco que sea, en un estudio calificado; si no, el común. Un variable nunca tiene jornal, ni en un
+    estudio calificado."""
+    s = _semana(cur)
+    adm = _admin(esc)
+    fijo, otro, var = esc.usuario("Fijo"), esc.usuario("Fijo2"), esc.usuario("Var")
+    a, cal = esc.estudio(), esc.estudio()
+    desde = s["lun"] - dt.timedelta(days=7)
+    _parametros(cur, adm, desde, "1200", "1500", 240, 180)
+    _valor(cur, adm, a, desde, "200")
+    _valor(cur, adm, cal, desde, "300", calificado=True)
+    _condicion(cur, adm, fijo, desde, "fijo")
+    _condicion(cur, adm, otro, desde, "fijo")
+    _condicion(cur, adm, var, desde, "variable")
+    lun = s["lun"]
+    _sesion(cur, a, fijo, _h(cur, lun, "09:00"), _h(cur, lun, "13:00"))
+    _sesion(cur, a, otro, _h(cur, lun, "09:00"), _h(cur, lun, "12:59:59"))
+    _sesion(cur, cal, otro, _h(cur, lun, "12:59:59"), _h(cur, lun, "13:00"))     # un segundo en el calificado
+    _sesion(cur, cal, var, _h(cur, lun, "09:00"), _h(cur, lun, "14:00"))
+    f, o, v = (_dias(cur, u, lun, lun)[lun] for u in (fijo, otro, var))
+    assert (_montos(f), f["jornal_tipo"]) == ((0, D("0"), D("1200.00"), D("1200.00")), "comun")
+    assert (_montos(o), o["jornal_tipo"], o["logueado_s"]) == ((0, D("0"), D("1500.00"), D("1500.00")), "calificado", 4 * 3600)
+    assert (_montos(v), v["jornal"], v["calificado"]) == ((0, D("0"), D("0"), D("0")), None, True)
+
+
+@pytest.mark.usefixtures("dsn_base")
+def test_r104_2_horas_minimas_limite_y_fin_de_semana(cur, esc):
+    """El mínimo exacto paga y un segundo menos no. De lunes a viernes rige el mínimo de semana (4 h) aunque sea
+    feriado: no hay lista de feriados; sábado y domingo, el de fin de semana (3 h)."""
+    s = _semana(cur)
+    adm = _admin(esc)
+    justo, corto = esc.usuario("Justo"), esc.usuario("Corto")
+    a = esc.estudio()
+    desde = s["lun"] - dt.timedelta(days=7)
+    _parametros(cur, adm, desde, "1200", "1500", 240, 180)
+    _valor(cur, adm, a, desde, "200")
+    for u in (justo, corto):
+        _condicion(cur, adm, u, desde, "fijo")
+    for d in (s["mar"], s["vie"], s["sab"], s["dom"]):
+        _sesion(cur, a, justo, _h(cur, d, "09:00"), _h(cur, d, "13:00" if d.isoweekday() < 6 else "12:00"))
+        _sesion(cur, a, corto, _h(cur, d, "09:00"), _h(cur, d, "12:59:59" if d.isoweekday() < 6 else "11:59:59"))
+    _sesion(cur, a, corto, _h(cur, s["lun"], "09:00"), _h(cur, s["lun"], "12:00"))   # 3 h un lunes: no alcanza
+    j, c = _dias(cur, justo, s["lun"], s["dom"]), _dias(cur, corto, s["lun"], s["dom"])
+    for d in (s["mar"], s["vie"], s["sab"], s["dom"]):
+        assert j[d]["minimo_horas_s"] == (4 if d.isoweekday() < 6 else 3) * 3600 == j[d]["logueado_s"]
+        assert j[d]["complemento"] == D("1200.00") and c[d]["complemento"] == D("0")
+        assert c[d]["logueado_s"] == j[d]["logueado_s"] - 1
+    assert (c[s["lun"]]["logueado_s"], c[s["lun"]]["minimo_horas_s"], c[s["lun"]]["total"]) == (3 * 3600, 4 * 3600, D("0"))
+
+
+@pytest.mark.usefixtures("dsn_base")
+def test_r104_2_vigencias_por_dia(cur, esc):
+    """Cada día se liquida con lo vigente ese día: el valor de A cambia el miércoles y los días anteriores siguen con el
+    viejo; Ana pasa de fija a variable el viernes (hasta el jueves tiene mínimo, desde el viernes no); dos vigencias con
+    el mismo desde: rige la última."""
+    s = _semana(cur)
+    adm = _admin(esc)
+    ana = esc.usuario("Ana")
+    a = esc.estudio()
+    lun = s["lun"]
+    dias = [lun + dt.timedelta(days=i) for i in range(5)]
+    _vigencia(cur, "liquidacion_parametros", adm, desde=lun, jornal_minimo=1200, jornal_calificado=1500,
+              minimo_semana_min=60, minimo_finde_min=60)
+    _vigencia(cur, "liquidacion_valor_estudio", adm, estudio_id=a["id"], desde=lun, valor_caso=100, calificado=False)
+    _vigencia(cur, "liquidacion_valor_estudio", adm, estudio_id=a["id"], desde=dias[2], valor_caso=999, calificado=False)
+    _vigencia(cur, "liquidacion_valor_estudio", adm, estudio_id=a["id"], desde=dias[2], valor_caso=300, calificado=False)
+    _vigencia(cur, "liquidacion_condicion", adm, usuario_uid=ana.uid, desde=lun, condicion="fijo", pct_antiguedad=0, pct_idiomas=0)
+    _vigencia(cur, "liquidacion_condicion", adm, usuario_uid=ana.uid, desde=dias[4], condicion="variable", pct_antiguedad=0,
+              pct_idiomas=0)
+    for d in dias:
+        _sesion(cur, a, ana, _h(cur, d, "09:00"), _h(cur, d, "11:00"))
+        _entrevista(cur, esc, a, ana, _h(cur, d, "09:30"))
+    r = _dias(cur, ana, lun, dias[-1])
+    assert [r[d]["por_casos"] for d in dias] == [D("100.00"), D("100.00"), D("300.00"), D("300.00"), D("300.00")]
+    assert [r[d]["condicion"] for d in dias] == ["fijo"] * 4 + ["variable"]
+    assert [r[d]["total"] for d in dias] == [D("1200.00")] * 4 + [D("300.00")]
+
+
+@pytest.mark.usefixtures("dsn_base")
+def test_r104_2_sin_condicion_es_variable_y_se_marca(cur, esc):
+    """Un encuestador sin condición cargada se liquida como variable y sin sobreprecios; la línea lo dice (condición
+    vacía) para que la pantalla lo marque."""
+    s = _semana(cur)
+    adm = _admin(esc)
+    nadie = esc.usuario("Nadie")
+    a = esc.estudio()
+    _parametros(cur, adm, s["lun"], "1200", "1500", 60, 60)
+    _valor(cur, adm, a, s["lun"], "200")
+    _sesion(cur, a, nadie, _h(cur, s["lun"], "09:00"), _h(cur, s["lun"], "14:00"))
+    _entrevista(cur, esc, a, nadie, _h(cur, s["lun"], "10:00"))
+    f = _dias(cur, nadie, s["lun"], s["lun"])[s["lun"]]
+    assert (f["condicion"], f["pct_antiguedad"], f["pct_idiomas"]) == (None, D("0"), D("0"))
+    assert _montos(f) == (1, D("200.00"), D("0"), D("200.00")) and f["jornal"] is None
+
+
+@pytest.mark.usefixtures("dsn_base")
+def test_r104_2_estudio_sin_valor_se_marca(cur, esc):
+    """Un estudio con completas y sin valor cargado ese día: la línea del estudio no tiene valor y suma 0 (es el aviso
+    de la pantalla y lo que no deja cerrar el mes)."""
+    x, s = _ana(cur, esc)
+    sin = esc.estudio()
+    _entrevista(cur, esc, sin, x["ana"], _h(cur, s["mar"], "11:30"))
+    e = _estudios(cur, x["ana"], s["mar"], s["mar"])[(s["mar"], sin["id"])]
+    assert (e["completas"], e["valor_caso"], e["por_casos"]) == (1, None, D("0"))
+    assert _dias(cur, x["ana"], s["mar"], s["mar"])[s["mar"]]["completas"] == 3
+
+
+@pytest.mark.usefixtures("dsn_base")
+def test_r104_2_completa_fuera_de_marco_cuenta(cur, esc):
+    """Una completa en un caso fuera de marco (derivado o de una lista externa) cuenta como cualquier otra."""
+    x, s = _ana(cur, esc)
+    madre = x["lunes_a"][0][0]
+    for origen in ("derivado", "lista_externa"):
+        extra = {"caso_origen": madre["id"], "motivo": "derivado del caso"} if origen == "derivado" else {}
+        caso = esc.caso(x["a"], origen=origen, usuario_creador=x["sup"].uid, **extra)
+        _entrevista(cur, esc, x["a"], x["ana"], _h(cur, s["mar"], "11:00" if origen == "derivado" else "11:20"), caso=caso)
+    assert _dias(cur, x["ana"], s["mar"], s["mar"])[s["mar"]]["completas"] == 4
+
+
+@pytest.mark.usefixtures("dsn_base")
+def test_r104_2_fuera_de_cuota_reabierto_que_completa(cur, esc):
+    """Ana deja un caso en 6 Fuera de Cuota, el recálculo lo reabre (C100) y Beto lo completa otro día: la completa es
+    de Beto ese día, y Ana no tiene nada por ese caso."""
+    s = _semana(cur)
+    adm = _admin(esc)
+    ana, beto = esc.usuario("Ana"), esc.usuario("Beto")
+    a = esc.estudio()
+    _valor(cur, adm, a, s["lun"], "200")
+    caso = esc.caso(a)
+    lun, mar = _h(cur, s["lun"], "10:00"), _h(cur, s["mar"], "10:00")
+    _crudo(cur, "disposicion_encuesta", lun, estudio_id=a["id"], caso_id=caso["id"], participante_id=ana.participante_id,
+           datos={"codigo": 6, "origen": "encuestador"})
+    _crudo(cur, "caso_recalculado", lun + dt.timedelta(hours=3), estudio_id=a["id"], caso_id=caso["id"], autor=adm.uid,
+           datos={"accion": "reabierto", "motivo": "fuera_de_cuota", "estado": "pendiente"})
+    _crudo(cur, "disposicion_encuesta", mar, estudio_id=a["id"], caso_id=caso["id"], participante_id=beto.participante_id,
+           datos={"codigo": 3, "origen": "encuestador"})
+    c = [f for f in _completas(cur, s["lun"], s["mar"]) if f["caso_id"] == caso["id"]]
+    assert [(f["participante_id"], f["dia"]) for f in c] == [(beto.participante_id, s["mar"])]
+    # Sin la reapertura, el 6 de Ana (posterior en el orden del caso) seguiría siendo la vigente si viniera después.
+    assert ana.participante_id not in {f["participante_id"] for f in _calculo(cur, s["lun"], s["mar"]) if f["completas"]}
+
+
+@pytest.mark.usefixtures("dsn_base")
+def test_r104_2_una_completa_por_caso(cur, esc):
+    """A lo sumo una completa por caso, la vigente del caso: corregir a completa un intento viejo que no decidió el caso
+    no cuenta (el caso sigue con lo que dijo el último intento, C60); un estado extendido 18 «Corregir» sobre una
+    completa se la saca a quien la hizo, y la completa nueva de otro encuestador cuenta para él."""
+    from invoke.servicios import reclasificar, supervision
+
+    x, s = _ana(cur, esc)
+    beto = esc.usuario("Beto")
+    _condicion(cur, x["adm"], beto, s["lun"] - dt.timedelta(days=7), "variable")
+    # 1. Ana deja un caso Rechazada el lunes, un supervisor lo reabre (18) y Beto lo deja Rechazada el martes: corregir
+    #    a completa el intento de Ana no cambia el caso, que sigue con lo que dijo el último intento.
+    caso, ll_ana = _entrevista(cur, esc, x["a"], x["ana"], _h(cur, s["lun"], "13:00"), codigo=4)
+    supervision.aplicar_estado_extendido(cur, x["sup"], caso["id"], 18, "volver a llamar")
+    _entrevista(cur, esc, x["a"], beto, _h(cur, s["mar"], "13:00"), codigo=4, caso=caso)
+    reclasificar.corregir(cur, x["sup"], ll_ana, 3, "era completa")
+    assert not [f for f in _completas(cur, s["lun"], _hoy(cur)) if f["caso_id"] == caso["id"]]
+    assert _dias(cur, x["ana"], s["lun"], s["lun"])[s["lun"]]["completas"] == 4
+    # 2. Un 18 sobre una completa de Ana del lunes se la saca; Beto la vuelve a hacer hoy y cuenta para él, hoy.
+    caso2, _ = x["lunes_a"][2]
+    supervision.aplicar_estado_extendido(cur, x["sup"], caso2["id"], 18, "hay que volver a hacerla")
+    assert _dias(cur, x["ana"], s["lun"], s["lun"])[s["lun"]]["completas"] == 3
+    hoy = _hoy(cur)
+    t = db.uno(cur, "SELECT clock_timestamp() - interval '10 minutes' AS t")["t"]
+    _entrevista(cur, esc, x["a"], beto, t, caso=caso2)
+    dia = db.uno(cur, "SELECT ((%s::timestamptz + interval '6 minutes') AT TIME ZONE %s)::date AS d", (t, ZONA))["d"]
+    c = [f for f in _completas(cur, s["lun"], hoy) if f["caso_id"] == caso2["id"]]
+    assert [(f["participante_id"], f["dia"]) for f in c] == [(beto.participante_id, dia)]
+    assert len({f["caso_id"] for f in _completas(cur, s["lun"], hoy)}) == len(_completas(cur, s["lun"], hoy))
+
+
+@pytest.mark.usefixtures("dsn_base")
+def test_r104_2_redondeo_al_centavo_por_dia(cur, esc):
+    """El total del día va en pesos con dos decimales, redondeado al centavo por día (DI-247): las líneas por estudio
+    quedan sin redondear y el día se redondea una vez. $133,33 × 3 × (1 + 7,5 % + 2,25 %) = $438,989025 → $438,99; y
+    dos estudios de $1,005 cada uno dan $2,01 en el día (redondeando cada estudio darían $2,02)."""
+    s = _semana(cur)
+    adm = _admin(esc)
+    ana, beto = esc.usuario("Ana"), esc.usuario("Beto")
+    a, b, c = esc.estudio(), esc.estudio(), esc.estudio()
+    desde = s["lun"]
+    _valor(cur, adm, a, desde, "133.33")
+    _valor(cur, adm, b, desde, "1")
+    _valor(cur, adm, c, desde, "1")
+    _condicion(cur, adm, ana, desde, "variable", "7.5", "2.25")
+    _condicion(cur, adm, beto, desde, "variable", "0.5", "0")
+    for i in range(3):
+        _entrevista(cur, esc, a, ana, _h(cur, s["mar"], f"1{i}:00"))
+    _entrevista(cur, esc, b, beto, _h(cur, s["mar"], "10:00"))
+    _entrevista(cur, esc, c, beto, _h(cur, s["mar"], "11:00"))
+    assert _estudios(cur, ana, s["mar"], s["mar"])[(s["mar"], a["id"])]["por_casos"] == D("438.989025")
+    assert _dias(cur, ana, s["mar"], s["mar"])[s["mar"]]["total"] == D("438.99")
+    e = _estudios(cur, beto, s["mar"], s["mar"])
+    assert [e[(s["mar"], x["id"])]["por_casos"] for x in (b, c)] == [D("1.005"), D("1.005")]
+    assert _dias(cur, beto, s["mar"], s["mar"])[s["mar"]]["total"] == D("2.01")
+
+
+@pytest.mark.usefixtures("dsn_base")
+def test_r104_2_medianoche_en_la_zona_del_sistema(cur, esc):
+    """El día de una completa es el de la entrevista en la zona del sistema (INVOKE_TZ), no en la del estudio: a las
+    23:54 y a las 00:01 de Montevideo, en un estudio de Madrid, son dos días distintos de Montevideo."""
+    s = _semana(cur)
+    adm = _admin(esc)
+    ana = esc.usuario("Ana")
+    madrid = esc.estudio(zona_horaria="Europe/Madrid")
+    _valor(cur, adm, madrid, s["lun"], "200")
+    _entrevista(cur, esc, madrid, ana, _h(cur, s["lun"], "23:48"))           # clasificada a las 23:54
+    _entrevista(cur, esc, madrid, ana, _h(cur, s["mar"], "00:01") - dt.timedelta(minutes=6))  # a las 00:01
+    r = _dias(cur, ana, s["lun"], s["mar"])
+    assert (r[s["lun"]]["completas"], r[s["mar"]]["completas"]) == (1, 1)
+    # Con otra zona del sistema, cortan distinto: en Madrid las dos son del martes.
+    r = _dias(cur, ana, s["lun"], s["mar"], zona="Europe/Madrid")
+    assert s["lun"] not in r and r[s["mar"]]["completas"] == 2
+
+
+@pytest.mark.usefixtures("dsn_base")
+def test_r104_2_agente_ia_no_se_liquida(cur, esc):
+    """Un agente no tiene usuario ni condición: sus completas no se liquidan."""
+    s = _semana(cur)
+    adm = _admin(esc)
+    a = esc.estudio()
+    _valor(cur, adm, a, s["lun"], "200")
+    with _como_superusuario(cur):
+        agente = db.uno(cur, "INSERT INTO invoke.participante (tipo, nombre) VALUES ('agente_ia', 'Robot') RETURNING id")["id"]
+    caso = esc.caso(a)
+    _crudo(cur, "disposicion_encuesta", _h(cur, s["lun"], "10:00"), estudio_id=a["id"], caso_id=caso["id"],
+           participante_id=agente, datos={"codigo": 3, "origen": "sistema"})
+    assert [f["participante_id"] for f in _completas(cur, s["lun"], s["lun"]) if f["caso_id"] == caso["id"]] == [agente]
+    assert agente not in {f["participante_id"] for f in _calculo(cur, s["lun"], s["lun"])}
+
+
+# ═════════════════════════════ R104.3 pantalla en la sala ═════════════════════════════
+
+LEYENDA = "Liquidación de producción: no incluye aportes ni impuestos y no es un recibo de sueldo"
+
+
+def _mes_pasado(cur) -> dt.date:
+    return (_hoy(cur).replace(day=1) - dt.timedelta(days=1)).replace(day=1)
+
+
+def _resumen(cur, u, mes, zona=ZONA):
+    """El resumen con los montos exactos (Decimal), como lo da la base."""
+    texto = db.uno(cur, "SELECT invoke.liquidacion_resumen(%s, %s, %s)::text AS r", (u.uid, mes, zona))["r"]
+    return json.loads(texto, parse_float=Decimal)
+
+
+def _filas(r, *usuarios):
+    pids = {u.participante_id: u for u in usuarios}
+    return {pids[f["participante_id"]].nombre: f for f in r["filas"] if f["participante_id"] in pids}
+
+
+@pytest.mark.usefixtures("dsn_base")
+def test_r104_3_una_fila_por_encuestador_con_produccion_u_horas(cur, esc):
+    """Una fila por encuestador con producción u horas en el mes (quien no trabajó no aparece), con condición,
+    completas, por casos, complementos, ajustes y total, y la fila Total de la base."""
+    mes = _mes_pasado(cur)
+    x = cargar_ejemplo_de_ana(cur, esc, mes)
+    ana, a = x["ana"], x["a"]
+    beto, carla = esc.usuario("Beto"), esc.usuario("Carla")
+    sup = esc.usuario("Sup", roles=("supervisor",))
+    d10, d11 = mes + dt.timedelta(days=9), mes + dt.timedelta(days=10)
+    _sesion(cur, a, ana, _h(cur, d10, "09:00"), _h(cur, d10, "14:00"))
+    for i in range(3):
+        _entrevista(cur, esc, a, ana, _h(cur, d10, f"1{i}:00"))
+    _sesion(cur, a, beto, _h(cur, d11, "09:00"), _h(cur, d11, "10:00"))       # solo horas, sin condición
+    r = _resumen(cur, sup, mes)
+    f = _filas(r, ana, beto, carla)
+    assert set(f) == {ana.nombre, beto.nombre}
+    assert (f[ana.nombre]["condicion"], f[ana.nombre]["completas"], f[ana.nombre]["por_casos"]) == ("fijo", 3, D("690.00"))
+    # 5 h llegan al mínimo de semana y al de fin de semana: complemento 1.200 − 690.
+    assert (f[ana.nombre]["complementos"], f[ana.nombre]["ajustes"], f[ana.nombre]["total"]) == (D("510.00"), D("0"), D("1200.00"))
+    assert (f[beto.nombre]["condicion"], f[beto.nombre]["sin_condicion"], f[beto.nombre]["total"]) == (None, True, D("0"))
+    assert r["totales"] == {"encuestadores": len(r["filas"]), "completas": sum(x["completas"] for x in r["filas"]),
+                            "por_casos": sum(x["por_casos"] for x in r["filas"]),
+                            "complementos": sum(x["complementos"] for x in r["filas"]),
+                            "ajustes": sum(x["ajustes"] for x in r["filas"]), "total": sum(x["total"] for x in r["filas"])}
+    assert (r["mes"], r["estado"], r["anterior_al_inicio"], r["zona"]) == (mes.isoformat(), "abierto", False, ZONA)
+    assert r["meses"][0] == r["mes_actual"] and mes.isoformat() in r["meses"] and len(r["meses"]) == 24
+
+
+@pytest.mark.usefixtures("dsn_base")
+def test_r104_3_mes_por_omision_es_el_actual_en_invoke_tz(cur, esc, api, monkeypatch):
+    """La pantalla abre en el mes actual de la zona del sistema (INVOKE_TZ); con ?mes=AAAA-MM, ese mes."""
+    from zoneinfo import ZoneInfo
+
+    sup = esc.usuario("Sup", roles=("supervisor",))
+    for zona in ("America/Montevideo", "Pacific/Kiritimati", "Pacific/Pago_Pago"):
+        monkeypatch.setenv("INVOKE_TZ", zona)
+        estado, r = api(sup, "GET", "/api/liquidacion")
+        assert estado == 200, r
+        actual = dt.datetime.now(ZoneInfo(zona)).date().replace(day=1).isoformat()
+        assert (r["mes"], r["mes_actual"], r["zona"]) == (actual, actual, zona)
+        assert r["leyenda"] == LEYENDA
+    estado, r = api(sup, "GET", "/api/liquidacion?mes=2026-11")
+    assert estado == 200 and r["mes"] == "2026-11-01"
+    assert api(sup, "GET", "/api/liquidacion?mes=noviembre")[0] == 400
+
+
+@pytest.mark.usefixtures("dsn_base")
+def test_r104_3_un_mes_abierto_se_recalcula_al_abrir(cur, esc, api):
+    """Un mes abierto se recalcula al abrir la pantalla: refleja las completas y las correcciones hasta ese momento."""
+    from invoke.servicios import reclasificar
+
+    mes = _mes_pasado(cur)
+    x = cargar_ejemplo_de_ana(cur, esc, mes)
+    ana, a = x["ana"], x["a"]
+    sup = esc.usuario("Sup", roles=("supervisor",))
+    d = mes + dt.timedelta(days=4)
+    _, ll = _entrevista(cur, esc, a, ana, _h(cur, d, "10:00"))
+    ruta = f"/api/liquidacion?mes={mes:%Y-%m}"
+    fila = lambda r: next(f for f in r["filas"] if f["participante_id"] == ana.participante_id)  # noqa: E731
+    assert (fila(api(sup, "GET", ruta)[1])["completas"], fila(api(sup, "GET", ruta)[1])["total"]) == (1, 230.0)
+    _entrevista(cur, esc, a, ana, _h(cur, d, "11:00"))
+    assert fila(api(sup, "GET", ruta)[1])["total"] == 460.0
+    reclasificar.corregir(cur, sup, ll, 4, "no era completa")
+    assert (fila(api(sup, "GET", ruta)[1])["completas"], fila(api(sup, "GET", ruta)[1])["total"]) == (1, 230.0)
+
+
+@pytest.mark.usefixtures("dsn_base")
+def test_r104_3_detalle_dia_por_dia(cur, esc, api):
+    """Al abrir una fila: el detalle día por día (completas por estudio, por casos, horas, mínimo de horas y jornal que
+    aplicaron, complemento y total) y los ajustes con su motivo (todavía ninguno en un mes sin cierres)."""
+    mes = _mes_pasado(cur)
+    x = cargar_ejemplo_de_ana(cur, esc, mes, b_calificado=True)
+    ana, a, b = x["ana"], x["a"], x["b"]
+    sup = esc.usuario("Sup", roles=("supervisor",))
+    d = mes + dt.timedelta(days=(8 - mes.isoweekday()) % 7)        # el primer lunes del mes
+    _sesion(cur, a, ana, _h(cur, d, "09:00"), _h(cur, d, "12:00"))
+    _sesion(cur, b, ana, _h(cur, d, "12:00"), _h(cur, d, "14:00"))
+    for i in range(3):
+        _entrevista(cur, esc, a, ana, _h(cur, d, f"{9 + i}:10"))
+    _entrevista(cur, esc, b, ana, _h(cur, d, "12:30"))
+    estado, r = api(sup, "GET", f"/api/liquidacion/encuestadores/{ana.participante_id}?mes={mes:%Y-%m}")
+    assert estado == 200, r
+    assert (r["nombre"], r["mes"], r["ajustes"]) == (ana.nombre, mes.isoformat(), [])
+    [dia] = r["dias"]
+    assert (dia["dia"], dia["completas"], dia["por_casos"], dia["logueado_s"], dia["minimo_horas_s"], dia["jornal_tipo"],
+            dia["jornal"], dia["complemento"], dia["total"]) == (d.isoformat(), 4, 862.5, 18000, 14400, "calificado", 1500.0,
+                                                                 637.5, 1500.0)
+    assert [(e["codigo"], e["completas"], e["valor_caso"], e["calificado"], e["por_casos"], e["logueado_s"])
+            for e in dia["estudios"]] == [(a["codigo"], 3, 200.0, False, 690.0, 10800), (b["codigo"], 1, 150.0, True, 172.5, 7200)]
+    assert api(sup, "GET", f"/api/liquidacion/encuestadores/999999999?mes={mes:%Y-%m}")[0] == 404
+
+
+@pytest.mark.usefixtures("dsn_base")
+def test_r104_3_avisos_estudio_sin_valor_y_sin_condicion(cur, esc):
+    """Arriba, los avisos: estudios con completas y sin valor (con cuántas) y encuestadores sin condición; también un
+    fijo sin parámetros del sistema vigentes (su complemento queda en 0)."""
+    mes = _mes_pasado(cur)
+    adm = _admin(esc)
+    sup = esc.usuario("Sup", roles=("supervisor",))
+    nadie, fijo = esc.usuario("Nadie"), esc.usuario("Fijo")
+    sin, con = esc.estudio(), esc.estudio()
+    _valor(cur, adm, con, mes, "200")
+    _condicion(cur, adm, fijo, mes, "fijo")
+    d = mes + dt.timedelta(days=3)
+    for i in range(2):
+        _entrevista(cur, esc, sin, nadie, _h(cur, d, f"1{i}:00"))
+    _entrevista(cur, esc, con, fijo, _h(cur, d, "12:00"))
+    _sesion(cur, con, fijo, _h(cur, d, "08:00"), _h(cur, d, "16:00"))
+    r = _resumen(cur, sup, mes)
+    assert [(x["estudio_id"], x["codigo"], x["completas"]) for x in r["avisos"]["estudios_sin_valor"]] == [(sin["id"], sin["codigo"], 2)]
+    assert [x["participante_id"] for x in r["avisos"]["sin_condicion"]] == [nadie.participante_id]
+    assert [x["participante_id"] for x in r["avisos"]["fijos_sin_parametros"]] == [fijo.participante_id]
+    f = _filas(r, nadie, fijo)
+    assert (f[fijo.nombre]["complementos"], f[fijo.nombre]["total"]) == (D("0"), D("200.00"))
+    _parametros(cur, adm, mes, "1200", "1500", 240, 180)
+    _valor(cur, adm, sin, mes, "0")                      # una capacitación: vale 0 y deja de avisar
+    r = _resumen(cur, sup, mes)
+    assert r["avisos"]["estudios_sin_valor"] == [] and r["avisos"]["fijos_sin_parametros"] == []
+    assert _filas(r, fijo)[fijo.nombre]["total"] == D("1200.00")
+
+
+@pytest.mark.usefixtures("dsn_base")
+def test_r104_3_leyenda_literal(api, cur, esc):
+    """La leyenda del pedido, tal cual, en la respuesta de la sala y en la pantalla."""
+    from invoke.servicios import liquidacion
+
+    spec = (RAIZ / "specs" / "INVOKE 2 — C104 liquidación de los encuestadores.md").read_text()
+    assert f"«{LEYENDA}»" in spec and liquidacion.LEYENDA == LEYENDA
+    assert f"export const LEYENDA = '{LEYENDA}';" in (RAIZ / "web" / "js" / "liquidacion-reglas.js").read_text()
+    sup = esc.usuario("Sup", roles=("supervisor",))
+    assert api(sup, "GET", "/api/liquidacion")[1]["leyenda"] == LEYENDA
+
+
+@pytest.mark.usefixtures("dsn_base")
+def test_r104_3_pantalla_en_menos_de_5_segundos(cur, esc):
+    """La pantalla carga en menos de 5 segundos con 100 encuestadores y 30.000 completas en el mes (el mes pasado,
+    entero), con JIT encendido en la base: el envoltorio lo apaga. Siembra masiva por SQL, en orden cronológico, como
+    el test de tiempos del tablero, pero sin disparadores: el cálculo lee solo eventos. Solo con INVOKE_TEST_LENTO=1."""
+    import os
+    import time
+
+    if not os.environ.get("INVOKE_TEST_LENTO"):
+        pytest.skip("test lento: INVOKE_TEST_LENTO=1")
+    from invoke.servicios import liquidacion
+
+    mes = _mes_pasado(cur)
+    sup = esc.usuario("Sup", roles=("supervisor",))
+    cur.execute("RESET ROLE")
+    cur.execute("SET LOCAL session_replication_role = replica")
+    _sql_varias(cur, SIEMBRA_LIQUIDACION, {"mes": mes, "uid": sup.uid})
+    cur.execute("SET LOCAL session_replication_role = origin")
+    cur.execute("ANALYZE invoke.evento")
+    cur.execute("SET LOCAL jit = on")
+    cur.execute("SET ROLE invoke_app")
+    completas = db.uno(cur, """SELECT count(*) AS n FROM invoke.evento WHERE tipo = 'disposicion_encuesta'
+                               AND datos ->> 'codigo' = '3' AND participante_id >= 900000""")["n"]
+    assert completas == 30000
+    tiempos = []
+    for _ in range(2):
+        t = time.perf_counter()
+        r = liquidacion.resumen(cur, sup, f"{mes:%Y-%m}")
+        tiempos.append(time.perf_counter() - t)
+    t = time.perf_counter()
+    det = liquidacion.encuestador(cur, sup, 900001, f"{mes:%Y-%m}")
+    t_detalle = time.perf_counter() - t
+    nuestros = [f for f in r["filas"] if f["participante_id"] >= 900000]
+    print("liquidación:", [round(x, 2) for x in tiempos], "detalle:", round(t_detalle, 2))
+    assert len(nuestros) == 100 and sum(f["completas"] for f in nuestros) == 30000 and len(det["dias"]) == 25
+    assert max(tiempos) < 5.0 and t_detalle < 5.0, (tiempos, t_detalle)
+
+
+def _sql_varias(cur, texto, params):
+    for sentencia in (x.strip() for x in texto.split(";\n")):
+        if sentencia:
+            cur.execute(sentencia, params)
+
+
+# 100 encuestadores, 10 estudios, los días 1 a 25 del mes: una sesión de 09:00 a 15:00 y 30 intentos cada 12 minutos,
+# 12 completas y 18 rechazos, con sus eventos de caso y de llamada. Más la sesión de 30 días antes (la historia que
+# recorre el reloj).
+SIEMBRA_LIQUIDACION = """
+INSERT INTO invoke.usuario (uid, email, nombre, roles)
+  SELECT 'liq-' || i, 'liq-' || i || '@equipos.test', 'Liq ' || lpad(i::text, 3, '0'), ARRAY['encuestador'] FROM generate_series(1, 100) i;
+INSERT INTO invoke.participante (id, tipo, usuario_uid, nombre)
+  SELECT 900000 + i, 'encuestador_webrtc', 'liq-' || i, 'Liq ' || i FROM generate_series(1, 100) i;
+INSERT INTO invoke.estudio (id, codigo, nombre, estado, zona_horaria)
+  SELECT 900000 + i, 'LIQ' || i, 'Liq ' || i, 'activo', 'America/Montevideo' FROM generate_series(1, 10) i;
+INSERT INTO invoke.guia (id, estudio_id, nombre, semilla) SELECT 900000 + i, 900000 + i, 'base', 7 FROM generate_series(1, 10) i;
+INSERT INTO invoke.liquidacion_valor_estudio (estudio_id, desde, valor_caso, calificado, creado_por)
+  SELECT 900000 + i, %(mes)s::date, 100 + i, i = 1, %(uid)s FROM generate_series(1, 10) i;
+INSERT INTO invoke.liquidacion_condicion (usuario_uid, desde, condicion, pct_antiguedad, pct_idiomas, creado_por)
+  SELECT 'liq-' || i, %(mes)s::date, CASE WHEN i %% 2 = 0 THEN 'fijo' ELSE 'variable' END, i %% 7, i %% 3, %(uid)s FROM generate_series(1, 100) i;
+INSERT INTO invoke.liquidacion_parametros (desde, jornal_minimo, jornal_calificado, minimo_semana_min, minimo_finde_min, creado_por)
+  VALUES (%(mes)s::date, 1200, 1500, 240, 180, %(uid)s);
+CREATE TEMP TABLE liq_jornada ON COMMIT DROP AS
+  SELECT row_number() OVER () AS j, p, d, 900001 + (p %% 10) AS est, ((%(mes)s::date + d - 1) + time '09:00') AT TIME ZONE 'America/Montevideo' AS t0
+  FROM generate_series(1, 100) p, generate_series(0, 25) d;
+CREATE TEMP TABLE liq_intento ON COMMIT DROP AS
+  SELECT row_number() OVER () AS n, j.*, k, j.t0 + make_interval(mins => 12 * k) AS t, CASE WHEN k %% 5 < 2 THEN 3 ELSE 4 END AS enc,
+         gen_random_uuid() AS ll
+  FROM liq_jornada j, generate_series(0, 29) k WHERE j.d > 0;
+INSERT INTO invoke.caso (id, estudio_id, guia_id, propiedades, orden_aleatorio)
+  SELECT 90000000 + n, est, est, '{}', random() FROM liq_intento;
+INSERT INTO invoke.evento (tipo, ocurrido_en, registrado_en, estudio_id, participante_id, datos)
+  SELECT x.tipo, x.t, x.t, j.est, 900000 + j.p, jsonb_build_object('sesion_id', 'liq-' || j.j)
+  FROM liq_jornada j
+  CROSS JOIN LATERAL (VALUES ('sesion_iniciada', CASE WHEN j.d = 0 THEN j.t0 - interval '30 days' ELSE j.t0 END),
+                             ('sesion_finalizada', CASE WHEN j.d = 0 THEN j.t0 - interval '30 days' ELSE j.t0 END + interval '6 hours')) x(tipo, t)
+  ORDER BY x.t;
+INSERT INTO invoke.evento (tipo, ocurrido_en, registrado_en, estudio_id, caso_id, llamada_id, participante_id, datos)
+  SELECT x.tipo, x.t, x.t, i.est, 90000000 + i.n, x.ll, 900000 + i.p, x.datos
+  FROM liq_intento i
+  CROSS JOIN LATERAL (VALUES
+    ('caso_asignado', i.t, NULL::uuid, '{}'::jsonb),
+    ('llamada_originada', i.t + interval '5 s', i.ll, '{"modo": "preview"}'::jsonb),
+    ('llamada_conectada', i.t + interval '20 s', i.ll, '{}'::jsonb),
+    ('llamada_finalizada', i.t + interval '8 min', i.ll, '{"causa": 16}'::jsonb),
+    ('disposicion_telefono', i.t + interval '8 min 10 s', i.ll, '{"codigo": 4}'::jsonb),
+    ('disposicion_encuesta', i.t + interval '8 min 20 s', i.ll, jsonb_build_object('codigo', i.enc, 'origen', 'encuestador')),
+    ('caso_liberado', i.t + interval '8 min 30 s', NULL::uuid, '{}'::jsonb)) x(tipo, t, ll, datos)
+  ORDER BY x.t
+"""
+
 # ═════════════════════════════ R104.6 acceso ═════════════════════════════
 
 @pytest.mark.usefixtures("dsn_base")
@@ -543,6 +1303,37 @@ def test_r104_6_evento_configurada_falso_rechazado(cur, esc):
     assert _eventos(cur, "estudio")[-1]["datos"] == d(nid, corrige=vid)
 
 
+@pytest.mark.usefixtures("dsn_base")
+def test_r104_6_acceso_en_la_base(cur, esc, api):
+    """Ven la liquidación la supervisión y la administración activas; la investigación, el encuestador y un usuario
+    inactivo no: la base lo vuelve a mirar en cada función (insufficient_privilege) y la ruta responde 403 antes.
+    invoke_app no ejecuta las funciones del cálculo: solo las de la pantalla, que miran el rol."""
+    mes = _mes_pasado(cur)
+    sup, adm = esc.usuario("Sup", roles=("supervisor",)), _admin(esc)
+    inv = _sin_participante(cur, "Ines", ("investigador",))
+    enc = esc.usuario("Enc")
+    baja = esc.usuario("Baja", roles=("supervisor",))
+    with _como_superusuario(cur):
+        cur.execute("UPDATE invoke.usuario SET activo = false WHERE uid = %s", (baja.uid,))
+    for u in (sup, adm):
+        assert _resumen(cur, u, mes)["mes"] == mes.isoformat()
+        assert db.todos(cur, "SELECT * FROM invoke.liquidacion_mes(%s, %s, %s)", (u.uid, mes, ZONA)) is not None
+        assert api(u, "GET", f"/api/liquidacion?mes={mes:%Y-%m}")[0] == 200
+    for u in (inv, enc, baja):
+        for sql in ("SELECT invoke.liquidacion_resumen(%s, %s, %s)", "SELECT * FROM invoke.liquidacion_mes(%s, %s, %s)"):
+            with pytest.raises(psycopg.errors.InsufficientPrivilege), cur.connection.transaction():
+                cur.execute(sql, (u.uid, mes, ZONA))
+    assert api(inv, "GET", "/api/liquidacion")[0] == 403
+    assert api(enc, "GET", "/api/liquidacion")[0] == 403
+    assert api(inv, "GET", f"/api/liquidacion/encuestadores/{enc.participante_id}")[0] == 403
+    for firma in ("logueado_por_dia(date, date, text)", "liquidacion_completas(date, date, text, bigint[], bigint[])",
+                  "liquidacion_calculo(date, date, text, bigint[])", "liquidacion_inicio()", "pesos_texto(numeric)"):
+        assert db.uno(cur, "SELECT has_function_privilege('invoke_app', %s, 'EXECUTE') AS ok", (f"invoke.{firma}",))["ok"] is False
+        assert db.uno(cur, "SELECT has_function_privilege('invoke_lectura', %s, 'EXECUTE') AS ok", (f"invoke.{firma}",))["ok"] is False
+    for firma in ("liquidacion_mes(text, date, text, bigint, bigint)", "liquidacion_resumen(text, date, text)"):
+        assert db.uno(cur, "SELECT has_function_privilege('invoke_lectura', %s, 'EXECUTE') AS ok", (f"invoke.{firma}",))["ok"] is False
+
+
 # ═════════════════════════════ la migración 0049 ═════════════════════════════
 
 def test_0049_forma():
@@ -553,12 +1344,16 @@ def test_0049_forma():
     from tests.test_c102_c103 import _tipos_en
 
     sentencias, bloques = _sentencias(M0049)
-    assert sentencias[:2] == ["SET LOCAL lock_timeout = '5s'", "DO_CANDADOS"] and len(bloques) == 1
+    assert sentencias[:3] == ["SET LOCAL lock_timeout = '5s'", "DO_CANDADOS", "DO_CANDADOS"] and len(bloques) == 2
     locks = re.findall(r"LOCK TABLE ([^;]*?) IN ([A-Z ]+?) MODE( NOWAIT)?;", bloques[0])
     assert locks == [("invoke.evento", "ACCESS EXCLUSIVE", ""), ("invoke.estudio", "SHARE ROW EXCLUSIVE", " NOWAIT"),
                      ("invoke.usuario", "SHARE ROW EXCLUSIVE", " NOWAIT"),
                      ("invoke.participante", "SHARE ROW EXCLUSIVE", " NOWAIT")]
     assert "EXCEPTION WHEN lock_not_available" in bloques[0]
+    # La guarda de índices de la 0047 (DI-233) y los dos índices de sesión (DI-246), con IF NOT EXISTS.
+    assert "indisvalid" in bloques[1] and "reltuples" in bloques[1] and "1e6" in bloques[1]
+    assert sentencias[3].startswith("CREATE INDEX IF NOT EXISTS evento_sesion_fin_idx ON invoke.evento")
+    assert sentencias[4].startswith("CREATE INDEX IF NOT EXISTS evento_sesion_ini_idx ON invoke.evento")
     assert sentencias[-2] == "ALTER TABLE invoke.evento DROP CONSTRAINT evento_tipo_check"
     assert sentencias[-1].startswith("ALTER TABLE invoke.evento ADD CONSTRAINT evento_tipo_check")
     assert sentencias[-1].endswith("NOT VALID")
@@ -570,11 +1365,15 @@ def test_0049_forma():
         "GRANT EXECUTE ON FUNCTION invoke.configurar_condicion(text, text, date, text, numeric, numeric, text) TO invoke_app",
         "GRANT EXECUTE ON FUNCTION invoke.configurar_parametros(text, date, numeric, numeric, integer, integer, text) TO invoke_app",
         "GRANT EXECUTE ON FUNCTION invoke.liquidacion_historial(text, text, text, text) TO invoke_app",
-        "GRANT EXECUTE ON FUNCTION invoke.liquidacion_condiciones(text, text) TO invoke_app"]
+        "GRANT EXECUTE ON FUNCTION invoke.liquidacion_condiciones(text, text) TO invoke_app",
+        "GRANT EXECUTE ON FUNCTION invoke.liquidacion_mes(text, date, text, bigint, bigint) TO invoke_app",
+        "GRANT EXECUTE ON FUNCTION invoke.liquidacion_resumen(text, date, text) TO invoke_app"]
     definer = re.findall(r"ALTER FUNCTION (invoke\.\w+)\([^)]*\)\s+SECURITY DEFINER SET search_path = invoke, pg_temp", texto)
     assert definer == ["invoke.puede_ver_liquidacion", "invoke.configurar_valor_estudio", "invoke.configurar_condicion",
                        "invoke.configurar_parametros", "invoke.liquidacion_historial", "invoke.liquidacion_condiciones",
-                       "invoke.tg_evento_liquidacion"]
+                       "invoke.liquidacion_mes", "invoke.liquidacion_resumen", "invoke.tg_evento_liquidacion"]
+    # La sala, con JIT apagado (compilar el plan cuesta más que correrlo).
+    assert len(re.findall(r"SECURITY DEFINER SET search_path = invoke, pg_temp SET jit = off", texto)) == 2
     # Los GRANT van todos juntos, después de las funciones y antes del CHECK.
     assert texto.index("GRANT ") > texto.index("CREATE TRIGGER evento_validar_liquidacion")
     # Las tres vigencias, protegidas por fila y contra TRUNCATE.
@@ -600,3 +1399,73 @@ def test_0049_el_check_queda_not_valid_y_validarlo_pasa(cur, esc):
             raise psycopg.Rollback()
     assert _tipos_del_check(cur)[1] is False
 
+
+
+def _guarda_0049():
+    """El bloque DO de la guarda de índices de la 0049 (el segundo, después de los candados)."""
+    return re.findall(r"DO \$\$.*?\$\$;", M0049.read_text(), flags=re.S)[1]
+
+
+@pytest.mark.usefixtures("dsn_base")
+def test_0049_indices_de_sesion_validos_y_con_la_definicion_esperada(cur):
+    """Los dos índices de sesión quedan válidos y con la definición que espera la guarda (la misma que arma la guía con
+    CONCURRENTLY). Las funciones del cálculo no son SECURITY DEFINER, ni STRICT, ni tienen SET: el planner las inlina."""
+    literales = dict(re.findall(r"\('(evento_sesion\w*)',\s*('CREATE INDEX.*?')\)", _guarda_0049(), re.S))
+    esperados = {k: db.uno(cur, f"SELECT {v} AS d")["d"] for k, v in literales.items()}
+    assert set(esperados) == {"evento_sesion_fin_idx", "evento_sesion_ini_idx"}
+    cur.execute("SET LOCAL search_path = pg_catalog")
+    try:
+        for nombre, definicion in esperados.items():
+            r = db.uno(cur, """SELECT i.indisvalid, pg_get_indexdef(i.indexrelid) AS d FROM pg_index i
+                               WHERE i.indexrelid = to_regclass(%s)""", (f"invoke.{nombre}",))
+            assert r and r["indisvalid"] and r["d"] == definicion, (nombre, r)
+    finally:
+        cur.execute("SET LOCAL search_path = DEFAULT")
+    fuentes = db.todos(cur, """SELECT proname, prosecdef, proisstrict, proconfig, provolatile, (SELECT lanname FROM pg_language WHERE oid = prolang) AS l
+                               FROM pg_proc WHERE pronamespace = 'invoke'::regnamespace AND proname IN
+                                 ('logueado_por_dia', 'liquidacion_completas', 'liquidacion_calculo')""")
+    assert len(fuentes) == 3
+    assert all(not f["prosecdef"] and not f["proisstrict"] and f["proconfig"] is None and f["provolatile"] == "s"
+               and f["l"] == "sql" for f in fuentes), fuentes
+    with _como_superusuario(cur):
+        plan = "\n".join(r["QUERY PLAN"] for r in db.todos(cur, """EXPLAIN SELECT count(*)
+            FROM invoke.logueado_por_dia('2026-11-01', '2026-11-30', 'America/Montevideo')"""))
+    assert "Function Scan on logueado_por_dia" not in plan and "evento_sesion_fin_idx" in plan, plan
+
+
+@pytest.mark.usefixtures("dsn_base")
+def test_0049_la_guarda_rechaza_un_indice_invalido(cur):
+    """La guarda corre antes de los CREATE INDEX IF NOT EXISTS: un índice que un CONCURRENTLY dejó inválido, uno con
+    otra definición o uno que falta en una base grande hacen fallar la migración sin cambiar nada."""
+    guarda = _guarda_0049()
+    with _como_superusuario(cur):
+        cur.execute(guarda)
+
+        def rechaza(preparar, patron):
+            with pytest.raises(psycopg.errors.ObjectNotInPrerequisiteState, match=patron), cur.connection.transaction():
+                for sql in preparar:
+                    cur.execute(sql)
+                cur.execute(guarda)
+
+        rechaza(["UPDATE pg_index SET indisvalid = false WHERE indexrelid = 'invoke.evento_sesion_fin_idx'::regclass"],
+                "quedó inválido")
+        rechaza(["DROP INDEX invoke.evento_sesion_ini_idx",
+                 "CREATE INDEX evento_sesion_ini_idx ON invoke.evento (participante_id)"], "no es el esperado")
+        rechaza(["DROP INDEX invoke.evento_sesion_fin_idx",
+                 "UPDATE pg_class SET reltuples = 2e6 WHERE oid = 'invoke.evento'::regclass"], "falta el índice")
+        with cur.connection.transaction():
+            cur.execute("DROP INDEX invoke.evento_sesion_fin_idx")
+            cur.execute("UPDATE pg_class SET reltuples = 100 WHERE oid = 'invoke.evento'::regclass")
+            cur.execute(guarda)      # base chica: lo arma la migración misma
+            raise psycopg.Rollback()
+        assert db.uno(cur, "SELECT to_regclass('invoke.evento_sesion_fin_idx') IS NOT NULL AS hay")["hay"]
+        assert db.uno(cur, "SHOW search_path")["search_path"] != "pg_catalog"
+
+
+@pytest.mark.usefixtures("dsn_base")
+def test_0049_pesos_texto(cur):
+    """Los montos que escribe la base (los motivos de los ajustes) como los del pedido: «$1.200,00», «−$230,00»."""
+    with _como_superusuario(cur):
+        r = db.uno(cur, """SELECT invoke.pesos_texto(1200) AS a, invoke.pesos_texto(-230) AS b, invoke.pesos_texto(0.005) AS c,
+                                  invoke.pesos_texto(1234567.891) AS d, invoke.pesos_texto(-0.001) AS e""")
+    assert r == {"a": "$1.200,00", "b": "\u2212$230,00", "c": "$0,01", "d": "$1.234.567,89", "e": "$0,00"}

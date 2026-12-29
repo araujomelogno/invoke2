@@ -162,6 +162,21 @@ def liquidacion_parametros_configurar(p):
         return liquidacion.configurar_parametros(cur, p.usuario, p.json())
 
 
+# ─────────────── C104: la liquidación del mes en la sala (R104.2, R104.3) ───────────────
+# Supervisión y administración (R104.6); la base vuelve a mirar el rol en cada función.
+
+@app.ruta("GET", "/api/liquidacion", *SUPERV)
+def liquidacion_resumen(p):
+    with db.transaccion() as cur:
+        return liquidacion.resumen(cur, p.usuario, p.query.get("mes"))
+
+
+@app.ruta("GET", "/api/liquidacion/encuestadores/{participante}", *SUPERV)
+def liquidacion_encuestador(p):
+    with db.transaccion() as cur:
+        return liquidacion.encuestador(cur, p.usuario, p.entero("participante"), p.query.get("mes"))
+
+
 # ─────────────── C100: recálculo de casos al cambiar reintentos, franjas, topes y cuota ───────────────
 # La configuración del estudio y las cuotas siguen siendo de administración (DI-237); el estado lo ve la gestión.
 
