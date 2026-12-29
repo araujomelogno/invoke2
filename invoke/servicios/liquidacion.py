@@ -1,0 +1,167 @@
+"""C104: liquidación de los encuestadores (specs/INVOKE 2 — C104 liquidación de los encuestadores.md).
+
+R104.1, la configuración con vigencia: el valor del caso de cada estudio (y si es calificado), la condición de cada
+encuestador (fijo o variable, con sus sobreprecios por antigüedad y por idiomas) y los parámetros del sistema (jornal
+mínimo, jornal mínimo calificado y horas mínimas de semana y de fin de semana). Cada cambio es una vigencia nueva que
+se agrega; nunca se pisa la anterior (DI-248).
+
+Ninguna regla vive acá (regla 3): la del desde (hoy o después, antes de la primera solo para la carga inicial, nunca en
+un mes cerrado), los rangos, el hecho `liquidacion_configurada` y el acceso los decide la base, en
+`invoke.configurar_*`, `invoke.liquidacion_historial` e `invoke.liquidacion_condiciones`. Python solo lee el cuerpo:
+un número que no es un número, o un monto o un porcentaje con más de dos decimales, vuelve 400 con el texto para la
+pantalla en lugar del 422 con el nombre de la restricción.
+
+R104.6: antes de llamar, la misma función de la base que vuelve a mirar el rol (`invoke.es_administrador`), para
+responder 403: `insufficient_privilege` no está mapeado en el enrutador y saldría como 500 (DI-250).
+"""
+from __future__ import annotations
+
+import datetime as dt
+from decimal import Decimal, InvalidOperation
+from typing import Any
+
+from .. import db
+from ..enrutador import ErrorHttp, Usuario
+
+SIN_ACCESO_CONFIGURAR = "solo la administración configura la liquidación"
+SIN_ACCESO_VER = "la liquidación la ven solo la supervisión y la administración"
+TEXTO_MONTO = "los montos van en pesos, de 0 en adelante y con hasta dos decimales"
+TEXTO_PORCENTAJE = "los porcentajes van de 0 a 100, con hasta dos decimales"
+TEXTO_MINUTOS = "las horas mínimas van de 0:00 a 24:00"
+CONDICIONES = ("fijo", "variable")
+
+
+def _zona() -> str:
+    from ..config import config
+
+    return config().zona_horaria
+
+
+def _exigir(cur, u: Usuario, admin: bool = False) -> None:
+    """403 si quien pide no puede (configurar, con admin=True; ver, si no). La base lo vuelve a mirar."""
+    funcion = "es_administrador" if admin else "puede_ver_liquidacion"
+    if not db.uno(cur, f"SELECT invoke.{funcion}(%s) AS ok", (u.uid,))["ok"]:
+        raise ErrorHttp(403, SIN_ACCESO_CONFIGURAR if admin else SIN_ACCESO_VER)
+
+
+def _desde(datos: dict) -> dt.date:
+    valor = datos.get("desde")
+    if not valor:
+        raise ErrorHttp(400, "falta la fecha desde la que rige (AAAA-MM-DD)")
+    try:
+        return dt.date.fromisoformat(str(valor))
+    except ValueError as e:
+        raise ErrorHttp(400, "la fecha desde la que rige es inválida: se espera AAAA-MM-DD") from e
+
+
+def _decimal(valor: Any, texto: str, maximo: Decimal | None = None) -> Decimal:
+    """Un número con hasta dos decimales, de 0 a `maximo`. Decimal(str(v)): 10.555 como float sigue siendo 10.555."""
+    if valor is None or isinstance(valor, bool) or (isinstance(valor, str) and not valor.strip()):
+        raise ErrorHttp(400, texto)
+    try:
+        d = Decimal(str(valor).strip().replace(",", "."))
+    except InvalidOperation as e:
+        raise ErrorHttp(400, texto) from e
+    if not d.is_finite() or d < 0 or (maximo is not None and d > maximo) or d != d.quantize(Decimal("0.01")):
+        raise ErrorHttp(400, texto)
+    return d
+
+
+def monto(valor: Any) -> Decimal:
+    return _decimal(valor, TEXTO_MONTO)
+
+
+def porcentaje(valor: Any) -> Decimal:
+    return _decimal(valor, TEXTO_PORCENTAJE, Decimal(100))
+
+
+def minutos(valor: Any) -> int:
+    if isinstance(valor, bool):
+        raise ErrorHttp(400, TEXTO_MINUTOS)
+    try:
+        m = int(str(valor).strip())
+    except (TypeError, ValueError) as e:
+        raise ErrorHttp(400, TEXTO_MINUTOS) from e
+    if not 0 <= m <= 1440:
+        raise ErrorHttp(400, TEXTO_MINUTOS)
+    return m
+
+
+def _historial(cur, u: Usuario, ambito: str, clave: str | None) -> dict:
+    return db.uno(cur, "SELECT invoke.liquidacion_historial(%s, %s, %s, %s) AS h", (u.uid, ambito, clave, _zona()))["h"]
+
+
+# ─────────────────────────── el estudio ───────────────────────────
+
+def _estudio(cur, estudio_id: int) -> None:
+    if not db.uno(cur, "SELECT 1 AS ok FROM invoke.estudio WHERE id = %s", (estudio_id,)):
+        raise ErrorHttp(404, "estudio inexistente")
+
+
+def configuracion_estudio(cur, u: Usuario, estudio_id: int) -> dict:
+    """El valor del caso vigente hoy, el historial y la primera vigencia (pantalla Parámetros del estudio)."""
+    _exigir(cur, u, admin=True)
+    _estudio(cur, estudio_id)
+    return _historial(cur, u, "estudio", str(estudio_id))
+
+
+def configurar_estudio(cur, u: Usuario, estudio_id: int, datos: dict) -> dict:
+    _exigir(cur, u, admin=True)
+    _estudio(cur, estudio_id)
+    datos = datos or {}
+    calificado = datos.get("calificado", False)
+    if not isinstance(calificado, bool):
+        raise ErrorHttp(400, "calificado es sí o no")
+    db.uno(cur, "SELECT invoke.configurar_valor_estudio(%s, %s, %s, %s, %s, %s) AS id",
+           (u.uid, estudio_id, _desde(datos), monto(datos.get("valor_caso")), calificado, _zona()))
+    return _historial(cur, u, "estudio", str(estudio_id))
+
+
+# ─────────────────────────── el encuestador ───────────────────────────
+
+def _usuario(cur, uid: str) -> None:
+    if not db.uno(cur, "SELECT 1 AS ok FROM invoke.usuario WHERE uid = %s", (uid,)):
+        raise ErrorHttp(404, "usuario inexistente")
+
+
+def configuracion_encuestador(cur, u: Usuario, uid: str) -> dict:
+    """La condición vigente hoy y su historial (Usuarios → Condición de liquidación)."""
+    _exigir(cur, u, admin=True)
+    _usuario(cur, uid)
+    return _historial(cur, u, "encuestador", uid)
+
+
+def configurar_encuestador(cur, u: Usuario, uid: str, datos: dict) -> dict:
+    _exigir(cur, u, admin=True)
+    _usuario(cur, uid)
+    datos = datos or {}
+    condicion = datos.get("condicion")
+    if condicion not in CONDICIONES:
+        raise ErrorHttp(400, "la condición es fijo o variable")
+    db.uno(cur, "SELECT invoke.configurar_condicion(%s, %s, %s, %s, %s, %s, %s) AS id",
+           (u.uid, uid, _desde(datos), condicion, porcentaje(datos.get("pct_antiguedad", 0)),
+            porcentaje(datos.get("pct_idiomas", 0)), _zona()))
+    return _historial(cur, u, "encuestador", uid)
+
+
+def condiciones(cur, u: Usuario) -> list[dict]:
+    """La condición vigente hoy de cada usuario que encuesta (columna «Liquidación» de Usuarios)."""
+    _exigir(cur, u, admin=True)
+    return db.todos(cur, "SELECT * FROM invoke.liquidacion_condiciones(%s, %s)", (u.uid, _zona()))
+
+
+# ─────────────────────────── el sistema ───────────────────────────
+
+def parametros(cur, u: Usuario) -> dict:
+    """Los parámetros del sistema vigentes hoy y su historial (Administración → Parámetros del sistema)."""
+    _exigir(cur, u, admin=True)
+    return _historial(cur, u, "sistema", None)
+
+
+def configurar_parametros(cur, u: Usuario, datos: dict) -> dict:
+    _exigir(cur, u, admin=True)
+    datos = datos or {}
+    db.uno(cur, "SELECT invoke.configurar_parametros(%s, %s, %s, %s, %s, %s, %s) AS id",
+           (u.uid, _desde(datos), monto(datos.get("jornal_minimo")), monto(datos.get("jornal_calificado")),
+            minutos(datos.get("minimo_semana_min")), minutos(datos.get("minimo_finde_min")), _zona()))
+    return _historial(cur, u, "sistema", None)

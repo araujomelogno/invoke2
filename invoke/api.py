@@ -11,7 +11,7 @@ from . import db
 from .auth import autenticar
 from .config import config
 from .enrutador import Enrutador, ErrorHttp, Peticion, Respuesta
-from .servicios import (agendas, auditoria, cuestionarios, cuotas, descargas, desde_word, detalle_llamadas, diccionario, documento, estacion, estudios, exportacion, fuera_de_recorrido, grabaciones, inactividad, libreria, lista_negra,
+from .servicios import (agendas, auditoria, cuestionarios, cuotas, descargas, desde_word, detalle_llamadas, diccionario, documento, estacion, estudios, exportacion, fuera_de_recorrido, grabaciones, inactividad, libreria, liquidacion, lista_negra,
                         mis_numeros, muestra, observabilidad, parametros, plantilla_documento, propiedades, pruebas, recalculo, reclasificar, simulacion,
                         reportes, sesiones, supervision, tablero, tablero_excel, telefonia, usuarios)
 
@@ -114,6 +114,52 @@ def estudios_actualizar(p):
         r = estudios.actualizar(cur, p.entero("id"), p.json(), p.usuario.uid)
     recalculo.lanzar_si_hay()           # C100: después del commit, el trabajo tiene que ver el recálculo
     return r
+
+
+# ─────────────── C104: la configuración de la liquidación, con vigencia (R104.1) ───────────────
+# Solo administración (R104.6): el valor del caso va en una ruta propia y no en GET /api/estudios/{id}, que la
+# investigación ve. Cada POST agrega una vigencia y devuelve el historial; la base decide si el desde vale.
+
+@app.ruta("GET", "/api/estudios/{id}/liquidacion", *ADMIN)
+def estudios_liquidacion(p):
+    with db.transaccion() as cur:
+        return liquidacion.configuracion_estudio(cur, p.usuario, p.entero("id"))
+
+
+@app.ruta("POST", "/api/estudios/{id}/liquidacion", *ADMIN)
+def estudios_liquidacion_configurar(p):
+    with db.transaccion() as cur:
+        return liquidacion.configurar_estudio(cur, p.usuario, p.entero("id"), p.json())
+
+
+@app.ruta("GET", "/api/usuarios/{uid}/liquidacion", *ADMIN)
+def usuarios_liquidacion(p):
+    with db.transaccion() as cur:
+        return liquidacion.configuracion_encuestador(cur, p.usuario, p.params["uid"])
+
+
+@app.ruta("POST", "/api/usuarios/{uid}/liquidacion", *ADMIN)
+def usuarios_liquidacion_configurar(p):
+    with db.transaccion() as cur:
+        return liquidacion.configurar_encuestador(cur, p.usuario, p.params["uid"], p.json())
+
+
+@app.ruta("GET", "/api/liquidacion/condiciones", *ADMIN)
+def liquidacion_condiciones(p):
+    with db.transaccion() as cur:
+        return liquidacion.condiciones(cur, p.usuario)
+
+
+@app.ruta("GET", "/api/liquidacion/parametros", *ADMIN)
+def liquidacion_parametros(p):
+    with db.transaccion() as cur:
+        return liquidacion.parametros(cur, p.usuario)
+
+
+@app.ruta("POST", "/api/liquidacion/parametros", *ADMIN)
+def liquidacion_parametros_configurar(p):
+    with db.transaccion() as cur:
+        return liquidacion.configurar_parametros(cur, p.usuario, p.json())
 
 
 # ─────────────── C100: recálculo de casos al cambiar reintentos, franjas, topes y cuota ───────────────

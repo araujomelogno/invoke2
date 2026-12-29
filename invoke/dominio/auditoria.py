@@ -40,7 +40,7 @@ OPERATIVOS: frozenset[str] = frozenset({
     "inactividad_iniciada", "inactividad_terminada", "escucha_iniciada", "escucha_finalizada", "estudio_modificado",
     "guia_activada", "guia_desactivada", "cuestionario_importado", "limpieza_fuera_de_recorrido", "descarga_pedida",
     "descarga_enlace", "detalle_llamadas_descargado", "auditoria_consultada", "auditoria_descargada",
-    "recalculo_iniciado", "caso_recalculado", "recalculo_terminado",
+    "recalculo_iniciado", "caso_recalculado", "recalculo_terminado", "liquidacion_configurada",
 })
 TECNICOS: frozenset[str] = frozenset({
     "llamada_timbrando", "grabacion", "grabacion_subida", "estado_participante", "audio_conectado",
@@ -65,6 +65,7 @@ CATEGORIAS: dict[str, tuple[str, ...]] = {
     "Descargas y auditorías": ("descarga_pedida", "descarga_enlace", "detalle_llamadas_descargado",
                                "auditoria_consultada", "auditoria_descargada"),
     "Recálculos": ("recalculo_iniciado", "caso_recalculado", "recalculo_terminado"),
+    "Liquidación": ("liquidacion_configurada",),
     "Técnicos": tuple(sorted(TECNICOS)),
 }
 
@@ -563,6 +564,23 @@ def _auditoria_descargada(ev, ctx):
     return texto + (" (por la cola)" if d.get("via") == "cola" else "")
 
 
+# C104 (R104.1, DI-249): el hecho no lleva montos (invoke_lectura lee el log); los valores están en la pantalla de
+# administración, con su historial.
+_LIQUIDACION = {"estudio": "valor del caso", "sistema": "parámetros del sistema"}
+
+
+def _liquidacion_configurada(ev, ctx):
+    d = _datos(ev)
+    ambito = d.get("ambito")
+    if ambito == "encuestador":
+        que = f"condición de {ev.get('encuestador') or _req(d.get('uid'))}"
+    else:
+        que = _LIQUIDACION[ambito]
+    desde = dt.date.fromisoformat(str(_req(d.get("desde")))).strftime("%d/%m/%Y")
+    texto = f"Liquidación: {que}, nueva vigencia desde el {desde}"
+    return texto + (" (corrige la cargada para ese día)" if d.get("corrige") else "")
+
+
 def _estado_participante(ev, ctx):
     d = _datos(ev)
     return _con(f"Estado: {_req(d.get('estado'))}", d.get("motivo"), " ({})")
@@ -657,6 +675,7 @@ PLANTILLAS: dict[str, Callable[[Mapping, Contexto], str]] = {
     "recalculo_iniciado": _recalculo_iniciado,
     "caso_recalculado": _caso_recalculado,
     "recalculo_terminado": _recalculo_terminado,
+    "liquidacion_configurada": _liquidacion_configurada,
     # técnicos
     "llamada_timbrando": _fijo("Timbrando"),
     "grabacion": _fijo("Grabación terminada"),

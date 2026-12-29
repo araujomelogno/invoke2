@@ -1112,6 +1112,12 @@ El paso desde un entorno ya desplegado está en `docs/DESPLIEGUE - C100 recálcu
 
 En un despliegue de cero la `0048` llena esa tabla sola. Hay una sola cosa que se hace aparte: validar el CHECK de `invoke.evento` con `psql` (parte G).
 
+### Una sola vez: C104, liquidación de los encuestadores
+
+La administración carga, con la fecha desde la que rige, el valor del caso de cada estudio y si es calificado (pantalla **Parámetros** del estudio), la condición de cada encuestador, fijo o variable, con sus sobreprecios por antigüedad y por idiomas (**Usuarios**, columna y botón **Liquidación**), y el jornal mínimo, el jornal mínimo calificado y las horas mínimas de semana y de fin de semana (**Parámetros del sistema**). Cada cambio agrega una vigencia y nunca pisa la anterior. Trae la migración `0049`.
+
+El paso desde un entorno ya desplegado está en `docs/DESPLIEGUE - C104 liquidación de los encuestadores.md`.
+
 ## Operar
 
 ### Qué mirar todos los días

@@ -1,0 +1,162 @@
+// C104 (specs/INVOKE 2 — C104 liquidación de los encuestadores.md): la parte del navegador que no necesita DOM. Lo
+// que es regla vive en la base: tests/test_c104.py.
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import {
+  MENOS, SIN_VIGENTE, avisoJornales, ayudaDesde, estadoVigencia, horas, horasDeMinutos, htmlFormulario, htmlHistorial,
+  htmlVigente, leerFormulario, minutosDeHoras, montoValido, pesos, porcentaje, porcentajeValido, textoCondicion,
+  textoConfirmar, textoFecha, textoMes, textoValores,
+} from '../../web/js/liquidacion-reglas.js';
+
+const fuente = (/** @type {string} */ f) => readFileSync(new URL(`../../web/${f}`, import.meta.url), 'utf8');
+const fh = (/** @type {string} */ t) => `cuando ${t}`;
+
+// ─────────────────────────── R104.1: montos, porcentajes y horas ───────────────────────────
+
+test('R104.1: los montos en pesos con dos decimales, como en el ejemplo de Ana', () => {
+  assert.equal(pesos(1200), '$1.200,00');
+  assert.equal(pesos('862.50'), '$862,50');
+  assert.equal(pesos(337.5), '$337,50');
+  assert.equal(pesos(0), '$0,00');
+  assert.equal(pesos(4240), '$4.240,00');
+  assert.equal(pesos(1234567.8), '$1.234.567,80');
+  // R104.4: un ajuste negativo lleva el menos tipográfico (U+2212), no el guion.
+  assert.equal(pesos(-230), '\u2212$230,00');
+  assert.equal(MENOS.codePointAt(0), 0x2212);
+  assert.equal(pesos(null), '—');
+});
+
+test('R104.1: los porcentajes van de 0 a 100 con hasta dos decimales', () => {
+  for (const ok of ['0', '100', '10', '5', '10.5', '10,25', '99.99']) assert.ok(porcentajeValido(ok), ok);
+  for (const mal of ['10.555', '100.01', '-0.01', '101', '', 'diez', '1e2']) assert.ok(!porcentajeValido(mal), mal);
+  assert.equal(porcentaje(10), '10');
+  assert.equal(porcentaje('10.50'), '10,5');
+  assert.equal(porcentaje(10.25), '10,25');
+});
+
+test('R104.1: los montos, en pesos con dos decimales (0 vale)', () => {
+  for (const ok of ['0', '200', '1200.5', '1200,50', '150']) assert.ok(montoValido(ok), ok);
+  for (const mal of ['1200.123', '-1', '', 'mil']) assert.ok(!montoValido(mal), mal);
+});
+
+test('R104.1: las horas mínimas se cargan en h:mm y se guardan en minutos', () => {
+  assert.equal(minutosDeHoras('4:00'), 240);
+  assert.equal(minutosDeHoras('3:30'), 210);
+  assert.equal(minutosDeHoras('3'), 180);
+  assert.equal(minutosDeHoras('24:00'), 1440);
+  assert.equal(minutosDeHoras('0:00'), 0);
+  for (const mal of ['24:01', '3:60', '3,5', '', 'cuatro', '-1']) assert.equal(minutosDeHoras(mal), null, mal);
+  assert.equal(horasDeMinutos(210), '3:30');
+  assert.equal(horasDeMinutos(240), '4:00');
+  // Las horas del ejemplo de Ana, en segundos.
+  assert.equal(horas(5 * 3600), '5 h');
+  assert.equal(horas(3.5 * 3600), '3 h 30 min');
+  assert.equal(horas(45 * 60), '45 min');
+  assert.equal(horas(0), '0 h');
+});
+
+test('fechas y meses en palabras', () => {
+  assert.equal(textoFecha('2026-12-01'), '01/12/2026');
+  assert.equal(textoMes('2026-11-01'), 'noviembre de 2026');
+});
+
+// ─────────────────────────── R104.1: vigente e historial ───────────────────────────
+
+const historialEstudio = {
+  ambito: 'estudio', hoy: '2026-12-28', primera: '2026-12-01', ultimo_cerrado: null,
+  vigente: { id: 1, desde: '2026-12-01', valor_caso: 200, calificado: false },
+  historial: [
+    { id: 3, desde: '2027-01-01', valor_caso: 210, calificado: true, quien: 'Adm 1', creado_en: 't3', estado: 'programada' },
+    { id: 2, desde: '2027-01-01', valor_caso: 205, calificado: true, quien: 'Adm 1', creado_en: 't2', estado: 'corregida' },
+    { id: 1, desde: '2026-12-01', valor_caso: 200, calificado: false, quien: 'Adm 1', creado_en: 't1', estado: 'vigente' },
+  ],
+};
+
+test('R104.1: cada pantalla muestra el valor vigente y el historial (desde, valor, quién)', () => {
+  assert.match(htmlVigente('estudio', historialEstudio), /\$200,00 por caso · no calificado/);
+  assert.match(htmlVigente('estudio', historialEstudio), /desde el 01\/12\/2026/);
+  const h = htmlHistorial('estudio', historialEstudio, fh);
+  assert.equal((h.match(/data-vigencia=/g) || []).length, 3);
+  for (const t of ['Desde', 'Valor', 'Quién', '01/01/2027', '$210,00 por caso · calificado', 'Adm 1', 'cuando t3', 'programada', 'corregida', 'vigente']) {
+    assert.ok(h.includes(t), t);
+  }
+  assert.equal(htmlHistorial('estudio', { historial: [] }, fh), '<p class="small muted">Todavía no se cargó ninguna vigencia.</p>');
+});
+
+test('R104.1: sin vigente, el aviso de cada ámbito', () => {
+  const vacio = { hoy: '2026-12-28', vigente: null, historial: [] };
+  assert.match(htmlVigente('estudio', vacio), /Sin valor cargado/);
+  assert.match(htmlVigente('encuestador', vacio), /Sin condición cargada/);
+  assert.match(htmlVigente('sistema', vacio), /Parámetros del sistema sin cargar/);
+  const programada = { ...vacio, historial: [{ id: 1, desde: '2027-01-01', estado: 'programada' }] };
+  assert.match(htmlVigente('estudio', programada), /programada desde el 01\/01\/2027/);
+});
+
+test('R104.1: un encuestador sin configurar se marca «Sin condición cargada»', () => {
+  assert.equal(SIN_VIGENTE.encuestador, 'Sin condición cargada');
+  assert.equal(textoCondicion({ condicion: 'variable', pct_antiguedad: 0, pct_idiomas: 0, configurada: false }), 'Sin condición cargada');
+  assert.equal(textoCondicion(null), 'Sin condición cargada');
+  // Ana: fija, con 10 % de antigüedad y 5 % de idiomas.
+  assert.equal(textoCondicion({ condicion: 'fijo', pct_antiguedad: 10, pct_idiomas: 5, configurada: true }), 'fijo · 10 % antig. · 5 % idiomas');
+  assert.equal(textoCondicion({ condicion: 'variable', pct_antiguedad: 0, pct_idiomas: 0, configurada: true }), 'variable');
+  assert.equal(textoCondicion({ condicion: 'variable', pct_antiguedad: '2.50', pct_idiomas: 0 }), 'variable · 2,5 % antig.');
+});
+
+test('R104.1: los parámetros del sistema del ejemplo, en palabras', () => {
+  assert.equal(textoValores('sistema', { jornal_minimo: 1200, jornal_calificado: 1500, minimo_semana_min: 240, minimo_finde_min: 180 }),
+    'Jornal $1.200,00 · calificado $1.500,00 · mínimo 4 h de lunes a viernes y 3 h sábado y domingo');
+});
+
+test('R104.1: una vigencia nueva puede empezar hoy o en una fecha futura (el hoy es el del servidor)', () => {
+  assert.equal(estadoVigencia('2026-12-28', '2026-12-28'), 'hoy');
+  assert.equal(estadoVigencia('2027-01-15', '2026-12-28'), 'futura');
+  assert.equal(estadoVigencia('2026-12-01', '2026-12-28'), 'pasada');
+  assert.match(ayudaDesde('2026-12-28', historialEstudio), /Rige desde hoy/);
+  assert.match(ayudaDesde('2027-01-15', historialEstudio), /programada: rige desde el 15\/01\/2027/);
+  assert.match(ayudaDesde('2026-12-10', historialEstudio), /empieza hoy o después/);
+  // La carga inicial: sin vigencias, puede empezar el primer día del mes que se quiere liquidar.
+  assert.match(ayudaDesde('2026-12-01', { hoy: '2026-12-28', primera: null }), /Es la primera/);
+  assert.match(textoConfirmar('2026-12-28', '2026-12-28'), /los días anteriores no cambian/i);
+  assert.match(textoConfirmar('2027-01-15', '2026-12-28'), /Hasta entonces sigue la vigente/);
+});
+
+test('R104.1: el formulario precarga la vigente y el hoy del servidor', () => {
+  const f = htmlFormulario('estudio', historialEstudio);
+  assert.match(f, /id="liq-desde" value="2026-12-28"/);
+  assert.match(f, /id="liq-valor" value="200"/);
+  assert.doesNotMatch(f, /id="liq-calificado" checked/);
+  const s = htmlFormulario('sistema', { hoy: '2026-12-28', vigente: { jornal_minimo: 1200, jornal_calificado: 1500, minimo_semana_min: 240, minimo_finde_min: 180 } });
+  assert.match(s, /id="liq-semana" value="4:00"/);
+  assert.match(s, /id="liq-finde" value="3:00"/);
+  const e = htmlFormulario('encuestador', { hoy: '2026-12-28', vigente: null });
+  assert.match(e, /<option value="variable" selected>/);
+});
+
+test('R104.1: lo que se manda a la API, o el error en palabras', () => {
+  assert.deepEqual(leerFormulario('estudio', { desde: '2026-12-28', valor: '200', calificado: true }),
+    { cuerpo: { desde: '2026-12-28', valor_caso: '200', calificado: true } });
+  assert.deepEqual(leerFormulario('encuestador', { desde: '2026-12-28', condicion: 'fijo', antiguedad: '10', idiomas: '5' }),
+    { cuerpo: { desde: '2026-12-28', condicion: 'fijo', pct_antiguedad: '10', pct_idiomas: '5' } });
+  const r = leerFormulario('encuestador', { desde: '2026-12-28', condicion: 'fijo', antiguedad: '10.555', idiomas: '5' });
+  assert.ok('error' in r && /de 0 a 100, con hasta dos decimales/.test(r.error));
+  assert.deepEqual(leerFormulario('sistema', { desde: '2026-12-28', jornal: '1200', jornal_calificado: '1500', semana: '4:00', finde: '3:00' }),
+    { cuerpo: { desde: '2026-12-28', jornal_minimo: '1200', jornal_calificado: '1500', minimo_semana_min: 240, minimo_finde_min: 180 } });
+  assert.ok('error' in leerFormulario('sistema', { desde: '2026-12-28', jornal: '1200', jornal_calificado: '1500', semana: '25:00', finde: '3:00' }));
+  assert.ok('error' in leerFormulario('estudio', { desde: '', valor: '200' }));
+  assert.ok('error' in leerFormulario('estudio', { desde: '2026-12-28', valor: '1200.123' }));
+  assert.match(avisoJornales({ jornal_minimo: '1500', jornal_calificado: '1200' }), /menor que el común/);
+  assert.equal(avisoJornales({ jornal_minimo: '1200', jornal_calificado: '1500' }), '');
+});
+
+// ─────────────────────────── R104.6: solo administración configura ───────────────────────────
+
+test('R104.6: la tarjeta del estudio y «Parámetros del sistema» son solo de administración', () => {
+  const admin = fuente('js/admin.js');
+  assert.match(admin, /\.\.\.\(ADMIN \? \[[^\]]*\{ id: 'parametrosSistema', icono: '💲', texto: 'Parámetros del sistema' \}/s);
+  assert.match(admin, /if \(ADMIN\) await montarLiquidacion\(\$\('#liq-estudio'\), 'estudio'/);
+  assert.match(admin, /\$\{ADMIN \? `<div class="card mt"><div class="card-header"><span class="card-header-title">Liquidación<\/span>/);
+  // Usuarios (solo administración) trae la columna y el modal «Condición de liquidación».
+  assert.match(admin, /<th>Liquidación<\/th>/);
+  assert.match(admin, /titulo: 'Condición de liquidación'/);
+});

@@ -390,6 +390,21 @@ GUIAS: tuple[Guia, ...] = (
         Validada("invoke.evento", "evento_tipo_check"),
         AMano("la revisión nueva del pacer con INVOKE_RENOVADO=c100 (parte C2 de la guía)"),
     )),
+    Guia("DESPLIEGUE - C104 liquidación de los encuestadores.md", (
+        _migraciones("0049"),
+        Ruta("/api/estudios/1/liquidacion"),
+        Ruta("/api/estudios/1/liquidacion", "POST"),
+        Ruta("/api/usuarios/x/liquidacion"),
+        Ruta("/api/usuarios/x/liquidacion", "POST"),
+        Ruta("/api/liquidacion/condiciones"),
+        Ruta("/api/liquidacion/parametros"),
+        Ruta("/api/liquidacion/parametros", "POST"),
+        Web("admin.js", "parametrosSistema"),
+        Web("admin.js", "/liquidacion"),
+        Web("liquidacion-reglas.js", "export function textoCondicion"),
+        Web("liquidacion-reglas.js", "export function pesos"),
+        Validada("invoke.evento", "evento_tipo_check"),
+    )),
 )
 
 

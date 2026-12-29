@@ -4,7 +4,9 @@
  * franjas, fuera de marco), muestra (carga de guía con mapeo de columnas),
  * cuotas, encuestadores, reportes del piloto, exportación, usuarios, el
  * catálogo de propiedades de guía, la telefonía (tipos de número, C17) y la
- * plantilla del documento del cuestionario (logo, tipografía y pie, C81).
+ * plantilla del documento del cuestionario (logo, tipografía y pie, C81) y la configuración de la liquidación de
+ * los encuestadores, con vigencia (C104): valor del caso del estudio, condición del encuestador y parámetros del
+ * sistema, solo para administración.
  */
 import { $, $$, api, barraLateral, base64DeArchivo, crearFiltro, descargar, encabezado, esc, exigir, fechaHora, guardarArchivo, modal, salir, toast } from './comun.js';
 import { contador, cuentasMarcar, quitados, textoQuitar } from './asignacion.js';
@@ -23,6 +25,7 @@ import { montarDiccionario } from './diccionario.js';
 import { cuerpoPlantilla, htmlPlantilla, htmlVistaPrevia, problemaLogo, problemaPie } from './plantilla-documento.js';
 import { MODOS_SUPLENTES, ayudaModo, htmlCondiciones, leerCondicion, marcaGuia, textoModoFijo } from './suplentes.js';
 import { CONSULTA_MS, enCurso, hayConsecuencias, htmlConsecuencias, textoEstadoRecalculo } from './recalculo-reglas.js';
+import { SIN_VIGENTE, avisoJornales, ayudaDesde, htmlFormulario, htmlHistorial, htmlVigente, leerFormulario, textoCondicion, textoConfirmar } from './liquidacion-reglas.js';
 
 /** @type {any} */
 const S = { yo: null, vista: 'estudios', estudio: null };
@@ -45,13 +48,14 @@ function pintar() {
     { id: 'plantillaDocumento', icono: '🖨️', texto: 'Plantilla del documento' },
     ...(ADMIN ? [{ id: 'usuarios', icono: '👥', texto: 'Usuarios' }, { id: 'telefonia', icono: '☎️', texto: 'Telefonía' },
       { id: 'motivosListaNegra', icono: '⛔', texto: 'Motivos de lista negra' },
+      { id: 'parametrosSistema', icono: '💲', texto: 'Parámetros del sistema' },
       { id: 'observabilidad', icono: '🩺', texto: 'Observabilidad' }] : []),
   ];
   clearTimeout(S.refresco);
   $('#app').innerHTML = barraLateral(S.yo, items, S.vista) + '<main class="main" id="main"></main>';
   $$('[data-nav]').forEach((b) => { b.onclick = () => { S.vista = b.dataset.nav; pintar(); }; });
   $('#salir').onclick = salir;
-  const f = /** @type {Record<string, () => Promise<void>>} */ ({ estudios, parametros, muestra, cuotas, reportes, exportar, usuarios, propiedades, telefonia, observabilidad, motivosListaNegra, disposiciones, plantillaDocumento })[S.vista];
+  const f = /** @type {Record<string, () => Promise<void>>} */ ({ estudios, parametros, muestra, cuotas, reportes, exportar, usuarios, propiedades, telefonia, observabilidad, motivosListaNegra, disposiciones, plantillaDocumento, parametrosSistema })[S.vista];
   f().catch((e) => { $('#main').innerHTML += `<div class="alert alert-error">${esc(e.message)}</div>`; });
 }
 
@@ -211,6 +215,9 @@ async function parametros() {
       <p class="field-hint" style="padding:0 16px 12px">El relevo se evalúa cuando el caso queda cerrado. Una disposición reintentable cuenta cuando con ella se agotan los intentos (por ejemplo, «Fuera de servicio» o «Desconectado» como último intento).</p></div></div>
     <div class="card mt"><div class="card-header"><span class="card-header-title">Tipos de número que disca</span></div>
       <div class="card-body" id="tipos-estudio"></div></div>
+    ${ADMIN ? `<div class="card mt"><div class="card-header"><span class="card-header-title">Liquidación</span>
+      <span class="small muted">Valor del caso completo, con vigencia: un cambio no altera los días anteriores</span></div>
+      <div class="card-body" id="liq-estudio"></div></div>` : ''}
     ${ADMIN ? `<div class="card mt"><div class="card-header"><span class="card-header-title">Encuestadores asignados</span></div><div class="card-body">
       ${encuestadores.length ? fEnc.barra() : ''}<div id="enc-vacio"></div>
       ${encuestadores.length ? `<div class="row mb"><span class="small muted" id="enc-contador"></span>
@@ -221,6 +228,8 @@ async function parametros() {
         <div><div class="pick-name">${esc(u.nombre)}${u.activo ? '' : ' <span class="badge badge-off">inactivo</span>'}</div><div class="pick-email">${esc(u.email)}</div></div></label>`).join('') || '<div class="empty-state">No hay encuestadores dados de alta.</div>'}</div>
       <button class="btn btn-outline btn-sm mt" id="guardar-enc">Guardar asignación</button></div></div>` : ''}`;
   await tiposEstudio(e);
+  // C104, R104.1: solo administración (la investigación no ve la liquidación, R104.6).
+  if (ADMIN) await montarLiquidacion($('#liq-estudio'), 'estudio', `/api/estudios/${e.id}/liquidacion`);
   // C100, P1: el estado del último recálculo, junto a Guardar (también para quien solo mira).
   const lineaRecalculo = '<span class="small muted" id="recalculo-estado" aria-live="polite"></span>';
   if (!ADMIN) $('#ph-acciones').innerHTML = lineaRecalculo;
@@ -1349,7 +1358,9 @@ async function bajarPedido(id) {
 // ───────────────────────────── usuarios ─────────────────────────────
 
 async function usuarios() {
-  const lista = await api('GET', '/api/usuarios');
+  // C104, R104.1: la condición de liquidación vigente hoy de cada uno que encuesta.
+  const [lista, condiciones] = await Promise.all([api('GET', '/api/usuarios'), api('GET', '/api/liquidacion/condiciones')]);
+  const condicion = new Map(condiciones.map((/** @type {any} */ c) => [c.usuario_uid, c]));
   const f = crearFiltro({ id: 'admin-usuarios', placeholder: 'Buscar por nombre o correo', buscarEn: (u) => [u.nombre, u.email],
     desplegables: [{ clave: 'rol', etiqueta: 'Rol', valor: (u) => u.roles,
       opciones: [['encuestador', 'encuestador'], ['supervisor', 'supervisor'], ['administrador', 'administrador'], ['investigador', 'investigador']] },
@@ -1358,15 +1369,17 @@ async function usuarios() {
       opciones: [['activo', 'activos'], ['inactivo', 'inactivos']], inicial: 'activo' }],
     alCambiar: () => filas() });
   $('#main').innerHTML = encabezado('Usuarios', '', 'Firebase Auth autentica; los roles viven en INVOKE 2. Alta de encuestador: usuario, URL, auricular y prueba de audio automatizada.') +
-    `<div class="card"><div class="card-header">${f.barra()}</div><div class="card-body tight"><div class="table-wrap"><table><thead><tr><th>Nombre</th><th>Correo</th><th>Roles</th><th>Estado</th><th></th></tr></thead>
+    `<div class="card"><div class="card-header">${f.barra()}</div><div class="card-body tight"><div class="table-wrap"><table><thead><tr><th>Nombre</th><th>Correo</th><th>Roles</th><th>Estado</th><th>Liquidación</th><th></th></tr></thead>
     <tbody id="t-usuarios"></tbody></table></div></div></div>`;
   function filas() {
     const vis = f.aplicar(lista);
-    $('#t-usuarios').innerHTML = !vis.length ? f.vacio(5) : vis.map((/** @type {any} */ u) => `<tr><td class="td-strong">${esc(u.nombre)}</td><td class="td-muted">${esc(u.email)}</td>
+    $('#t-usuarios').innerHTML = !vis.length ? f.vacio(6) : vis.map((/** @type {any} */ u) => `<tr><td class="td-strong">${esc(u.nombre)}</td><td class="td-muted">${esc(u.email)}</td>
       <td>${u.roles.map((/** @type {string} */ r) => `<span class="badge ${r === 'administrador' ? 'badge-admin' : 'badge-user'}">${esc(r)}</span>`).join(' ')}</td>
       <td><span class="badge ${u.activo ? 'badge-on' : 'badge-off'}">${u.activo ? 'activo' : 'inactivo'}</span>${u.opus_habilitado ? ' <span class="badge badge-warn">Opus</span>' : ''}</td>
-      <td><button class="btn btn-outline btn-sm" data-u="${esc(u.uid)}">Editar</button></td></tr>`).join('');
+      <td>${htmlCondicionUsuario(condicion.get(u.uid))}</td>
+      <td><button class="btn btn-outline btn-sm" data-u="${esc(u.uid)}">Editar</button>${condicion.has(u.uid) ? ` <button class="btn btn-ghost btn-sm" data-liq="${esc(u.uid)}">Liquidación</button>` : ''}</td></tr>`).join('');
     $$('[data-u]').forEach((b) => { b.onclick = () => editarUsuario(lista.find((/** @type {any} */ u) => u.uid === b.dataset.u)); });
+    $$('[data-liq]').forEach((b) => { b.onclick = () => condicionLiquidacion(lista.find((/** @type {any} */ u) => u.uid === b.dataset.liq)); });
   }
   filas();
   $('#ph-acciones').innerHTML = '<button class="btn btn-orange" id="nuevo">Nuevo usuario</button>';
@@ -1414,6 +1427,68 @@ async function confirmarDesactivar(u) {
     <p class="small muted">No va a poder entrar. Sigue asignado a sus estudios (si se lo reactiva, vuelve a ellos), y reportes, tablero y grabaciones lo siguen mostrando. Las agendas liberadas no vuelven al reactivarlo.</p>`,
   pie: '<button class="btn btn-ghost" data-no>Cancelar</button><button class="btn btn-orange btn-del" data-si>Desactivar</button>' },
   (caja, cerrar) => { $('[data-no]', caja).onclick = () => cerrar(false); $('[data-si]', caja).onclick = () => cerrar(true); }).then(Boolean);
+}
+
+// ───────────────────────────── C104: liquidación, la configuración con vigencia ─────────────────────────────
+
+/**
+ * La columna «Liquidación» de Usuarios: la condición vigente hoy, o el aviso. Sin participante (investigación o
+ * administración que no encuesta), nada: no se liquida.
+ * @param {any} c
+ */
+function htmlCondicionUsuario(c) {
+  if (!c) return '<span class="td-muted">—</span>';
+  return c.configurada ? esc(textoCondicion(c))
+    : `<span class="badge badge-warn" title="Se liquida como variable, sin sobreprecios">${esc(SIN_VIGENTE.encuestador)}</span>`;
+}
+
+/** R104.1: el modal «Condición de liquidación» de un usuario que encuesta. @param {any} u */
+async function condicionLiquidacion(u) {
+  await modal({ titulo: 'Condición de liquidación', ancho: 820, cuerpo: `<p class="small muted">${esc(u.nombre)} · ${esc(u.email)}</p><div id="liq-usuario"></div>` },
+    (caja) => {
+      montarLiquidacion($('#liq-usuario', caja), 'encuestador', `/api/usuarios/${encodeURIComponent(u.uid)}/liquidacion`).catch((err) => {
+        $('#liq-usuario', caja).innerHTML = `<div class="alert alert-error">${esc(err.message)}</div>`;
+      });
+    });
+  usuarios();
+}
+
+/** R104.1: el jornal mínimo, el calificado y las horas mínimas de semana y de fin de semana, con vigencia. */
+async function parametrosSistema() {
+  $('#main').innerHTML = encabezado('Parámetros', 'del sistema', 'Liquidación de los encuestadores: lo que vale para todos los estudios. Cada cambio rige desde la fecha que se elige; los días anteriores no cambian.') +
+    '<div class="card"><div class="card-header"><span class="card-header-title">Jornal y horas mínimas</span></div><div class="card-body" id="liq-sistema"></div></div>';
+  await montarLiquidacion($('#liq-sistema'), 'sistema', '/api/liquidacion/parametros');
+}
+
+/**
+ * La vigente, el historial (desde, valor, quién) y el formulario de una vigencia nueva de un ámbito. La base decide si
+ * la fecha vale (hoy o después; antes de la primera, la carga inicial; nunca en un mes cerrado) y valida los valores.
+ * @param {HTMLElement} caja @param {'estudio'|'encuestador'|'sistema'} ambito @param {string} ruta
+ */
+async function montarLiquidacion(caja, ambito, ruta) {
+  /** @param {any} h */
+  const pintarLiq = (h) => {
+    caja.innerHTML = `${htmlVigente(ambito, h)}<div class="grid-2"><div>${htmlFormulario(ambito, h)}</div>
+      <div><div class="small muted mb">Historial</div>${htmlHistorial(ambito, h, fechaHora)}</div></div>`;
+    $('#liq-desde', caja).onchange = () => { $('#liq-desde-ayuda', caja).textContent = ayudaDesde($('#liq-desde', caja).value, h); };
+    $('#liq-guardar', caja).onclick = async () => {
+      const valor = (/** @type {string} */ id) => $(`#${id}`, caja)?.value ?? '';
+      const r = leerFormulario(ambito, { desde: valor('liq-desde'), valor: valor('liq-valor'), calificado: $('#liq-calificado', caja)?.checked,
+        condicion: valor('liq-condicion'), antiguedad: valor('liq-antiguedad'), idiomas: valor('liq-idiomas'), jornal: valor('liq-jornal'),
+        jornal_calificado: valor('liq-jornal-calificado'), semana: valor('liq-semana'), finde: valor('liq-finde') });
+      const error = $('#liq-error', caja);
+      if ('error' in r) { error.textContent = r.error; return; }
+      error.textContent = '';
+      const aviso = ambito === 'sistema' ? avisoJornales(r.cuerpo) : '';
+      const ok = await modal({ titulo: 'Agregar vigencia', cuerpo: `<p>${esc(textoConfirmar(r.cuerpo.desde, h.hoy))}</p>${aviso ? `<div class="alert alert-warn">${esc(aviso)}</div>` : ''}`,
+        pie: '<button class="btn btn-ghost" data-no>Cancelar</button><button class="btn btn-orange" data-ok>Agregar</button>' },
+      (k, cerrar) => { $('[data-no]', k).onclick = () => cerrar(false); $('[data-ok]', k).onclick = () => cerrar(true); });
+      if (!ok) return;
+      try { pintarLiq(await api('POST', ruta, r.cuerpo)); toast('Vigencia agregada.', 'ok'); }
+      catch (err) { $('#liq-error', caja).textContent = /** @type {any} */ (err).message; }
+    };
+  };
+  pintarLiq(await api('GET', ruta));
 }
 
 // ───────────────────────────── observabilidad (C57) ─────────────────────────────
