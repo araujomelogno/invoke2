@@ -1374,7 +1374,7 @@ Las decisiones DI-227 a DI-233 están en la tabla de decisiones de implementaci�
 
 ## C100: recálculo de casos al cambiar reintentos, franjas, topes y cuota
 
-Esta tabla da el estado de los criterios de `specs/INVOKE 2 — C100 recálculo de casos al cambiar reintentos, franjas, topes y cuota.md` (los 39 de R100.1 a R100.8 y los dos de P1). Cada fila nombra la decisión y las pruebas; «la guía» es `docs/DESPLIEGUE - C100 recálculo de casos al cambiar reintentos, franjas, topes y cuota.md`, cuya parte H repite a mano cada requisito en un estudio de prueba y mide el aviso y la corrida con 20.000 casos en Cloud SQL.
+Esta tabla da el estado de los criterios de `specs/INVOKE 2 — C100 recálculo de casos al cambiar reintentos, franjas, topes y cuota.md` (los 35 de R100.1 a R100.8 y los dos de P1). Cada fila nombra la decisión y las pruebas; «la guía» es `docs/DESPLIEGUE - C100 recálculo de casos al cambiar reintentos, franjas, topes y cuota.md`, cuya parte H repite a mano cada requisito en un estudio de prueba y mide el aviso y la corrida con 20.000 casos en Cloud SQL.
 
 **Dónde están las pruebas:** `tests/test_c100.py` (el núcleo contra `calcular_proximo_intento`, cada ejemplo del pedido, el disparo por cada camino, el aviso contra la corrida, la cola con sus fallas, el puesto, las cuotas, la `0048` con sus candados y la medición con 20.000 casos en una base propia que se borra al final), `tests/test_formulas.py` (la clasificación de un caso reabierto) y `tests/js/c100.test.mjs` (la tarjeta de franjas, el aviso, la línea de estado, Observabilidad y el puesto). `scripts/medir_recalculo.py` repite la medición contra cualquier servidor.
 

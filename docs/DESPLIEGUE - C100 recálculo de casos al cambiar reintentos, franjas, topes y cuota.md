@@ -201,7 +201,7 @@ sudo docker run --rm --network host postgres:16 psql "$ADMIN_DSN" -Atc \
 **Comprobá**, consulta por consulta:
 
 1. `0047_auditoria_de_caso_y_de_estudio.sql`: la base está donde la deja C102 y C103.
-2. Cuántos eventos estima la base, por ejemplo `4812033`. **Si pasa de 1.000.000, B2 es obligatoria**: sin ella la `0048` no se aplica.
+2. Cuántos eventos estima la base, por ejemplo `4812033`. **Si pasa de 1.000.000, B2 es obligatoria**: sin ella la `0048` no se aplica. Si da `-1`, la tabla nunca se analizó y la estimación no sirve: guiate por la consulta 3 y hacé B2 igual.
 3. Cuántos eventos de los cuatro tipos hay, por ejemplo `1350211`. Anotalo: B2 tarda unos 8 s por millón, y su comprobación lo compara.
 4. `t`: la tabla de B2 todavía no existe. Si da `f`, alguien ya corrió B2: hacela igual, completa lo que falte.
 5. Los estudios por estado, por ejemplo `activo=3 cerrado=12 pausado=1`.
@@ -368,7 +368,7 @@ sudo docker run --rm --network host postgres:16 psql "$ADMIN_DSN" -Atc "SET stat
   "SELECT e.codigo, a.c -> 'casos', a.c -> 'reprogramado', a.c -> 'cerrado', a.c -> 'reabierto', a.c -> 'sacado_de_pantalla', a.c -> 'no_reabre_suplente' FROM invoke.estudio e CROSS JOIN LATERAL (SELECT invoke.consecuencias_recalculo(e.id, invoke.config_recalculo(e.id)) AS c) a WHERE e.estado <> 'cerrado' ORDER BY e.codigo"
 ```
 
-**Comprobá:** una línea por estudio no cerrado, con su código, sus casos y los totales. Con la configuración de hoy casi todo da `0`. Si un estudio tiene reabiertos (`{"tope": 5, "fuera_de_cuota": 2}`), contáselo a su administración: su primer guardado de Parámetros o de cuotas los va a reabrir, y el aviso lo va a mostrar. Los «reprogramados» de un estudio así son casos cuyo intento ya programado cambiaría con el recuento por franja.
+**Comprobá:** `SET` y después una línea por estudio no cerrado, con su código, sus casos y los totales. Con la configuración de hoy casi todo da `0`. Si un estudio tiene reabiertos (`{"tope": 5, "fuera_de_cuota": 2}`), contáselo a su administración: su primer guardado de Parámetros o de cuotas los va a reabrir, y el aviso lo va a mostrar. Los «reprogramados» de un estudio así son casos cuyo intento ya programado cambiaría con el recuento por franja.
 
 ---
 
@@ -701,7 +701,7 @@ Que el servidor rechace discar un caso que ya no corresponde (la carrera entre e
 
    **Comprobá:**
 
-   - En orden: `disposicion_encuesta|6|||[ID]`, la 6 con el id de la cuota que lo sacó; `caso_recalculado|reabierto|fuera_de_cuota||["ID"]`, con la misma cuota; y `respuesta_descartada|P_SEXO||reapertura|`, la respuesta que tenía.
+   - En orden: `disposicion_encuesta|6|||[ID]`, la 6 con el id de la cuota que lo sacó; `caso_recalculado|reabierto|fuera_de_cuota||[ID]`, con la misma cuota; y `respuesta_descartada|P_SEXO||reapertura|`, la respuesta que tenía.
    - `pendiente|1|t|0`: volvió pendiente, disponible ya, con su intento y sin respuestas vigentes.
 6. **La entrevista empieza de cero.** Ana, **Pedir caso** hasta que le llegue `C3`, **Llamar** al teléfono A, **4 Contesta** y **Acepta**: el cuestionario arranca en `P_SEXO`, sin nada marcado. Que conteste **Hombre** y termine como **Completa**: no cae en la cuota.
 7. **Bajar el objetivo no cierra a nadie.** Adm: «Mujeres prueba» **Objetivo absoluto** `1` y **Guardar**: guarda sin aviso, porque ningún caso cambia.
@@ -740,7 +740,7 @@ Que el servidor rechace discar un caso que ya no corresponde (la carrera entre e
 ### H9. R100.1: pausado recalcula, cerrado no; y Observabilidad
 
 1. Adm: **Pausar** «Prueba C100». **6 No contesta**, **Espera (min)** `120` y **Guardar** (con el aviso, **Guardar y recalcular**). La línea de estado termina en «Recalculado el …»: un estudio pausado recalcula.
-2. **P1, Observabilidad.** Adm, en **Administración → Observabilidad**: el bloque **Recálculos de casos** lista los recálculos de esta prueba, el más nuevo arriba, con **Estudio** `PRUEBA-C100`, **Por** Adm, **Estado** `terminado`, **Casos** y **Duración**. Ninguno tiene **Reintentar**: solo aparece en uno que falló.
+2. **P1, Observabilidad.** Adm, en **Administración → Observabilidad**: el bloque **Recálculos de casos** lista los recálculos de esta prueba, el más nuevo arriba, con **Estudio** `PRUEBA-C100`, **Por** Adm, **Estado** `terminado` (o `reemplazado`, el que dejó atrás un cambio que llegó mientras corría), **Casos** y **Duración**. Ninguno tiene **Reintentar**: solo aparece en uno que falló.
 3. En la terminal de la VM, el estado de la cola y los rechazos de discado:
 
    ```bash
@@ -775,7 +775,7 @@ El recálculo que falla y su **Reintentar**, y el que gana cuando llegan dos cam
    sudo docker run --rm --network host postgres:16 psql "$ADMIN_DSN" -Atc "SELECT count(*) FROM pg_database WHERE datname = 'tmp_c100_medir'"
    ```
 
-   **Comprobá:** imprime la carga («carga: 20000 casos en … s» y los casos por estado), `aviso: … s`, `corrida: … s en … tandas` y al final `OK: aviso … s (< 10), corrida … s (< 300)`. En una base descartable local dio 4,0 s y 9,7 s; en Cloud SQL puede ser de 3 a 5 veces más, y sigue lejos del límite. La última consulta da `0`: la base de la medición ya no está.
+   **Comprobá:** imprime la carga («carga: 20000 casos en … s» y los casos por estado), `mide como invoke_app` (o `mide como postgres`: con PostgreSQL 16, el `postgres` de Cloud SQL no es superusuario y no puede tomar el rol de la aplicación; las funciones son las mismas y el tiempo también), `aviso: … s`, `corrida: … s en … tandas` y al final `OK: aviso … s (< 10), corrida … s (< 300)`. En una base descartable local dio 4,0 s y 9,7 s; en Cloud SQL puede ser de 3 a 5 veces más, y sigue lejos del límite. La última consulta da `0`: la base de la medición ya no está.
 
 **Si algo falla:**
 

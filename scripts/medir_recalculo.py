@@ -75,6 +75,19 @@ def _servidor(dsn: str, base: str) -> str:
     return psycopg.conninfo.make_conninfo(dsn, dbname=base)
 
 
+def _como_la_aplicacion(c) -> bool:
+    """Mide como `invoke_app`, si se puede. En Cloud SQL con PostgreSQL 16, `postgres` no es superusuario y no puede
+    hacer SET ROLE a un rol que solo administra: mide como el usuario de la conexión, dueño de las mismas funciones."""
+    c.execute("SAVEPOINT rol")
+    try:
+        c.execute("SET ROLE invoke_app")
+    except psycopg.errors.InsufficientPrivilege:
+        c.execute("ROLLBACK TO SAVEPOINT rol")
+        return False
+    c.execute("RELEASE SAVEPOINT rol")
+    return True
+
+
 def medir(dsn: str, casos: int, salida=print) -> dict:
     with psycopg.connect(dsn, autocommit=True) as c:
         c.execute(f"DROP DATABASE IF EXISTS {BASE}")
@@ -95,13 +108,14 @@ def medir(dsn: str, casos: int, salida=print) -> dict:
             c.execute("UPDATE invoke.estudio SET tope_intentos_caso = 5 WHERE id = %s", (e,))
             c.execute("UPDATE invoke.regla_reintento SET espera_min = 240 WHERE estudio_id = %s AND codigo_telefono = 6", (e,))
             c.commit()
-            c.execute("SET ROLE invoke_app")
+            rol = "invoke_app" if _como_la_aplicacion(c) else c.execute("SELECT current_user").fetchone()[0]
+            salida(f"mide como {rol}")
             t0 = time.monotonic()
             aviso = c.execute("SELECT invoke.consecuencias_recalculo(%s, invoke.config_recalculo(%s))", (e, e)).fetchone()[0]
             t_aviso = time.monotonic() - t0
             c.rollback()
             salida(f"aviso: {t_aviso:.2f} s -> {aviso}")
-            c.execute("SET ROLE invoke_app")
+            _como_la_aplicacion(c)
             rid = c.execute("SELECT invoke.pedir_recalculo(%s, 'medicion')", (e,)).fetchone()[0]
             c.commit()
             t0 = time.monotonic()
