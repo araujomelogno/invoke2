@@ -392,6 +392,11 @@ GUIAS: tuple[Guia, ...] = (
     )),
     Guia("DESPLIEGUE - C104 liquidación de los encuestadores.md", (
         _migraciones("0049"),
+        # El trabajo traduce la auditoría de estudio por la cola (invoke/dominio/auditoria.py, con los cuatro tipos
+        # nuevos) y arma el informe de C101 con invoke/servicios/tablero_excel.py, que cambia: el último commit que toca
+        # lo que copia su Dockerfile (invoke/, schemas/, services/descargas, requirements.txt) es el de la revisión. La
+        # sala, el pacer y ari no usan nada de lo que cambia: conservan su imagen.
+        Imagen("descargas", "3063f8951bf192e5121ea69cc0ded3265726b0b5", trabajo=True),
         Ruta("/api/estudios/1/liquidacion"),
         Ruta("/api/estudios/1/liquidacion", "POST"),
         Ruta("/api/usuarios/x/liquidacion"),
