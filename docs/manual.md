@@ -11,8 +11,8 @@ Todos entran a la misma dirección con su correo y contraseña. Cada uno llega d
 | Rol | Pantalla | Qué hace |
 | --- | --- | --- |
 | Encuestador | Puesto | Recibe el caso y el audio juntos, aplica el cuestionario, clasifica y agenda |
-| Supervisor | Sala en vivo | Ve quién está y en qué estado, escucha llamadas, controla el discador, promueve parciales, revisa el AMD, corrige clasificaciones y audita casos y estudios |
-| Administrador | Administración | Crea estudios, elige el modo de discado, carga la muestra, define cuotas y da de alta usuarios |
+| Supervisor | Sala en vivo | Ve quién está y en qué estado, escucha llamadas, controla el discador, promueve parciales, revisa el AMD, corrige clasificaciones, audita casos y estudios y ve la liquidación de los encuestadores |
+| Administrador | Administración | Crea estudios, elige el modo de discado, carga la muestra, define cuotas, da de alta usuarios y configura, cierra y reabre la liquidación de los encuestadores |
 | Investigador | Administración y editor | Diseña el cuestionario, sigue el avance de cuotas, lee los reportes, exporta y baja el detalle de llamadas |
 
 Una persona puede tener varios roles. En ese caso, la barra lateral muestra accesos a las demás pantallas (Admin, Sala, Editor, Tablero, Puesto).
@@ -296,6 +296,8 @@ Con la sala 100% remota, esta consola es el único mecanismo de control. Se actu
 
 **Casos devueltos.** En los estudios donde el encuestador puede devolver casos a la cola, cada tarjeta dice «· devolvió N»: cuántos devolvió en el turno. No cuenta los que el sistema liberó solo por no tener un número discable. El filtro **Devolvió casos** deja solo a quienes devolvieron alguno. Muchos devueltos seguidos suelen ser alguien eligiendo qué casos llamar.
 
+**Lo cobrado en el mes.** Cada tarjeta dice «· cobrado en diciembre $1.200,00»: lo que ese encuestador lleva cobrado en el mes según la **Liquidación**, el total de su fila (sin aportes ni impuestos). Se pide al entrar a **Sala en vivo** y cada 5 minutos, así que puede ir unos minutos atrás. Quien todavía no trabajó en el mes dice $0,00; un agente IA no se liquida y su tarjeta no lo dice. Lo ven la supervisión y la administración.
+
 **Calidad de red del puesto.** Cada tarjeta muestra la pérdida de paquetes y el jitter de los últimos segundos, si la llamada va por TURN (relay) y el códec. Lo normal es G.711 (PCMA o PCMU): Asterisk solo puentea. Si un puesto habla Opus, la tarjeta dice «transcodifica» y arriba se cuenta cuántos están así: cada uno le suma trabajo al servidor. Con **más de 3 % de pérdida o más de 30 ms de jitter** la tarjeta se marca en rojo: ese encuestador probablemente se oye entrecortado. «Sin audio» quiere decir que el puesto no tiene la conexión de audio levantada.
 
 **Escuchar y susurrar.**
@@ -520,7 +522,7 @@ El registro de todo lo que pasó en un estudio, con filtros: qué casos tomó un
 | --- | --- |
 | Desde y Hasta | Los días, los dos incluidos, en la hora del estudio (la pantalla dice cuál). Por defecto, los últimos 7 días |
 | Encuestador | Uno, varios o «todos». Están los asignados al estudio y quienes trabajaron en él, también los inactivos y los que ya no están asignados. Un evento es de una encuestadora si es suyo o de una de sus llamadas: la disposición que puso el sistema en su llamada cuenta para ella |
-| Tipo de evento | Grupos (**Asignaciones**, **Llamadas**, **Disposiciones**, **Entrevista**, **Agenda y cierres**, **Sesiones e inactividad**, **Supervisión**, **Muestra**, **Configuración**, **Lista negra**, **Descargas y auditorías**, **Recálculos**) y, en **por tipo**, tipos sueltos. Sin marcar nada, entran todos los operativos |
+| Tipo de evento | Grupos (**Asignaciones**, **Llamadas**, **Disposiciones**, **Entrevista**, **Agenda y cierres**, **Sesiones e inactividad**, **Supervisión**, **Muestra**, **Configuración**, **Lista negra**, **Descargas y auditorías**, **Recálculos**, **Liquidación**) y, en **por tipo**, tipos sueltos. Sin marcar nada, entran todos los operativos |
 | Incluir técnicos | Apagada por defecto. Suma los técnicos (estado del puesto, ajustes del discador, descargas listas o fallidas…) |
 
 Entran los eventos del estudio tengan o no caso: asignaciones, llamadas, sesiones e inactividad de sus encuestadores, cambios de configuración, cargas de muestra, descargas y las propias auditorías. Lo que no es de un estudio no entra, aunque marques **Incluir técnicos**: la lista negra de todo el sistema, el timbrado y la subida de grabaciones (están en la auditoría de caso), las pruebas de audio y de discado y los usuarios. Las escuchas que terminaron antes de esta versión tampoco.
@@ -533,6 +535,52 @@ Entran los eventos del estudio tengan o no caso: asignaciones, llamadas, sesione
 - Con más, el botón dice **Pedir la descarga**: se arma aparte, sin frenar la sala ni el discador, y aparece en **Mis descargas**, en la misma pantalla, como «Auditoría de estudio · del … al … · todos los encuestadores · solo operativos» con «N eventos» y «CSV». Pasa por «en cola», «armando» con el porcentaje y «lista». **Descargar** lo baja durante **24 horas**, y solo vos podés usar ese enlace. Vencido, **Pedir de nuevo** abre esta pantalla con el mismo filtro y vuelve a contar. Si falla, **Reintentar**.
 
 **Queda registrado.** Cada descarga, directa o pedida (quién, con qué filtro y cuántas filas), queda en el log y se ve acá mismo, en el grupo **Descargas y auditorías**.
+
+### Liquidación
+
+Lo que lleva cobrado cada encuestador en el mes por su producción: las completas por el valor del caso, con sus sobreprecios, y el complemento hasta el jornal mínimo de los fijos. En la consola, sección **Liquidación** de la barra lateral. La ven la supervisión y la administración; la investigación y los encuestadores no.
+
+Arriba dice siempre: «Liquidación de producción: no incluye aportes ni impuestos y no es un recibo de sueldo». Los aportes, el IRPF, el aguinaldo, la licencia y el recibo siguen en la liquidación contable.
+
+**El mes.** Por defecto, el actual. El selector lista los últimos 24 meses; el actual dice «(actual)». **Actualizar** vuelve a calcular.
+
+**Estado del mes.**
+
+- **Abierto**: «diciembre de 2026: abierto. Se recalcula cada vez que se abre: cifras al 29/12/26, 14:05.». Cada vez que abrís la pantalla o tocás **Actualizar**, refleja las completas y las correcciones hasta ese momento.
+- **Cerrado**: «noviembre de 2026: cerrado el … por …, con $1.430,00 para 2 encuestadores. No cambia salvo que la administración lo reabra.». Muestra lo que se guardó al cerrar.
+
+Al lado dice en qué zona se cuentan los días («Días en America/Montevideo.»): una completa cuenta el día de la entrevista en esa zona. Debajo, los avisos: los estudios con completas y sin valor del caso (suman $0 y el mes no se puede cerrar), quienes no tienen condición cargada (se liquidan como variables, sin sobreprecios) y los fijos sin parámetros del sistema. Sin nada que avisar, dice «Sin avisos: todos los estudios con completas tienen valor y todos los encuestadores, condición.».
+
+**Encuestadores.** Una fila por encuestador con completas u horas en el mes: **Encuestador**, **Condición** (fijo, variable, «fijo y variable» si cambió en el mes, o «Sin condición cargada»), **Completas**, **Por casos**, **Complementos**, **Ajustes** y **Total**, y abajo la fila **Total**. Si nadie trabajó, dice «Nadie tuvo completas ni horas en este mes.». Un monto negativo se escribe en rojo y así: «−$230,00».
+
+**El detalle.** Tocá una fila (o llegá con Tab y apretá Enter) y se abre día por día:
+
+| Columna | Qué dice |
+| --- | --- |
+| Día | «lun 02/11» |
+| Completas por estudio | «3 en A, 1 en B»; un estudio sin valor lo aclara |
+| Por casos | Lo de ese día, redondeado al centavo |
+| Horas | El tiempo logueado del día, el mismo del informe de **Inactividad** |
+| Mínimo de horas | El de lunes a viernes o el de sábado y domingo; «—» para un variable |
+| Jornal | «común $1.200,00» o «calificado $1.500,00» (si ese día tuvo horas en un estudio calificado); «—» para un variable |
+| Complemento | Lo que falta hasta el jornal, si llegó al mínimo de horas |
+| Total del día | Por casos más complemento |
+
+Debajo, **Ajustes**: lo que viene de un mes ya cerrado, con su motivo, por ejemplo «Corrección del caso 4512 del 12/11: completa → rechazada, −$230,00». Sin ajustes, «Sin ajustes en este mes.».
+
+**Cómo se cuenta.**
+
+- Una completa es la última disposición de encuesta del caso, si es completa. Cuenta para el encuestador que hizo la entrevista y el día de la entrevista, aunque la haya corregido o promovido un supervisor otro día. Una completa corregida a otro código deja de contar.
+- Por casos = completas × valor del caso × (1 + % antigüedad + % idiomas). Se redondea al centavo una vez por día.
+- Un fijo que llegó a las horas mínimas del día y cobró por casos menos que el jornal recibe la diferencia (el complemento). El jornal es el calificado si ese día trabajó, aunque sea un rato, en un estudio calificado. Un variable cobra solo por casos.
+- Cada día se calcula con los valores vigentes ese día: un cambio de valor a mitad de mes no altera los días anteriores.
+- Los agentes IA no se liquidan.
+
+**Descargar.** **Descargar Excel** baja tres hojas: **Resumen** (la leyenda en la primera fila, el mes, el estado, la zona, los avisos y una fila por encuestador), **Detalle diario** (una fila por encuestador, día y estudio, con el valor del caso, los sobreprecios, las horas, el mínimo, el jornal y el complemento) y **Ajustes**. **Descargar CSV** baja el detalle diario, separado por punto y coma y con coma decimal. El nombre dice el mes y el estado: `liquidacion_2026-12_abierta.xlsx`, `liquidacion_2026-11_cerrada.csv`. Un mes cerrado baja lo que se guardó al cerrar. Cada descarga queda registrada: quién, qué mes, en qué estado y qué formato.
+
+**Historial del mes.** Si el mes se cerró o se reabrió alguna vez, abajo de **Estado del mes** está el **Historial del mes**: «Cerrado el … por …: $1.430,00 para 2 encuestadores (vigente)» y «Reabierto el … por … (el cierre era de $1.430,00): «motivo»». Cada cierre tiene **· bajar Excel · CSV**: baja ese cierre tal como se guardó, aunque después se haya reabierto (el nombre lleva su número, `liquidacion_2026-11_cerrada_cierre-1.xlsx`).
+
+Cerrar y reabrir el mes es de la administración: ver «Liquidación de los encuestadores» en su capítulo.
 
 ### Tablero: vista Sala
 
@@ -829,6 +877,36 @@ Si al guardar vas a quitar a alguien, primero aparece un aviso con las cuentas d
 - una llamada en curso no se corta, y al clasificarla el puesto dice «Te quitaron de este estudio» y vuelve a la elección de estudio.
 
 Los supervisores y administradores no necesitan estar asignados: su escucha no se toca.
+
+### Liquidación de los encuestadores
+
+La administración carga los valores con los que se liquida (el valor del caso de cada estudio, la condición de cada encuestador y los parámetros del sistema), y cierra y reabre cada mes. La pantalla del mes está en la consola de supervisión (ver «Liquidación» en el capítulo del supervisor).
+
+**Todo con vigencia.** Cada formulario tiene **Rige desde**, que viene con el día de hoy. Un cambio agrega una vigencia nueva y nunca pisa la anterior: cada día se liquida con lo que regía ese día. Una vigencia nueva empieza hoy o después: debajo de la fecha dice «Rige desde hoy. Los días anteriores no cambian.» o «Queda programada: rige desde el 15/01/2027. Hasta entonces sigue la vigente.». La primera de cada estudio, encuestador o del sistema puede empezar antes de hoy («Es la primera: puede empezar antes de hoy, para cubrir el mes que se quiere liquidar, salvo un mes cerrado.»): sirve para la carga inicial. Nunca en un mes cerrado. **Agregar vigencia** pide confirmación y **Agregar** la guarda: «Vigencia agregada.».
+
+- **Corregir.** Una vigencia que todavía no empezó, o la de hoy, se corrige cargando otra con la misma fecha: gana la última y la anterior queda en el historial como «corregida». Una de un día que ya pasó no se puede corregir hacia atrás: se carga otra desde hoy.
+- **El historial.** A la derecha de cada formulario, arriba lo vigente y la tabla **Historial**: **Desde**, **Valor**, **Estado** (vigente, programada, anterior o corregida), **Quién** y **Cargado**.
+
+**El valor del caso de un estudio.** En **Parámetros** del estudio, tarjeta **Liquidación** (solo la administración la ve): **Valor del caso completo ($)** y **Estudio calificado**. Sin valor, dice «Sin valor cargado»: sus completas suman $0 y el mes no se puede cerrar. Un estudio que no se paga lleva `0`.
+
+**La condición de un encuestador.** En **Usuarios**, la columna **Liquidación** dice la condición vigente, por ejemplo «fijo · 10 % antig. · 5 % idiomas», o «Sin condición cargada» (se liquida como variable, sin sobreprecios). El botón **Liquidación** de su fila abre **Condición de liquidación**: **Condición** (fijo o variable), **Sobreprecio por antigüedad (%)** y **Sobreprecio por idiomas (%)**, de 0 a 100 con hasta dos decimales. La tienen quienes encuestan, también un supervisor con puesto; quien no encuesta no tiene botón.
+
+**Parámetros del sistema.** Entrada **Parámetros del sistema** (💲) de la barra lateral, tarjeta **Jornal y horas mínimas**: **Jornal mínimo ($)**, **Jornal mínimo calificado ($)**, **Horas mínimas de lunes a viernes (h:mm)** y **Horas mínimas sábado y domingo (h:mm)**. Valen para todos los estudios. Los feriados siguen el día en que caen. Si el calificado es menor que el común, la confirmación avisa («El jornal calificado es menor que el común: un día en un estudio calificado pagaría menos.») y deja guardar igual.
+
+**Cerrar el mes.** En la consola, **Liquidación**, con el mes elegido, **Cerrar el mes**. Pide confirmación: «Vas a cerrar noviembre de 2026 con un total de $1.430,00 para 2 encuestadores. Después no cambia: lo que se corrija entra como ajuste en el mes siguiente, con su motivo.». **Cerrar el mes** lo cierra; **Cancelar** no hace nada. Si el botón está apagado, al lado dice por qué:
+
+- «Diciembre de 2026 todavía no terminó: se puede cerrar desde el 01/01/2027»;
+- «Primero se cierra octubre de 2026: el mes anterior está abierto»: se cierran en orden;
+- «Hay estudios con completas y sin valor del caso: …» o «Hay fijos sin parámetros del sistema: …»: cargá lo que falta;
+- «Octubre de 2026 es anterior al inicio de la liquidación (noviembre de 2026)».
+
+**El primer cierre fija el inicio de la liquidación**: después no se puede cerrar ningún mes anterior. No cierres un mes para probar. Si mientras confirmabas alguien corrigió algo y el total cambió, no cierra y dice los números de ahora.
+
+**Después del cierre.** Un mes cerrado no cambia. Si después se corrige o se promueve una entrevista de ese mes, o cambian sus horas, la diferencia entra como ajuste del primer mes abierto, con su motivo, por ejemplo «Corrección del caso 4512 del 12/11: completa → rechazada, −$230,00». Los ajustes se recalculan mientras ese mes está abierto y quedan fijos cuando se cierra. Un ajuste puede ser negativo, y un total también: se muestra así.
+
+**Reabrir.** Solo el último mes cerrado: **Reabrir el mes** pide confirmación con lo que se reabre («Vas a reabrir noviembre de 2026, cerrado el … por … con un total de $1.430,00 para 2 encuestadores. …») y **Motivo (queda registrado con tu nombre y la hora)**; sin motivo dice «Escribí por qué se reabre.». Al reabrirlo vuelve a calcularse en vivo y los ajustes que había generado en el mes siguiente desaparecen: el mes reabierto absorbe esos cambios. El cierre anterior no se borra: queda en el **Historial del mes**, con su descarga. Si el mes siguiente está cerrado, el botón está apagado y dice «Para reabrir octubre de 2026, primero se reabre noviembre de 2026».
+
+**Queda registrado.** Cada vigencia, cierre, reapertura y descarga queda en el log, con quién y cuándo (sin montos, salvo el total de un cierre). Las cargas de valor de un estudio se ven en su **Auditoría de estudio**, grupo **Liquidación**: «Liquidación: valor del caso, nueva vigencia desde el 01/12/2026».
 
 ### Observabilidad
 
@@ -1146,5 +1224,7 @@ Grupos: C completas · I interrumpidas no promovidas · R rechazos · NC elegibl
 **¿Por qué «Clasificar» está apagado?** Porque todavía no llamaste. Un intento sin llamada no existe: si se pudiera clasificar, no quedaría registrado en ningún reporte y el caso te volvería enseguida. Llamá, o si el número no sirve, tocá **Devolver a la cola** → **El teléfono no se puede discar**.
 
 **No encuentro un estudio, un puesto o un usuario que sé que está.** Mirá la cuenta del filtro: si dice «3 de 40», hay un filtro puesto (texto o desplegable). Tocá **Limpiar filtro** o recargá la página.
+
+**¿Por qué la liquidación no da lo mismo que la productividad o el tablero?** Cuentan cosas distintas. La liquidación cuenta una completa por caso (la vigente, después de cualquier corrección), incluidas las parciales promovidas, para el encuestador que hizo la entrevista y en el día de la entrevista en la zona del sistema, y suma todos los estudios. La productividad cuenta, por estudio, cada intento que el encuestador clasificó como completa, en la hora del intento, y deja afuera las promociones. El tablero usa la zona de cada estudio. Además, un mes cerrado no cambia: lo que se corrige después aparece como ajuste en el mes siguiente, y no en el día de la entrevista.
 
 **¿Por qué no puedo entrar a otro estudio?** Porque te quedó una llamada sin clasificar en el estudio anterior. Volvé a ese estudio, clasificá el intento y después cambiá. Así ningún caso queda colgado entre dos estudios.

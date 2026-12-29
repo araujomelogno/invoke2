@@ -6,11 +6,14 @@ Falla (código 1) si:
   * PUBLIC tiene cualquier privilegio en esos esquemas,
   * algún rol puede modificar una tabla de hechos (evento, respuesta, calidad_red, calidad_tronco,
     propiedad_guia_cambio, telefonia_cambio, estudio_tipo_numero_cambio, parametro_global_cambio,
-    rechazo_por_tope, discado_rechazado) o escribir una proyección (caso_estado, participante_estado,
-    lista_negra, tablero_dia, tablero_marca),
+    rechazo_por_tope, discado_rechazado, las vigencias y los cierres de la liquidación) o escribir una proyección
+    (caso_estado, participante_estado, lista_negra, tablero_dia, tablero_marca),
   * algún rol puede escribir directo una tabla de solo lectura (parametro_global: se cambia solo por
     invoke.fijar_parametro_global, que deja el autor y el historial; evento_franja_previa: la escribe solo la
-    migración 0048; recalculo: la escriben solo las funciones del recálculo de casos).
+    migración 0048; recalculo: la escriben solo las funciones del recálculo de casos; liquidacion_valor_estudio,
+    liquidacion_condicion y liquidacion_parametros: las escriben solo las configurar_* de la 0049, con el autor
+    y el hecho liquidacion_configurada; liquidacion_cierre, liquidacion_linea y liquidacion_completa: las escribe
+    solo cerrar_liquidacion, con el hecho liquidacion_cerrada).
 
 Uso:
     python scripts/verificar_accesos.py --dsn postgresql://...
@@ -32,11 +35,21 @@ ESQUEMAS = ("invoke", "asterisk")
 
 HECHOS = {"evento", "respuesta", "calidad_red", "calidad_tronco", "propiedad_guia_cambio", "telefonia_cambio",
           "estudio_tipo_numero_cambio", "parametro_global_cambio", "rechazo_por_tope",
-          "discado_rechazado"}   # C100, R100.6: los discados que rechazó la base; los deja registrar_discado_rechazado
+          "discado_rechazado",   # C100, R100.6: los discados que rechazó la base; los deja registrar_discado_rechazado
+          # C104, R104.1: las vigencias de la liquidación; solo se agregan, por las configurar_* (DI-248)
+          "liquidacion_valor_estudio", "liquidacion_condicion", "liquidacion_parametros",
+          # C104, R104.4: lo que se guardó al cerrar un mes; nunca cambia (DI-251)
+          "liquidacion_cierre", "liquidacion_linea", "liquidacion_completa"}
 PROYECCIONES = {"caso_estado", "participante_estado", "lista_negra", "tablero_dia", "tablero_marca"}
 SOLO_LECTURA = {"parametro_global",   # C90, R90.1: la aplicación la lee; la cambia una función con autor
                 "evento_franja_previa",   # C100, R100.5: la franja de lo anterior a la 0048; la escribe solo la migración
-                "recalculo"}   # C100, R100.3: la cola de recálculos; la escriben pedir_recalculo y recalcular_tanda
+                "recalculo",   # C100, R100.3: la cola de recálculos; la escriben pedir_recalculo y recalcular_tanda
+                # C104, R104.1: ni siquiera INSERT directo; las escriben configurar_valor_estudio, configurar_condicion
+                # y configurar_parametros (SECURITY DEFINER), con el autor y el hecho (DI-248)
+                "liquidacion_valor_estudio", "liquidacion_condicion", "liquidacion_parametros",
+                # C104, R104.4: las escribe solo cerrar_liquidacion (SECURITY DEFINER), con el hecho liquidacion_cerrada;
+                # se leen por las funciones de la pantalla, que miran el rol (DI-251)
+                "liquidacion_cierre", "liquidacion_linea", "liquidacion_completa"}
 ESCRITURA = {"INSERT", "UPDATE", "DELETE", "TRUNCATE"}
 
 SQL_TABLAS = """

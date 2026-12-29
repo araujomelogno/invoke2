@@ -1112,6 +1112,29 @@ El paso desde un entorno ya desplegado está en `docs/DESPLIEGUE - C100 recálcu
 
 En un despliegue de cero la `0048` llena esa tabla sola. Hay una sola cosa que se hace aparte: validar el CHECK de `invoke.evento` con `psql` (parte G).
 
+### Una sola vez: C104, liquidación de los encuestadores
+
+La administración carga, con la fecha desde la que rige, el valor del caso de cada estudio y si es calificado (tarjeta **Liquidación** en **Parámetros** del estudio), la condición de cada encuestador, fijo o variable, con sus sobreprecios por antigüedad y por idiomas (**Usuarios**, columna y botón **Liquidación**), y el jornal mínimo, el jornal mínimo calificado y las horas mínimas de lunes a viernes y de sábado y domingo (**Parámetros del sistema**). Cada cambio agrega una vigencia desde hoy o después y nunca pisa la anterior (R104.1). Con eso, la base calcula lo que lleva cobrado cada encuestador en el mes: por casos (las completas vigentes, al encuestador del intento y en el día de la entrevista, por el valor del caso y sus sobreprecios) y, para el fijo que llegó a las horas mínimas, el complemento hasta el jornal (R104.2).
+
+Además:
+
+- La consola de supervisión suma la sección **Liquidación**: el mes, la leyenda «Liquidación de producción: no incluye aportes ni impuestos y no es un recibo de sueldo», el estado, los avisos, una fila por encuestador y el detalle día por día. Un mes abierto se recalcula cada vez que se abre (R104.3).
+- La administración cierra el mes terminado, en orden y confirmando el total. Lo que cambia después entra como ajuste del primer mes abierto, con su motivo. Puede reabrir el último mes cerrado, con motivo; el cierre anterior queda en el historial (R104.4).
+- **Descargar Excel** (tres hojas, la leyenda primero) y **Descargar CSV**, con el mes y el estado en el nombre. Cada descarga deja un hecho (R104.5).
+- La ven la supervisión y la administración; configura, cierra y reabre solo la administración (R104.6). En **Sala en vivo**, cada card dice lo cobrado en el mes (P1).
+
+Trae dos índices sobre `invoke.evento` que se arman antes con `CREATE INDEX CONCURRENTLY`, la migración `0049`, la imagen nueva del trabajo `descargas`, Functions y Hosting, en ese orden. **No corta llamadas** (ningún servicio se reinicia), pero los índices, la migración y el `VALIDATE` van fuera de horario de campo: la migración frena los eventos un instante y los otros dos leen `invoke.evento` entera.
+
+El paso desde un entorno ya desplegado está en `docs/DESPLIEGUE - C104 liquidación de los encuestadores.md`. Incluye:
+
+- la copia de la base y la foto de antes (eventos, eventos de sesión, puestos conectados y transacciones viejas);
+- los dos índices con `CREATE INDEX CONCURRENTLY`, obligatorios con más de un millón de eventos (sin ellos la `0049` no se aplica) y qué hacer si uno queda inválido;
+- por qué solo cambia la imagen de `descargas` y por qué va antes que Functions;
+- la carga inicial de valores, condiciones y parámetros desde el primer día del mes a liquidar, y por qué el primer cierre fija el inicio de la liquidación;
+- la prueba de cada criterio en un estudio de prueba, sin cerrar ningún mes real, y la medición de 100 encuestadores con unas 30.000 completas en Cloud SQL (`scripts/medir_liquidacion.py`).
+
+En un despliegue de cero la `0049` arma los dos índices sola. Se hacen aparte dos cosas: validar el CHECK de `invoke.evento` con `psql` (parte F) y la carga inicial (parte G).
+
 ## Operar
 
 ### Qué mirar todos los días

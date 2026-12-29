@@ -142,6 +142,18 @@ EJEMPLOS = {
         "totales": {"reprogramado": 30, "cerrado": {"tope_intentos": 12, "tope_disposicion": 0, "tope_franjas": 1},
                     "reabierto": {"tope": 0, "fuera_de_cuota": 0}, "sacado_de_pantalla": 2, "no_reabre_suplente": 0}},
         autor="sistema", autor_nombre="sistema"),
+    # C104 (R104.1): la configuración de la liquidación, sin montos (DI-249).
+    "liquidacion_configurada": _ev("liquidacion_configurada", {"ambito": "estudio", "vigencia_id": 4,
+                                                               "desde": "2026-12-01"}, **JUAN),
+    # C104 (R104.4): el cierre y la reapertura del mes, con solo agregados (DI-249).
+    "liquidacion_cerrada": _ev("liquidacion_cerrada", {"mes": "2026-11-01", "cierre_id": 3, "zona": "America/Montevideo",
+                                                       "total": 4240.0, "encuestadores": 1}, estudio_id=None, **JUAN),
+    "liquidacion_reabierta": _ev("liquidacion_reabierta", {"mes": "2026-11-01", "motivo": "faltaba una corrección",
+                                                           "cierre_id": 3, "total_cerrado": 4240.0}, estudio_id=None,
+                                 **JUAN),
+    # C104 (R104.5): cada descarga, con quién, qué mes, qué estado y qué formato (DI-254).
+    "liquidacion_descargada": _ev("liquidacion_descargada", {"mes": "2026-11-01", "estado": "cerrada", "formato": "xlsx",
+                                                             "vigente": True, "cierre_id": 3}, estudio_id=None, **JUAN),
     "llamada_timbrando": _ev("llamada_timbrando", llamada_id=LLAMADA, estudio_id=None),
     "grabacion": _ev("grabacion", {"archivo": "llamada.wav"}, **DE_LLAMADA),
     "grabacion_subida": _ev("grabacion_subida", {"uri": "gs://b/o", "bytes": 10}, llamada_id=LLAMADA, autor="ari",
@@ -181,7 +193,9 @@ def test_r102_2_cada_tipo_del_check_tiene_traduccion_y_grupo(cur):
     """Igualdad, no inclusión: un tipo que agregue un pedido futuro hace fallar este test hasta que se traduce y se
     clasifica (criterio 1 de R102.2), y un sobrante (una errata) también."""
     tipos, _ = _tipos_del_check(cur)
-    assert len(tipos) == 65   # C100: recalculo_iniciado, caso_recalculado, recalculo_terminado
+    # C100: recalculo_iniciado, caso_recalculado, recalculo_terminado; C104: liquidacion_configurada, liquidacion_cerrada,
+    # liquidacion_reabierta y liquidacion_descargada.
+    assert len(tipos) == 69
     assert tipos == dom.OPERATIVOS | dom.TECNICOS == set(dom.PLANTILLAS)
     assert not dom.OPERATIVOS & dom.TECNICOS
     # C103 «por grupo»: cada tipo en exactamente una categoría; los técnicos son la suya.
@@ -205,9 +219,10 @@ def test_r102_2_grupos_como_la_tabla_del_pedido():
         prueba_audio pacer_ajuste prueba_discado prueba_discado_resultado descarga_reintentada descarga_lista
         descarga_fallida usuario_desactivado usuario_reactivado""".split()
     assert len(operativos) == 45 and len(tecnicos) == 15
-    # Más los dos de R102.3 y los tres del recálculo de casos (C100, R100.1 y R100.4).
+    # Más los dos de R102.3, los tres del recálculo de casos (C100, R100.1 y R100.4) y los de la liquidación (C104).
     assert dom.OPERATIVOS == set(operativos) | {"auditoria_consultada", "auditoria_descargada", "recalculo_iniciado",
-                                                "caso_recalculado", "recalculo_terminado"}
+                                                "caso_recalculado", "recalculo_terminado", "liquidacion_configurada",
+                                                "liquidacion_cerrada", "liquidacion_reabierta", "liquidacion_descargada"}
     assert dom.TECNICOS == set(tecnicos)
     assert all(dom.grupo(t) == "operativo" for t in operativos) and all(dom.grupo(t) == "tecnico" for t in tecnicos)
 

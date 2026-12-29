@@ -390,6 +390,40 @@ GUIAS: tuple[Guia, ...] = (
         Validada("invoke.evento", "evento_tipo_check"),
         AMano("la revisión nueva del pacer con INVOKE_RENOVADO=c100 (parte C2 de la guía)"),
     )),
+    Guia("DESPLIEGUE - C104 liquidación de los encuestadores.md", (
+        _migraciones("0049"),
+        # El trabajo traduce la auditoría de estudio por la cola (invoke/dominio/auditoria.py, con los cuatro tipos
+        # nuevos) y arma el informe de C101 con invoke/servicios/tablero_excel.py, que cambia: el último commit que toca
+        # lo que copia su Dockerfile (invoke/, schemas/, services/descargas, requirements.txt) es el de la revisión. La
+        # sala, el pacer y ari no usan nada de lo que cambia: conservan su imagen.
+        Imagen("descargas", "3063f8951bf192e5121ea69cc0ded3265726b0b5", trabajo=True),
+        Ruta("/api/estudios/1/liquidacion"),
+        Ruta("/api/estudios/1/liquidacion", "POST"),
+        Ruta("/api/usuarios/x/liquidacion"),
+        Ruta("/api/usuarios/x/liquidacion", "POST"),
+        Ruta("/api/liquidacion/condiciones"),
+        Ruta("/api/liquidacion/parametros"),
+        Ruta("/api/liquidacion/parametros", "POST"),
+        Ruta("/api/liquidacion"),
+        Ruta("/api/liquidacion/encuestadores/1"),
+        Ruta("/api/liquidacion/cerrar", "POST"),
+        Ruta("/api/liquidacion/reabrir", "POST"),
+        Ruta("/api/liquidacion/descargar", "POST"),
+        Ruta("/api/liquidacion/totales"),
+        Web("admin.js", "parametrosSistema"),
+        Web("admin.js", "/liquidacion"),
+        Web("liquidacion-reglas.js", "export function textoCondicion"),
+        Web("liquidacion-reglas.js", "export function pesos"),
+        Web("liquidacion-reglas.js", "export const LEYENDA"),
+        Web("supervision.js", "pintarLiquidacion"),
+        Web("liquidacion-reglas.js", "export function textoConfirmarCierre"),
+        Web("supervision.js", "botonesCierre"),
+        Web("supervision.js", "p-cobrado"),
+        Web("supervision.js", "bajarLiquidacion"),
+        Web("liquidacion-reglas.js", "export function textoCobrado"),
+        Web("comun.js", "export async function apiArchivo"),
+        Validada("invoke.evento", "evento_tipo_check"),
+    )),
 )
 
 
