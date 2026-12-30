@@ -51,3 +51,42 @@ export function filasTelefonos(telefonos, o) {
   return telefonos.map((t) => ({ id: t.id, numero: t.numero, rotulo: rotuloTelefono(t), principal: !!t.principal,
     bloqueado: !!t.bloqueado, llamar: o.conBoton && !t.bloqueado }));
 }
+
+/**
+ * R105.3: la cadena de discado sigue por el puesto (preview con disparo automático): la ficha trae la cadena abierta
+ * con `por` 'puesto'. Cuando el sistema puso la disposición (sin respuesta, ocupado...), el puesto pide la llamada al
+ * siguiente número sin soltar el caso.
+ * @param {{ eslabon?: { por?: string } | null } | null | undefined} caso la ficha
+ */
+export function cadenaEnPuesto(caso) {
+  return caso?.eslabon?.por === 'puesto';
+}
+
+/**
+ * R105.3: después de clasificar (9 o 8 en preview con disparo automático), la respuesta trae el caso con el disparo
+ * al siguiente número: el caso se queda en pantalla.
+ * @param {{ caso?: { disparo?: any } | null } | null | undefined} res
+ */
+export function sigueLaCadena(res) {
+  return !!res?.caso?.disparo;
+}
+
+/**
+ * R105.3: lo que dice el puesto cuando la cadena sigue.
+ * @param {string | null | undefined} etiqueta la disposición que puso el sistema o el encuestador
+ */
+export function textoSigueCadena(etiqueta) {
+  return `${etiqueta ? `${etiqueta}: ` : ''}llamando al siguiente número del caso.`;
+}
+
+/** El motivo del 409 de un disparo con la llamada anterior todavía abierta (invoke/servicios/estacion.py). */
+export const LLAMADA_EN_CURSO = 'llamada_en_curso';
+
+/**
+ * R105.3: el disparo al siguiente número espera a que termine la llamada anterior (el encuestador calificó 9 u 8 con
+ * la línea abierta): el puesto la corta y vuelve a pedirlo. Sirve para el `disparo` de la ficha y para el error de la API.
+ * @param {any} x
+ */
+export function esperaFinDeLlamada(x) {
+  return x?.llamada_en_curso === true || x?.detalle?.motivo === LLAMADA_EN_CURSO;
+}

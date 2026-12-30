@@ -668,6 +668,14 @@ def telefonos_del_caso(cur, caso_id: int) -> list[dict]:
         WHERE t.caso_id = %s ORDER BY 4 DESC, t.orden, t.id""", (caso_id,))
 
 
+def eslabon_abierto(cur, caso_id: int) -> dict | None:
+    """C105, R105.3: la cadena de discado abierta del caso ({raiz, n, por}) o None (`invoke.eslabon_abierto`). En una base
+    anterior a la 0050 (los tests de migración o una Function nueva antes de migrar) no hay cadenas: None, sin fallar."""
+    if not db.uno(cur, "SELECT to_regprocedure('invoke.eslabon_abierto(bigint)') IS NOT NULL AS si")["si"]:
+        return None
+    return db.uno(cur, "SELECT invoke.eslabon_abierto(%s::bigint) AS e", (caso_id,))["e"]
+
+
 def ficha_caso(cur, caso_id: int) -> dict:
     caso = db.uno(cur, """
         SELECT c.*, ce.estado, ce.intentos, ce.ultima_disp_tel, ce.ultima_disp_enc, ce.agenda_desde, ce.agenda_hasta,
@@ -689,6 +697,9 @@ def ficha_caso(cur, caso_id: int) -> dict:
         WHERE v.caso_id = %s ORDER BY p.orden, p.etiqueta""", (caso_id,))
     caso["guia"], caso["guia_textos"] = guia_del_caso(caso["propiedades_guia"], caso)
     caso["telefonos"] = telefonos_del_caso(cur, caso_id)
+    # C105, R105.3: la cadena de discado abierta ({raiz, n, por}) o None. Con `por` 'puesto' (preview con disparo
+    # automático) el puesto origina el eslabón siguiente cuando el sistema puso la disposición.
+    caso["eslabon"] = eslabon_abierto(cur, caso_id)
     caso["historial"] = db.todos(cur, """
         SELECT l.llamada_id, l.originada_en, l.numero, l.disp_tel, dt.etiqueta AS disp_tel_etiqueta, l.modo,
                (SELECT (x.datos ->> 'codigo')::int FROM invoke.evento x WHERE x.llamada_id = l.llamada_id

@@ -2,7 +2,9 @@
 // Las reglas puras del puesto, la sala y la administración; lo que es regla de la base está en tests/test_c105.py.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { filasTelefonos, ordenarTelefonos, puedeAgregarTelefono, rotuloTelefono } from '../../web/js/telefonos-reglas.js';
+import { cadenaEnPuesto, esperaFinDeLlamada, filasTelefonos, ordenarTelefonos, puedeAgregarTelefono, rotuloTelefono, sigueLaCadena,
+  textoSigueCadena } from '../../web/js/telefonos-reglas.js';
+import { textoDisparo } from '../../web/js/acciones.js';
 import { columnaPrincipal, elegirPrincipal, mapeoInicial, textosPrincipal } from '../../web/js/guia-mapeo.js';
 import { ESCALONES, ayudaSecundarios } from '../../web/js/escalera.js';
 import { puedeLlamar } from '../../web/js/estacion-reglas.js';
@@ -77,4 +79,30 @@ test('R105.2: la cadena rige en preview con disparo, power y predictivo, no en m
   assert.deepEqual(ESCALONES.filter((x) => x.cadena).map((x) => x.id), ['preview_auto', 'power', 'predictivo']);
   assert.match(ayudaSecundarios(ESCALONES.find((x) => x.id === 'power')), /Cada llamada cuenta como intento/);
   assert.match(ayudaSecundarios(ESCALONES.find((x) => x.id === 'manual')), /En este modo no aplica/);
+});
+
+test('R105.3: en preview con disparo, la cadena del puesto sigue sin soltar el caso', () => {
+  // El sistema puso la disposición (6 No contesta): la ficha trae la cadena abierta por el puesto y el puesto pide el disparo.
+  assert.equal(cadenaEnPuesto({ eslabon: { raiz: 'L1', n: 1, por: 'puesto' } }), true);
+  // Con el pacer (power, predictivo) el que sigue es el discador; sin cadena abierta, el caso se fue.
+  assert.equal(cadenaEnPuesto({ eslabon: { raiz: 'L1', n: 1, por: 'pacer' } }), false);
+  assert.equal(cadenaEnPuesto({ eslabon: null }), false);
+  assert.equal(cadenaEnPuesto(null), false);
+  // El encuestador calificó 9 Contestador verificado: finalizar devuelve el caso con el disparo al siguiente número.
+  assert.equal(sigueLaCadena({ caso: { id: 7, disparo: { ok: true, llamada_id: 'L2', numero: '099 101 002' } } }), true);
+  assert.equal(sigueLaCadena({ caso: { id: 7 } }), false, 'la ficha de un intento cerrado no trae disparo');
+  assert.equal(sigueLaCadena({ caso: null }), false);
+  assert.equal(textoSigueCadena('No contesta'), 'No contesta: llamando al siguiente número del caso.');
+  assert.equal(textoSigueCadena(null), 'llamando al siguiente número del caso.');
+});
+
+test('R105.3: con la línea todavía abierta, el disparo al siguiente número espera a que termine', () => {
+  const disparo = { ok: false, motivo: 'ya hay una llamada en curso', reintentar: true, llamada_en_curso: true };
+  assert.equal(esperaFinDeLlamada(disparo), true);
+  assert.equal(esperaFinDeLlamada({ message: 'ya hay una llamada en curso', detalle: { motivo: 'llamada_en_curso' } }), true);
+  assert.equal(esperaFinDeLlamada({ detalle: { motivo: 'sin_canales' } }), false);
+  assert.equal(esperaFinDeLlamada({ ok: false, motivo: 'el audio del puesto no está conectado', reintentar: true }), false);
+  assert.equal(textoDisparo(disparo), 'Cortando la llamada anterior: enseguida sale la llamada al siguiente número.');
+  assert.equal(textoDisparo({ ok: false, motivo: 'el audio del puesto no está conectado', reintentar: true }),
+    'La llamada no salió: el audio del puesto no está conectado. Revisá el audio y reintentá.');
 });

@@ -207,7 +207,12 @@ def _disparar(cur, u: Usuario, caso_id: int, propagar: bool = False) -> dict:
         registrar_no_elegible(cur, e)
         return {"ok": False, "motivo": e.mensaje, "reintentar": False, "no_elegible": True}
     except ErrorHttp as e:
-        return {"ok": False, "motivo": e.mensaje, "reintentar": True}
+        d = {"ok": False, "motivo": e.mensaje, "reintentar": True}
+        # C105, R105.3: la llamada anterior todavía no terminó (el encuestador calificó 9 u 8 con la línea abierta): el
+        # puesto la corta y vuelve a pedir el disparo cuando el sistema registra que terminó.
+        if (e.detalle or {}).get("motivo") == LLAMADA_EN_CURSO:
+            d["llamada_en_curso"] = True
+        return d
     return {"ok": True, **r}
 
 
@@ -226,7 +231,7 @@ def disparar(cur, u: Usuario, caso_id: int) -> dict:
     # un caso que ya no corresponde llamar (CasoNoElegible).
     d = _disparar(cur, u, caso_id, propagar=True)
     if not d["ok"]:
-        raise ErrorHttp(409, d["motivo"])
+        raise ErrorHttp(409, d["motivo"], {"motivo": LLAMADA_EN_CURSO} if d.get("llamada_en_curso") else None)
     return d
 
 
@@ -251,6 +256,8 @@ def liberado_por_recalculo(cur, u: Usuario) -> dict | None:
 
 
 NO_DISCABLE = "telefono_no_discable"
+# C105, R105.3: el motivo del 409 de un discado con la llamada anterior del puesto todavía abierta.
+LLAMADA_EN_CURSO = "llamada_en_curso"
 
 
 def saltar_caso(cur, u: Usuario, caso_id: int, motivo: str, detalle: str = "") -> None:
@@ -498,7 +505,7 @@ def llamar(cur, u: Usuario, datos: dict) -> dict:
     if pe["estado"] == "desconectado":
         raise ErrorHttp(409, "no hay sesión abierta")
     if pe.get("llamada_id"):
-        raise ErrorHttp(409, "ya hay una llamada en curso")
+        raise ErrorHttp(409, "ya hay una llamada en curso", {"motivo": LLAMADA_EN_CURSO})
     if not pe.get("canal_audio"):
         raise ErrorHttp(409, "el audio del puesto no está conectado")
     est = db.uno(cur, "SELECT * FROM invoke.estudio WHERE id = %s", (pe["estudio_id"],))
@@ -709,6 +716,14 @@ def finalizar(cur, u: Usuario, datos: dict, cuotas: list[int] | None = None) -> 
     # Si el caso quedó asignado sin acción pendiente, se libera. Con la guardia de arriba solo
     # se llega acá con el intento registrado, que es cuando corresponde liberar.
     ce = db.uno(cur, "SELECT estado, asignado_a FROM invoke.caso_estado WHERE caso_id = %s", (caso_id,))
+    ce["eslabon"] = muestra.eslabon_abierto(cur, caso_id)
+    if ce["asignado_a"] == pid and disp_tel != 4 and sigue_la_cadena(ce):
+        # C105, R105.3: preview con disparo automático y una disposición de la cadena (9 o 8 del encuestador). La base
+        # dejó el caso asignado (no se suelta): sale enseguida la llamada al siguiente número. «Pausa al terminar»
+        # espera a que el caso se vaya.
+        ficha = muestra.ficha_caso(cur, caso_id)
+        ficha["disparo"] = _disparar(cur, u, caso_id)
+        return {"caso": ficha}
     if ce["asignado_a"] == pid and disp_tel != 4:
         db.evento(cur, "caso_liberado", caso_id=caso_id, participante_id=pid, datos={"motivo": "clasificado"})
     pe = _estado(cur, pid)
@@ -719,6 +734,12 @@ def finalizar(cur, u: Usuario, datos: dict, cuotas: list[int] | None = None) -> 
     if aviso_cuota:
         r["aviso"] = aviso_cuota
     return r
+
+
+def sigue_la_cadena(ce: dict) -> bool:
+    """C105, R105.3: la cadena de discado del caso sigue por el puesto que lo tiene (preview con disparo automático): la
+    base la dejó abierta (`invoke.eslabon_abierto`) y el caso sigue asignado, sin llamada."""
+    return ce["estado"] == "asignado" and (ce.get("eslabon") or {}).get("por") == "puesto"
 
 
 # ───────────────── C27 a C29: la fila de acciones del intento ─────────────────

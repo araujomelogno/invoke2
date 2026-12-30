@@ -25,7 +25,8 @@ import { AVISO_DISPARO, CALIFICAR_LLAMADA, CASO_CERRADO, ERROR_INESPERADO, MOMEN
 import { textoAgendasHoy } from './agendas-reglas.js';
 import { AVISO_REPORTE, reportable } from './lista-negra-reglas.js';
 import { abrirMisNumeros, porQueApagado } from './mis-numeros.js';
-import { AYUDA_AGREGAR, filasTelefonos, ordenarTelefonos, puedeAgregarTelefono } from './telefonos-reglas.js';
+import { AYUDA_AGREGAR, cadenaEnPuesto, esperaFinDeLlamada, filasTelefonos, ordenarTelefonos, puedeAgregarTelefono, sigueLaCadena,
+  textoSigueCadena } from './telefonos-reglas.js';
 import { debeAvanzar, vigilarFlechas } from './avance.js';
 
 /** @type {any} */
@@ -473,7 +474,11 @@ function avisoInactividad(datos) {
   pintarEstado();
 }
 
-/** Una llamada que no conectó la clasifica el sistema (no contesta, ocupado...). @param {string} llamada */
+/**
+ * Una llamada que no conectó la clasifica el sistema (no contesta, ocupado...). C105, R105.3: si la cadena de discado
+ * sigue por este puesto (preview con disparo automático), el caso se queda y sale la llamada al siguiente número.
+ * @param {string} llamada
+ */
 async function esperarDisposicionAutomatica(llamada) {
   if (!S.caso) return;
   const ficha = await api('GET', `/api/estacion/caso`);
@@ -481,10 +486,26 @@ async function esperarDisposicionAutomatica(llamada) {
   if (!ficha.caso) {
     toast(`Intento registrado automáticamente.`, 'ok');
     S.llamada = null;
+    // «Pausa al terminar» vale también cuando el caso se va con una disposición del sistema.
+    if (S.pausaAlTerminar) await pausaPendiente();
     await siguienteOEsperar();
+  } else if (ultimo?.disp_tel && S.llamada === llamada && ficha.caso.id === S.caso.id && cadenaEnPuesto(ficha.caso)) {
+    toast(textoSigueCadena(ultimo.disp_tel_etiqueta), 'ok');
+    S.caso = ficha.caso;
+    await reintentarDisparo();
   } else if (ultimo?.disp_tel && S.llamada === llamada) {
     toast(`Intento registrado: ${ultimo.disp_tel_etiqueta}.`, 'ok');
   }
+}
+
+/** R29.4: la pausa que pidió con «Pausa al terminar», cuando el caso se fue sin pasar por la fila de acciones. */
+async function pausaPendiente() {
+  S.pausaAlTerminar = false;
+  try {
+    const r = await api('POST', '/api/estacion/estado', { estado: 'pausa' });
+    S.estado = r.estado;
+    pintarEstado();
+  } catch { /* queda como estaba; el encuestador la pide de nuevo */ }
 }
 
 // ───────────────────────────── puesto ─────────────────────────────
@@ -989,7 +1010,8 @@ async function accion(ruta, cuerpo) {
     if (S.pausaAlTerminar) d.siguiente_estado = 'pausa';
     const r = await api('POST', ruta, d);
     if (r.intento) { fijarIntento(r.intento); return r; }
-    S.pausaAlTerminar = false;
+    // C105, R105.3: si la cadena sigue, el caso no se fue: «Pausa al terminar» sigue pendiente.
+    if (!sigueLaCadena(r)) S.pausaAlTerminar = false;
     await cerrado(r, d.siguiente_estado);
     return r;
   } catch (e) {
@@ -1013,6 +1035,16 @@ async function cerrado(res, siguienteEstado) {
   if (res?.aviso) toast(res.aviso, 'err');
   // C19: el estudio se pausó o se cerró mientras estaba en llamada: recién ahora sale.
   if (res?.sesion_cerrada) { await sesionCerrada(res.sesion_cerrada); return; }
+  // C105, R105.3: preview con disparo automático y una disposición de la cadena: el caso se queda y la llamada al
+  // siguiente número ya salió (o la ficha dice por qué no, con «Reintentar»).
+  if (sigueLaCadena(res)) {
+    const ultimo = res.caso.historial?.[0];
+    toast(textoSigueCadena(ultimo?.disp_tel_etiqueta), 'ok');
+    S.llamada = null;
+    await mostrarCaso(res.caso);
+    if (esperaFinDeLlamada(res.caso.disparo)) await dispararTrasFin();
+    return;
+  }
   S.estado = siguienteEstado || 'disponible';
   pintarEstado();
   await siguienteOEsperar();
@@ -1154,16 +1186,39 @@ async function agendar() {
 async function reintentarDisparo() {
   if (sinCaso()) return;
   try {
-    const r = await api('POST', `/api/estacion/casos/${S.caso.id}/disparar`, {});
-    S.caso.disparo = { ok: true, ...r };
-    S.llamada = r.llamada_id; S.numero = r.numero; S.llamadaDesde = Date.now(); S.conectada = false;
-    S.estado = 'preview';
-    avisarDisparo();
-    pintarEstado(); pintarFicha(); pintarLlamada();
-    await refrescarIntento();
+    await tomarDisparo(await api('POST', `/api/estacion/casos/${S.caso.id}/disparar`, {}));
   } catch (e) {
     if (esSinCanales(e) && S.caso) { S.caso.disparo = { ok: false, motivo: /** @type {any} */ (e).message, reintentar: true, sin_canales: true }; pintarFicha(); }
     alFallar(e);
+  }
+}
+
+/** La llamada que salió sola, en la pantalla. @param {any} r lo que devuelve el disparo */
+async function tomarDisparo(r) {
+  S.caso.disparo = { ok: true, ...r };
+  S.llamada = r.llamada_id; S.numero = r.numero; S.llamadaDesde = Date.now(); S.conectada = false;
+  S.estado = 'preview';
+  avisarDisparo();
+  pintarEstado(); pintarFicha(); pintarLlamada();
+  await refrescarIntento();
+}
+
+/**
+ * C105, R105.3: el encuestador calificó 9 u 8 con la línea abierta y la cadena sigue. El puesto ya pidió cortarla; el
+ * disparo al siguiente número sale cuando el sistema registra que terminó (se vuelve a pedir cada medio segundo, un rato).
+ * Si no termina, queda «Reintentar».
+ */
+async function dispararTrasFin() {
+  const caso = S.caso?.id;
+  for (let i = 0; i < 20 && S.caso?.id === caso && !S.llamada; i++) {
+    await new Promise((listo) => setTimeout(listo, 500));
+    if (S.caso?.id !== caso || S.llamada) return;
+    try {
+      await tomarDisparo(await api('POST', `/api/estacion/casos/${caso}/disparar`, {}));
+      return;
+    } catch (e) {
+      if (!esperaFinDeLlamada(e)) { alFallar(e); return; }
+    }
   }
 }
 

@@ -299,6 +299,23 @@ flowchart TD
   G -->|no| FIN["Sigue con el n guardado"]
 ```
 
+### La cadena de discado automático (C105, desde la migración `0050`)
+
+Con el parámetro del estudio **«Llamar automáticamente a los teléfonos secundarios»** (`invoke.estudio.llamar_secundarios`) prendido, en preview con disparo automático, power y predictivo, un caso cuyo principal no responde se llama enseguida por sus secundarios, en su orden, **en la misma asignación**:
+
+- Sigue con las disposiciones 3 Ocupado, 6 No contesta, 7 Fuera de servicio, 8 Desconectado, 9 Contestador verificado y 31 Contestador detectado (`invoke.disposiciones_de_eslabon()`), siempre que sean reintentables en el diccionario del estudio. Cualquier otra corta la cadena y el caso sigue su flujo normal.
+- Cada llamada es un intento: cuenta para el tope por caso, y si el tope se alcanza a mitad de la cadena el caso se cierra por tope. A mitad de la cadena no se miran el tope por disposición ni el de franjas, y el caso no se reprograma.
+- Si la cadena termina sin éxito, el caso se reprograma con la **regla de la disposición del principal**: su espera (contada desde la última llamada), su ventana y su tope por disposición.
+- El próximo número es el primer teléfono discable (`invoke.telefonos_discables`) que la cadena todavía no llamó (`invoke.siguiente_eslabon`): un secundario en la lista negra, prohibido o de un tipo que no se disca se saltea. Una llamada que el pacer descartó no cuenta: se vuelve a discar.
+- El parámetro se lee solo al empezar la cadena: cambiarlo rige desde la próxima asignación.
+
+Todo queda en los hechos (regla 2). El disparador `evento_validar_telefono_eslabon` (`invoke.tg_evento_eslabon`) marca cada `llamada_originada` de encuesta con `rol_telefono` (principal o secundario) y, si es automática, con `eslabon` {raiz, n, por}; y cada `disposicion_telefono` de una llamada con eslabón con `eslabon` {raiz, n, por, sigue, regla}. La cadena está abierta (`invoke.eslabon_abierto(caso)`) si la última disposición dice que sigue y no salió otra llamada después (salvo descartadas). Con una cadena abierta, `invoke.telefono_a_discar` devuelve el próximo número, y una llamada automática a otro número se rechaza. El núcleo de la proyección (`invoke.aplicar_evento_caso_0004`, rehecho en la `0050`) aplica `sigue` (no reprograma; en preview con disparo automático el caso sigue asignado al encuestador; con el pacer vuelve sin participante) y `regla`, y `invoke.recalculo_objetivos` (C100) repite esa decisión: con la misma configuración, un recálculo no mueve un caso de una cadena.
+
+Quién origina el eslabón siguiente:
+
+- **Power y predictivo**: el pacer, en una primera vuelta de `invoke.reservar_casos_pacer` antes del pool: `invoke.eslabones_pendientes(estudio, cantidad)` (cadenas del pacer de la última media hora, casos libres, `SKIP LOCKED`). Va dentro del presupuesto del ciclo y del tope global (C90); un rechazo se cuenta y la cadena espera a la vuelta siguiente. Esas llamadas no llevan `poblacion` ni `sorteo`: no son entregas del pool. Una cadena más vieja la retoma el pool, y `telefono_a_discar` sigue por el número que toca.
+- **Preview con disparo automático**: el puesto. Si la disposición la pone el encuestador (9 u 8), `finalizar` no suelta el caso y dispara al siguiente número en la misma respuesta (si la línea todavía está abierta, el puesto la corta y vuelve a pedir el disparo cuando termina). Si la pone el sistema, el puesto ve la cadena abierta en la ficha (`eslabon`) y pide el disparo (`POST /api/estacion/casos/{id}/disparar`).
+
 ### Cuándo sale la llamada y cuándo aparece el encuestador
 
 ```mermaid
@@ -338,7 +355,8 @@ sequenceDiagram
 - Disparo automático y salteo (desde la migración `0027`): columnas `disparo_automatico` y `permite_devolver` de `invoke.estudio`; el teléfono, `invoke.telefono_a_discar(caso)` (`0050`: el principal efectivo, sobre `invoke.telefonos_discables(caso)`); el caso no discable, `invoke.liberar_no_discable(caso, participante)`.
 - Power y predictivo: `invoke/dominio/pacer.py` — `decidir` (la cuenta, con `math.floor(disponibles × n + 1e-9)` y `max(0, ...)`), `n_power`, `ajustar_predictivo`, `acotar` (entre `N_MINIMO = 1.0` y `n_maximo`, redondeo a 2 decimales), `cambio_significativo` (en centésimas, con `UMBRAL_CAMBIO = 0.05`), `BAJADA = 0.25`, `SUBIDA = 0.05`, `MUESTRA_MINIMA_CONTACTO = 30`, `CONEXIONES_MINIMAS_LAZO = 20`, umbral de ocio de 15 s.
 - El ciclo: `services/pacer/main.py` — `observar` (disponibles con `invoke.participante_vivo`, en curso, `invoke.tasa_contacto_observada` de 14 días y `invoke.tasa_abandono` de la ventana), `parametros` (con ajuste apagado, `n_vigente` o `n_inicial`), `ciclo_estudio` (guarda `n_vigente` y `pacer_ajuste` si `cambio_significativo` y pasaron 60 s). Intervalo: `PACER_INTERVALO_S`, 2 s por defecto.
-- Reserva de casos del discador: `invoke.reservar_casos_pacer(estudio, cantidad)` (`0022`, que reemplaza a las de `0010`, `0013` y `0021`): un `invoke.pedir_al_pool` por llamada, sin abandonadas previas y solo con tipos que el pacer disca, y `invoke.telefono_a_discar(caso, true)` (desde la `0050`, el principal efectivo entre los números que el pacer disca).
+- Reserva de casos del discador: `invoke.reservar_casos_pacer(estudio, cantidad)` (`0022`, que reemplaza a las de `0010`, `0013` y `0021`): un `invoke.pedir_al_pool` por llamada, sin abandonadas previas y solo con tipos que el pacer disca, y `invoke.telefono_a_discar(caso, true)` (desde la `0050`, el principal efectivo entre los números que el pacer disca). Desde la `0050`, antes del pool, los eslabones de las cadenas abiertas (`invoke.eslabones_pendientes`).
+- La cadena de discado automático (`0050`): `invoke.disposiciones_de_eslabon`, `invoke.siguiente_eslabon`, `invoke.eslabon_abierto`, `invoke.eslabones_pendientes`, el disparador `invoke.tg_evento_eslabon`, `invoke.aplicar_evento_caso_0004` y `invoke.recalculo_objetivos`; en la estación, `finalizar` y `disparar`. Decisiones: DI-260, DI-261.
 - Entrega de la atendida: `invoke.tomar_participante_para(llamada, sin_latido)` (`0020`): el disponible con audio, sin caso y con latido que espera hace más, con `SKIP LOCKED`.
 - Parámetros y valores por defecto: `invoke.estudio` en `0003` (`n_inicial` 1,5; `n_maximo` 3,0; `abandono_objetivo` 0,03; `ajuste_automatico` encendido; `ventana_abandono_min` 30; `min_agentes_predictivo` 8) y `proporcion_frescos` 0,5 en `0010`.
 - Decisiones: DI-05, DI-17, DI-18, DI-73, DI-74, DI-100.
@@ -426,6 +444,7 @@ No es una liberación: la agenda (o la reserva, si la tuviera) se conserva. Si l
 | `n` fijo, sin ajuste | Apagar `ajuste_automatico` y fijar `n` | Consola (**Fijar N**) | En predictivo, apagado el lazo no acumula |
 | Que no haya abandono posible | Modo preview (con o sin disparo automático) | Administración | Menos llamadas por hora |
 | Que en preview la llamada salga sola | `disparo_automatico` (desde la migración `0027`) | Administración, escalón 3 | Solo con `modo_discado = 'preview'` |
+| Que el discador automático siga con los secundarios si el principal no responde | `llamar_secundarios` (desde la migración `0050`) | Administración, Discado | En preview con disparo automático, power y predictivo; cada llamada cuenta para el tope por caso |
 | Que el encuestador no pueda saltear casos | Apagar `permite_devolver` (desde la migración `0027`) | Administración | El caso no discable igual sale solo |
 | Que un estudio no respete agendas generales | `ignorar_agendados` | Administración | Saltea los pasos 3 y 6, no las reservas; la agenda vuelve por el pool recién cuando termina su ventana |
 | Que un caso le llegue a alguien en particular | **Asignar…** (reserva del supervisor) | Consola, Agendas y asignación | Es hard, no espera reintento, sí la ventana; dura hasta el cierre del día |
@@ -448,4 +467,4 @@ No es una liberación: la agenda (o la reserva, si la tuviera) se conserva. Si l
 | 2. Filtros | `invoke.tomar_del_pool`, `invoke.pool_elegible`, `invoke.caso_tiene_telefono`, `invoke.caso_excluido_por_cuota`, `invoke.cuota_que_excluye`, `invoke.espera_no_discable`, `invoke.liberar_no_discable` | `0023`, `0023`, `0021`, `0019`, `0026`, `0017`, `0027` |
 | 3. Azar | `invoke.orden_determinista`, `invoke.tg_caso_orden`, `invoke.tg_caso_orden_fijo`, `invoke.pedir_al_pool`, `invoke.reparto_frescos` | `0010`, `0010`, `0010`, `0021`, `0010` |
 | 4. Guías | `invoke.tomar_del_pool`, `invoke.pedir_al_pool` | `0023`, `0021` |
-| 5. Modos | `invoke.reservar_casos_pacer`, `invoke.telefono_a_discar`, `invoke.telefonos_discables`, `invoke.tomar_participante_para`, `invoke.participante_vivo`, `invoke.tasa_contacto_observada`, `invoke.tasa_abandono`; `invoke/dominio/pacer.py`, `services/pacer/main.py` | `0022`, `0050`, `0050`, `0020`, `0020`, `0011`, `0011` |
+| 5. Modos | `invoke.reservar_casos_pacer`, `invoke.telefono_a_discar`, `invoke.telefonos_discables`, `invoke.eslabon_abierto`, `invoke.siguiente_eslabon`, `invoke.eslabones_pendientes`, `invoke.tomar_participante_para`, `invoke.participante_vivo`, `invoke.tasa_contacto_observada`, `invoke.tasa_abandono`; `invoke/dominio/pacer.py`, `services/pacer/main.py` | `0022`, `0050`, `0050`, `0050`, `0050`, `0050`, `0020`, `0020`, `0011`, `0011` |
