@@ -90,3 +90,54 @@ export const LLAMADA_EN_CURSO = 'llamada_en_curso';
 export function esperaFinDeLlamada(x) {
   return x?.llamada_en_curso === true || x?.detalle?.motivo === LLAMADA_EN_CURSO;
 }
+
+/**
+ * @typedef {{ llamada_id?: string|null, conectada?: boolean, terminada?: boolean, disp_tel?: number|null,
+ *   encuesta_iniciada?: boolean, retoma?: string|null, entrevista?: string|null,
+ *   otros_numeros?: Array<{ id: number, numero: string, principal?: boolean }> }} IntentoOtro
+ */
+
+/**
+ * R105.4: «Llamar a otro número». Aparece cuando la llamada terminó y el caso sigue en la pantalla, en cualquier modo
+ * (manual, preview, power o predictivo: no depende del modo), si el caso tiene otro número discable (`otros_numeros`,
+ * que el servidor manda vacío también cuando ya no quedan intentos). La llamada que terminó tiene que tener su
+ * disposición: si conectó y todavía no se calificó la línea, primero se califica.
+ * @param {{ caso?: any, llamada?: string|null, intento?: IntentoOtro|null, administrativa?: boolean, modo?: string }} s
+ */
+export function puedeLlamarOtro(s) {
+  const it = s?.intento;
+  if (!s?.caso || s.administrativa || !s.llamada || !it || it.llamada_id !== s.llamada) return false;
+  return !!it.terminada && it.disp_tel != null && (it.otros_numeros?.length ?? 0) > 0;
+}
+
+/**
+ * R105.4: la llamada nueva retoma la entrevista que se cortó: al contestar sigue donde quedó (mismas respuestas, misma
+ * pantalla), sin «Calificar encuesta».
+ * @param {IntentoOtro | null | undefined} intento
+ */
+export function seguirEnPantalla(intento) {
+  return !!intento?.encuesta_iniciada && !!intento?.retoma;
+}
+
+/**
+ * R105.4: la llamada nueva no contestó y el caso sigue en la pantalla con la entrevista abierta: el puesto vuelve a la
+ * llamada de la entrevista (Agendar, Interrumpir y «Llamar a otro número» quedan ahí). Devuelve esa llamada, o null.
+ * @param {{ entrevista?: string|null } | null | undefined} caso la ficha
+ * @param {string | null | undefined} llamada la que no contestó
+ */
+export function volverAEntrevista(caso, llamada) {
+  const l = caso?.entrevista;
+  return l && l !== llamada ? l : null;
+}
+
+/**
+ * R105.4: lo que dice el puesto en cada paso.
+ */
+export const TEXTOS_OTRO = {
+  boton: 'Llamar a otro número',
+  titulo: 'Llamar a otro número',
+  ayuda: 'Los otros teléfonos del caso que se pueden discar. La llamada nueva cuenta como intento.',
+  sigue: 'La entrevista sigue donde quedó.',
+  /** @param {string|null|undefined} etiqueta */
+  noContesto: (etiqueta) => `${etiqueta ? `${etiqueta}: ` : ''}la entrevista sigue abierta. Podés llamar a otro número o cerrarla con Agendar o Interrumpir.`,
+};

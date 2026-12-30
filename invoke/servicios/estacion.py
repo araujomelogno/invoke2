@@ -499,7 +499,8 @@ def agregar_telefono(cur, u: Usuario, caso_id: int, numero: str) -> dict:
 
 
 def llamar(cur, u: Usuario, datos: dict) -> dict:
-    """Manual y preview: el encuestador inicia la llamada (desde la ficha o el teclado)."""
+    """Manual y preview: el encuestador inicia la llamada (desde la ficha o el teclado). C105, R105.4: con
+    `otro_numero`, «Llamar a otro número» después de un corte, en cualquier modo (_otro_numero)."""
     pid = _participante(cur, u)
     pe = _estado(cur, pid)
     if pe["estado"] == "desconectado":
@@ -529,6 +530,8 @@ def llamar(cur, u: Usuario, datos: dict) -> dict:
                      (datos.get("telefono_id"), caso_id))
         if not tel:
             raise ErrorHttp(409, "el número no pertenece al caso: clasificalo primero")
+        if datos.get("otro_numero"):
+            _otro_numero(cur, pid, ce, tel["id"])
         if tel["bloqueado"]:
             raise ErrorHttp(409, "ese número está en la lista de no volver a llamar")
         if not tel["discable"]:
@@ -556,6 +559,36 @@ def llamar(cur, u: Usuario, datos: dict) -> dict:
                 (pid, llamada, db.Jsonb({"numero": numero, "numero_normalizado": normalizado,
                                          "canal_participante": pe["canal_audio"]})))
     return {"llamada_id": llamada, "numero": numero}
+
+
+def _otro_numero(cur, pid: int, ce: dict, telefono_id: int) -> None:
+    """C105, R105.4: «Llamar a otro número» llama a uno de los otros teléfonos discables del caso (los de la ficha,
+    `muestra.otros_numeros`). La llamada que terminó tiene que estar calificada: si conectó con el encuestador y todavía
+    no tiene disposición, primero se califica la línea (si no, ese intento quedaría sin resultado); con el detector
+    diciendo que atendió una persona es Contesta y la escribe el sistema, como al aceptar (_asegurar_contesta). Si había
+    una entrevista abierta, la base marca la llamada nueva con `retoma` y la entrevista sigue en ella."""
+    caso_id = ce["caso_id"]
+    u = db.uno(cur, """
+        SELECT u.llamada_id::text AS llamada_id,
+               EXISTS (SELECT 1 FROM invoke.evento d WHERE d.llamada_id = u.llamada_id AND d.tipo = 'disposicion_telefono') AS calificada,
+               EXISTS (SELECT 1 FROM invoke.evento a WHERE a.llamada_id = u.llamada_id AND a.tipo = 'amd_resultado'
+                         AND upper(a.datos ->> 'resultado') = 'HUMAN') AS persona
+        FROM (SELECT e.llamada_id FROM invoke.evento e WHERE e.caso_id = %s AND e.tipo = 'llamada_originada'
+                AND e.datos ->> 'tipo' = 'encuesta' ORDER BY e.id DESC LIMIT 1) u
+        WHERE EXISTS (SELECT 1 FROM invoke.evento c WHERE c.llamada_id = u.llamada_id AND c.tipo = 'llamada_conectada'
+                        AND c.participante_id = %s)""", (caso_id, pid))
+    if u and not u["calificada"]:
+        if not u["persona"]:
+            raise ErrorHttp(409, "Primero calificá la línea de la llamada que terminó; después podés llamar a otro número.")
+        _asegurar_contesta(cur, pid, caso_id, u["llamada_id"], {"disp_tel_sistema": True})
+    otros = muestra.otros_numeros(cur, caso_id)
+    if any(o["id"] == telefono_id for o in otros):
+        return
+    tope = db.uno(cur, "SELECT tope_intentos_caso AS t FROM invoke.estudio WHERE id = %s", (ce["estudio_id"],))["t"]
+    if ce["intentos"] >= tope:
+        raise ErrorHttp(409, f"No quedan intentos: el caso ya hizo {ce['intentos']} de {tope}. "
+                             "Cerrá la entrevista con Agendar o Interrumpir.")
+    raise ErrorHttp(409, "Ese no es otro número discable del caso.")
 
 
 # Lo que el puesto puede pedir sobre la llamada en curso: solo lo que services/ari ejecuta. «transferir»
@@ -724,6 +757,11 @@ def finalizar(cur, u: Usuario, datos: dict, cuotas: list[int] | None = None) -> 
         ficha = muestra.ficha_caso(cur, caso_id)
         ficha["disparo"] = _disparar(cur, u, caso_id)
         return {"caso": ficha}
+    if ce["asignado_a"] == pid and disp_tel != 4 and muestra.entrevista_abierta(cur, caso_id, pid):
+        # C105, R105.4: la llamada que retomaba una entrevista no dio resultado (9 u 8 del encuestador). La base dejó el
+        # caso asignado (`retener`): la entrevista sigue en la pantalla, con «Llamar a otro número», Agendar e
+        # Interrumpir. «Pausa al terminar» espera a que el caso se vaya.
+        return {"caso": muestra.ficha_caso(cur, caso_id)}
     if ce["asignado_a"] == pid and disp_tel != 4:
         db.evento(cur, "caso_liberado", caso_id=caso_id, participante_id=pid, datos={"motivo": "clasificado"})
     pe = _estado(cur, pid)
@@ -764,6 +802,8 @@ def estado_intento(cur, pid: int, caso_id: int, llamada_id: str | None) -> dict:
                (SELECT upper(datos ->> 'resultado') FROM invoke.evento WHERE llamada_id = %(l)s
                   AND tipo = 'amd_resultado' ORDER BY id DESC LIMIT 1) AS amd,
                EXISTS (SELECT 1 FROM invoke.evento WHERE llamada_id = %(l)s AND tipo = 'encuesta_iniciada') AS encuesta_iniciada,
+               (SELECT datos ->> 'retoma' FROM invoke.evento WHERE llamada_id = %(l)s AND tipo = 'encuesta_iniciada'
+                  ORDER BY id LIMIT 1) AS retoma,
                EXISTS (SELECT 1 FROM invoke.evento WHERE llamada_id = %(l)s AND tipo = 'disposicion_encuesta') AS con_disp_enc,
                (SELECT (datos ->> 'rotacion')::int FROM invoke.evento WHERE caso_id = %(c)s AND tipo = 'encuesta_iniciada'
                   AND datos ? 'rotacion' ORDER BY id LIMIT 1) AS rotacion,
@@ -779,7 +819,12 @@ def estado_intento(cur, pid: int, caso_id: int, llamada_id: str | None) -> dict:
             "disp_tel_sistema": amd_humano, "encuesta_iniciada": f["encuesta_iniciada"],
             # C84, R84.3: el ordinal de rotación del caso, que la base fijó en su primer encuesta_iniciada.
             # El puesto arma el motor con él, y el servidor también (fuera_de_recorrido.contexto): el mismo orden.
-            "rotacion": f["rotacion"]}
+            "rotacion": f["rotacion"],
+            # C105, R105.4: la entrevista de esta llamada retoma la de otra (la que se cortó); los otros números del
+            # caso para «Llamar a otro número»; y la llamada de la entrevista abierta, a la que vuelve el puesto si la
+            # llamada nueva no contesta.
+            "retoma": f["retoma"], "otros_numeros": muestra.otros_numeros(cur, caso_id) if f["propio"] else [],
+            "entrevista": muestra.entrevista_abierta(cur, caso_id, pid) if f["propio"] else None}
 
 
 def _en_curso(cur, pid: int, datos: dict, accion: str) -> tuple[int, str, dict]:
@@ -832,7 +877,21 @@ def calificar_llamada(cur, u: Usuario, datos: dict) -> dict:
         return _cierre(cur, u, datos, disposicion_telefono=codigo)
     db.evento(cur, "disposicion_telefono", caso_id=caso_id, llamada_id=llamada_id, participante_id=pid,
               datos={"codigo": CONTESTA, "automatica": False})
+    _seguir_entrevista(cur, pid, caso_id, llamada_id)
     return {"intento": estado_intento(cur, pid, caso_id, llamada_id)}
+
+
+def _seguir_entrevista(cur, pid: int, caso_id: int, llamada_id: str) -> None:
+    """C105, R105.4: contestó la llamada que retoma una entrevista (la base la marcó con `retoma` al originarla). La
+    entrevista sigue donde quedó: `encuesta_iniciada` en esta llamada, con la que retoma; la rotación es la del caso
+    (la fija la base en el primer `encuesta_iniciada`) y las respuestas son del caso. El puesto sigue en la misma
+    pantalla, sin «Calificar encuesta»."""
+    abierta = muestra.entrevista_abierta(cur, caso_id, pid)
+    if not abierta or not db.uno(cur, """SELECT 1 AS x FROM invoke.evento WHERE llamada_id = %s AND tipo = 'llamada_originada'
+                                         AND datos ? 'retoma'""", (llamada_id,)):
+        return
+    db.evento(cur, "encuesta_iniciada", caso_id=caso_id, participante_id=pid, llamada_id=llamada_id,
+              datos={"retoma": abierta})
 
 
 def calificar_encuesta(cur, u: Usuario, datos: dict) -> dict:

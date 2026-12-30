@@ -2,9 +2,9 @@
 // Las reglas puras del puesto, la sala y la administración; lo que es regla de la base está en tests/test_c105.py.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { cadenaEnPuesto, esperaFinDeLlamada, filasTelefonos, ordenarTelefonos, puedeAgregarTelefono, rotuloTelefono, sigueLaCadena,
-  textoSigueCadena } from '../../web/js/telefonos-reglas.js';
-import { textoDisparo } from '../../web/js/acciones.js';
+import { TEXTOS_OTRO, cadenaEnPuesto, esperaFinDeLlamada, filasTelefonos, ordenarTelefonos, puedeAgregarTelefono, puedeLlamarOtro,
+  rotuloTelefono, seguirEnPantalla, sigueLaCadena, textoSigueCadena, volverAEntrevista } from '../../web/js/telefonos-reglas.js';
+import { fila, momento, textoDisparo } from '../../web/js/acciones.js';
 import { columnaPrincipal, elegirPrincipal, mapeoInicial, textosPrincipal } from '../../web/js/guia-mapeo.js';
 import { ESCALONES, ayudaSecundarios } from '../../web/js/escalera.js';
 import { puedeLlamar } from '../../web/js/estacion-reglas.js';
@@ -105,4 +105,65 @@ test('R105.3: con la línea todavía abierta, el disparo al siguiente número es
   assert.equal(textoDisparo(disparo), 'Cortando la llamada anterior: enseguida sale la llamada al siguiente número.');
   assert.equal(textoDisparo({ ok: false, motivo: 'el audio del puesto no está conectado', reintentar: true }),
     'La llamada no salió: el audio del puesto no está conectado. Revisá el audio y reintentá.');
+});
+
+// ─────────────────────────── R105.4 «Llamar a otro número» ───────────────────────────
+
+const L1 = 'llamada-al-principal';
+const L2 = 'llamada-al-secundario';
+const SECUNDARIO = { id: 2, numero: '099 111 222', principal: false };
+// La llamada al principal se cortó en la pantalla 5: conectó, contestó (4), la entrevista estaba en curso.
+const CORTADA = { llamada_id: L1, conectada: true, terminada: true, disp_tel: 4, encuesta_iniciada: true, en_curso: true,
+  retoma: null, entrevista: L1, otros_numeros: [SECUNDARIO] };
+
+test('R105.4: el botón está en manual, preview, power y predictivo', () => {
+  for (const modo of ['manual', 'preview', 'power', 'predictivo']) {
+    assert.equal(puedeLlamarOtro({ modo, caso: { id: 7 }, llamada: L1, intento: CORTADA }), true, modo);
+  }
+  assert.equal(TEXTOS_OTRO.boton, 'Llamar a otro número');
+  // Solo cuando la llamada terminó: con la llamada en curso no está.
+  assert.equal(puedeLlamarOtro({ modo: 'power', caso: { id: 7 }, llamada: L1, intento: { ...CORTADA, terminada: false } }), false);
+  // Conectó y se cortó sin calificar la línea: primero se califica.
+  assert.equal(puedeLlamarOtro({ modo: 'manual', caso: { id: 7 }, llamada: L1, intento: { ...CORTADA, disp_tel: null } }), false);
+  // Sin caso en pantalla, o con una llamada administrativa, no.
+  assert.equal(puedeLlamarOtro({ modo: 'manual', caso: null, llamada: L1, intento: CORTADA }), false);
+  assert.equal(puedeLlamarOtro({ modo: 'manual', caso: { id: 7 }, llamada: L1, intento: CORTADA, administrativa: true }), false);
+});
+
+test('R105.4: Llamar a otro número no aparece sin otro número discable', () => {
+  // El servidor manda la lista vacía si el caso no tiene otro número discable (o ya no le quedan intentos).
+  assert.equal(puedeLlamarOtro({ modo: 'power', caso: { id: 7 }, llamada: L1, intento: { ...CORTADA, otros_numeros: [] } }), false);
+  assert.equal(puedeLlamarOtro({ modo: 'power', caso: { id: 7 }, llamada: L1, intento: { ...CORTADA, otros_numeros: undefined } }), false);
+});
+
+test('R105.4: la entrevista sigue en la pantalla 5', () => {
+  // Ejemplo: en power, la llamada al principal se corta en la pantalla 5; «Llamar a otro número», el secundario atiende.
+  const S = { modo: 'power', caso: { id: 7 }, llamada: L1, intento: CORTADA, fin: null, pantalla: 'P5', respuestas: { Q1: 1, Q2: 2, Q3: 3, Q4: 4 } };
+  assert.equal(momento(S), 'encuesta');
+  // Llama al secundario: suena, conecta y el encuestador califica la línea (4).
+  Object.assign(S, { llamada: L2, intento: { llamada_id: L2, conectada: false, terminada: false, disp_tel: null } });
+  assert.equal(momento(S), 'sonando');
+  S.intento = { llamada_id: L2, conectada: true, terminada: false, disp_tel: null, en_curso: true };
+  assert.equal(momento(S), 'linea');
+  // El servidor deja la entrevista iniciada en la llamada nueva, con la que retoma: sigue en la misma pantalla.
+  S.intento = { llamada_id: L2, conectada: true, terminada: false, disp_tel: 4, en_curso: true, encuesta_iniciada: true, retoma: L1 };
+  assert.equal(seguirEnPantalla(S.intento), true);
+  assert.equal(momento(S), 'encuesta', 'sin «Calificar encuesta»');
+  const acciones = fila(momento(S), S.intento);
+  assert.deepEqual(acciones.filter((a) => a.visible && a.habilitada).map((a) => a.id), ['agendar', 'interrumpir']);
+  assert.equal(acciones.find((a) => a.id === 'calificar_encuesta')?.visible, false);
+  assert.equal(S.pantalla, 'P5');
+  assert.deepEqual(S.respuestas, { Q1: 1, Q2: 2, Q3: 3, Q4: 4 });
+  // Una entrevista que empieza de cero no «sigue en la pantalla».
+  assert.equal(seguirEnPantalla({ encuesta_iniciada: true, retoma: null }), false);
+});
+
+test('R105.4: si el otro número no contesta, el puesto vuelve a la llamada de la entrevista', () => {
+  // La base no soltó el caso: la ficha trae la llamada de la entrevista abierta.
+  assert.equal(volverAEntrevista({ entrevista: L1 }, L2), L1);
+  assert.equal(volverAEntrevista({ entrevista: null }, L2), null);
+  assert.equal(volverAEntrevista(null, L2), null);
+  assert.equal(volverAEntrevista({ entrevista: L1 }, L1), null);
+  assert.equal(TEXTOS_OTRO.noContesto('No contesta'),
+    'No contesta: la entrevista sigue abierta. Podés llamar a otro número o cerrarla con Agendar o Interrumpir.');
 });

@@ -38,6 +38,15 @@
 -- * El eslabón siguiente lo origina el pacer (primera vuelta de `reservar_casos_pacer`, `eslabones_pendientes`, dentro
 --   del tope global de C90) o, en preview con disparo automático, el puesto (la API: `finalizar` y `disparar`).
 --
+-- R105.4, «Llamar a otro número» después de un corte (DI-262): con el caso en la pantalla del encuestador, en cualquier
+-- modo, los otros teléfonos discables del caso (`invoke.otros_telefonos`). Si la llamada que se cortó estaba en
+-- entrevista (`invoke.entrevista_abierta`), la nueva la retoma: el hecho lo dice (`retoma`), al contestar sigue la misma
+-- entrevista (mismas respuestas, misma pantalla) y, si no contesta, el caso no se suelta (`retener` en la disposición:
+-- el núcleo lo deja asignado, sin reprogramar ni cerrar por tope a mitad de la entrevista). La llamada nueva cuenta para
+-- el tope.
+--
+-- P1 de C105: la auditoría de caso (C102) dice si cada llamada fue al principal o a un secundario (`rol_telefono`).
+--
 -- R105.5, «Agregar teléfono» desde el puesto (DI-263): `invoke.agregar_telefono_del_puesto` exige que el caso esté
 -- asignado a quien lo agrega, toma el mismo candado por número que la 0030, valida con `clasificar_numero` (prohibido,
 -- no discable, tipo no habilitado, lista negra, ya en el caso o en otro caso del estudio: no se agrega y vuelve el
@@ -195,6 +204,9 @@ $$;
 --   sin participante, o la del disparo automático del puesto): con una cadena abierta, es su eslabón siguiente
 --   (`eslabon` {raiz, n, por}) y tiene que ir al teléfono que toca; sin cadena, si el estudio llama a los secundarios,
 --   empieza una (n = 1, raíz = esta llamada). El parámetro se lee solo acá: rige desde la próxima asignación.
+-- * llamada_originada del encuestador (sin disparo automático: «Llamar» o «Llamar a otro número»): si el caso tiene una
+--   entrevista abierta con él, `retoma` (la llamada de esa entrevista, R105.4).
+-- * disposicion_telefono de una llamada con `retoma`, reintentable y con la entrevista todavía abierta: `retener`.
 -- * disposicion_telefono de una llamada con eslabón: `eslabon` {raiz, n, por, sigue, regla}. Sigue si la disposición
 --   es de la cadena y reintentable, el caso no llega con ella al tope por caso, no está cerrado y queda un teléfono
 --   por llamar. `regla` (solo con una disposición de la cadena) es el código de la disposición del principal: con
@@ -212,6 +224,7 @@ DECLARE
   v_cod    smallint;
   v_regla  smallint;
   v_esl    jsonb;
+  v_ret    uuid;
 BEGIN
   SELECT * INTO est FROM invoke.estudio WHERE id = NEW.estudio_id;
   IF NEW.tipo = 'llamada_originada' THEN
@@ -223,6 +236,11 @@ BEGIN
       CASE WHEN (SELECT t.principal FROM invoke.telefono t WHERE t.id = v_tel AND t.caso_id = NEW.caso_id)
            THEN 'principal' ELSE 'secundario' END);
     IF NEW.participante_id IS NOT NULL AND NEW.datos ->> 'disparo' IS DISTINCT FROM 'automatico' THEN
+      -- R105.4: la llamada que hace el encuestador con una entrevista abierta en el caso la retoma.
+      v_ret := invoke.entrevista_abierta(NEW.caso_id, NEW.participante_id);
+      IF v_ret IS NOT NULL THEN
+        NEW.datos := NEW.datos || jsonb_build_object('retoma', v_ret);
+      END IF;
       RETURN NEW;
     END IF;
     v_por := CASE WHEN NEW.participante_id IS NULL THEN 'pacer' ELSE 'puesto' END;
@@ -245,13 +263,21 @@ BEGIN
   SELECT o.datos INTO v_orig FROM invoke.evento o
   WHERE o.llamada_id = NEW.llamada_id AND o.tipo = 'llamada_originada' ORDER BY o.id LIMIT 1;
   v_esl := v_orig -> 'eslabon';
-  IF v_esl IS NULL THEN
+  IF v_esl IS NULL AND NOT COALESCE(v_orig ? 'retoma', false) THEN
     RETURN NEW;
   END IF;
   v_cod := (NEW.datos ->> 'codigo')::smallint;
   SELECT * INTO ce FROM invoke.caso_estado WHERE caso_id = NEW.caso_id;
   SELECT * INTO dt FROM invoke.disposicion_telefono
   WHERE version_diccionario = est.version_diccionario AND codigo = v_cod;
+  IF v_orig ? 'retoma' THEN
+    -- R105.4: la llamada que retomaba una entrevista no dio resultado y la entrevista sigue abierta: el caso no se
+    -- suelta (`retener`). Una llamada del encuestador nunca es un eslabón de la cadena.
+    IF dt.estado = 'reintentable' AND invoke.entrevista_abierta(NEW.caso_id, ce.asignado_a) IS NOT NULL THEN
+      NEW.datos := NEW.datos || jsonb_build_object('retener', true);
+    END IF;
+    RETURN NEW;
+  END IF;
   IF v_cod = ANY (invoke.disposiciones_de_eslabon()) THEN
     v_regla := CASE WHEN (v_esl ->> 'n')::int = 1 THEN v_cod
                     ELSE (SELECT (x.datos ->> 'codigo')::smallint FROM invoke.evento x
@@ -276,8 +302,9 @@ CREATE TRIGGER evento_validar_telefono_eslabon BEFORE INSERT ON invoke.evento
 -- El núcleo de la 0004 (renombrado aplicar_evento_caso_0004 en la 0017 y envuelto desde entonces) con su cuerpo tal
 -- cual salvo la rama reintentable de la disposición de teléfono. Precedente: la 0048 rehízo cerrar_caso desde el cuerpo
 -- de la 0004. El conteo sigue por el código de cada llamada (cada eslabón cuenta para el tope por caso, R105.3); el
--- orden es: tope por caso (cierra, también a mitad de la cadena), cadena que sigue (no reprograma), y si no lo de
--- siempre con la regla de `eslabon.regla` (la del principal cuando la cadena terminó). Los hechos viejos no tienen
+-- orden es: una llamada que retenía una entrevista (R105.4: el caso sigue asignado, nada más), tope por caso (cierra,
+-- también a mitad de la cadena), cadena que sigue (no reprograma), y si no lo de siempre con la regla de
+-- `eslabon.regla` (la del principal cuando la cadena terminó). Los hechos viejos no tienen
 -- marcas, y `evento_resultado` (0048) guarda la fila de cada disposición: reconstruir da lo mismo.
 CREATE OR REPLACE FUNCTION invoke.aplicar_evento_caso_0004(e invoke.evento) RETURNS void
 LANGUAGE plpgsql AS $$
@@ -366,7 +393,11 @@ BEGIN
       SELECT * INTO regla FROM invoke.regla_reintento
       WHERE estudio_id = ce.estudio_id AND codigo_telefono = v_regla_cod;
       v_n_disp := COALESCE((ce.intentos_por_disposicion ->> v_regla_cod::text)::int, 0);
-      IF ce.intentos >= est.tope_intentos_caso THEN
+      IF COALESCE((e.datos ->> 'retener')::boolean, false) THEN
+        -- R105.4: la llamada que retomaba una entrevista no dio resultado. La entrevista sigue en la pantalla del
+        -- encuestador: el caso vuelve a asignado, sin reprogramar ni cerrar por tope (cuenta el intento, nada más).
+        UPDATE invoke.caso_estado SET estado = 'asignado' WHERE caso_id = e.caso_id AND estado = 'en_llamada';
+      ELSIF ce.intentos >= est.tope_intentos_caso THEN
         PERFORM invoke.cerrar_caso(e.caso_id, 'tope_intentos', e.ocurrido_en);
       ELSIF v_sigue THEN
         -- A mitad de la cadena solo corta el tope por caso (el de arriba): sin regla, sin tope por disposición ni por
@@ -438,8 +469,8 @@ BEGIN
 END $$;
 
 -- C100 acoplado (DI-260): recalculo_objetivos repite la decisión del núcleo, así que cambia con él. La de la 0048
--- entera, con la regla (y el tope por disposición) de `eslabon.regla`, y un caso a mitad de la cadena como uno «sin
--- base» (el núcleo no lo reprogramó): con la misma configuración, ninguna acción.
+-- entera, con la regla (y el tope por disposición) de `eslabon.regla`, y un caso a mitad de la cadena o retenido por
+-- una entrevista (R105.4) como uno «sin base» (el núcleo no lo reprogramó): con la misma configuración, ninguna acción.
 CREATE OR REPLACE FUNCTION invoke.recalculo_objetivos(
   p_estudio bigint, p_cfg jsonb, p_ahora timestamptz, p_casos bigint[] DEFAULT NULL, p_base jsonb DEFAULT NULL
 ) RETURNS TABLE (caso_id bigint, estado text, accion text, motivo text, sacar boolean, por_suplente boolean,
@@ -483,6 +514,8 @@ BEGIN
            -- cadena (`sigue`) el núcleo no reprogramó.
            COALESCE((ev.datos #>> '{eslabon,regla}')::smallint, d.codigo) AS cod_regla,
            COALESCE((ev.datos #>> '{eslabon,sigue}')::boolean, false) AS sigue,
+           -- R105.4: una llamada que retenía una entrevista no reprogramó el caso.
+           COALESCE((ev.datos ->> 'retener')::boolean, false) AS retener,
            COALESCE((SELECT fr.nombre FROM fr
                      WHERE fr.tipo_dia = invoke.tipo_dia(x.l::date) AND x.l::time >= fr.desde AND x.l::time < fr.hasta
                      ORDER BY fr.desde LIMIT 1), 'fuera_de_franja') AS franja
@@ -498,7 +531,7 @@ BEGIN
   ),
   ult AS (   -- la última disposición de teléfono
     SELECT DISTINCT ON (dt.caso_id) dt.caso_id, dt.id, dt.ocurrido_en, dt.codigo, dt.d_estado, dt.franja, dt.cod_regla,
-           dt.sigue
+           dt.sigue, dt.retener
     FROM dt ORDER BY dt.caso_id, dt.id DESC
   ),
   urt AS (   -- la última reintentable (la del tope de la disposición)
@@ -536,7 +569,7 @@ BEGIN
            p_cfg -> 'reglas' -> u.cod_regla::text AS regla,
            r.codigo AS r_cod,
            (c.estado = 'cerrado' AND c.motivo_cierre = 'disposicion_final') AS fdc,
-           (u.d_estado = 'reintentable' AND NOT u.sigue AND (o.agenda_id IS NULL OR o.agenda_id < u.id)) AS con_base,
+           (u.d_estado = 'reintentable' AND NOT u.sigue AND NOT u.retener AND (o.agenda_id IS NULL OR o.agenda_id < u.id)) AS con_base,
            CASE WHEN o.no_discable THEN (
              SELECT max(x.ocurrido_en) + invoke.espera_no_discable() FROM invoke.evento x
              WHERE x.caso_id = c.caso_id AND x.tipo = 'caso_liberado' AND x.id > u.id
@@ -752,7 +785,45 @@ END $$;
 -- CREATE OR REPLACE la deja SECURITY INVOKER: se repone como en la 0022, la 0042 y la 0048.
 ALTER FUNCTION invoke.reservar_casos_pacer(bigint, integer) SECURITY DEFINER SET search_path = invoke, pg_temp;
 
--- ═════════════════════════════ G. «Agregar teléfono» desde el puesto (R105.5, DI-263) ═════════════════════════════
+-- ═════════════════════════════ G. «Llamar a otro número» (R105.4, DI-262) ═════════════════════════════
+
+-- La entrevista abierta del caso con ese encuestador: la llamada de su último `encuesta_iniciada`, si conectó con él,
+-- el caso sigue a su nombre y desde entonces no hubo disposición de encuesta, liberación ni asignación nueva. Es la que
+-- retoma una llamada nueva del encuestador (el disparador de las marcas).
+CREATE FUNCTION invoke.entrevista_abierta(p_caso bigint, p_participante bigint) RETURNS uuid
+LANGUAGE sql STABLE AS $$
+  SELECT i.llamada_id
+  FROM (SELECT e.id, e.llamada_id FROM invoke.evento e
+        WHERE e.caso_id = p_caso AND e.tipo = 'encuesta_iniciada'
+        ORDER BY e.id DESC LIMIT 1) i
+  WHERE i.llamada_id IS NOT NULL
+    AND EXISTS (SELECT 1 FROM invoke.caso_estado ce
+                WHERE ce.caso_id = p_caso AND ce.asignado_a = p_participante AND ce.estado <> 'cerrado')
+    AND EXISTS (SELECT 1 FROM invoke.evento c
+                WHERE c.llamada_id = i.llamada_id AND c.tipo = 'llamada_conectada' AND c.participante_id = p_participante)
+    AND NOT EXISTS (SELECT 1 FROM invoke.evento x
+                    WHERE x.caso_id = p_caso AND x.id > i.id
+                      AND x.tipo IN ('disposicion_encuesta', 'caso_liberado', 'caso_asignado'))
+$$;
+
+-- Los otros teléfonos discables del caso, en el orden de telefonos_discables: todos menos el de la llamada que terminó
+-- (los secundarios y, si fue a un secundario, también el principal). Ninguno si el caso está cerrado o ya llegó al tope
+-- de intentos: la llamada nueva cuenta para el tope.
+CREATE FUNCTION invoke.otros_telefonos(p_caso bigint, p_llamada uuid)
+RETURNS TABLE (telefono_id bigint, numero text, principal boolean)
+LANGUAGE sql STABLE AS $$
+  SELECT t.id, t.numero, t.principal
+  FROM invoke.telefonos_discables(p_caso) d
+  JOIN invoke.telefono t ON t.id = d.telefono_id
+  JOIN invoke.caso_estado ce ON ce.caso_id = p_caso
+  JOIN invoke.estudio est ON est.id = ce.estudio_id
+  WHERE ce.estado <> 'cerrado' AND ce.intentos < est.tope_intentos_caso
+    AND t.id IS DISTINCT FROM (SELECT (o.datos ->> 'telefono_id')::bigint FROM invoke.evento o
+                               WHERE o.llamada_id = p_llamada AND o.tipo = 'llamada_originada' ORDER BY o.id LIMIT 1)
+  ORDER BY d.puesto
+$$;
+
+-- ═════════════════════════════ H. «Agregar teléfono» desde el puesto (R105.5, DI-263) ═════════════════════════════
 
 CREATE FUNCTION invoke.agregar_telefono_del_puesto(p_participante bigint, p_caso bigint, p_numero text, p_autor text)
 RETURNS jsonb LANGUAGE plpgsql AS $$
@@ -776,9 +847,11 @@ BEGIN
                             'telefono_id', invoke.agregar_telefono(p_caso, p_numero, p_autor));
 END $$;
 
--- ═════════════════════════════ H. Accesos ═════════════════════════════
+-- ═════════════════════════════ I. Accesos ═════════════════════════════
 
 GRANT EXECUTE ON FUNCTION invoke.telefonos_discables(bigint, boolean) TO invoke_app;
 GRANT EXECUTE ON FUNCTION invoke.agregar_telefono_del_puesto(bigint, bigint, text, text) TO invoke_app;
 GRANT EXECUTE ON FUNCTION invoke.siguiente_eslabon(bigint, uuid, boolean) TO invoke_app;
 GRANT EXECUTE ON FUNCTION invoke.eslabon_abierto(bigint) TO invoke_app;
+GRANT EXECUTE ON FUNCTION invoke.entrevista_abierta(bigint, bigint) TO invoke_app;
+GRANT EXECUTE ON FUNCTION invoke.otros_telefonos(bigint, uuid) TO invoke_app;

@@ -441,7 +441,8 @@ def test_r102_1_asignacion_de_la_sala_contra_agenda_propia(cur, esc):
     assert [(f["fecha"], f["hora"]) for f in linea] == sorted((f["fecha"], f["hora"]) for f in linea)
     originada = next(f for f in linea if f["evento"] == "llamada_originada")
     assert originada["numero"] == del_pool["numero"] and originada["del_numero"] and originada["llamada"]
-    assert originada["descripcion"] == f"Llamada al {del_pool['numero']}"
+    # C105, P1: desde la 0050 la llamada dice a qué teléfono del caso fue.
+    assert originada["descripcion"] == f"Llamada al {del_pool['numero']} (principal)"
     assert next(f for f in linea if f["evento"] == "caso_asignado")["numero"] == ""
 
 
@@ -996,7 +997,8 @@ def test_r102_6_preview_dos_intentos_en_orden(cur, esc):
     linea = [f for f in r["lineas"][caso["id"]] if dom.visible(f, tecnicos=False, solo_numero=False)]
     # La finalizada la escribe ARI al cortar; el resto es el ejemplo del pedido. La clasificación libera el caso sin
     # un caso_liberado propio (la proyección lo suelta con la disposición): «Liberado» sale solo cuando hay uno.
-    intento = ["Seleccionado del estudio y asignado a Ana Pérez", "Llamada al 099123456",
+    # C105, P1: desde la 0050 la llamada dice a qué teléfono del caso fue (este tiene uno solo: el principal).
+    intento = ["Seleccionado del estudio y asignado a Ana Pérez", "Llamada al 099123456 (principal)",
                "Llamada finalizada (causa 16)", "Disposición de teléfono: 6 No contesta"]
     assert [f["descripcion"] for f in linea] == intento * 2
     assert [f["evento"] for f in linea] == ["caso_asignado", "llamada_originada", "llamada_finalizada",
@@ -1027,7 +1029,8 @@ def test_r102_6_predictivo_seleccionado_antes_de_conectado(cur, esc):
         db.evento(cur, "llamada_conectada", caso_id=caso["id"], llamada_id=ll, participante_id=a.participante_id)
     r = auditoria.buscar_caso(cur, sup, e["id"], "099123456")
     textos = [f["descripcion"] for f in r["lineas"][caso["id"]]]
-    sel, con = textos.index("Seleccionado del estudio por el discador predictivo"), textos.index("Conectado con Ana Pérez")
+    # C105, P1: desde la 0050 la llamada dice a qué teléfono del caso fue.
+    sel, con = textos.index("Seleccionado del estudio por el discador predictivo (principal)"), textos.index("Conectado con Ana Pérez")
     assert sel < con
     originada = r["lineas"][caso["id"]][sel]
     # La del pacer la hizo el discador (autor pacer) y ya dice de quién terminó siendo: el encuestador que conectó.

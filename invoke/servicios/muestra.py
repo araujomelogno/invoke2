@@ -676,6 +676,34 @@ def eslabon_abierto(cur, caso_id: int) -> dict | None:
     return db.uno(cur, "SELECT invoke.eslabon_abierto(%s::bigint) AS e", (caso_id,))["e"]
 
 
+def _con_funcion(cur, firma: str) -> bool:
+    """¿Existe la función? Los tests de migración corren este código sobre un esquema anterior a la 0050."""
+    return db.uno(cur, "SELECT to_regprocedure(%s) IS NOT NULL AS si", (firma,))["si"]
+
+
+def otros_numeros(cur, caso_id: int) -> list[dict]:
+    """C105, R105.4: los números de «Llamar a otro número»: los teléfonos discables del caso menos el de su última
+    llamada (los secundarios y, si fue a un secundario, también el principal), en el orden de las fichas
+    (`invoke.otros_telefonos`). Ninguno si el caso está cerrado o llegó al tope de intentos."""
+    if not _con_funcion(cur, "invoke.otros_telefonos(bigint,uuid)"):
+        return []
+    return db.todos(cur, """
+        SELECT o.telefono_id AS id, o.numero, o.principal
+        FROM invoke.otros_telefonos(%(c)s::bigint, (SELECT e.llamada_id FROM invoke.evento e
+                                                    WHERE e.caso_id = %(c)s AND e.tipo = 'llamada_originada'
+                                                      AND e.datos ->> 'tipo' = 'encuesta'
+                                                    ORDER BY e.id DESC LIMIT 1)) o""", {"c": caso_id})
+
+
+def entrevista_abierta(cur, caso_id: int, participante_id: int | None) -> str | None:
+    """C105, R105.4: la llamada de la entrevista abierta del caso con ese encuestador (`invoke.entrevista_abierta`): la
+    que retoma una llamada nueva. None si no hay."""
+    if participante_id is None or not _con_funcion(cur, "invoke.entrevista_abierta(bigint,bigint)"):
+        return None
+    e = db.uno(cur, "SELECT invoke.entrevista_abierta(%s::bigint, %s::bigint)::text AS l", (caso_id, participante_id))["l"]
+    return e
+
+
 def ficha_caso(cur, caso_id: int) -> dict:
     caso = db.uno(cur, """
         SELECT c.*, ce.estado, ce.intentos, ce.ultima_disp_tel, ce.ultima_disp_enc, ce.agenda_desde, ce.agenda_hasta,
@@ -700,6 +728,10 @@ def ficha_caso(cur, caso_id: int) -> dict:
     # C105, R105.3: la cadena de discado abierta ({raiz, n, por}) o None. Con `por` 'puesto' (preview con disparo
     # automático) el puesto origina el eslabón siguiente cuando el sistema puso la disposición.
     caso["eslabon"] = eslabon_abierto(cur, caso_id)
+    # C105, R105.4: «Llamar a otro número» (los otros teléfonos discables) y la entrevista abierta que retoma, si la hay.
+    caso["otros_numeros"] = otros_numeros(cur, caso_id)
+    caso["entrevista"] = entrevista_abierta(cur, caso_id, db.uno(
+        cur, "SELECT asignado_a FROM invoke.caso_estado WHERE caso_id = %s", (caso_id,))["asignado_a"])
     caso["historial"] = db.todos(cur, """
         SELECT l.llamada_id, l.originada_en, l.numero, l.disp_tel, dt.etiqueta AS disp_tel_etiqueta, l.modo,
                (SELECT (x.datos ->> 'codigo')::int FROM invoke.evento x WHERE x.llamada_id = l.llamada_id

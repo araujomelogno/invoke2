@@ -262,15 +262,27 @@ def _reserva_liberada(ev, ctx):
     return _con("Reserva liberada", _RESERVA_LIBERADA.get(motivo, motivo), ": {}")
 
 
+# C105, P1: a qué teléfono del caso fue la llamada (`rol_telefono`, lo marca la base desde la 0050).
+_ROL_TELEFONO = {"principal": "principal", "secundario": "secundario"}
+
+
 def _llamada_originada(ev, ctx):
     d = _datos(ev)
     if d.get("tipo") == "administrativa":
         return f"Llamada administrativa al {_numero_llamado(ev)}"
+    rol = _ROL_TELEFONO.get(d.get("rol_telefono"))
     if ev.get("participante_id") is None:
         # DI-228: la del pacer (predictivo o power) no tiene encuestador todavía.
-        return _con("Seleccionado del estudio por el discador", d.get("modo"), " {}")
-    texto = f"Llamada al {_numero_llamado(ev)}"
-    return texto + (" (disparo automático)" if d.get("disparo") else "")
+        return _con(_con("Seleccionado del estudio por el discador", d.get("modo"), " {}"), rol, " ({})")
+    # C105, R105.4: la llamada que retoma una entrevista cortada (`retoma`, «Llamar a otro número»).
+    extras = [x for x in (rol, "disparo automático" if d.get("disparo") else None,
+                          "retoma la entrevista" if d.get("retoma") else None) if x]
+    return f"Llamada al {_numero_llamado(ev)}" + (f" ({', '.join(extras)})" if extras else "")
+
+
+def _encuesta_iniciada(ev, ctx):
+    # C105, R105.4: la entrevista que sigue en otra llamada después de un corte.
+    return "Entrevista retomada en otra llamada" if _datos(ev).get("retoma") else "Encuesta iniciada"
 
 
 _AMD = {"HUMAN": "persona", "MACHINE": "contestador", "NOTSURE": "sin certeza", "HANGUP": "cortó durante la detección"}
@@ -687,7 +699,7 @@ PLANTILLAS: dict[str, Callable[[Mapping, Contexto], str]] = {
     "llamada_finalizada": _llamada_finalizada,
     "disposicion_telefono": _disposicion_telefono,
     "reclasificacion_amd": _reclasificacion_amd,
-    "encuesta_iniciada": _fijo("Encuesta iniciada"),
+    "encuesta_iniciada": _encuesta_iniciada,
     "pantalla": _pantalla,
     "aviso_confirmado": _aviso_confirmado,
     "disposicion_encuesta": _disposicion_encuesta,

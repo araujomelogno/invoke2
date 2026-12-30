@@ -20,6 +20,7 @@ import pytest
 
 from invoke import api, db
 from invoke.dominio import telefonia as telefonia_dominio
+from invoke.dominio.cuestionario import COMPLETA
 from invoke.enrutador import ErrorHttp, Peticion
 from invoke.servicios import agendas, estacion, estudios, muestra, supervision, telefonia
 
@@ -810,6 +811,189 @@ def test_r105_3_parametro_cambiado_a_mitad_rige_en_la_proxima_asignacion(cur, es
     assert numero == "99114001" and _originadas(cur, c["id"])[3]["datos"]["eslabon"]["n"] == 1
 
 
+# ═════════════════════════════ R105.4 «Llamar a otro número» ═════════════════════════════
+#
+# La llamada se corta con la entrevista en la pantalla 5: las respuestas de las pantallas 1 a 4 ya están guardadas (son
+# del caso). «Llamar a otro número» llama a otro teléfono discable del caso; la base marca la llamada nueva con `retoma`
+# y, cuando contesta, la entrevista sigue en ella. Si no contesta, el caso no se suelta (`retener`).
+
+# Un cuestionario de seis pantallas, una pregunta por pantalla: la entrevista se corta en la 5.
+SEIS_PANTALLAS = {"formato": 1, "id": "c105", "nombre": "Seis pantallas", "bloques": [{"id": "B", "pantallas": [
+    {"id": f"P{i}", "preguntas": [{"id": f"Q{i}", "tipo": "numero", "texto": f"Pregunta {i}", "minimo": 1, "maximo": 10}]}
+    for i in range(1, 7)]}]}
+HASTA_LA_4 = {"Q1": 1, "Q2": 2, "Q3": 3, "Q4": 4}
+
+
+def _entrevista_cortada(cur, esc, modo, *telefonos, primero=0, **params):
+    """Una entrevista cortada en la pantalla 5, en cada modo: en power y predictivo la llamada la origina el pacer y
+    pasa al encuestador cuando atiende una persona; en manual y preview la hace el encuestador (`primero`: a cuál de
+    los teléfonos). Contesta, acepta, guarda las pantallas 1 a 4 y la llamada termina."""
+    params.setdefault("tope_intentos_caso", 10)
+    e = esc.estudio(cuestionario=SEIS_PANTALLAS, modo_discado=modo, **params)
+    a = esc.usuario("Ana")
+    esc.sesion(a, e)
+    pid = a.participante_id
+    c = _caso_con(esc, e, *telefonos)
+    tels = _telefonos(cur, c["id"])
+    if modo in ("power", "predictivo"):
+        ((caso, _, l1),) = _reservar(cur, e)
+        assert caso == c["id"] and _atiende_una_persona(cur, c["id"], l1) == pid
+    else:
+        if modo == "preview":
+            assert estacion.siguiente(cur, a)["caso"]["id"] == c["id"]
+        else:
+            _en_mano(esc, a, e, c)
+        l1 = estacion.llamar(cur, a, {"caso_id": c["id"], "telefono_id": tels[primero]["id"]})["llamada_id"]
+        db.evento(cur, "llamada_conectada", caso_id=c["id"], llamada_id=l1, participante_id=pid)
+        estacion.calificar_llamada(cur, a, {"caso_id": c["id"], "llamada_id": l1, "codigo": 4})
+    estacion.calificar_encuesta(cur, a, {"caso_id": c["id"], "llamada_id": l1, "salida": "acepta"})
+    for i in range(1, 5):
+        estacion.guardar_respuestas(cur, a, c["id"], {f"Q{i}": i}, l1, pantalla={"id": f"P{i}", "segundos": 5})
+    db.evento(cur, "llamada_finalizada", caso_id=c["id"], llamada_id=l1, participante_id=pid, datos={"causa": 16})
+    return e, a, c, tels, l1
+
+
+def _otros(cur, a, c, llamada):
+    """Los números que ofrece «Llamar a otro número» (los mismos en el intento y en la ficha)."""
+    it = estacion.estado_intento(cur, a.participante_id, c["id"], llamada)
+    assert muestra.ficha_caso(cur, c["id"])["otros_numeros"] == it["otros_numeros"]
+    return [(o["numero"], o["principal"]) for o in it["otros_numeros"]]
+
+
+def _llamar_otro(cur, a, c, tel):
+    return estacion.llamar(cur, a, {"caso_id": c["id"], "telefono_id": tel["id"], "otro_numero": True})["llamada_id"]
+
+
+def test_r105_4_power_corte_en_pantalla_5_sigue_en_el_secundario(cur, esc):
+    """Ejemplo: en power, la llamada al principal se corta en la pantalla 5. El encuestador toca «Llamar a otro
+    número», elige el secundario, la persona atiende y la entrevista sigue en la pantalla 5: mismas respuestas, misma
+    rotación, sin volver a calificar la encuesta. La llamada nueva cuenta para el tope."""
+    e, a, c, tels, l1 = _entrevista_cortada(cur, esc, "power", "099 115 001", "099 115 002")
+    pid = a.participante_id
+    it1 = estacion.estado_intento(cur, pid, c["id"], l1)
+    assert it1["en_curso"] and it1["terminada"] and it1["encuesta_iniciada"] and it1["entrevista"] == l1
+    assert _otros(cur, a, c, l1) == [("099 115 002", False)]
+    l2 = _llamar_otro(cur, a, c, tels[1])
+    orig = _originadas(cur, c["id"])[-1]["datos"]
+    assert (orig["retoma"], orig["rol_telefono"], orig["numero"]) == (l1, "secundario", "099 115 002")
+    assert "eslabon" not in orig and "disparo" not in orig
+    db.evento(cur, "llamada_conectada", caso_id=c["id"], llamada_id=l2, participante_id=pid)
+    it2 = estacion.calificar_llamada(cur, a, {"caso_id": c["id"], "llamada_id": l2, "codigo": 4})["intento"]
+    assert it2["encuesta_iniciada"] and it2["en_curso"] and it2["retoma"] == l1 and it2["disp_tel"] == 4
+    assert it2["rotacion"] == it1["rotacion"] is not None
+    # Sin «Calificar encuesta»: la entrevista ya empezó.
+    _409(lambda: estacion.calificar_encuesta(cur, a, {"caso_id": c["id"], "llamada_id": l2, "salida": "acepta"}),
+         "la entrevista ya empezó")
+    assert estacion.respuestas_del_caso(cur, a, c["id"]) == HASTA_LA_4
+    # Sigue en la pantalla 5 y termina en la 6, en la llamada nueva.
+    estacion.guardar_respuestas(cur, a, c["id"], {"Q5": 5}, l2, pantalla={"id": "P5", "segundos": 5})
+    estacion.guardar_respuestas(cur, a, c["id"], {"Q6": 6}, l2, pantalla={"id": "P6", "segundos": 5})
+    estacion.terminar_encuesta(cur, a, {"caso_id": c["id"], "llamada_id": l2, "codigo": COMPLETA})
+    ce = esc.caso_estado(c["id"])
+    assert (ce["estado"], ce["ultima_disp_enc"], ce["intentos"]) == ("cerrado", COMPLETA, 2)
+    assert db.uno(cur, "SELECT llamada_id::text AS l FROM invoke.evento WHERE caso_id = %s AND tipo = 'disposicion_encuesta'",
+                  (c["id"],))["l"] == l2
+    assert db.uno(cur, """SELECT datos FROM invoke.evento WHERE llamada_id = %s AND tipo = 'encuesta_iniciada'""",
+                  (l2,))["datos"] == {"retoma": l1, "rotacion": it1["rotacion"]}
+    _reconstruido_igual(cur, esc, c["id"])
+
+
+@pytest.mark.parametrize("modo", ["manual", "preview", "power", "predictivo"])
+def test_r105_4_el_boton_esta_en_manual_preview_power_y_predictivo(cur, esc, modo):
+    """«Llamar a otro número» está en los cuatro modos: el servidor lo acepta igual en todos y la entrevista sigue."""
+    e, a, c, tels, l1 = _entrevista_cortada(cur, esc, modo, "099 116 001", "099 116 002")
+    assert _otros(cur, a, c, l1) == [("099 116 002", False)]
+    l2 = _llamar_otro(cur, a, c, tels[1])
+    db.evento(cur, "llamada_conectada", caso_id=c["id"], llamada_id=l2, participante_id=a.participante_id)
+    it = estacion.calificar_llamada(cur, a, {"caso_id": c["id"], "llamada_id": l2, "codigo": 4})["intento"]
+    assert it["encuesta_iniciada"] and it["retoma"] == l1
+    assert estacion.respuestas_del_caso(cur, a, c["id"]) == HASTA_LA_4
+
+
+def test_r105_4_otro_numero_no_contesta_el_caso_sigue_con_la_entrevista(cur, esc):
+    """El otro número no contesta: el intento cuenta, pero el caso no se suelta ni se reprograma. La entrevista sigue en
+    la pantalla del encuestador, que puede probar otro número (el principal vuelve a estar en la lista) o cerrarla con
+    Agendar o Interrumpir. Un 9 del encuestador en la llamada nueva tampoco lo suelta. Un recálculo con la misma
+    configuración no lo toca."""
+    e, a, c, tels, l1 = _entrevista_cortada(cur, esc, "manual", "099 117 001", "099 117 002", "099 117 003")
+    pid = a.participante_id
+    antes = esc.caso_estado(c["id"])["disponible_desde"]
+    l2 = _llamar_otro(cur, a, c, tels[1])
+    _sin_respuesta(cur, c["id"], l2, 6, participante_id=pid)
+    assert _disp(cur, l2)["datos"]["retener"] is True
+    ce = esc.caso_estado(c["id"])
+    assert (ce["estado"], ce["asignado_a"], ce["intentos"], ce["disponible_desde"]) == ("asignado", pid, 2, antes)
+    assert estacion.caso_actual(cur, a)["entrevista"] == l1
+    assert estacion.estado_intento(cur, pid, c["id"], l1)["en_curso"], "Agendar e Interrumpir siguen en la entrevista"
+    assert _otros(cur, a, c, l1) == [("099 117 001", True), ("099 117 003", False)]
+    assert _accion_recalculo(cur, e, c["id"])["accion"] is None
+    # El segundo secundario atiende un contestador: el encuestador califica 9 y el caso sigue en su pantalla.
+    l3 = _llamar_otro(cur, a, c, tels[2])
+    assert _originadas(cur, c["id"])[-1]["datos"]["retoma"] == l1
+    db.evento(cur, "llamada_conectada", caso_id=c["id"], llamada_id=l3, participante_id=pid)
+    r = estacion.calificar_llamada(cur, a, {"caso_id": c["id"], "llamada_id": l3, "codigo": 9})
+    assert r["caso"]["id"] == c["id"] and r["caso"]["entrevista"] == l1
+    assert esc.caso_estado(c["id"])["asignado_a"] == pid and esc.caso_estado(c["id"])["intentos"] == 3
+    assert db.uno(cur, "SELECT count(*) AS n FROM invoke.evento WHERE caso_id = %s AND tipo = 'caso_liberado'",
+                  (c["id"],))["n"] == 0
+    assert estacion.respuestas_del_caso(cur, a, c["id"]) == HASTA_LA_4
+    _reconstruido_igual(cur, esc, c["id"])
+    # La cierra con Interrumpir, en la llamada de la entrevista: ahí sí se va.
+    estacion.interrumpir(cur, a, {"caso_id": c["id"], "llamada_id": l1, "motivo_frecuente": "corto"})
+    ce = esc.caso_estado(c["id"])
+    assert ce["asignado_a"] is None and ce["ultima_disp_enc"] == 7
+    assert muestra.entrevista_abierta(cur, c["id"], pid) is None
+
+
+def test_r105_4_si_la_llamada_fue_a_un_secundario_ofrece_el_principal(cur, esc):
+    """La lista son los otros teléfonos discables: los secundarios y, si la llamada fue a un secundario, también el
+    principal (primero)."""
+    e, a, c, tels, l1 = _entrevista_cortada(cur, esc, "manual", "099 118 001", "099 118 002", "099 118 003", primero=1)
+    assert _otros(cur, a, c, l1) == [("099 118 001", True), ("099 118 003", False)]
+    l2 = _llamar_otro(cur, a, c, tels[0])
+    assert _originadas(cur, c["id"])[-1]["datos"]["rol_telefono"] == "principal"
+    assert _originadas(cur, c["id"])[-1]["datos"]["retoma"] == l1
+
+
+def test_r105_4_no_aparece_sin_otro_numero_discable_y_llamar_da_409(cur, esc):
+    """No aparece si el caso no tiene otro número discable (un solo teléfono, o el otro en la lista negra): la lista
+    viene vacía y el servidor rechaza la llamada. Tampoco con la línea de la llamada que terminó sin calificar."""
+    e, a, c, tels, l1 = _entrevista_cortada(cur, esc, "manual", "099 119 001")
+    assert _otros(cur, a, c, l1) == []
+    _409(lambda: _llamar_otro(cur, a, c, tels[0]), "Ese no es otro número discable del caso")
+    _a_lista_negra(cur, "099 119 102")
+    e, a, c, tels, l1 = _entrevista_cortada(cur, esc, "manual", "099 119 101", "099 119 102")
+    assert _otros(cur, a, c, l1) == []
+    _409(lambda: _llamar_otro(cur, a, c, tels[1]), "Ese no es otro número discable del caso")
+    # Conectó y se cortó antes de calificar la línea: primero se califica (si no, ese intento quedaría sin resultado).
+    e = esc.estudio(modo_discado="manual")
+    b = esc.usuario()
+    c = _en_mano(esc, b, e, _caso_con(esc, e, "099 119 201", "099 119 202"))
+    tels = _telefonos(cur, c["id"])
+    ll = estacion.llamar(cur, b, {"caso_id": c["id"], "telefono_id": tels[0]["id"]})["llamada_id"]
+    db.evento(cur, "llamada_conectada", caso_id=c["id"], llamada_id=ll, participante_id=b.participante_id)
+    db.evento(cur, "llamada_finalizada", caso_id=c["id"], llamada_id=ll, participante_id=b.participante_id, datos={"causa": 16})
+    _409(lambda: _llamar_otro(cur, b, c, tels[1]), "Primero calificá la línea")
+
+
+def test_r105_4_cuenta_para_el_tope(cur, esc):
+    """La llamada nueva cuenta para el tope de intentos. Con el tope 2: la entrevista se cortó en el primer intento, el
+    otro número no contesta (segundo intento) y ya no quedan intentos: la lista viene vacía y el servidor lo dice. El
+    caso no se cierra a mitad de la entrevista: se cierra con Agendar o Interrumpir."""
+    e, a, c, tels, l1 = _entrevista_cortada(cur, esc, "power", "099 120 001", "099 120 002", "099 120 003",
+                                            tope_intentos_caso=2)
+    pid = a.participante_id
+    l2 = _llamar_otro(cur, a, c, tels[1])
+    _sin_respuesta(cur, c["id"], l2, 6, participante_id=pid)
+    ce = esc.caso_estado(c["id"])
+    assert (ce["intentos"], ce["estado"], ce["asignado_a"]) == (2, "asignado", pid)
+    assert _otros(cur, a, c, l1) == []
+    _409(lambda: _llamar_otro(cur, a, c, tels[2]), "No quedan intentos: el caso ya hizo 2 de 2")
+    estacion.agendar(cur, a, {"caso_id": c["id"], "llamada_id": l1, "agenda": {
+        "desde": "2030-01-01T18:00:00-03:00", "hasta": "2030-01-01T19:00:00-03:00", "clase": "soft"}})
+    assert esc.caso_estado(c["id"])["ultima_disp_enc"] == 5
+
+
 # ═════════════════════════════ R105.5 «Agregar teléfono» ═════════════════════════════
 
 def test_r105_5_agregar_099_123_456_queda_secundario_con_el_encuestador(cur, esc):
@@ -908,6 +1092,33 @@ def test_r105_5_la_ruta_es_del_encuestador(cur, esc, monkeypatch):
     assert st == 400 and r["error"] == "Escribí el número que te dieron."
 
 
+# ═════════════════════════════ P1: la auditoría dice principal o secundario ═════════════════════════════
+
+@pytest.mark.usefixtures("dsn_base")
+def test_p1_auditoria_dice_principal_o_secundario(cur, esc):
+    """P1: la auditoría de caso (C102) suma si cada llamada fue al principal o a un secundario, y la entrevista que
+    siguió en otra llamada se ve como tal. Con el ejemplo de R105.4 (power, corte en la pantalla 5)."""
+    from invoke.dominio import auditoria as dom
+    from invoke.servicios import auditoria
+
+    e, a, c, tels, l1 = _entrevista_cortada(cur, esc, "power", "099 121 001", "099 121 002")
+    l2 = _llamar_otro(cur, a, c, tels[1])
+    db.evento(cur, "llamada_conectada", caso_id=c["id"], llamada_id=l2, participante_id=a.participante_id)
+    estacion.calificar_llamada(cur, a, {"caso_id": c["id"], "llamada_id": l2, "codigo": 4})
+    sup = esc.usuario("Sup", roles=("supervisor",))
+    textos = [f["descripcion"] for f in auditoria.buscar_caso(cur, sup, e["id"], "099 121 001")["lineas"][c["id"]]]
+    assert "Seleccionado del estudio por el discador power (principal)" in textos
+    assert "Llamada al 099 121 002 (secundario, retoma la entrevista)" in textos
+    assert textos.count("Encuesta iniciada") == 1 and "Entrevista retomada en otra llamada" in textos
+    # Las de antes de la 0050 no tienen la marca y se leen como siempre; el disparo automático se suma.
+    ctx = dom.Contexto()
+    base = {"tipo": "llamada_originada", "participante_id": 1, "datos": {"numero": "099 121 003", "tipo": "encuesta"}}
+    d = lambda datos: dom.describir({**base, "datos": {**base["datos"], **datos}}, ctx)  # noqa: E731
+    assert d({}) == "Llamada al 099 121 003"
+    assert d({"rol_telefono": "principal"}) == "Llamada al 099 121 003 (principal)"
+    assert d({"rol_telefono": "secundario", "disparo": "automatico"}) == "Llamada al 099 121 003 (secundario, disparo automático)"
+
+
 # ═════════════════════════════ la migración 0050 ═════════════════════════════
 
 def test_0050_forma():
@@ -928,13 +1139,15 @@ def test_0050_forma():
     assert grants == ["GRANT EXECUTE ON FUNCTION invoke.telefonos_discables(bigint, boolean) TO invoke_app",
                       "GRANT EXECUTE ON FUNCTION invoke.agregar_telefono_del_puesto(bigint, bigint, text, text) TO invoke_app",
                       "GRANT EXECUTE ON FUNCTION invoke.siguiente_eslabon(bigint, uuid, boolean) TO invoke_app",
-                      "GRANT EXECUTE ON FUNCTION invoke.eslabon_abierto(bigint) TO invoke_app"]
+                      "GRANT EXECUTE ON FUNCTION invoke.eslabon_abierto(bigint) TO invoke_app",
+                      "GRANT EXECUTE ON FUNCTION invoke.entrevista_abierta(bigint, bigint) TO invoke_app",
+                      "GRANT EXECUTE ON FUNCTION invoke.otros_telefonos(bigint, uuid) TO invoke_app"]
     accesos = (RAIZ / "db" / "accesos_esperados.txt").read_text().splitlines()
     for g in grants:
         m = re.match(r"GRANT EXECUTE ON FUNCTION (invoke\.\w+)\(([^)]*)\) TO (\w+)", g)
         assert f"funcion {m[3]} EXECUTE {m[1]}({m[2].replace(', ', ',')})" in accesos
     # Los GRANT van al final, todos juntos.
-    assert all(s.startswith("GRANT ") for s in sentencias[-4:])
+    assert all(s.startswith("GRANT ") for s in sentencias[-len(grants):])
     # El CHECK sale antes del relleno y vuelve después, NOT VALID, con el texto de la 0021.
     m21 = re.sub(r"--[^\n]*", "", next(MIGRACIONES.glob("0021_*.sql")).read_text())
     agregar = re.search(r"ALTER TABLE invoke\.telefono\s+ADD CONSTRAINT telefono_discable [^;]*", m21)[0]
@@ -981,13 +1194,15 @@ def _forma_de_la_cadena(sentencias):
     _solo_cambia(_cuerpo(m04, "CREATE FUNCTION invoke.aplicar_evento_caso(e invoke.evento)"),
                  _cuerpo(texto, "CREATE OR REPLACE FUNCTION invoke.aplicar_evento_caso_0004(e invoke.evento)"),
                  ["aplicar_evento_caso", "v_regla_cod", "v_sigue", "v_por", "eslabon", "UPDATE invoke.caso_estado",
+                  # R105.4: la llamada que retenía una entrevista va primero (el tope por caso pasa a ELSIF)
+                  "retener", "ce.intentos >= est.tope_intentos_caso THEN",
                   "SET estado = CASE WHEN v_por", "WHEN agenda_desde IS NOT NULL THEN 'agendado' ELSE 'pendiente' END,",
                   "WHERE caso_id = e.caso_id;",
                   # lo que se reemplaza: la regla y el tope por disposición salen de v_regla_cod
                   "AND codigo_telefono = v_cod;", "(ce.intentos_por_disposicion ->> v_cod::text)::int, 0);"])
     _solo_cambia(_cuerpo(m48, "CREATE FUNCTION invoke.recalculo_objetivos("),
                  _cuerpo(texto, "CREATE OR REPLACE FUNCTION invoke.recalculo_objetivos("),
-                 ["recalculo_objetivos(", "cod_regla", "sigue",
+                 ["recalculo_objetivos(", "cod_regla", "sigue", "retener",
                   # lo que se reemplaza: la última, la última reintentable, la regla y la base
                   "dt.codigo, dt.d_estado, dt.franja", "SELECT DISTINCT ON (dt.caso_id) dt.caso_id, dt.codigo",
                   "-> u.codigo::text AS regla", "(u.d_estado = 'reintentable' AND (o.agenda_id"])
