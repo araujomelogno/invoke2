@@ -1,0 +1,53 @@
+// @ts-check
+/**
+ * C105: teléfonos principal y secundarios. Reglas puras del puesto y de la sala, sin DOM, para que node --test las
+ * pruebe. Qué es principal lo decide la base (`invoke.telefono.principal`); acá solo se dice con palabras.
+ */
+
+/**
+ * @typedef {{ principal?: boolean, agregado_por?: string|null, agregado_por_nombre?: string|null }} Telefono
+ */
+
+/**
+ * R105.1: «Principal» o «Secundario» y, si no vino en la guía, quién lo agregó.
+ * @param {Telefono} t
+ */
+export function rotuloTelefono(t) {
+  const rol = t.principal ? 'Principal' : 'Secundario';
+  return t.agregado_por ? `${rol} · agregado por ${t.agregado_por_nombre || t.agregado_por}` : rol;
+}
+
+/**
+ * R105.5: «Agregar teléfono» está solo con un caso asignado (en pantalla).
+ * @param {{ caso?: any }} s el estado del puesto
+ */
+export function puedeAgregarTelefono(s) {
+  return !!s?.caso;
+}
+
+/** El texto de ayuda del modal de «Agregar teléfono». */
+export const AYUDA_AGREGAR = 'Se agrega al caso como secundario, sin llamarlo. Queda para «Llamar» y para los intentos siguientes.';
+
+/**
+ * R105.1: los teléfonos en el orden de las fichas, el principal primero y después los secundarios por orden (el
+ * servidor ya los manda así; esto sirve para un número que se suma en la pantalla).
+ * @template {Telefono & { orden?: number, id?: number }} T
+ * @param {T[]} telefonos
+ * @returns {T[]}
+ */
+export function ordenarTelefonos(telefonos) {
+  return [...telefonos].sort((a, b) => Number(!!b.principal) - Number(!!a.principal)
+    || (a.orden ?? 0) - (b.orden ?? 0) || (a.id ?? 0) - (b.id ?? 0));
+}
+
+/**
+ * R105.1: las filas de teléfonos de la ficha del puesto. En manual y en preview sin disparo automático (`conBoton`),
+ * un «Llamar» por número que no esté en la lista de no volver a llamar; cada fila con su rótulo.
+ * @param {Array<Telefono & { id: number, numero: string, bloqueado?: boolean }>} telefonos
+ * @param {{ conBoton: boolean }} o
+ * @returns {{ id: number, numero: string, rotulo: string, principal: boolean, bloqueado: boolean, llamar: boolean }[]}
+ */
+export function filasTelefonos(telefonos, o) {
+  return telefonos.map((t) => ({ id: t.id, numero: t.numero, rotulo: rotuloTelefono(t), principal: !!t.principal,
+    bloqueado: !!t.bloqueado, llamar: o.conBoton && !t.bloqueado }));
+}

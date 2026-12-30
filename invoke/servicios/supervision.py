@@ -266,9 +266,13 @@ def no_discables(cur, estudio_id: int) -> list[dict]:
     todavía (C11; la lista la arma la vista invoke.casos_no_discables, sobre el log)."""
     return db.todos(cur, """
         SELECT n.caso_id, c.identificador, n.reportado_en, n.reportes, n.detalle, p.nombre AS encuestador,
-               coalesce((SELECT jsonb_agg(jsonb_build_object('numero', t.numero,
-                                 'discable', invoke.telefono_discable(t.numero_normalizado) IS NOT NULL) ORDER BY t.orden, t.id)
-                         FROM invoke.telefono t WHERE t.caso_id = c.id), '[]') AS telefonos
+               -- C105, R105.1: el principal primero, con su rótulo y quién agregó cada secundario.
+               coalesce((SELECT jsonb_agg(jsonb_build_object('numero', t.numero, 'principal', t.principal,
+                                 'agregado_por', t.agregado_por, 'agregado_por_nombre', u.nombre,
+                                 'discable', invoke.telefono_discable(t.numero_normalizado) IS NOT NULL)
+                                 ORDER BY t.principal DESC, t.orden, t.id)
+                         FROM invoke.telefono t LEFT JOIN invoke.usuario u ON u.uid = t.agregado_por
+                         WHERE t.caso_id = c.id), '[]') AS telefonos
         FROM invoke.casos_no_discables n JOIN invoke.caso c ON c.id = n.caso_id
         LEFT JOIN invoke.participante p ON p.id = n.participante_id
         WHERE n.estudio_id = %s ORDER BY n.reportado_en DESC""", (estudio_id,))

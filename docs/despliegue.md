@@ -1135,6 +1135,12 @@ El paso desde un entorno ya desplegado está en `docs/DESPLIEGUE - C104 liquidac
 
 En un despliegue de cero la `0049` arma los dos índices sola. Se hacen aparte dos cosas: validar el CHECK de `invoke.evento` con `psql` (parte F) y la carga inicial (parte G).
 
+### Una sola vez: C105 a C107, teléfonos principal y secundarios, un cuestionario en varios estudios y tipos de pausa
+
+Cada teléfono de un caso pasa a ser principal o secundario: la migración `0050` marca como principal el de orden 1 de cada caso ya cargado, la carga de guía deja elegir la columna principal (por defecto, la primera de teléfono), las fichas del puesto y de la sala los rotulan, el discador automático llama al principal (o, si no se puede discar, al primer secundario discable) y deja de rotar al menos llamado, el estudio suma el parámetro «Llamar automáticamente a los teléfonos secundarios» y el encuestador puede agregar un número al caso sin discarlo (C105).
+
+El paso desde un entorno ya desplegado está en `docs/DESPLIEGUE - C105 a C107 teléfonos principal y secundarios.md`.
+
 ## Operar
 
 ### Qué mirar todos los días

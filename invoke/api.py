@@ -1455,6 +1455,13 @@ def est_terminar(p):
     return _accion(p, estacion.terminar_encuesta)
 
 
+@app.ruta("POST", "/api/estacion/casos/{id}/telefonos", *ENC)
+def est_agregar_telefono(p):
+    """C105, R105.5: «Agregar teléfono». No disca nada: no pasa por _sin_prohibidos."""
+    with db.transaccion() as cur:
+        return estacion.agregar_telefono(cur, p.usuario, p.entero("id"), (p.json() or {}).get("numero", ""))
+
+
 @app.ruta("POST", "/api/estacion/casos/{id}/notas", *ENC)
 def est_nota(p):
     d = p.json() or {}

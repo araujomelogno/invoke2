@@ -10,9 +10,10 @@
  */
 import { $, $$, api, barraLateral, base64DeArchivo, crearFiltro, descargar, encabezado, esc, exigir, fechaHora, guardarArchivo, modal, salir, toast } from './comun.js';
 import { contador, cuentasMarcar, quitados, textoQuitar } from './asignacion.js';
-import { CLAVE_VALIDA, claveSugerida, destinoDe, hayProblemas, mapeoInicial, opcionDe, textoRepetidos, textoRevisionRepetidos, valoresPropuestos } from './guia-mapeo.js';
+import { CLAVE_VALIDA, claveSugerida, destinoDe, elegirPrincipal, hayProblemas, mapeoInicial, opcionDe, textoRepetidos, textoRevisionRepetidos, textosPrincipal,
+  valoresPropuestos } from './guia-mapeo.js';
 import { montarArmador } from './armador.js';
-import { ESCALONES, escalonDe, guardarEscalon, textoModo } from './escalera.js';
+import { ESCALONES, ayudaSecundarios, escalonDe, guardarEscalon, textoModo } from './escalera.js';
 import { AVISO_NOTAS } from './acciones.js';
 import { desdeArbol, leer, operandos } from './condiciones.js';
 import { REFRESCO_MS, htmlObservabilidad } from './observabilidad.js';
@@ -161,6 +162,8 @@ async function parametros() {
             <input type="radio" name="escalon" value="${x.id}" ${x.id === escalonDe(e).id ? 'checked' : ''} ${ADMIN ? '' : 'disabled'} />
             <span class="escalon-n">${i + 1}</span><span><b>${esc(x.titulo)}</b><br><span class="small muted">${esc(x.ayuda)}</span></span></label>`).join('')}</div>
           <div class="field-hint">De menos a más agresivo. En manual y preview los parámetros del discador no aplican.</div></div>
+        ${check('p-llamar_secundarios', 'Llamar automáticamente a los teléfonos secundarios', e.llamar_secundarios)}
+        <div class="field-hint mb" id="ayuda-secundarios">${esc(ayudaSecundarios(escalonDe(e)))}</div>
         <div id="params-pacer">
         <div class="form-row">${campo('p-n_inicial', 'N inicial', e.n_inicial, 'Llamadas por encuestador disponible al arrancar')}${campo('p-n_maximo', 'N máximo', e.n_maximo, 'Techo duro, no superable por el ajuste')}</div>
         <div class="form-row">${campo('p-abandono_objetivo', 'Abandono objetivo', e.abandono_objetivo, 'Proporción: 0,03 = 3 %')}${campo('p-ventana_abandono_min', 'Ventana (min)', e.ventana_abandono_min, 'Ventana deslizante, entre 30 y 60')}</div>
@@ -256,6 +259,8 @@ async function parametros() {
     const verPacer = () => {
       const x = ESCALONES.find((y) => y.id === $('input[name="escalon"]:checked')?.value);
       $('#params-pacer').classList.toggle('hidden', !x?.pacer);
+      // C105, R105.2: el parámetro rige en preview con disparo, power y predictivo; en los otros se guarda igual.
+      $('#ayuda-secundarios').textContent = ayudaSecundarios(x);
     };
     $$('input[name="escalon"]').forEach((/** @type {any} */ r) => { r.onchange = verPacer; });
     verPacer();
@@ -563,7 +568,7 @@ const TIPO_PROP = /** @type {Record<string, string>} */ ({ categorica: 'categór
  * @param {any} e @param {string} csv @param {any} an
  */
 function pasoMapeo(e, csv, an) {
-  const mapeo = mapeoInicial(an);
+  let mapeo = mapeoInicial(an);
   const props = /** @type {Record<string, any>} */ (Object.fromEntries(an.catalogo.map((/** @type {any} */ p) => [p.clave, p])));
   /** @type {any} */
   let revision = null;
@@ -594,13 +599,17 @@ function pasoMapeo(e, csv, an) {
         <span class="muted small">${an.filas} líneas · separador «${esc(an.separador)}»</span></div><div class="card-body">
       <div class="alert alert-info mb">Todo lo que el cuestionario o una cuota vayan a usar tiene que estar en el catálogo de propiedades de guía. Lo demás, si se quiere ver, es «solo para la ficha»: el encuestador lo ve y nada más.
         El sistema propone un destino cuando el encabezado coincide con una propiedad; no se aplica hasta que confirmás la carga.</div>
-      <div class="table-wrap"><table><thead><tr><th>Columna</th><th>Ejemplo</th><th>Valores distintos</th><th>Destino</th></tr></thead><tbody>
+      <div class="table-wrap"><table><thead><tr><th>Columna</th><th>Ejemplo</th><th>Valores distintos</th><th>Destino</th>
+        <th title="C105: el teléfono principal del caso; las demás columnas de teléfono son secundarias">Principal</th></tr></thead><tbody>
       ${an.columnas.map((/** @type {any} */ c) => `<tr><td class="td-strong">${esc(c.columna)}</td><td class="td-muted mono">${esc(c.ejemplo)}</td>
         <td class="td-muted">${c.distintos}${c.vacios ? ` · ${c.vacios} vacías` : ''}</td>
         <td>${an.catalogo.length > 8 ? `<input type="search" class="buscar-destino" data-buscar="${esc(c.columna)}" placeholder="Buscar propiedad…" />` : ''}
-          <select class="fselect" data-col="${esc(c.columna)}">${opciones(c)}</select></td></tr>
-        ${pintarValores(c) ? `<tr><td colspan="4">${pintarValores(c)}</td></tr>` : ''}`).join('')}
+          <select class="fselect" data-col="${esc(c.columna)}">${opciones(c)}</select></td>
+        <td>${mapeo[c.columna].destino === 'telefono' ? `<label class="check-inline"><input type="radio" name="g-principal" data-principal="${esc(c.columna)}"
+          ${mapeo[c.columna].principal ? 'checked' : ''} /> Principal</label>` : ''}</td></tr>
+        ${pintarValores(c) ? `<tr><td colspan="5">${pintarValores(c)}</td></tr>` : ''}`).join('')}
       </tbody></table></div>
+      <div class="field-hint">Por defecto el principal es la primera columna de teléfono. Las demás columnas de teléfono son secundarias, en su orden.</div>
       <button class="btn btn-orange mt" id="g-revisar">Siguiente: revisar</button><div id="g-revision" class="mt"></div></div></div>`;
     $$('[data-col]').forEach((sel) => {
       sel.onchange = () => {
@@ -608,6 +617,14 @@ function pasoMapeo(e, csv, an) {
         mapeo[col.columna] = destinoDe(sel.value);
         revision = null;
         pintar();
+      };
+    });
+    // C105, R105.1: una sola columna de teléfono es la principal.
+    $$('[data-principal]').forEach((r) => {
+      r.onchange = () => {
+        mapeo = elegirPrincipal(mapeo, r.dataset.principal);
+        revision = null;
+        $('#g-revision').innerHTML = '';
       };
     });
     $$('[data-buscar]').forEach((inp) => {
@@ -704,7 +721,9 @@ function pintarRevision(rev) {
   if (rev.columnas_ignoradas.length) {
     bloques.push(`<div class="revision-item"><b>Columnas ignoradas</b>: ${rev.columnas_ignoradas.map((/** @type {string} */ c) => `«${esc(c)}»`).join(', ')}.</div>`);
   }
-  const dato = rep?.filas && !rep.impedidos ? `<div class="alert alert-info mt">${esc(textoRevisionRepetidos(rep))}</div>` : '';
+  const dato = (rep?.filas && !rep.impedidos ? `<div class="alert alert-info mt">${esc(textoRevisionRepetidos(rep))}</div>` : '')
+    // C105: qué columna es la principal y en cuántas líneas hace de principal un secundario (un dato, no un problema).
+    + textosPrincipal(rev.principal).map((t) => `<div class="alert alert-info mt" data-revision-principal>${esc(t)}</div>`).join('');
   return bloques.length ? `<div class="alert alert-warn">Esto va a quedar mal si confirmás. Podés volver al mapeo y corregirlo, o cargar igual a sabiendas.</div>${bloques.join('')}${dato}`
     : `<div class="alert alert-success">${rev.filas} líneas sin problemas: todos los teléfonos son discables, todos los valores están mapeados y no se ignora ninguna columna.</div>${dato}`;
 }

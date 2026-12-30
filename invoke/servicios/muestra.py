@@ -185,8 +185,18 @@ def _sugerir_categoria(valor: str, prop: dict) -> str | None:
 
 
 def _mapeo_por_defecto(columnas: list[str]) -> dict:
-    """Lo de siempre, sin catálogo: teléfonos y reservadas por nombre, el resto a la ficha."""
-    return {c: _sugerir(c, []) for c in columnas}
+    """Lo de siempre, sin catálogo: teléfonos y reservadas por nombre, el resto a la ficha. C105: la principal es la
+    primera columna de teléfono."""
+    return _marcar_principal({c: _sugerir(c, []) for c in columnas})
+
+
+def _marcar_principal(mapa: dict) -> dict:
+    """C105, R105.1 (DI-258): sin una columna elegida, la principal es la primera columna de teléfono en el orden de la
+    carga (`_columnas_telefono`), la que hasta C105 quedaba con orden 1."""
+    cols = _columnas_telefono(mapa)
+    if cols and not any(mapa[c].get("principal") for c in cols):
+        mapa[cols[0]]["principal"] = True
+    return mapa
 
 
 def _resolver_mapeo(cur, columnas: list[str], mapeo: dict) -> tuple[dict, dict]:
@@ -208,6 +218,11 @@ def _resolver_mapeo(cur, columnas: list[str], mapeo: dict) -> tuple[dict, dict]:
         if destino not in DESTINOS:
             raise ErrorHttp(400, f"la columna «{col}» tiene un destino desconocido")
         r = {"destino": destino}
+        # C105, R105.1: la columna de teléfono que es la principal. Solo una, y solo de teléfono.
+        if m.get("principal"):
+            if destino != "telefono":
+                raise ErrorHttp(400, f"la columna «{col}» no es de teléfono: no puede ser la principal")
+            r["principal"] = True
         if destino == "reservada":
             if m.get("reservada") not in RESERVADAS:
                 raise ErrorHttp(400, f"la columna «{col}» va a una columna reservada que no existe")
@@ -237,11 +252,25 @@ def _resolver_mapeo(cur, columnas: list[str], mapeo: dict) -> tuple[dict, dict]:
         resuelto[col] = r
     if not any(r["destino"] == "telefono" for r in resuelto.values()):
         raise ErrorHttp(400, "el CSV necesita al menos una columna de teléfono")
-    return resuelto, usadas
+    principales = [c for c, r in resuelto.items() if r.get("principal")]
+    if len(principales) > 1:
+        raise ErrorHttp(400, f"solo una columna de teléfono es la principal: se marcaron {_y([f'«{c}»' for c in principales])}")
+    return _marcar_principal(resuelto), usadas
 
 
 def _columnas_telefono(mapa: dict) -> list[str]:
     return sorted((c for c, m in mapa.items() if m["destino"] == "telefono"), key=lambda k: (len(k), k.lower()))
+
+
+def _columna_principal(mapa: dict) -> str | None:
+    return next((c for c in _columnas_telefono(mapa) if mapa[c].get("principal")), None)
+
+
+def _columnas_telefono_en_orden(mapa: dict) -> list[str]:
+    """C105, R105.1 (DI-258): la principal primero (queda con orden 1 y la base la marca principal: es el primer
+    teléfono del caso) y las secundarias en el orden de siempre."""
+    p = _columna_principal(mapa)
+    return ([p] if p else []) + [c for c in _columnas_telefono(mapa) if c != p]
 
 
 def _valor_propiedad(prop: dict, m: dict, crudo: str) -> dict:
@@ -263,7 +292,8 @@ def _revision(cur, filas: list[tuple[int, dict[str, str]]], mapa: dict, usadas: 
     """Todo lo que va a quedar mal, antes de ingestar: teléfonos no discables, líneas que no
     entran, teléfonos repetidos (C61), valores categóricos sin mapear, numéricos ilegibles y
     columnas ignoradas."""
-    cols_tel = _columnas_telefono(mapa)
+    cols_tel = _columnas_telefono_en_orden(mapa)
+    principal = _columna_principal(mapa)
     todos = sorted({f[c] for _, f in filas for c in cols_tel if f.get(c)})
     estado = {x["numero"]: x for x in db.todos(cur, _CLASIFICAR_TELEFONOS, {"tels": todos, "estudio": estudio_id})}
     malos: list[dict] = []
@@ -282,6 +312,10 @@ def _revision(cur, filas: list[tuple[int, dict[str, str]]], mapa: dict, usadas: 
     # entra no le faltan a nadie.
     no_entran = {x["linea"] for x in sin_tel}
     filas = [(n, f) for n, f in filas if n not in no_entran]
+    # C105 (DI-258): las líneas que entran sin su teléfono principal (vacío o que no se carga): hace de principal el
+    # primer secundario que se carga. Es un dato, no un problema.
+    sin_principal = [{"linea": n, "numero": f.get(principal, "")} for n, f in filas
+                     if not f.get(principal) or not estado[f[principal]]["cargable"]]
     repetidos = _repetidos(cur, estudio_id, [(n, t) for n, f in filas for c in cols_tel
                                              if (t := f.get(c)) and estado[t]["cargable"]])
     categoricas, numericas = [], []
@@ -314,6 +348,7 @@ def _revision(cur, filas: list[tuple[int, dict[str, str]]], mapa: dict, usadas: 
         "categoricas_sin_mapear": categoricas,
         "numericas_ilegibles": numericas,
         "columnas_ignoradas": [c for c, m in mapa.items() if m["destino"] == "ignorar"],
+        "principal": {"columna": principal, "sin_principal": {"total": len(sin_principal), "ejemplos": sin_principal[:MAX_EJEMPLOS]}},
     }
 
 
@@ -342,7 +377,8 @@ def _cuentas(rev: dict) -> dict:
             "repetidos_impedidos": rev["telefonos_repetidos"]["impedidos"],
             "categoricas_sin_mapear": {x["propiedad"]: x["filas"] for x in rev["categoricas_sin_mapear"]},
             "numericas_ilegibles": {x["propiedad"]: x["filas"] for x in rev["numericas_ilegibles"]},
-            "columnas_ignoradas": rev["columnas_ignoradas"]}
+            "columnas_ignoradas": rev["columnas_ignoradas"],
+            "principal": rev["principal"]["columna"], "sin_principal": rev["principal"]["sin_principal"]["total"]}
 
 
 def analizar_guia(cur, contenido_csv: str, mapeo: dict | None = None, *, separador: str | None = None,
@@ -367,8 +403,11 @@ def analizar_guia(cur, contenido_csv: str, mapeo: dict | None = None, *, separad
             "ejemplo": next((f[col] for _, f in filas if f.get(col)), ""),
         })
     regla = regla_telefono(cur, estudio_id)
+    # C105, R105.1: la columna de teléfono que viene marcada como principal (la primera en el orden de la carga).
+    sugeridas = {c["columna"]: c["sugerido"] for c in salida_cols}
     r = {"separador": separador, "filas": len(filas), "columnas": salida_cols, "catalogo": catalogo,
-         "reservadas": list(RESERVADAS), "regla_telefono": regla}
+         "reservadas": list(RESERVADAS), "regla_telefono": regla,
+         "principal_sugerido": next(iter(_columnas_telefono(sugeridas)), None)}
     if mapeo is not None:
         mapa, usadas = _resolver_mapeo(cur, columnas, mapeo)
         r["revision"] = _revision(cur, filas, mapa, usadas, regla, estudio_id)
@@ -416,7 +455,9 @@ def cargar_guia(cur, estudio_id: int, nombre: str, contenido_csv: str, autor: st
     guia = db.uno(cur, """INSERT INTO invoke.guia (estudio_id, nombre, prioridad, tope_fuera_marco, semilla, de_suplentes)
                           VALUES (%s, %s, %s, %s, %s, %s) RETURNING *""",
                   (estudio_id, nombre, prioridad, tope_fuera_marco, int(semilla), bool(de_suplentes)))
-    cols_tel = _columnas_telefono(mapa)
+    cols_tel = _columnas_telefono_en_orden(mapa)
+    principal = _columna_principal(mapa)
+    sin_principal = 0
     reservada = {m["reservada"]: c for c, m in mapa.items() if m["destino"] == "reservada"}
     cols_ficha = [c for c, m in mapa.items() if m["destino"] == "ficha"]
     cols_prop = [(c, m, usadas[m["propiedad"]]) for c, m in mapa.items() if m["destino"] == "propiedad"]
@@ -465,6 +506,9 @@ def cargar_guia(cur, estudio_id: int, nombre: str, contenido_csv: str, autor: st
                             (caso["id"], prop["id"], v["categoria_id"], v["valor_num"], v["valor_texto"], v["valor_crudo"]))
                 k += 1
             cur.execute("RELEASE SAVEPOINT fila")
+            # C105 (DI-258): la principal no se cargó en esta línea; hace de principal el primer secundario.
+            if not fila.get(principal) or tels[0] != fila[principal]:
+                sin_principal += 1
             casos += 1
             telefonos += len(tels)
             valores += k
@@ -486,6 +530,7 @@ def cargar_guia(cur, estudio_id: int, nombre: str, contenido_csv: str, autor: st
                "rechazadas": rechazadas[:200], "total_rechazadas": len(rechazadas), "rechazadas_por_repetido": repetidas,
                "telefonos_invalidos": invalidos[:200], "total_telefonos_invalidos": len(invalidos),
                "casos_con_numero_en_lista_negra": en_lista_negra,
+               "principal": principal, "sin_principal": sin_principal,
                "revision": _cuentas(revision),
                "mapeo": {c: {k: v for k, v in m.items() if k != "valores"} for c, m in mapa.items()}}
     db.evento(cur, "muestra_cargada", estudio_id=estudio_id, autor=autor,
@@ -596,6 +641,33 @@ def guia_del_caso(filas: list[dict], caso: dict | None = None) -> tuple[dict, di
     return valores, textos
 
 
+def telefonos_del_caso(cur, caso_id: int) -> list[dict]:
+    """Los teléfonos del caso para las fichas del puesto y de la sala (C105, R105.1): el principal primero, después los
+    secundarios por orden, cada uno con quién lo agregó si no vino en la guía y si hoy se puede discar
+    (`invoke.telefonos_discables`, la misma regla que el discador).
+
+    En una base anterior a la 0050 (los tests de migración, que corren este código sobre un esquema viejo, o una
+    Function nueva antes de migrar) no hay `principal` ni `telefonos_discables`: hace de principal el de orden más bajo,
+    que es el que marca la migración, y `discable` queda sin saber (None)."""
+    con_0050 = db.uno(cur, "SELECT to_regprocedure('invoke.telefonos_discables(bigint,boolean)') IS NOT NULL AS si")["si"]
+    principal = "t.principal" if con_0050 else "row_number() OVER (ORDER BY t.orden, t.id) = 1"
+    discable = ("t.id IN (SELECT d.telefono_id FROM invoke.telefonos_discables(t.caso_id) d)" if con_0050
+                else "NULL::boolean")
+    return db.todos(cur, f"""
+        SELECT t.id, t.numero, t.orden, {principal} AS principal, t.agregado_por, u.nombre AS agregado_por_nombre,
+               {discable} AS discable,
+               EXISTS (SELECT 1 FROM invoke.lista_negra l WHERE l.numero_normalizado = t.numero_normalizado) AS bloqueado,
+               -- C77: reportado y sin validar todavía (sigue saliendo, R77.2). Es la vista
+               -- invoke.lista_negra_pendientes escrita sobre el log.
+               EXISTS (SELECT 1 FROM invoke.evento r
+                       WHERE r.tipo = 'lista_negra_reporte' AND r.datos ->> 'numero_normalizado' = t.numero_normalizado
+                         AND NOT EXISTS (SELECT 1 FROM invoke.evento x
+                                         WHERE x.tipo IN ('lista_negra_validada', 'lista_negra_descartada')
+                                           AND x.datos ->> 'numero_normalizado' = t.numero_normalizado AND x.id > r.id)) AS reportado
+        FROM invoke.telefono t LEFT JOIN invoke.usuario u ON u.uid = t.agregado_por
+        WHERE t.caso_id = %s ORDER BY 4 DESC, t.orden, t.id""", (caso_id,))
+
+
 def ficha_caso(cur, caso_id: int) -> dict:
     caso = db.uno(cur, """
         SELECT c.*, ce.estado, ce.intentos, ce.ultima_disp_tel, ce.ultima_disp_enc, ce.agenda_desde, ce.agenda_hasta,
@@ -616,17 +688,7 @@ def ficha_caso(cur, caso_id: int) -> dict:
         LEFT JOIN invoke.propiedad_categoria c ON c.id = v.categoria_id
         WHERE v.caso_id = %s ORDER BY p.orden, p.etiqueta""", (caso_id,))
     caso["guia"], caso["guia_textos"] = guia_del_caso(caso["propiedades_guia"], caso)
-    caso["telefonos"] = db.todos(cur, """
-        SELECT t.id, t.numero, t.orden, EXISTS (SELECT 1 FROM invoke.lista_negra l WHERE l.numero_normalizado = t.numero_normalizado) AS bloqueado,
-               -- C77: reportado y sin validar todavía (sigue saliendo, R77.2). Es la vista
-               -- invoke.lista_negra_pendientes escrita sobre el log, para que la ficha también se lea en una
-               -- base anterior a la 0036 (los tests de migración la usan así).
-               EXISTS (SELECT 1 FROM invoke.evento r
-                       WHERE r.tipo = 'lista_negra_reporte' AND r.datos ->> 'numero_normalizado' = t.numero_normalizado
-                         AND NOT EXISTS (SELECT 1 FROM invoke.evento x
-                                         WHERE x.tipo IN ('lista_negra_validada', 'lista_negra_descartada')
-                                           AND x.datos ->> 'numero_normalizado' = t.numero_normalizado AND x.id > r.id)) AS reportado
-        FROM invoke.telefono t WHERE t.caso_id = %s ORDER BY t.orden""", (caso_id,))
+    caso["telefonos"] = telefonos_del_caso(cur, caso_id)
     caso["historial"] = db.todos(cur, """
         SELECT l.llamada_id, l.originada_en, l.numero, l.disp_tel, dt.etiqueta AS disp_tel_etiqueta, l.modo,
                (SELECT (x.datos ->> 'codigo')::int FROM invoke.evento x WHERE x.llamada_id = l.llamada_id

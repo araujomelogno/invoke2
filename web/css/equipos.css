@@ -331,7 +331,10 @@ tbody tr:hover td { background: #FAFAFA; }
 .ficha dd { font-weight: 600; color: var(--dark2); word-break: break-word; }
 .tel-list .tel { display: flex; align-items: center; justify-content: space-between; gap: 0.5rem; padding: 0.55rem 0; border-bottom: 1px solid var(--border); }
 .tel-list .tel:last-child { border-bottom: none; }
-.tel .num { font-weight: 800; font-variant-numeric: tabular-nums; }
+.tel .num { font-weight: 800; font-variant-numeric: tabular-nums; white-space: nowrap; }
+/* C105, R105.1: el rótulo (Principal / Secundario · agregado por …) va en su renglón, arriba del número y sus botones. */
+.tel-list .tel { flex-wrap: wrap; }
+.tel-list .tel .tel-rotulo { flex-basis: 100%; }
 .hist { font-size: 0.76rem; }
 .hist li { list-style: none; padding: 0.35rem 0; border-bottom: 1px dashed var(--border); }
 .speech { font-size: 1.12rem; font-weight: 600; color: var(--dark); line-height: 1.5; background: var(--orange-light); border-left: 4px solid var(--orange); padding: 1rem 1.15rem; border-radius: 3px; }

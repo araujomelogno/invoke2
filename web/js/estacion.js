@@ -25,6 +25,7 @@ import { AVISO_DISPARO, CALIFICAR_LLAMADA, CASO_CERRADO, ERROR_INESPERADO, MOMEN
 import { textoAgendasHoy } from './agendas-reglas.js';
 import { AVISO_REPORTE, reportable } from './lista-negra-reglas.js';
 import { abrirMisNumeros, porQueApagado } from './mis-numeros.js';
+import { AYUDA_AGREGAR, filasTelefonos, ordenarTelefonos, puedeAgregarTelefono } from './telefonos-reglas.js';
 import { debeAvanzar, vigilarFlechas } from './avance.js';
 
 /** @type {any} */
@@ -736,12 +737,19 @@ function pintarFicha() {
       ${c.estrato ? `<dt>Estrato</dt><dd>${esc(c.estrato)}</dd>` : ''}
       <dt>Intentos</dt><dd>${c.intentos}</dd>
       ${c.agenda_desde ? `<dt>Agenda</dt><dd>${fechaHora(c.agenda_desde)} – ${fechaHora(c.agenda_hasta)}</dd>` : ''}</dl>
-    <div class="tel-list mt">${c.telefonos.map((/** @type {any} */ t) => `<div class="tel"><span class="num">${esc(t.numero)}</span>
-      ${t.bloqueado ? '<span class="badge badge-err">No llamar</span>'
-        : !conBoton ? '' : `<button class="btn btn-green btn-sm" data-tel="${t.id}" ${S.llamada ? 'disabled' : ''}>Llamar</button>`}
+    <div class="tel-list mt">${filasTelefonos(c.telefonos, { conBoton }).map((f, i) => {
+      const t = c.telefonos[i];
+      // C105, R105.1: cada número con su rótulo, el principal primero (el orden lo da el servidor).
+      return `<div class="tel"><div class="tel-rotulo"><span class="badge ${f.principal ? 'badge-info' : 'badge-user'}" data-rotulo="${f.id}">${esc(f.rotulo)}</span></div>
+      <span class="num">${esc(f.numero)}</span>
+      ${f.bloqueado ? '<span class="badge badge-err">No llamar</span>'
+        : !f.llamar ? '' : `<button class="btn btn-green btn-sm" data-tel="${f.id}" ${S.llamada ? 'disabled' : ''}>Llamar</button>`}
       ${t.reportado && !t.bloqueado ? '<span class="badge badge-warn" title="Lo valida la supervisión; mientras tanto sigue saliendo.">Reportado</span>' : ''}
-      ${reportable(t).ok ? `<button class="btn btn-outline btn-sm" data-reportar="${t.id}" title="Reportar el número para la lista negra">Reportar</button>` : ''}</div>`).join('')}</div>`;
+      ${reportable(t).ok ? `<button class="btn btn-outline btn-sm" data-reportar="${t.id}" title="Reportar el número para la lista negra">Reportar</button>` : ''}</div>`;
+    }).join('')}</div>
+    ${puedeAgregarTelefono(S) ? '<button class="btn btn-outline btn-sm mt-sm" id="agregar-telefono" title="Agregar un número al caso sin llamarlo">Agregar teléfono</button>' : ''}`;
   $$('[data-tel]').forEach((b) => { b.onclick = () => llamar(Number(b.dataset.tel)); });
+  $('#agregar-telefono') && ($('#agregar-telefono').onclick = agregarTelefono);
   $$('[data-reportar]').forEach((b) => { b.onclick = () => reportarNumero(Number(b.dataset.reportar)); });
   $('#reintentar-disparo') && ($('#reintentar-disparo').onclick = reintentarDisparo);
   $('#historial').innerHTML = c.historial?.length
@@ -813,6 +821,30 @@ async function reportarNumero(telefonoId) {
     if (S.caso?.id === caso && tel) { tel.reportado = true; pintarFicha(); }
     toast(r.texto, 'ok');
   } catch (e) { alFallar(e); }
+}
+
+/** C105, R105.5: «Agregar teléfono». La base valida (lista negra, prohibido, tipo, otro caso) y dice por qué no. */
+async function agregarTelefono() {
+  if (sinCaso()) return;
+  const caso = S.caso.id;
+  const numero = await modal({ titulo: 'Agregar teléfono', cuerpo: `<p class="small muted">${esc(AYUDA_AGREGAR)}</p>
+      <div class="form-group"><label for="tel-nuevo">Número</label>
+      <input type="tel" class="finput" id="tel-nuevo" placeholder="Ej.: 099 123 456" autocomplete="off" /></div>`,
+    pie: '<button class="btn btn-orange" data-ok>Agregar</button>' }, (k, cerrar) => {
+    const inp = /** @type {HTMLInputElement} */ ($('#tel-nuevo', k));
+    inp.focus();
+    const ok = () => { if (inp.value.trim()) cerrar(inp.value.trim()); };
+    $('[data-ok]', k).onclick = ok;
+    inp.onkeydown = (/** @type {KeyboardEvent} */ ev) => { if (ev.key === 'Enter') ok(); };
+  });
+  if (!numero) return;
+  try {
+    const r = await api('POST', `/api/estacion/casos/${caso}/telefonos`, { numero });
+    if (S.caso?.id !== caso) return;
+    S.caso.telefonos = r.telefonos;
+    pintarFicha();
+    toast(`${numero} quedó agregado como secundario.`, 'ok');
+  } catch (e) { toast(/** @type {any} */ (e).message, 'err'); }
 }
 
 async function guardarNota() {
@@ -1215,7 +1247,9 @@ async function marcarManual(numero, administrativa = false) {
       const ficha = await api('GET', '/api/estacion/caso');
       await mostrarCaso(ficha.caso);
     } else {
-      S.caso.telefonos.push({ id: r.telefono_id, numero, bloqueado: false });
+      // C105: queda secundario, al final, agregado por quien lo marcó.
+      S.caso.telefonos = ordenarTelefonos([...S.caso.telefonos, { id: r.telefono_id, numero, bloqueado: false, principal: false,
+        agregado_por: S.yo?.uid ?? '', agregado_por_nombre: S.yo?.nombre ?? '', orden: Number.MAX_SAFE_INTEGER }]);
     }
     await llamar(r.telefono_id);
   } catch (e) { toast(/** @type {any} */ (e).message, esSinCanales(e) ? '' : 'err'); }

@@ -1,0 +1,507 @@
+"""C105 (specs/INVOKE 2 — C105 a C 107 teléfonos principal y secundarios.md).
+
+Un test por criterio de aceptación, con el número del requisito y los ejemplos de la especificación. Lo que es regla
+vive en la base (migración 0050): el principal (`invoke.telefono.principal`, uno por caso), qué número se disca
+(`invoke.telefono_a_discar` sobre `invoke.telefonos_discables`) y «Agregar teléfono»
+(`invoke.agregar_telefono_del_puesto`); la carga de guía, la estación y la administración le preguntan. La parte del
+navegador está en tests/js/c105.test.mjs. Secciones por requisito.
+"""
+from __future__ import annotations
+
+import json
+import os
+import pathlib
+import re
+import uuid
+
+import psycopg
+import pytest
+
+from invoke import api, db
+from invoke.enrutador import ErrorHttp, Peticion
+from invoke.servicios import agendas, estacion, estudios, muestra, supervision, telefonia
+
+RAIZ = pathlib.Path(__file__).resolve().parent.parent
+MIGRACIONES = RAIZ / "db" / "migrations"
+M0050 = next(MIGRACIONES.glob("0050_*.sql"))
+
+# El ejemplo de R105.1: una guía con `telefono` y `telefono2`.
+GUIA = "identificador,telefono,telefono2\nA,099111222,099333444\n"
+MAPEO_TELEFONO2 = {"identificador": {"destino": "reservada", "reservada": "identificador"},
+                   "telefono": {"destino": "telefono"},
+                   "telefono2": {"destino": "telefono", "principal": True}}
+CELULARES_Y_FIJO = ["celular", "gratuito", "tarifado", "corto"]   # los predeterminados sin «fijo»
+
+
+# ─────────────────────────── ayudas ───────────────────────────
+
+def _admin(esc, nombre="Adm"):
+    return esc.usuario(nombre, roles=("administrador",))
+
+
+def _como_superusuario(cur):
+    """RESET ROLE dentro de un bloque: la fixture trabaja como invoke_app."""
+    class _Ctx:
+        def __enter__(self):
+            cur.execute("RESET ROLE")
+
+        def __exit__(self, *_):
+            cur.execute("SET ROLE invoke_app")
+    return _Ctx()
+
+
+def _a_lista_negra(cur, numero):
+    with _como_superusuario(cur):
+        cur.execute("INSERT INTO invoke.lista_negra (numero_normalizado) VALUES (invoke.normalizar_telefono(%s))", (numero,))
+
+
+def _telefonos(cur, caso_id):
+    return db.todos(cur, """SELECT id, numero, numero_normalizado, orden, principal, agregado_por FROM invoke.telefono
+                            WHERE caso_id = %s ORDER BY orden, id""", (caso_id,))
+
+
+def _caso_con(esc, e, principal, *secundarios):
+    """Un caso con su principal (el primer teléfono que entra) y sus secundarios, en ese orden."""
+    c = esc.caso(e, telefono=principal)
+    for i, n in enumerate(secundarios, start=2):
+        esc.cur.execute("INSERT INTO invoke.telefono (caso_id, estudio_id, numero, orden) VALUES (%s, %s, %s, %s)",
+                        (c["id"], e["id"], n, i))
+    return c
+
+
+def _a_discar(cur, caso_id, pacer=False):
+    return db.uno(cur, "SELECT (invoke.telefono_a_discar(%s, %s)).numero_normalizado AS n", (caso_id, pacer))["n"]
+
+
+def _en_mano(esc, u, e, caso):
+    """El caso asignado al encuestador, sin llamada."""
+    if esc.estado(u)["estado"] == "desconectado":
+        esc.sesion(u, e)
+    db.evento(esc.cur, "caso_asignado", caso_id=caso["id"], participante_id=u.participante_id)
+    return caso
+
+
+def _409(fn, patron=""):
+    with pytest.raises(ErrorHttp) as err:
+        fn()
+    assert err.value.estado == 409, err.value.mensaje
+    assert patron in err.value.mensaje, err.value.mensaje
+    return err.value
+
+
+def _pedir(metodo, ruta, uid, cuerpo=None):
+    r = api.despachar(Peticion(metodo, ruta, {}, json.dumps(cuerpo).encode() if cuerpo is not None else b"",
+                               {"X-Dev-Uid": uid}))
+    return r.estado, json.loads(r.cuerpo)
+
+
+def _control_un_principal(cur, estudio_id):
+    """Casos del estudio con más de un principal o con teléfonos y ninguno: tiene que dar cero."""
+    return db.uno(cur, """SELECT count(*) AS n FROM (SELECT caso_id FROM invoke.telefono WHERE estudio_id = %s
+                          GROUP BY caso_id HAVING count(*) FILTER (WHERE principal) <> 1) x""", (estudio_id,))["n"]
+
+
+# ═════════════════════════════ R105.1 principal y secundarios ═════════════════════════════
+
+def test_r105_1_guia_con_telefono2_principal(cur, esc):
+    """Una guía con `telefono` y `telefono2`, eligiendo `telefono2` como principal, carga casos con `telefono2`
+    principal y `telefono` secundario."""
+    e = esc.estudio()
+    adm = _admin(esc)
+    r = muestra.cargar_guia(cur, e["id"], "g", GUIA, adm.uid, semilla=1, mapeo=MAPEO_TELEFONO2)
+    assert r["casos"] == 1 and r["principal"] == "telefono2" and r["sin_principal"] == 0
+    caso = db.uno(cur, "SELECT id FROM invoke.caso WHERE guia_id = %s AND identificador = 'A'", (r["guia_id"],))["id"]
+    assert [(t["numero"], t["orden"], t["principal"]) for t in _telefonos(cur, caso)] == [
+        ("099333444", 1, True), ("099111222", 2, False)]
+    # El hecho de la carga dice cuál fue la principal.
+    ev = db.uno(cur, "SELECT datos FROM invoke.evento WHERE tipo = 'muestra_cargada' AND estudio_id = %s", (e["id"],))["datos"]
+    assert ev["mapeo"]["telefono2"] == {"destino": "telefono", "principal": True}
+    assert ev["mapeo"]["telefono"] == {"destino": "telefono"}
+    # Y lo que se disca es el principal.
+    assert _a_discar(cur, caso) == "99333444"
+
+
+def test_r105_1_por_defecto_la_primera_columna_de_telefono(cur, esc):
+    e = esc.estudio()
+    adm = _admin(esc)
+    an = muestra.analizar_guia(cur, GUIA, estudio_id=e["id"])
+    assert an["principal_sugerido"] == "telefono"
+    # Sin mapeo (lo de siempre) y con un mapeo que no marca ninguna: «telefono» es la principal.
+    r1 = muestra.cargar_guia(cur, e["id"], "sin mapeo", GUIA, adm.uid, semilla=1)
+    sin_marca = {k: {kk: vv for kk, vv in v.items() if kk != "principal"} for k, v in MAPEO_TELEFONO2.items()}
+    r2 = muestra.cargar_guia(cur, e["id"], "sin marca", GUIA.replace("A,", "B,"), adm.uid, semilla=1, mapeo=sin_marca)
+    for r in (r1, r2):
+        assert r["principal"] == "telefono"
+        caso = db.uno(cur, "SELECT id FROM invoke.caso WHERE guia_id = %s", (r["guia_id"],))["id"]
+        assert [(t["numero"], t["principal"]) for t in _telefonos(cur, caso)] == [("099111222", True), ("099333444", False)]
+    # La revisión lo dice antes de confirmar.
+    rev = muestra.analizar_guia(cur, GUIA, sin_marca, estudio_id=e["id"])["revision"]
+    assert rev["principal"] == {"columna": "telefono", "sin_principal": {"total": 0, "ejemplos": []}}
+
+
+def test_r105_1_mapeo_con_dos_principales_o_principal_no_telefono_es_400(cur, esc):
+    e = esc.estudio()
+    dos = {**MAPEO_TELEFONO2, "telefono": {"destino": "telefono", "principal": True}}
+    no_tel = {**MAPEO_TELEFONO2, "identificador": {"destino": "reservada", "reservada": "identificador", "principal": True}}
+    for mapeo, texto in ((dos, "solo una columna de teléfono es la principal"),
+                         (no_tel, "la columna «identificador» no es de teléfono: no puede ser la principal")):
+        for fn in (lambda: muestra.analizar_guia(cur, GUIA, mapeo, estudio_id=e["id"]),
+                   lambda: muestra.cargar_guia(cur, e["id"], "g", GUIA, "adm", semilla=1, mapeo=mapeo)):
+            with pytest.raises(ErrorHttp) as err:
+                fn()
+            assert err.value.estado == 400 and texto in err.value.mensaje
+    assert not db.uno(cur, "SELECT 1 FROM invoke.guia WHERE estudio_id = %s AND nombre = 'g'", (e["id"],))
+
+
+def test_r105_1_linea_sin_principal_hace_de_principal_el_primer_secundario(cur, esc):
+    """`telefono2` es la principal: en una línea viene vacío y en otra no se carga (911 está prohibido). Hace de principal
+    el primer secundario que se carga, y la revisión y el resumen lo cuentan (es un dato, no un problema)."""
+    e = esc.estudio()
+    csv = "identificador,telefono,telefono2\nA,099111222,099333444\nB,098111222,\nC,097111222,911\n"
+    rev = muestra.analizar_guia(cur, csv, MAPEO_TELEFONO2, estudio_id=e["id"])["revision"]
+    assert rev["principal"]["columna"] == "telefono2"
+    assert rev["principal"]["sin_principal"] == {"total": 2, "ejemplos": [{"linea": 3, "numero": ""}, {"linea": 4, "numero": "911"}]}
+    r = muestra.cargar_guia(cur, e["id"], "g", csv, "adm", semilla=1, mapeo=MAPEO_TELEFONO2)
+    assert r["casos"] == 3 and r["sin_principal"] == 2 and r["revision"]["sin_principal"] == 2
+    por_id = {c["identificador"]: c["id"] for c in db.todos(cur, "SELECT id, identificador FROM invoke.caso WHERE guia_id = %s",
+                                                              (r["guia_id"],))}
+    assert [(t["numero"], t["principal"]) for t in _telefonos(cur, por_id["A"])] == [("099333444", True), ("099111222", False)]
+    assert [(t["numero"], t["principal"]) for t in _telefonos(cur, por_id["B"])] == [("098111222", True)]
+    assert [(t["numero"], t["principal"]) for t in _telefonos(cur, por_id["C"])] == [("097111222", True)]
+    assert _control_un_principal(cur, e["id"]) == 0
+
+
+def test_r105_1_hay_exactamente_un_principal(cur, esc):
+    e = esc.estudio(fuera_marco_habilitado=True)
+    a = esc.usuario()
+    # agregar_telefono: el primero del caso es el principal (esc.caso), los que se agregan, secundarios.
+    c = esc.caso(e, telefono="099 100 001")
+    nuevo = db.uno(cur, "SELECT invoke.agregar_telefono(%s, '099 100 002', %s) AS id", (c["id"], a.uid))["id"]
+    assert [(t["id"], t["principal"]) for t in _telefonos(cur, c["id"])] == [(c["telefono_id"], True), (nuevo, False)]
+    # crear_caso_fuera_de_marco: su único teléfono es el principal.
+    derivado = db.uno(cur, "SELECT invoke.crear_caso_fuera_de_marco(%s, '099 100 003', 'derivado', %s, 'colega') AS id",
+                      (c["id"], a.uid))["id"]
+    assert [t["principal"] for t in _telefonos(cur, derivado)] == [True]
+    # Varias filas en una sola sentencia: una sola principal, la primera.
+    otro = db.uno(cur, "INSERT INTO invoke.caso (estudio_id, guia_id) VALUES (%s, %s) RETURNING id", (e["id"], e["guia_id"]))["id"]
+    cur.execute("""INSERT INTO invoke.telefono (caso_id, estudio_id, numero, orden)
+                   VALUES (%(c)s, %(e)s, '099 100 004', 1), (%(c)s, %(e)s, '099 100 005', 2), (%(c)s, %(e)s, '099 100 006', 3)""",
+                {"c": otro, "e": e["id"]})
+    assert [(t["numero"], t["principal"]) for t in _telefonos(cur, otro)] == [
+        ("099 100 004", True), ("099 100 005", False), ("099 100 006", False)]
+    # Pedir otro principal en un caso que ya tiene uno se rechaza.
+    with pytest.raises(psycopg.errors.UniqueViolation, match="ya tiene un teléfono principal"), cur.connection.transaction():
+        cur.execute("INSERT INTO invoke.telefono (caso_id, estudio_id, numero, principal) VALUES (%s, %s, '099 100 007', true)",
+                    (c["id"], e["id"]))
+    # La aplicación no cambia el principal de un teléfono (ni lo borra): no tiene UPDATE ni DELETE.
+    with pytest.raises(psycopg.errors.InsufficientPrivilege), cur.connection.transaction():
+        cur.execute("UPDATE invoke.telefono SET principal = NOT principal WHERE caso_id = %s", (c["id"],))
+    # El control: ningún caso con más de un principal ni con teléfonos y ninguno.
+    assert _control_un_principal(cur, e["id"]) == 0
+
+
+def test_r105_1_la_migracion_marca_el_de_orden_1():
+    """Una base en 0049 con casos ya cargados: empates en orden 1 (como la semilla), uno agregado en una llamada, uno
+    cargado con el de orden 1 después del de orden 2, y un principal de la guía que después entró en la lista de números
+    prohibidos. Después de la 0050 cada caso con teléfonos tiene un solo principal: el de orden 1 (a igualdad, el de
+    menor id), y `telefono_discable` sigue ahí, NOT VALID, con la definición de la 0021."""
+    from migrar import migraciones
+    from psycopg.rows import dict_row
+
+    from tests.conftest import Escenario
+
+    admin = os.environ.get("INVOKE_TEST_DSN")
+    if not admin:
+        pytest.skip("INVOKE_TEST_DSN no definido")
+    nombre = f"invoke_c105_{uuid.uuid4().hex[:8]}"
+    with psycopg.connect(admin, autocommit=True) as c:
+        c.execute(f'CREATE DATABASE "{nombre}"')
+    dsn = admin.rsplit("/", 1)[0] + "/" + nombre
+    try:
+        with psycopg.connect(dsn, autocommit=True) as c:
+            for r in migraciones():
+                if r.name < M0050.name:
+                    c.execute(r.read_text(encoding="utf-8"))
+        with psycopg.connect(dsn, row_factory=dict_row) as c:
+            with c.cursor() as cur:
+                cur.execute("SET ROLE invoke_app")
+                esc = Escenario(cur)
+                e = esc.estudio()
+                adm = _admin(esc)
+                a = esc.usuario()
+                empate = esc.caso(e, telefono="099 200 001")
+                cur.execute("INSERT INTO invoke.telefono (caso_id, estudio_id, numero) VALUES (%s, %s, '099 200 002')",
+                            (empate["id"], e["id"]))
+                agregado = esc.caso(e, telefono="099 200 003")
+                cur.execute("SELECT invoke.agregar_telefono(%s, '099 200 004', %s)", (agregado["id"], a.uid))
+                al_reves = db.uno(cur, "INSERT INTO invoke.caso (estudio_id, guia_id) VALUES (%s, %s) RETURNING id",
+                                  (e["id"], e["guia_id"]))["id"]
+                cur.execute("""INSERT INTO invoke.telefono (caso_id, estudio_id, numero, orden)
+                               VALUES (%s, %s, '099 200 005', 2), (%s, %s, '099 200 006', 1)""",
+                            (al_reves, e["id"], al_reves, e["id"]))
+                prohibido = esc.caso(e, telefono="0800 2000")
+                cur.execute("INSERT INTO invoke.telefono (caso_id, estudio_id, numero, orden) VALUES (%s, %s, '099 200 007', 2)",
+                            (prohibido["id"], e["id"]))
+                telefonia.agregar_prohibido(cur, adm, {"numero": "0800 2000", "motivo": "Línea de denuncias"})
+                sin_telefono = db.uno(cur, "INSERT INTO invoke.caso (estudio_id, guia_id) VALUES (%s, %s) RETURNING id",
+                                      (e["id"], e["guia_id"]))["id"]
+                # Antes de la 0050 la ficha ya rotula: hace de principal el de orden más bajo, como lo va a marcar la migración.
+                assert [(t["numero"], t["principal"], t["discable"]) for t in muestra.telefonos_del_caso(cur, al_reves)] == [
+                    ("099 200 006", True, None), ("099 200 005", False, None)]
+                cur.execute("RESET ROLE")
+                definicion = db.uno(cur, """SELECT pg_get_constraintdef(oid) AS d FROM pg_constraint
+                                            WHERE conname = 'telefono_discable'""")["d"]
+            c.commit()
+        with psycopg.connect(dsn, autocommit=True) as c:
+            c.execute(M0050.read_text(encoding="utf-8"))
+        with psycopg.connect(dsn, row_factory=dict_row) as c:
+            with c.cursor() as cur:
+                principales = {r["caso_id"]: r["numero"] for r in db.todos(cur, """
+                    SELECT caso_id, numero FROM invoke.telefono WHERE principal AND estudio_id = %s""", (e["id"],))}
+                assert principales == {empate["id"]: "099 200 001", agregado["id"]: "099 200 003",
+                                       al_reves: "099 200 006", prohibido["id"]: "0800 2000"}
+                assert sin_telefono not in principales
+                assert _control_un_principal(cur, e["id"]) == 0
+                r = db.uno(cur, """SELECT convalidated, pg_get_constraintdef(oid) AS d FROM pg_constraint
+                                   WHERE conname = 'telefono_discable' AND conrelid = 'invoke.telefono'::regclass""")
+                assert r == {"convalidated": False, "d": definicion}
+                assert definicion == "CHECK ((invoke.telefono_discable(numero_normalizado) IS NOT NULL)) NOT VALID"
+                # Lo que se disca de ese caso es el secundario: el principal ya no se puede discar (R105.2).
+                assert _a_discar(cur, prohibido["id"]) == "99200007"
+    finally:
+        with psycopg.connect(admin, autocommit=True) as c:
+            c.execute(f'DROP DATABASE IF EXISTS "{nombre}" WITH (FORCE)')
+
+
+def test_r105_1_ficha_rotula_principal_y_secundarios(cur, esc):
+    """La ficha del puesto y la de la sala: el principal primero, con `principal`, quién agregó cada secundario que no
+    vino en la guía y si se puede discar. La búsqueda de la sala y la lista de no discables, con el mismo orden."""
+    e = esc.estudio()
+    a = esc.usuario("Ana")
+    c = _caso_con(esc, e, "099 300 001", "099 300 002")
+    cur.execute("SELECT invoke.agregar_telefono(%s, '099 300 003', %s)", (c["id"], a.uid))
+    _a_lista_negra(cur, "099 300 002")
+    f = muestra.ficha_caso(cur, c["id"])
+    assert [(t["numero"], t["principal"], t["agregado_por_nombre"], t["discable"], t["bloqueado"]) for t in f["telefonos"]] == [
+        ("099 300 001", True, None, True, False), ("099 300 002", False, None, False, True),
+        ("099 300 003", False, a.nombre, True, False)]
+    assert f["telefonos"] == muestra.telefonos_del_caso(cur, c["id"])
+    # La sala: la búsqueda por teléfono.
+    (fila,) = agendas.buscar(cur, e["id"], "099 300 003")
+    assert [(t["numero"], t["principal"], t["agregado_por_nombre"]) for t in fila["telefonos"]] == [
+        ("099 300 001", True, None), ("099 300 002", False, None), ("099 300 003", False, a.nombre)]
+    # Y la lista de los que un encuestador devolvió por no discables.
+    esc.sesion(a, e)
+    db.evento(cur, "caso_asignado", caso_id=c["id"], participante_id=a.participante_id)
+    db.evento(cur, "caso_liberado", caso_id=c["id"], participante_id=a.participante_id,
+              datos={"motivo": "telefono_no_discable", "detalle": "no anda"})
+    (nd,) = supervision.no_discables(cur, e["id"])
+    assert [(t["numero"], t["principal"]) for t in nd["telefonos"]] == [
+        ("099 300 001", True), ("099 300 002", False), ("099 300 003", False)]
+
+
+# ═════════════════════════════ R105.2 qué número se disca ═════════════════════════════
+
+@pytest.mark.parametrize("llamar_secundarios", [False, True])
+def test_r105_2_principal_no_discable_lo_reemplaza_el_primer_secundario(cur, esc, llamar_secundarios):
+    """Lista negra, número prohibido o tipo que el estudio no disca: el primer secundario discable hace de principal,
+    con el parámetro prendido o apagado, para el puesto y para el pacer."""
+    e = esc.estudio(llamar_secundarios=llamar_secundarios)
+    adm = _admin(esc)
+    negra = _caso_con(esc, e, "099 400 001", "099 400 002", "099 400 003")
+    prohibido = _caso_con(esc, e, "0800 4000", "099 400 004", "099 400 005")
+    fijo = _caso_con(esc, e, "2400 4000", "099 400 006", "099 400 007")
+    sano = _caso_con(esc, e, "099 400 008", "099 400 009")
+    _a_lista_negra(cur, "099 400 001")
+    telefonia.agregar_prohibido(cur, adm, {"numero": "0800 4000", "motivo": "Línea de denuncias"})
+    telefonia.fijar_tipos_de_estudio(cur, adm, e["id"], CELULARES_Y_FIJO)
+    for pacer in (False, True):
+        assert _a_discar(cur, negra["id"], pacer) == "99400002"
+        assert _a_discar(cur, prohibido["id"], pacer) == "99400004"
+        assert _a_discar(cur, fijo["id"], pacer) == "99400006"
+        assert _a_discar(cur, sano["id"], pacer) == "99400008"
+    # El orden de los que se pueden discar: el principal efectivo primero, después los secundarios por orden.
+    assert [r["puesto"] for r in db.todos(cur, "SELECT * FROM invoke.telefonos_discables(%s)", (negra["id"],))] == [1, 2]
+    # El 0800 no lo disca el discador automático: para el pacer, el principal efectivo es el celular.
+    gratuito = _caso_con(esc, e, "0800 4001", "099 400 010")
+    assert _a_discar(cur, gratuito["id"]) == "8004001"
+    assert _a_discar(cur, gratuito["id"], True) == "99400010"
+
+
+def test_r105_2_apagado_siempre_el_principal(cur, esc):
+    """Con el parámetro apagado, el discador automático llama al principal en cada asignación: ya no rota al menos
+    llamado. Tres vueltas del pacer, cada una con «6 No contesta», van las tres al principal."""
+    e = esc.estudio(modo_discado="power", tope_intentos_caso=10, tope_intentos_franja=10)
+    cur.execute("UPDATE invoke.regla_reintento SET espera_min = 0, ventana = 'cualquiera', tope = NULL "
+                "WHERE estudio_id = %s AND codigo_telefono = 6", (e["id"],))
+    c = _caso_con(esc, e, "099 500 001", "099 500 002")
+    for _ in range(3):
+        (r,) = db.todos(cur, "SELECT * FROM invoke.reservar_casos_pacer(%s, 1)", (e["id"],))
+        assert (r["caso_id"], r["numero_normalizado"]) == (c["id"], "99500001")
+        db.evento(cur, "llamada_finalizada", caso_id=c["id"], llamada_id=r["llamada_id"], datos={"causa": 19})
+        db.evento(cur, "disposicion_telefono", caso_id=c["id"], llamada_id=r["llamada_id"], autor="sistema",
+                  datos={"codigo": 6})
+    assert db.uno(cur, """SELECT count(*) AS n FROM invoke.evento WHERE caso_id = %s AND tipo = 'llamada_originada'
+                          AND (datos ->> 'telefono_id')::bigint = %s""", (c["id"], c["telefono_id"]))["n"] == 3
+    assert _a_discar(cur, c["id"]) == _a_discar(cur, c["id"], True) == "99500001"
+    assert esc.caso_estado(c["id"])["intentos"] == 3
+
+
+def test_r105_2_el_parametro_queda_en_estudio_modificado(cur, esc):
+    e = esc.estudio()
+    adm = _admin(esc)
+    assert estudios.obtener(cur, e["id"])["llamar_secundarios"] is False, "apagado por defecto"
+    r = estudios.actualizar(cur, e["id"], {"llamar_secundarios": True}, adm.uid)
+    assert r["llamar_secundarios"] is True and r["recalculo_iniciado"] is None, "no mueve casos: no recalcula"
+    ev = db.uno(cur, """SELECT autor, datos FROM invoke.evento WHERE estudio_id = %s AND tipo = 'estudio_modificado'
+                        ORDER BY id DESC LIMIT 1""", (e["id"],))
+    assert ev == {"autor": adm.uid, "datos": {"accion": "parametros", "cambios": {"llamar_secundarios": True}}}
+    with pytest.raises(ErrorHttp) as err:
+        estudios.actualizar(cur, e["id"], {"llamar_secundarios": "sí"}, adm.uid)
+    assert err.value.estado == 400 and "prendido (true) o apagado (false)" in err.value.mensaje
+    assert "llamar_secundarios" not in estudios.RECALCULABLES
+
+
+# ═════════════════════════════ R105.5 «Agregar teléfono» ═════════════════════════════
+
+def test_r105_5_agregar_099_123_456_queda_secundario_con_el_encuestador(cur, esc):
+    """Agregar «099 123 456» a un caso lo muestra en la ficha como secundario, con el nombre del encuestador."""
+    e = esc.estudio()
+    a = esc.usuario("Ana")
+    c = _en_mano(esc, a, e, _caso_con(esc, e, "099 600 001", "099 600 002"))
+    r = estacion.agregar_telefono(cur, a, c["id"], "099 123 456")
+    t = db.uno(cur, "SELECT * FROM invoke.telefono WHERE id = %s", (r["telefono_id"],))
+    assert (t["principal"], t["orden"], t["agregado_por"]) == (False, 3, a.uid)
+    ev = db.uno(cur, "SELECT autor, datos, participante_id FROM invoke.evento WHERE tipo = 'telefono_agregado' AND caso_id = %s",
+                (c["id"],))
+    assert ev == {"autor": a.uid, "datos": {"telefono_id": r["telefono_id"], "numero": "099 123 456"}, "participante_id": None}
+    # Lo devuelve con los demás, en el orden de la ficha, listo para «Llamar».
+    assert [(x["numero"], x["principal"], x["agregado_por_nombre"], x["discable"]) for x in r["telefonos"]] == [
+        ("099 600 001", True, None, True), ("099 600 002", False, None, True), ("099 123 456", False, a.nombre, True)]
+    assert muestra.ficha_caso(cur, c["id"])["telefonos"] == r["telefonos"]
+    # No reemplaza al principal: lo que se disca sigue siendo el principal.
+    assert _a_discar(cur, c["id"]) == "99600001"
+    # Y se puede llamar enseguida.
+    ll = estacion.llamar(cur, a, {"caso_id": c["id"], "telefono_id": r["telefono_id"]})
+    assert ll["numero"] == "099 123 456"
+
+
+def test_r105_5_numero_en_lista_negra_no_se_agrega_y_dice_por_que(cur, esc, monkeypatch):
+    """Un número en la lista negra no se agrega y el puesto dice por qué. Tampoco un prohibido (y como no se disca, no
+    deja `discado_prohibido`), uno de un tipo que el estudio no disca ni uno que no es de ningún tipo."""
+    e = esc.estudio()
+    adm = _admin(esc)
+    a = esc.usuario()
+    c = _en_mano(esc, a, e, esc.caso(e, telefono="099 700 001"))
+    _a_lista_negra(cur, "099 700 002")
+    telefonia.agregar_prohibido(cur, adm, {"numero": "0800 7000", "motivo": "Línea de denuncias"})
+    telefonia.fijar_tipos_de_estudio(cur, adm, e["id"], CELULARES_Y_FIJO)
+    eventos_antes = db.uno(cur, "SELECT count(*) AS n FROM invoke.evento WHERE caso_id = %s OR tipo = 'discado_prohibido'",
+                           (c["id"],))["n"]
+    for numero, texto, situacion in (
+            ("099 700 002", "Ese número pidió no ser llamado nunca más: no se agrega.", "lista_negra"),
+            ("0800 7000", "Este número no se puede discar: no se agrega.", "prohibido"),
+            ("2400 7000", "Este estudio no disca números de tipo «Fijo» (24007000)", "tipo_no_habilitado"),
+            ("12", "no es un número que se pueda discar: no se agrega", "no_discable")):
+        err = _409(lambda: estacion.agregar_telefono(cur, a, c["id"], numero), texto)
+        assert err.detalle == {"situacion": situacion}
+    assert [t["numero"] for t in _telefonos(cur, c["id"])] == ["099 700 001"]
+    assert db.uno(cur, "SELECT count(*) AS n FROM invoke.evento WHERE caso_id = %s OR tipo = 'discado_prohibido'",
+                  (c["id"],))["n"] == eventos_antes
+    # Por la API, el mismo texto.
+    monkeypatch.setenv("INVOKE_AUTH_DEV", "1")
+    st, r = _pedir("POST", f"/api/estacion/casos/{c['id']}/telefonos", a.uid, {"numero": "099 700 002"})
+    assert st == 409 and r["error"] == "Ese número pidió no ser llamado nunca más: no se agrega."
+
+
+def test_r105_5_numero_en_otro_caso_del_estudio_no_se_agrega(cur, esc):
+    """Si el número ya está en otro caso del estudio, se avisa y no se agrega, aunque el estudio admita repetidos."""
+    e = esc.estudio(impedir_telefonos_repetidos=False)
+    a = esc.usuario()
+    otro = esc.caso(e, telefono="099 800 001")
+    c = _en_mano(esc, a, e, esc.caso(e, telefono="099 800 002"))
+    _409(lambda: estacion.agregar_telefono(cur, a, c["id"], "099 800 001"),
+         f"Ese número ya está en el caso {otro['id']} de este estudio: no se agrega.")
+    _409(lambda: estacion.agregar_telefono(cur, a, c["id"], "+598 99 800 002"), "Ese número ya es de este caso.")
+    assert [t["numero"] for t in _telefonos(cur, c["id"])] == ["099 800 002"]
+    # «Otro teléfono del mismo caso» del discado a mano pasa por la misma regla.
+    _409(lambda: estacion.resolver_numero(cur, a, {"opcion": "mismo_caso", "numero": "099 800 001"}),
+         f"Ese número ya está en el caso {otro['id']}")
+    r = estacion.resolver_numero(cur, a, {"opcion": "mismo_caso", "numero": "099 800 003"})
+    assert r["caso_id"] == c["id"] and db.uno(cur, "SELECT principal FROM invoke.telefono WHERE id = %s",
+                                              (r["telefono_id"],))["principal"] is False
+
+
+def test_r105_5_sin_caso_asignado_no_se_agrega(cur, esc):
+    e = esc.estudio()
+    a, b = esc.usuario(), esc.usuario()
+    suelto = esc.caso(e, telefono="099 900 001")
+    de_otro = _en_mano(esc, b, e, esc.caso(e, telefono="099 900 002"))
+    esc.sesion(a, e)
+    for c in (suelto, de_otro):
+        _409(lambda: estacion.agregar_telefono(cur, a, c["id"], "099 900 003"), "Sin un caso asignado no se agrega un teléfono")
+        with pytest.raises(psycopg.errors.CheckViolation, match="sin caso asignado no se agrega un teléfono"), \
+                cur.connection.transaction():
+            cur.execute("SELECT invoke.agregar_telefono_del_puesto(%s, %s, '099 900 003', %s)", (a.participante_id, c["id"], a.uid))
+    assert db.uno(cur, "SELECT count(*) AS n FROM invoke.telefono WHERE numero = '099 900 003'")["n"] == 0
+
+
+def test_r105_5_la_ruta_es_del_encuestador(cur, esc, monkeypatch):
+    monkeypatch.setenv("INVOKE_AUTH_DEV", "1")
+    e = esc.estudio()
+    a = esc.usuario()
+    adm = _admin(esc)
+    c = _en_mano(esc, a, e, esc.caso(e, telefono="099 950 001"))
+    st, _ = _pedir("POST", f"/api/estacion/casos/{c['id']}/telefonos", adm.uid, {"numero": "099 950 002"})
+    assert st == 403
+    st, r = _pedir("POST", f"/api/estacion/casos/{c['id']}/telefonos", a.uid, {"numero": "099 950 002"})
+    assert st == 200 and [t["numero"] for t in r["telefonos"]] == ["099 950 001", "099 950 002"]
+    st, r = _pedir("POST", f"/api/estacion/casos/{c['id']}/telefonos", a.uid, {"numero": "  "})
+    assert st == 400 and r["error"] == "Escribí el número que te dieron."
+
+
+# ═════════════════════════════ la migración 0050 ═════════════════════════════
+
+def test_0050_forma():
+    """Candados primero (evento esperando sin tener nada; telefono y estudio con NOWAIT), los GRANT exactos (los de
+    db/accesos_esperados.txt, ninguno a PUBLIC), sin VALIDATE ni CONCURRENTLY, `telefono_discable` repuesto NOT VALID
+    con la definición exacta de la 0021 y sin tocar el CHECK de los tipos de evento."""
+    from tests.test_c91_c99 import _sentencias
+
+    sentencias, bloques = _sentencias(M0050)
+    assert sentencias[:2] == ["SET LOCAL lock_timeout = '5s'", "DO_CANDADOS"] and len(bloques) == 1
+    locks = re.findall(r"LOCK TABLE ([^;]*?) IN ([A-Z ]+?) MODE( NOWAIT)?;", bloques[0])
+    assert locks == [("invoke.evento", "SHARE ROW EXCLUSIVE", ""), ("invoke.telefono", "ACCESS EXCLUSIVE", " NOWAIT"),
+                     ("invoke.estudio", "ACCESS EXCLUSIVE", " NOWAIT")]
+    assert "EXCEPTION WHEN lock_not_available" in bloques[0]
+    texto = "\n".join(sentencias)
+    assert not re.search(r"\bVALIDATE\b|\bCONCURRENTLY\b|\bPUBLIC\b|evento_tipo_check", texto)
+    grants = re.findall(r"GRANT [^\n]*", texto)
+    assert grants == ["GRANT EXECUTE ON FUNCTION invoke.telefonos_discables(bigint, boolean) TO invoke_app",
+                      "GRANT EXECUTE ON FUNCTION invoke.agregar_telefono_del_puesto(bigint, bigint, text, text) TO invoke_app"]
+    accesos = (RAIZ / "db" / "accesos_esperados.txt").read_text().splitlines()
+    for g in grants:
+        m = re.match(r"GRANT EXECUTE ON FUNCTION (invoke\.\w+)\(([^)]*)\) TO (\w+)", g)
+        assert f"funcion {m[3]} EXECUTE {m[1]}({m[2].replace(', ', ',')})" in accesos
+    # Los GRANT van al final, todos juntos.
+    assert all(s.startswith("GRANT ") for s in sentencias[-2:])
+    # El CHECK sale antes del relleno y vuelve después, NOT VALID, con el texto de la 0021.
+    m21 = re.sub(r"--[^\n]*", "", next(MIGRACIONES.glob("0021_*.sql")).read_text())
+    agregar = re.search(r"ALTER TABLE invoke\.telefono\s+ADD CONSTRAINT telefono_discable [^;]*", m21)[0]
+    i_drop = sentencias.index("ALTER TABLE invoke.telefono DROP CONSTRAINT telefono_discable")
+    i_upd = next(i for i, s in enumerate(sentencias) if s.startswith("UPDATE invoke.telefono t SET principal = true"))
+    i_add = next(i for i, s in enumerate(sentencias) if "ADD CONSTRAINT telefono_discable" in s)
+    assert i_drop + 1 == i_upd and i_upd + 1 == i_add
+    assert " ".join(sentencias[i_add].split()) == " ".join(agregar.split())
+    assert sentencias[i_add].endswith("NOT VALID")
+    # El orden de la migración: no usa la clave de datos `cadena` (la de la 0042) en su encabezado.
+    assert "`cadena`" not in M0050.read_text().split("SET LOCAL", 1)[0]
+
+
+@pytest.mark.usefixtures("dsn_base")
+def test_0050_el_indice_y_el_disparador(cur):
+    """Un solo principal por caso, a nivel de índice; el disparador corre antes de cada inserción."""
+    idx = db.uno(cur, "SELECT indexdef FROM pg_indexes WHERE schemaname = 'invoke' AND indexname = 'telefono_un_principal'")
+    assert idx["indexdef"] == "CREATE UNIQUE INDEX telefono_un_principal ON invoke.telefono USING btree (caso_id) WHERE principal"
+    assert db.uno(cur, """SELECT count(*) AS n FROM pg_trigger WHERE tgname = 'telefono_principal'
+                          AND tgrelid = 'invoke.telefono'::regclass""")["n"] == 1

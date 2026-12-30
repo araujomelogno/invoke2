@@ -417,10 +417,12 @@ def resolver_numero(cur, u: Usuario, datos: dict) -> dict:
     if opcion in ("mismo_caso", "derivado", "reemplazo_manual", "administrativa"):
         _discable(cur, numero, _estado(cur, pid)["estudio_id"])
     if opcion == "mismo_caso":
-        caso = db.uno(cur, "SELECT caso_id FROM invoke.caso_estado WHERE asignado_a = %s", (pid,))
+        caso = db.uno(cur, "SELECT caso_id, estudio_id FROM invoke.caso_estado WHERE asignado_a = %s", (pid,))
         if not caso:
             raise ErrorHttp(409, "«otro teléfono del mismo caso» requiere un caso abierto")
-        tel = db.uno(cur, "SELECT invoke.agregar_telefono(%s, %s, %s) AS id", (caso["caso_id"], numero, u.uid))["id"]
+        # C105 (DI-263): la misma función que «Agregar teléfono»; suma lista negra y otro caso, que antes solo miraba
+        # la pantalla con clasificar.
+        tel = _agregar_del_puesto(cur, u, pid, caso["caso_id"], caso["estudio_id"], numero)
         return {"caso_id": caso["caso_id"], "telefono_id": tel}
     if opcion in ("derivado", "reemplazo_manual"):
         if db.uno(cur, "SELECT 1 FROM invoke.caso_estado WHERE asignado_a = %s", (pid,)):
@@ -443,6 +445,50 @@ def resolver_numero(cur, u: Usuario, datos: dict) -> dict:
     if opcion == "administrativa":
         return {"administrativa": True, "numero": numero}
     raise ErrorHttp(400, "opción inválida: mismo_caso, derivado, reemplazo_manual o administrativa")
+
+
+# ─────────────────────────────── C105: «Agregar teléfono» ───────────────────────────────
+
+def texto_no_se_agrega(cur, r: dict, numero: str, estudio_id: int | None) -> str:
+    """C105, R105.5: por qué un número no se agrega al caso, con las palabras del discado a mano. Decide la base
+    (`clasificar_numero`, dentro de `agregar_telefono_del_puesto`)."""
+    situacion = r.get("situacion")
+    if situacion == "prohibido":
+        return f"{PROHIBIDO}: no se agrega."
+    if situacion == "no_discable":
+        return (f"«{numero}» no es un número que se pueda discar: no se agrega. Se disca un número de alguno de "
+                f"estos tipos: {_tipos_discables(cur, estudio_id)}")
+    if situacion == "tipo_no_habilitado":
+        return texto_tipo_no_habilitado(r.get("tipo_nombre") or r.get("tipo") or "", r.get("numero_normalizado") or numero)
+    if situacion == "lista_negra":
+        return "Ese número pidió no ser llamado nunca más: no se agrega."
+    if situacion == "en_caso_actual":
+        return "Ese número ya es de este caso."
+    if situacion == "en_otro_caso":
+        return f"Ese número ya está en el caso {r.get('caso_id')} de este estudio: no se agrega."
+    return "Ese número no se puede agregar."
+
+
+def _agregar_del_puesto(cur, u: Usuario, pid: int, caso_id: int, estudio_id: int, numero: str) -> int:
+    r = db.uno(cur, "SELECT invoke.agregar_telefono_del_puesto(%s, %s, %s, %s) AS r", (pid, caso_id, numero, u.uid))["r"]
+    if not r["agregado"]:
+        raise ErrorHttp(409, texto_no_se_agrega(cur, r, numero, estudio_id), {"situacion": r.get("situacion")})
+    return r["telefono_id"]
+
+
+def agregar_telefono(cur, u: Usuario, caso_id: int, numero: str) -> dict:
+    """C105, R105.5: con un caso asignado, el encuestador agrega un número sin discarlo. Queda secundario, al final, con
+    `telefono_agregado` y él como autor (lo hace la base). Nada se disca, así que un prohibido no deja
+    `discado_prohibido`. Devuelve los teléfonos del caso, para que el número quede enseguida para «Llamar»."""
+    pid = _participante(cur, u)
+    ce = db.uno(cur, "SELECT asignado_a, estudio_id FROM invoke.caso_estado WHERE caso_id = %s", (caso_id,))
+    if not ce or ce["asignado_a"] != pid:
+        raise ErrorHttp(409, "Sin un caso asignado no se agrega un teléfono: ese caso no está asignado a vos.")
+    numero = (numero or "").strip()
+    if not any(ch.isdigit() for ch in numero):
+        raise ErrorHttp(400, "Escribí el número que te dieron.")
+    tel = _agregar_del_puesto(cur, u, pid, caso_id, ce["estudio_id"], numero)
+    return {"telefono_id": tel, "telefonos": muestra.telefonos_del_caso(cur, caso_id)}
 
 
 def llamar(cur, u: Usuario, datos: dict) -> dict:

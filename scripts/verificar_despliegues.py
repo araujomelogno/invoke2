@@ -424,6 +424,14 @@ GUIAS: tuple[Guia, ...] = (
         Web("comun.js", "export async function apiArchivo"),
         Validada("invoke.evento", "evento_tipo_check"),
     )),
+    Guia("DESPLIEGUE - C105 a C107 teléfonos principal y secundarios.md", (
+        _migraciones("0050"),
+        Ruta("/api/estacion/casos/1/telefonos", "POST"),
+        Web("telefonos-reglas.js", "export function rotuloTelefono"),
+        Web("estacion.js", "agregar-telefono"),
+        Web("admin.js", "p-llamar_secundarios"),
+        Web("guia-mapeo.js", "export function elegirPrincipal"),
+    )),
 )
 
 

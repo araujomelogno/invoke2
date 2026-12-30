@@ -25,6 +25,8 @@ EDITABLES = {
     "tolerancia_inactividad_min",
     # C100, R100.8: el control de franjas (prendido por defecto). Apagado, los reintentos solo respetan la espera.
     "control_franjas",
+    # C105, R105.2: «Llamar automáticamente a los teléfonos secundarios». No mueve casos: no está en RECALCULABLES.
+    "llamar_secundarios",
 }
 MODOS_SUPLENTES = ("uno_a_uno", "cuota", "libre")
 ESTADOS = {"borrador", "activo", "pausado", "cerrado"}
@@ -166,6 +168,8 @@ def actualizar(cur, estudio_id: int, datos: dict[str, Any], autor: str) -> dict:
         if isinstance(t, bool) or not isinstance(t, (int, float)) or t != int(t) or not 1 <= t <= 60:
             raise ErrorHttp(400, "la tolerancia de inactividad son minutos enteros, de 1 a 60")
         cambios["tolerancia_inactividad_min"] = int(t)
+    if "llamar_secundarios" in cambios and not isinstance(cambios["llamar_secundarios"], bool):
+        raise ErrorHttp(400, "llamar a los secundarios es prendido (true) o apagado (false)")
     _validar_recalculables(cambios)
     # C25, R25.1: el disparo automático es solo de preview. La base lo rechaza con un CHECK; acá se
     # dice con palabras. Pasar a otro modo sin tocar el disparo lo apaga solo (tg_estudio_disparo).
