@@ -214,8 +214,14 @@ class Traductor:
             return
         if self.puerto.tiene_disposicion(canal):
             return
+        # C108, R108.2: las causas de red dan 33 si la versión del estudio la tiene (lo dice la base por el puerto) y 6
+        # si no. Sin el dato, 6: la base la acepta en toda versión.
         codigo = telefonia.disposicion_por_fin(atendida=atendida, conectada=conectada, amd=amd,
-                                               causa=causa, abandonada=abandonada)
+                                               causa=causa, abandonada=abandonada,
+                                               con_falla_de_red=info.get("falla_de_red") == telefonia.FALLA_DE_RED)
         if codigo is not None:
+            datos = {"codigo": codigo, "automatica": True, "causa": causa}
+            if causa is not None:
+                datos["causa_texto"] = telefonia.texto_causa(causa)  # R108.6: la causa y su texto
             self.puerto.evento("disposicion_telefono", llamada_id=canal, caso_id=info["caso_id"],
-                               datos={"codigo": codigo, "automatica": True, "causa": causa}, ocurrido_en=t)
+                               datos=datos, ocurrido_en=t)

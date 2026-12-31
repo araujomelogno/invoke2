@@ -66,12 +66,16 @@ class PuertoReal:
         if not es_llamada(llamada_id):
             return None
         with db.transaccion() as cur:
-            o = db.uno(cur, """SELECT caso_id, participante_id, estudio_id, datos FROM invoke.evento
+            # C108, R108.2: si la versión del diccionario del estudio tiene la 33 lo dice la base, en la misma consulta.
+            o = db.uno(cur, """SELECT caso_id, participante_id, estudio_id, datos,
+                                      CASE WHEN estudio_id IS NOT NULL
+                                           THEN invoke.disposicion_falla_de_red(estudio_id) END AS falla_de_red
+                               FROM invoke.evento
                                WHERE llamada_id = %s AND tipo = 'llamada_originada' LIMIT 1""", (llamada_id,))
         if not o:
             return None
         return {"caso_id": o["caso_id"], "participante_id": o["participante_id"], "estudio_id": o["estudio_id"],
-                "grabar": o["datos"].get("grabar"), "tipo": o["datos"].get("tipo")}
+                "grabar": o["datos"].get("grabar"), "tipo": o["datos"].get("tipo"), "falla_de_red": o["falla_de_red"]}
 
     def tomar_participante(self, llamada_id):
         with db.transaccion() as cur:

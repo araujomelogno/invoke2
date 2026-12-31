@@ -29,7 +29,7 @@ RAIZ = pathlib.Path(__file__).resolve().parent.parent
 M0046 = RAIZ / "db" / "migrations" / "0046_limpieza_fuera_de_recorrido.sql"
 M0047 = RAIZ / "db" / "migrations" / "0047_auditoria_de_caso_y_de_estudio.sql"
 
-# Las etiquetas de la versión 2 del diccionario (las que usa un estudio nuevo).
+# Las etiquetas de la versión 2 del diccionario (iguales en la 3, la que usa un estudio nuevo desde C108).
 CTX = Contexto(zona="America/Montevideo",
                etiquetas_tel={4: "Contesta", 6: "No contesta", 31: "Contestador telefónico detectado por el sistema",
                               32: "Falso positivo de contestador"},

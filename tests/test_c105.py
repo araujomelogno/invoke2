@@ -728,7 +728,8 @@ def test_r105_3_31_amd_en_predictivo(cur, esc):
     db.evento(cur, "llamada_finalizada", caso_id=c["id"], llamada_id=l1, datos={"causa": 16})
     db.evento(cur, "disposicion_telefono", caso_id=c["id"], llamada_id=l1, autor="sistema",
               datos={"codigo": telefonia_dominio.disposicion_por_fin(atendida=True, conectada=False, amd="MACHINE",
-                                                                     causa=16, abandonada=False), "automatica": True})
+                                                                     causa=16, abandonada=False,
+                                                                     con_falla_de_red=True), "automatica": True})
     assert _disp(cur, l1)["datos"]["codigo"] == 31 and _disp(cur, l1)["datos"]["eslabon"]["sigue"] is True
     ((caso, numero, _),) = _reservar(cur, e)
     assert (caso, numero) == (c["id"], "99110002")

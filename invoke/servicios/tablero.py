@@ -94,8 +94,9 @@ def _abandono(f: dict) -> dict:
     return {"reportada": t["abandono_reportada"].como_dict(), "real": t["abandono_real"].como_dict()}
 
 
+# C108 (P1): `fallas_red`, las llamadas no atendidas que terminaron por una causa de red (34, 38, 41, 42).
 CUENTAS = ("llamadas", "conectadas", "abandonadas", "fp_amd", "amd_maquina", "intentos", "contactos",
-           "contactos_humanos", "descartadas", "completas", "completas_fuera_marco", "frescos", "reintentos")
+           "contactos_humanos", "descartadas", "completas", "completas_fuera_marco", "frescos", "reintentos", "fallas_red")
 
 
 def _por_dia(cur, estudio_id: int) -> list[dict]:
@@ -165,6 +166,7 @@ def operativo(cur, estudio_id: int, desde: str | None = None, hasta: str | None 
         "abandono": {"total": _abandono(tot), "objetivo": float(est["abandono_objetivo"]), "grilla": grilla,
                      "nota": "El real suma los falsos positivos del detector de contestador (32); el reportado no."},
         "descartadas": tot["descartadas"],
+        "fallas_red": tot["fallas_red"],
         "contactabilidad": formulas.Tasa("Contactabilidad", tot["contactos_humanos"], tot["intentos"]).como_dict(),
         "amd": {"detectadas": tot["amd_maquina"], "falsos_positivos": tot["fp_amd"],
                 "tasa_falsos_positivos": formulas.Tasa("Falsos positivos del AMD", tot["fp_amd"], tot["amd_maquina"]).como_dict()},

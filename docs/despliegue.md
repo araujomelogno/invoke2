@@ -1160,6 +1160,10 @@ El paso desde un entorno ya desplegado está en `docs/DESPLIEGUE - C105 a C107 t
 
 En un despliegue de cero la `0052` arma su índice sola. Hay una sola cosa que se hace aparte: validar el CHECK de `invoke.evento` con `psql` (parte G).
 
+### Una sola vez: C108, fallas de red en el discado
+
+La disposición de teléfono 33 «Falla de red telefónica», en la versión 3 del diccionario: las causas Q.850 34, 38, 41 y 42 dejan de quedar como Ocupado o Desconectado, no gastan el tope del caso y no activan sustitutos ni suplentes. El paso desde un entorno ya desplegado está en `docs/DESPLIEGUE - C108 fallas de red en el discado.md`.
+
 ## Operar
 
 ### Qué mirar todos los días

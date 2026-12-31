@@ -10,7 +10,7 @@ Es el complemento del diccionario de disposiciones. El diccionario dice qué sig
 
 ### Dependencia
 
-**E**l diccionario de disposiciones ya está en versión 1. Estas cinco de sus decisiones son las que definen denominadores acá:
+**E**l diccionario de disposiciones está versionado desde la versión 1 (hoy, la 3). Estas cinco de sus decisiones son las que definen denominadores acá:
 
 | Decisión del diccionario | Resolución | Qué fórmula afecta |
 | --- | --- | --- |
@@ -36,7 +36,7 @@ Investigación define; sistemas verifica que sea calculable sin ambigüedad. Las
 
 ### Estado
 
-Versión 1. El diccionario de disposiciones también está en versión 1. Las siete decisiones que este documento planteó están tomadas y registradas al final.
+Versión 1. El diccionario de disposiciones está en la versión 3 (C108): la 2 más la disposición de teléfono 33 «Falla de red telefónica». La 33 entra en `UD`, como 3, 6, 7 y 8, y no cuenta como intento; ninguna fórmula cambia, así que no hay versión nueva de este documento (con e = 1, la `UD` entra entera al denominador). Las siete decisiones que este documento planteó están tomadas y registradas al final.
 
 ## Clasificación de casos
 
@@ -60,7 +60,7 @@ flowchart TD
 | **Entrevistas** | Completas, incluidas las parciales que un supervisor promovió | Completa |
 | **Elegibles sin entrevista** | Hubo contacto o se sabe que correspondía entrevistar, pero no se logró | Rechazada; Agendada sin cierre; Interrumpida no promovida; Fuera de Cuota; Abandonada por el sistema |
 | **No elegibles** | La unidad no pertenecía a la población objetivo | Fallecido; No es un hogar; Filtrada; No cumple condición |
-| **Elegibilidad desconocida** | Nunca se supo si correspondía entrevistar | No contesta con tope alcanzado; Contestador telefónico; Fuera de servicio; Desconectado; No volver a llamar |
+| **Elegibilidad desconocida** | Nunca se supo si correspondía entrevistar | No contesta con tope alcanzado; Contestador telefónico; Fuera de servicio; Desconectado; No volver a llamar; Falla de red telefónica (versión 3 del diccionario) |
 
 ### Las tres reglas que quedaron fijadas
 
@@ -169,7 +169,7 @@ No obliga a cambiar cómo trabaja Equipos. Obliga a poder traducir.
 | Rechazo y corte | `R` | Rechazada |
 | No contacto | `NC` | Agendada sin cierre; Abandonada por el sistema |
 | Otro | I y `NC` | Fuera de Cuota; Interrumpida no promovida |
-| Elegibilidad desconocida | `UD` | No contesta con tope; Contestador; Desconectado; No volver a llamar |
+| Elegibilidad desconocida | `UD` | No contesta con tope; Contestador; Desconectado; No volver a llamar; Falla de red telefónica |
 | No elegible | `NE` | Fallecido; No es un hogar; Filtrada; No cumple condición |
 
 ### Las variantes de tasa de respuesta

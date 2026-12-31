@@ -184,6 +184,8 @@ function vOperativo(d) {
     (auto ? stat(`${tasa(ab.real)}`, 'Abandono real', ab.real.valor != null && ab.real.valor > d.abandono.objetivo ? 's-bad' : 's-ok',
       `Reportado: ${tasa(ab.reportada)} · objetivo ${esc(String(d.abandono.objetivo * 100).replace('.', ','))} %`) : '') +
     stat(d.descartadas, 'Descartadas', 's-warn', 'Llamadas que el discador soltó sin encuestador. No son intentos ni abandonos.') +
+    // C108 (P1): las llamadas no atendidas que terminaron por una falla de la red del operador.
+    stat(d.fallas_red, 'Fallas de red', d.fallas_red ? 's-bad' : 's-ok', 'Causas Q.850 34, 38, 41 y 42. No cuentan como intento.') +
     stat(tasa(d.contactabilidad), 'Contactabilidad', 's-free', 'Contactos humanos sobre intentos') +
     // C99, R99.9: tiempo y tramos, no una tasa (un «% inactivo» sería una fórmula nueva).
     (d.inactividad ? stat(esc(hms(d.inactividad.inactivo_s)), 'Tiempo inactivo', 's-warn',
@@ -199,6 +201,11 @@ function vOperativo(d) {
         [esc(fechaHora(e.t)), `${esc(e.n_anterior ?? '—')} → <b>${esc(e.n)}</b>`, esc(e.origen), esc(e.motivo)]))}</div>`,
       'escalonado: cada salto es un ajuste con su motivo');
   }
+
+  const conLlamadas = d.serie.filter((/** @type {any} */ s) => s.llamadas > 0);
+  h += tarjeta('Fallas de red por día', tabla(['Día', 'Llamadas', 'Fallas de red'],
+    conLlamadas.map((/** @type {any} */ s) => [esc(s.dia), s.llamadas, s.fallas_red])),
+  'llamadas no atendidas que terminaron por una falla de la red del operador');
 
   const fr = d.por_franja;
   h += tarjeta('Por franja', tabla(

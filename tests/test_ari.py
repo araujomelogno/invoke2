@@ -35,7 +35,9 @@ class Doble:
             self.dispuestas.add(c["llamada_id"])
 
     def llamada(self, i):
-        return self.llamadas.get(i)
+        # Como PuertoReal.llamada: la base dice si la versión del estudio tiene la 33 (C108); de arranque, la versión 3.
+        info = self.llamadas.get(i)
+        return info and {"falla_de_red": 33, **info}
 
     def tomar_participante(self, i):
         # Como invoke.tomar_participante_para: si hay alguien, registra la conexión.
@@ -91,7 +93,8 @@ def test_no_contesta_automatica():
     d = Doble({"L2": {"caso_id": 5, "participante_id": 7, "tipo": "encuesta"}})
     Traductor(d).manejar({"type": "ChannelDestroyed", "channel": {"id": "L2"}, "cause": 19})
     assert d.eventos[-1] == ("disposicion_telefono", {"llamada_id": "L2", "caso_id": 5, "ocurrido_en": None,
-                                                      "datos": {"codigo": 6, "automatica": True, "causa": 19}})
+                                                      "datos": {"codigo": 6, "automatica": True, "causa": 19,
+                                                                "causa_texto": "No atiende (timbró)"}})
 
 
 def test_power_abandonada_y_maquina():

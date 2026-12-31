@@ -483,6 +483,12 @@ GUIAS: tuple[Guia, ...] = (
         Validada("invoke.evento", "evento_tipo_check"),
         AMano("la revisión nueva del pacer con INVOKE_RENOVADO=c105 (parte C2 de la guía)"),
     )),
+    Guia("DESPLIEGUE - C108 fallas de red en el discado.md", (
+        _migraciones("0053"),
+        # El pacer no tiene imagen ni revisión: solo cambian funciones SQL que ya llama con la misma forma, e
+        # invoke.estudio no tiene columnas nuevas.
+        Web("tablero.js", "fallas_red"),
+    )),
 )
 
 

@@ -309,7 +309,7 @@ def test_r60_2_lo_que_la_base_no_deja(monkeypatch, cur, esc):
     # Sin disposición de teléfono 4: 409, y lo dice.
     estado, d = _pedir(sup.uid, "POST", f"/api/supervision/llamadas/{sin_contacto}/corregir", {"codigo": 3, "motivo": "x"})
     assert estado == 409 and "4 (Contesta)" in d["error"]
-    casos = [({"codigo": 99, "motivo": "x"}, "no está en la versión 2 del diccionario"),
+    casos = [({"codigo": 99, "motivo": "x"}, "no está en la versión 3 del diccionario"),
              ({"codigo": 1, "motivo": "x"}, "no sirve para corregir"),            # estado interno
              ({"codigo": 5, "motivo": "x"}, "no agenda"),                          # lleva ventana
              ({"codigo": 4, "motivo": "x"}, "ya dice «Rechazada»"),

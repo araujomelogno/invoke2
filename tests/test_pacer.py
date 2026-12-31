@@ -57,12 +57,12 @@ def test_modos_sin_pacer():
 
 
 def test_telefonia():
-    assert tel.disposicion_por_fin(atendida=False, conectada=False, amd=None, causa=17, abandonada=False) == tel.OCUPADO
-    assert tel.disposicion_por_fin(atendida=False, conectada=False, amd=None, causa=1, abandonada=False) == tel.FUERA_DE_SERVICIO
-    assert tel.disposicion_por_fin(atendida=True, conectada=False, amd="MACHINE", causa=16, abandonada=False) == tel.CONTESTADOR_DETECTADO
-    assert tel.disposicion_por_fin(atendida=True, conectada=False, amd="HUMAN", causa=16, abandonada=True) == tel.ABANDONADA
-    assert tel.disposicion_por_fin(atendida=True, conectada=True, amd="HUMAN", causa=16, abandonada=False) is None
-    assert tel.disposicion_por_fin(atendida=False, conectada=False, amd=None, causa=None, abandonada=False) == tel.NO_CONTESTA
+    assert tel.disposicion_por_fin(atendida=False, conectada=False, amd=None, causa=17, abandonada=False, con_falla_de_red=True) == tel.OCUPADO
+    assert tel.disposicion_por_fin(atendida=False, conectada=False, amd=None, causa=1, abandonada=False, con_falla_de_red=True) == tel.FUERA_DE_SERVICIO
+    assert tel.disposicion_por_fin(atendida=True, conectada=False, amd="MACHINE", causa=16, abandonada=False, con_falla_de_red=True) == tel.CONTESTADOR_DETECTADO
+    assert tel.disposicion_por_fin(atendida=True, conectada=False, amd="HUMAN", causa=16, abandonada=True, con_falla_de_red=True) == tel.ABANDONADA
+    assert tel.disposicion_por_fin(atendida=True, conectada=True, amd="HUMAN", causa=16, abandonada=False, con_falla_de_red=True) is None
+    assert tel.disposicion_por_fin(atendida=False, conectada=False, amd=None, causa=None, abandonada=False, con_falla_de_red=True) == tel.NO_CONTESTA
 
 
 # ─────────────── DI-135: el cambio de N se compara en centésimas, no en coma flotante ───────────────
