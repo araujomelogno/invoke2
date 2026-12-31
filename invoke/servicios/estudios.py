@@ -90,6 +90,18 @@ def presencia(cur, estudio_id: int, uid: str) -> list[dict]:
     return db.todos(cur, "SELECT * FROM invoke.presencia_editor_latir(%s, %s)", (estudio_id, uid))
 
 
+def presencia_cuestionario(cur, base_id: int, uid: str) -> list[dict]:
+    """C106: la presencia del editor por cuestionario (C72): quien lo abre desde cualquier estudio lo ve."""
+    if not db.uno(cur, "SELECT 1 FROM invoke.cuestionario_base WHERE id = %s", (base_id,)):
+        raise ErrorHttp(404, "cuestionario inexistente")
+    return db.todos(cur, "SELECT * FROM invoke.presencia_cuestionario_latir(%s, %s)", (base_id, uid))
+
+
+def salir_del_cuestionario(cur, base_id: int, uid: str) -> None:
+    cur.execute("""UPDATE invoke.presencia_cuestionario SET visto_en = now() - invoke.vencimiento_presencia_editor() - interval '1 second'
+                   WHERE base_id = %s AND usuario_uid = %s""", (base_id, uid))
+
+
 def salir_del_editor(cur, estudio_id: int, uid: str) -> None:
     """Al cerrar la pestaña o cambiar de estudio: deja de figurar para los demás enseguida. La fila
     queda (vencida) porque es lo que dice qué estudios abrió la persona (R70.3)."""
@@ -131,6 +143,10 @@ def obtener(cur, estudio_id: int) -> dict:
         WHERE eu.estudio_id = %s ORDER BY u.nombre""", (estudio_id,))
     # C100, P1: el último recálculo, para la línea de estado junto a Guardar.
     e["recalculo"] = recalculo.estado(cur, estudio_id)
+    # C106, R106.2: el cuestionario que usa (sin columna en estudio: el pacer y la sala leen la fila con SELECT *).
+    from .cuestionarios import resumen_de_estudio
+
+    e["cuestionario"] = resumen_de_estudio(cur, estudio_id)
     return e
 
 

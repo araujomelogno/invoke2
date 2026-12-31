@@ -74,7 +74,11 @@ class _Doc:
 
 
 def armar(cur, cuestionario_id: int) -> tuple[_Doc, dict]:
-    c = db.uno(cur, """SELECT c.*, e.codigo, e.nombre AS estudio FROM invoke.cuestionario c JOIN invoke.estudio e ON e.id = c.estudio_id
+    # C106: el estudio de origen da el código y el nombre del encabezado; un cuestionario creado sin estudio, su nombre.
+    c = db.uno(cur, """SELECT c.*, COALESCE(e.codigo, b.nombre) AS codigo, COALESCE(e.nombre, b.nombre) AS estudio,
+                              b.nombre AS nombre_cuestionario
+                       FROM invoke.cuestionario c JOIN invoke.cuestionario_base b ON b.id = c.base_id
+                       LEFT JOIN invoke.estudio e ON e.id = c.estudio_id
                        WHERE c.id = %s""", (cuestionario_id,))
     if not c:
         raise ErrorHttp(404, "cuestionario inexistente")
@@ -427,17 +431,18 @@ def _y(xs: list) -> str:
 
 
 def version_desde(cur, c: dict, desde: str) -> dict:
-    """R82.4: la versión `desde` del mismo estudio que el cuestionario `c`, o un rechazo que dice cuál es el problema."""
+    """R82.4: la versión `desde` del mismo cuestionario que la versión `c`, o un rechazo que dice cuál es el problema."""
     m = _VERSION.fullmatch((desde or "").strip())
     if not m:
         raise ErrorHttp(400, f"desde: «{desde}» no es un número de versión; se pide así: desde=3", {"desde": desde})
     n = int(m.group(1))
-    a = db.uno(cur, "SELECT id, version, publicado_en, definicion FROM invoke.cuestionario WHERE estudio_id = %s AND version = %s",
-               (c["estudio_id"], n))
+    # C106: las versiones son del cuestionario (base_id), no del estudio.
+    a = db.uno(cur, "SELECT id, version, publicado_en, definicion FROM invoke.cuestionario WHERE base_id = %s AND version = %s",
+               (c["base_id"], n))
     if a:
         return a
-    hay = [r["version"] for r in db.todos(cur, "SELECT version FROM invoke.cuestionario WHERE estudio_id = %s ORDER BY version",
-                                          (c["estudio_id"],))]
+    hay = [r["version"] for r in db.todos(cur, "SELECT version FROM invoke.cuestionario WHERE base_id = %s ORDER BY version",
+                                          (c["base_id"],))]
     raise ErrorHttp(422, f"desde: el estudio {c['codigo']} no tiene la versión {n}; sus versiones son {_y(hay)}",
                     {"desde": n, "versiones": hay})
 

@@ -1585,7 +1585,8 @@ def test_r103_1_vista_previa_total_y_primeras_50_en_orden(cur, esc):
     hoy = _hoy(cur, e)
     ayer = (dt.date.fromisoformat(hoy) - dt.timedelta(days=1)).isoformat()
     r = auditoria.resumen(cur, sup, e["id"], {"desde": ayer, "hasta": hoy})
-    assert r["total"] == 72 and len(r["primeras"]) == 50 and r["directa"] is True
+    # 72 cargas más el estudio_modificado con que el estudio empezó a usar su cuestionario (C106, DI-265).
+    assert r["total"] == 73 and len(r["primeras"]) == 50 and r["directa"] is True
     esperado = db.todos(cur, """SELECT id FROM invoke.evento WHERE estudio_id = %s ORDER BY ocurrido_en, id LIMIT 50""",
                         (e["id"],))
     assert [f["id"] for f in r["primeras"]] == [x["id"] for x in esperado]
@@ -1698,7 +1699,8 @@ def test_r103_1_un_millon_de_eventos_en_menos_de_5_segundos_y_por_el_indice():
             _carga_masiva(k, e, otro, encuestadores)
             k.execute("VACUUM ANALYZE invoke.evento")
             k.execute("SET ROLE invoke_app")
-            assert db.uno(k, "SELECT count(*) AS n FROM invoke.evento WHERE estudio_id = %s", (e["id"],))["n"] == 1_000_000
+            # Un millón de la carga y el estudio_modificado del primer cuestionario del estudio (C106, DI-265).
+            assert db.uno(k, "SELECT count(*) AS n FROM invoke.evento WHERE estudio_id = %s", (e["id"],))["n"] == 1_000_001
             hoy = _hoy(k, e)
             desde = (dt.date.fromisoformat(hoy) - dt.timedelta(days=31)).isoformat()
             semana = (dt.date.fromisoformat(hoy) - dt.timedelta(days=6)).isoformat()
@@ -1708,8 +1710,9 @@ def test_r103_1_un_millon_de_eventos_en_menos_de_5_segundos_y_por_el_indice():
             # La vista previa elige los 50 ids solo por el índice (Index Only Scan, ordenado: Limit sin Sort) y lee la
             # tabla solo para esas filas (por la clave primaria), también con un filtro que deja menos de 50 eventos
             # en el rango: si no, recorre todas las páginas del estudio (revisión de C103).
+            # «Lista negra»: ningún evento en el rango («Configuración» ya trae el primer cuestionario, C106).
             raro = db.Jsonb(auditoria._con_corte(k, auditoria.filtro_estudio(
-                {"desde": desde, "hasta": hoy, "categorias": ["Configuración"]})))
+                {"desde": desde, "hasta": hoy, "categorias": ["Lista negra"]})))
             for filtro in (f, raro):
                 vista = _plan_json(k, auditoria.fuente_tramo(False), (e["id"], filtro, 50))
                 limite = next(n for n in _nodos(vista) if n["Node Type"] == "Limit")
@@ -1728,7 +1731,7 @@ def test_r103_1_un_millon_de_eventos_en_menos_de_5_segundos_y_por_el_indice():
             assert all(n.get("Actual Loops", 0) == 0 for n in _nodos(analisis)
                        if n.get("Index Name") == "evento_pkey"), analisis
             t0 = time.perf_counter()
-            vacio = auditoria.resumen(k, sup, e["id"], {"desde": desde, "hasta": hoy, "categorias": ["Configuración"]})
+            vacio = auditoria.resumen(k, sup, e["id"], {"desde": desde, "hasta": hoy, "categorias": ["Lista negra"]})
             assert vacio["total"] == 0 and vacio["primeras"] == [] and time.perf_counter() - t0 < 5.0
             tiempos = {}
             for que, d in (("todo, operativos", {"desde": desde, "hasta": hoy}),

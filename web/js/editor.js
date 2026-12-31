@@ -38,12 +38,15 @@ import * as H from './editor_herramientas.js';
 import { clavesGuia, guiaElegida, htmlSelectorGuia, mismoCuadro } from './guia-simulada.js';
 import { finPrecargado, fueraDeLista, leerFin, opcionesFin, textoFin } from './disposiciones-fin.js';
 import { SIN_CAMBIOS, estadoBoton, guardarFoto, hayCambios, normalizado } from './guardar.js';
+import { quitarPideReemplazo, textoUsadoEn, unirFinales } from './cuestionarios-reglas.js';
+import { buscarEstudio, cambiarCuestionario, confirmarCambio, confirmarPublicar } from './elegir-cuestionario.js';
 
 /** @typedef {import('./editor_modelo.js').Campo} Campo */
 /** @typedef {{tipo: 'cuestionario'} | {tipo: 'bloque', bloque: string} | {tipo: 'pantalla', pantalla: string} | {tipo: 'pregunta', pregunta: string}} Seleccion */
 
 /** @type {any} */
 const S = {
+  /** C106: el cuestionario abierto ({id, nombre, versiones, usado_en}), o null si el estudio todavía no tiene */ base: null,
   yo: null, estudio: null, /** C70: código, nombre y cliente del estudio abierto */ estudioInfo: null, def: null, /** @type {Seleccion|null} */ sel: null, versiones: [], catalogo: [],
   /** el borrador que se está editando, o null si todavía no hay (se partió de una publicada) */ cuestionarioId: null,
   /** C46: la revisión cargada; 0 si se partió de una versión publicada o de nada */ revision: 0,
@@ -78,10 +81,8 @@ pintarMarco();
 // R97.5: el aviso al salir no depende del botón: vuelca lo escrito y compara.
 addEventListener('beforeunload', (e) => { volcar(); if (hayCambiosAhora()) { e.preventDefault(); e.returnValue = ''; } });
 // C72: al irse, deja de figurar para los demás enseguida (si no llega, vence solo a los 45 segundos).
-addEventListener('pagehide', () => { volcar(); dejarPresencia(S.estudio); });
-addEventListener('pageshow', (e) => { if (e.persisted && S.estudio) empezarPresencia(); });
-// R70.3: los recientes de esa persona, sin escribir nada.
-abrirBuscador();
+addEventListener('pagehide', () => { volcar(); dejarPresencia(presente()); });
+addEventListener('pageshow', (e) => { if (e.persisted && (S.estudio || S.base)) empezarPresencia(); });
 
 function nuevoCuestionario() {
   return { formato: 1, id: 'cuestionario', nombre: 'Nuevo cuestionario', presentacion: { texto: 'Buenas tardes, le llamo de Equipos Consultores…' },
@@ -246,11 +247,12 @@ function pintarMarco() {
   $('#main').innerHTML = encabezado('Editor', 'de cuestionario', 'El JSON que se guarda acá es la fuente de verdad y el formato de ejecución.') +
     `<div class="card mb"><div class="card-body">
       <div class="row between"><div class="row"><button class="btn btn-outline btn-sm" id="plegar" title="C71: mostrar u ocultar la estructura en la barra lateral">☰ Estructura</button>
-          <div class="ed-buscador"><input type="search" class="finput" id="estudio-buscar" autocomplete="off" placeholder="Buscar estudio por código, nombre o cliente"
-            title="C70: escribí parte del código, del nombre o del cliente. Sin escribir, tus estudios recientes."><div class="ed-resultados" id="estudio-resultados" hidden></div></div>
+          <div class="ed-buscador"><input type="search" class="finput" id="estudio-buscar" autocomplete="off" placeholder="Buscar cuestionario o estudio por nombre, código o cliente"
+            title="C70: escribí parte del código, del nombre o del cliente. Sin escribir, tus estudios recientes. C106: también busca cuestionarios por su nombre."><div class="ed-resultados" id="estudio-resultados" hidden></div></div>
           <span id="version" class="small muted"></span></div>
         <div class="row"><span class="badge badge-warn ed-sin-guardar" id="sin-guardar" hidden></span>${b('deshacer', '↶ Deshacer', 'Ctrl+Z')}${b('rehacer', '↷ Rehacer', 'Ctrl+Shift+Z')}
           ${bGuardar}${b('publicar', 'Publicar', '', 'btn-orange')}</div></div>
+      <div class="row ed-usado-en mt" id="usado-en" hidden></div>
       <div class="row ed-barra mt">
         ${b('importar', 'Importar JSON')}${b('exportar', 'Exportar JSON')}${b('json', 'Ver JSON')}
         <span class="ed-sep"></span>${b('traer', 'Traer de otro estudio', 'C41: copiar bloques, pantallas o preguntas de una versión publicada')}
@@ -290,7 +292,7 @@ function pintarMarco() {
 function contexto() {
   return {
     S, cambiar, operandos: () => operandosEditor(), leerCond,
-    recargar: async (o) => { await cargar(S.estudio, undefined, o); }, guardar: () => guardar(),
+    recargar: async (o) => { await recargar(o); }, guardar: () => guardar(),
     pintar: () => pintarEditor(),
     elemento: () => elementoSel(),
     cuadroUsado,
@@ -322,25 +324,54 @@ function botones() {
 }
 
 /**
+ * Abre el cuestionario que usa un estudio (C106: si no tiene, el primer Guardar le crea uno).
  * @param {number} estudioId
  * @param {any} [info] código, nombre y cliente, si viene del buscador
  * @param {{descartar?: boolean}} [o] descartar: lo de pantalla se tira sin preguntar (recargar tras un conflicto, publicar, Word)
  * @returns {Promise<boolean>} false si la persona eligió quedarse con sus cambios sin guardar
  */
 async function cargar(estudioId, info, o = {}) {
+  if (!estudioId) return abrir(null, null, info, o);
+  const base = await api('GET', `/api/estudios/${estudioId}/cuestionario-base`).catch(() => null);
+  return abrir(estudioId, base, info, o);
+}
+
+/**
+ * C106: abre un cuestionario por sí mismo. El estudio de referencia (disposiciones de fin, Word, links) es el primero
+ * que lo usa, si alguno lo usa.
+ * @param {number} baseId @param {{descartar?: boolean}} [o]
+ */
+async function cargarBase(baseId, o = {}) {
+  const base = await api('GET', `/api/cuestionarios-base/${baseId}`).catch((e) => { toast(e.message, 'err'); return null; });
+  if (!base) return false;
+  const e = base.usado_en[0] ?? null;
+  return abrir(e ? e.id : null, base, e, o);
+}
+
+/** Vuelve a leer lo abierto del servidor (después de publicar, de un conflicto o de un Word). @param {{descartar?: boolean}} [o] */
+function recargar(o = {}) {
+  return S.base ? cargarBase(S.base.id, o) : cargar(S.estudio, undefined, o);
+}
+
+/** C72 y C106: la presencia es del cuestionario (o del estudio, mientras no tenga uno). */
+const presente = () => (S.base ? { base: S.base.id } : S.estudio ? { estudio: S.estudio } : null);
+
+/**
+ * @param {number|null} estudioId @param {any} base @param {any} [info] @param {{descartar?: boolean}} [o]
+ * @returns {Promise<boolean>}
+ */
+async function abrir(estudioId, base, info, o = {}) {
   volcar();
   // R70.4 y R79.5: cambiar de estudio con cambios pendientes pregunta antes.
   if (!o.descartar && hayCambiosAhora() && !confirm('Hay cambios sin guardar. ¿Los descartás?')) { pintarEstudioElegido(); return false; }
   if (o.descartar || hayCambiosAhora()) borrarLocal();
-  if (estudioId !== S.estudio) dejarPresencia(S.estudio);
+  dejarPresencia(presente());
   S.estudio = estudioId;
-  if (info) S.estudioInfo = info;
-  if (!estudioId) return true;
-  S.versiones = await api('GET', `/api/estudios/${estudioId}/cuestionarios`);
-  // C68, R68.2: la lista sale de la versión del diccionario que fijó el estudio, no de la última.
-  S.finales = (await api('GET', `/api/estudios/${estudioId}/disposiciones-fin`)).disposiciones;
-  // C98 (R98.4): si falla, el editor no avisa de las cuotas; el guardado igual lo controla.
-  S.cuotasVars = await api('GET', `/api/estudios/${estudioId}/cuotas/variables`).catch(() => []);
+  S.base = base;
+  S.estudioInfo = info ?? (estudioId ? S.estudioInfo : null);
+  if (!estudioId && !base) return true;
+  S.versiones = base ? base.versiones : [];
+  await cargarDeLosEstudios(estudioId, base);
   S.publicadas = new Map();
   const ultima = S.versiones[0];
   const c = ultima ? await api('GET', `/api/cuestionarios/${ultima.id}`) : null;
@@ -360,6 +391,7 @@ async function cargar(estudioId, info, o = {}) {
   S.sel = { tipo: 'cuestionario' };
   S.previa = { r: {}, pantalla: null, pila: [], fin: null, semilla: 1, avisos: new Set(), guia: {} };
   pintarVersion();
+  pintarUsadoEn();
   pintarEstudioElegido();
   pintarGuardar();
   empezarPresencia();
@@ -368,6 +400,84 @@ async function cargar(estudioId, info, o = {}) {
   validarLocal();
   contarLinks();
   return true;
+}
+
+/**
+ * Lo que sale de los estudios que usan el cuestionario: las disposiciones de fin y las cuotas.
+ * @param {number|null} estudioId @param {any} base
+ */
+async function cargarDeLosEstudios(estudioId, base) {
+  // C68, R68.2: la lista sale de la versión del diccionario que fijó el estudio, no de la última. DI-267: con varios
+  // estudios, la unión de sus diccionarios, y la que falta en alguno dice en cuál; sin estudios, ninguna todavía.
+  const deFin = base?.usado_en?.length ? base.usado_en : estudioId ? [{ id: estudioId, codigo: '' }] : [];
+  S.finales = unirFinales(await Promise.all(deFin.map(async (/** @type {any} */ e) => ({
+    codigo: e.codigo, disposiciones: (await api('GET', `/api/estudios/${e.id}/disposiciones-fin`)).disposiciones }))));
+  // C98 (R98.4): si falla, el editor no avisa de las cuotas; el guardado igual lo controla. C106: las de todos los
+  // estudios que usan el cuestionario.
+  S.cuotasVars = await api('GET', base ? `/api/cuestionarios-base/${base.id}/cuotas/variables` : `/api/estudios/${estudioId}/cuotas/variables`).catch(() => []);
+}
+
+// ───────────────────────────── C106: «Usado en» ─────────────────────────────
+
+const esAdmin = () => (S.yo?.roles ?? []).includes('administrador');
+
+/** R106.1: arriba, el cuestionario y los estudios que lo usan; R106.2: agregar o quitar estudios (administración). */
+function pintarUsadoEn() {
+  const c = $('#usado-en');
+  if (!c) return;
+  const b = S.base;
+  c.hidden = !b && !S.estudio;
+  if (!b) {
+    c.innerHTML = S.estudio ? '<span class="small muted">Este estudio todavía no tiene cuestionario: el primer Guardar le crea uno con su código.</span>' : '';
+    return;
+  }
+  const admin = esAdmin();
+  c.innerHTML = `<span class="small"><b>Cuestionario «${esc(b.nombre)}»</b></span>
+    <button class="btn btn-outline btn-sm" id="renombrar" title="C106: el nombre del cuestionario, único">✎ Renombrar</button>
+    <span class="small" id="usado-en-texto">${esc(textoUsadoEn(b.usado_en))}</span>
+    ${b.usado_en.map((/** @type {any} */ e) => `<span class="badge ${e.en_campo ? 'badge-ok' : 'badge-user'}" title="${esc(e.nombre)} · ${esc(e.estado)}">${esc(e.codigo)}${e.en_campo ? ' · en campo' : ''}${
+      admin ? ` <button type="button" class="ed-quitar-estudio" data-quitar="${e.id}" title="Quitar este estudio" aria-label="Quitar ${esc(e.codigo)}">×</button>` : ''}</span>`).join(' ')}
+    ${admin ? '<button class="btn btn-outline btn-sm" id="agregar-estudio" title="R106.2: el estudio pasa a usar este cuestionario (con aviso y confirmación)">+ Agregar estudio</button>' : ''}`;
+  $('#renombrar').onclick = renombrarBase;
+  const ag = $('#agregar-estudio');
+  if (ag) ag.onclick = agregarEstudio;
+  c.querySelectorAll('[data-quitar]').forEach((x) => {
+    /** @type {HTMLElement} */ (x).onclick = () => quitarEstudio(Number(/** @type {HTMLElement} */ (x).dataset.quitar));
+  });
+}
+
+async function renombrarBase() {
+  const nombre = prompt('Nombre del cuestionario', S.base.nombre);
+  if (nombre == null || !nombre.trim() || nombre.trim() === S.base.nombre) return;
+  try { S.base = await api('PATCH', `/api/cuestionarios-base/${S.base.id}`, { nombre }); pintarUsadoEn(); toast('Cuestionario renombrado.', 'ok'); }
+  catch (e) { toast(/** @type {any} */ (e).message, 'err'); }
+}
+
+async function refrescarBase() {
+  if (!S.base) return;
+  const b = await api('GET', `/api/cuestionarios-base/${S.base.id}`).catch(() => null);
+  if (!b) return;
+  S.base = { ...S.base, usado_en: b.usado_en, nombre: b.nombre };
+  // El estudio de referencia (Word, links) es el primero que lo usa; si ya no lo usa ninguno, ninguno.
+  const ref = b.usado_en[0] ?? null;
+  if (!b.usado_en.some((/** @type {any} */ e) => e.id === S.estudio)) { S.estudio = ref ? ref.id : null; S.estudioInfo = ref; }
+  await cargarDeLosEstudios(S.estudio, S.base);
+  pintarUsadoEn();
+  pintarEditor();
+}
+
+async function agregarEstudio() {
+  const e = await buscarEstudio({ titulo: `Agregar un estudio a «${S.base.nombre}»`, excluir: S.base.usado_en.map((/** @type {any} */ x) => x.id) });
+  if (e && await confirmarCambio(e, S.base.id)) await refrescarBase();
+}
+
+/** @param {number} id */
+async function quitarEstudio(id) {
+  const e = S.base.usado_en.find((/** @type {any} */ x) => x.id === id);
+  if (!e) return;
+  // DI-267: un estudio en campo no queda sin cuestionario: se elige el que pasa a usar.
+  const ok = quitarPideReemplazo(e) ? await cambiarCuestionario(e, S.base.id) : await confirmarCambio(e, null);
+  if (ok) await refrescarBase();
 }
 
 // ───────────────────────────── C70: buscar el estudio ─────────────────────────────
@@ -389,9 +499,14 @@ function montarBuscador() {
     vistos = [...r.recientes, ...r.estudios];
     const recientes = new Set(r.recientes.map((/** @type {any} */ e) => e.id));
     const resto = r.estudios.filter((/** @type {any} */ e) => !recientes.has(e.id));
+    // C106: los cuestionarios, por su nombre o por los estudios que los usan; y uno nuevo con lo escrito.
+    const cqs = r.cuestionarios ?? [];
     caja.innerHTML = (r.recientes.length ? htmlEstudios(r.recientes, 'Tus recientes') : '') +
-      (resto.length ? htmlEstudios(resto, q ? '' : 'Los demás') : '') +
-      (!vistos.length ? '<div class="ed-res-titulo">Ningún estudio con ese código, nombre o cliente.</div>' : '') +
+      (resto.length ? htmlEstudios(resto, q ? 'Estudios' : 'Los demás') : '') +
+      (cqs.length ? '<div class="ed-res-titulo">Cuestionarios</div>' + cqs.map((/** @type {any} */ c) => `<button type="button" class="ed-res" data-base="${c.id}">📋 ${esc(c.nombre)}
+        <span class="small muted">· ${esc(textoUsadoEn(c.usado_en))}</span></button>`).join('') : '') +
+      (q ? `<button type="button" class="ed-res" data-nuevo="1">＋ Nuevo cuestionario «${esc(q)}»</button>` : '') +
+      (!vistos.length && !cqs.length ? '<div class="ed-res-titulo">Ningún estudio ni cuestionario con ese nombre, código o cliente.</div>' : '') +
       (r.hay_mas ? '<div class="ed-res-titulo">Hay más: escribí un poco más para acotar.</div>' : '');
     caja.hidden = false;
   };
@@ -403,33 +518,45 @@ function montarBuscador() {
   };
   caja.onmousedown = (e) => e.preventDefault();
   caja.onclick = async (e) => {
-    const b = /** @type {HTMLElement|null} */ (/** @type {HTMLElement} */ (e.target).closest('[data-estudio]'));
-    if (!b) return;
+    const t = /** @type {HTMLElement} */ (e.target);
+    const bb = /** @type {HTMLElement|null} */ (t.closest('[data-base]'));
+    const nuevo = t.closest('[data-nuevo]');
+    const b = /** @type {HTMLElement|null} */ (t.closest('[data-estudio]'));
+    if (!b && !bb && !nuevo) return;
     caja.hidden = true;
     campo.blur();
-    const id = Number(b.dataset.estudio);
+    if (bb) { await cargarBase(Number(bb.dataset.base)); return; }
+    if (nuevo) {
+      try { const c = await api('POST', '/api/cuestionarios-base', { nombre: campo.value.trim() }); await cargarBase(c.id); }
+      catch (x) { toast(/** @type {any} */ (x).message, 'err'); }
+      return;
+    }
+    const id = Number(/** @type {HTMLElement} */ (b).dataset.estudio);
     await cargar(id, vistos.find((x) => x.id === id));
   };
   campo.onblur = () => { setTimeout(() => { caja.hidden = true; pintarEstudioElegido(); }, 150); };
 }
 
 /** Sin estudio abierto, el buscador arranca abierto con los recientes (R70.3). */
-function abrirBuscador() { if (!S.estudio) /** @type {HTMLInputElement} */ ($('#estudio-buscar')).focus(); }
+function abrirBuscador() { if (!S.estudio && !S.base) /** @type {HTMLInputElement} */ ($('#estudio-buscar')).focus(); }
 
 function pintarEstudioElegido() {
   const campo = /** @type {HTMLInputElement|null} */ ($('#estudio-buscar'));
-  if (campo && document.activeElement !== campo) campo.value = S.estudioInfo ? etiquetaEstudio(S.estudioInfo) : '';
+  if (campo && document.activeElement !== campo) campo.value = S.base ? S.base.nombre : S.estudioInfo ? etiquetaEstudio(S.estudioInfo) : '';
 }
 
 // ───────────────────────────── C72: quién más lo tiene abierto ─────────────────────────────
 
 const LATIDO_MS = 15000;
 
+/** @param {{base?: number, estudio?: number}} p */
+const rutaPresencia = (p) => (p.base ? `/api/editor/cuestionarios-base/${p.base}/presencia` : `/api/editor/estudios/${p.estudio}/presencia`);
+
 async function latir() {
-  const estudio = S.estudio;
-  if (!estudio) return;
-  const r = await api('POST', `/api/editor/estudios/${estudio}/presencia`).catch(() => null);
-  if (r && estudio === S.estudio) pintarPresencia(r.otros);
+  const p = presente();
+  if (!p) return;
+  const r = await api('POST', rutaPresencia(p)).catch(() => null);
+  if (r && JSON.stringify(p) === JSON.stringify(presente())) pintarPresencia(r.otros);
 }
 
 function empezarPresencia() {
@@ -438,10 +565,10 @@ function empezarPresencia() {
   S.relojPresencia = window.setInterval(latir, LATIDO_MS);
 }
 
-/** @param {number|null} estudio */
-function dejarPresencia(estudio) {
+/** @param {{base?: number, estudio?: number}|null} p */
+function dejarPresencia(p) {
   clearInterval(S.relojPresencia);
-  if (estudio) api('DELETE', `/api/editor/estudios/${estudio}/presencia`).catch(() => null);
+  if (p) api('DELETE', rutaPresencia(p)).catch(() => null);
   pintarPresencia([]);
 }
 
@@ -454,17 +581,18 @@ function pintarPresencia(otros) {
 
 // ───────────────────────────── C79: el borrador en el navegador ─────────────────────────────
 
-const claveLocal = () => claveBorradorLocal(S.yo.uid, S.estudio);
+// C106: la copia es del cuestionario; la de un estudio que todavía no tiene, del estudio (como antes).
+const claveLocal = () => claveBorradorLocal(S.yo.uid, S.base ? `cuestionario-${S.base.id}` : S.estudio);
 
 function guardarLocal() {
-  if (!S.estudio || !S.def) return;
+  if (!(S.estudio || S.base) || !S.def) return;
   try {
     localStorage.setItem(claveLocal(), JSON.stringify({ def: S.def, cuadro: S.cuadroGuia, cuestionarioId: S.cuestionarioId, revision: S.revision,
       version: S.versionVista?.version ?? null, desde: S.sucioDesde, escrito: new Date().toISOString() }));
   } catch { /* sin lugar o sin almacenamiento: queda en memoria, como antes */ }
 }
 
-function borrarLocal() { try { if (S.estudio) localStorage.removeItem(claveLocal()); } catch { /* sin almacenamiento */ } }
+function borrarLocal() { try { if (S.estudio || S.base) localStorage.removeItem(claveLocal()); } catch { /* sin almacenamiento */ } }
 
 /** R79.3 y R79.7: al abrir, lo que quedó en el navegador. Si mientras tanto guardó otro, se pregunta. */
 async function recuperarLocal() {
@@ -2050,14 +2178,23 @@ async function guardar() {
   try {
     // R79.2: un solo guardado manda todo lo que se cambió. R79.6: con la revisión de C46.
     // C88 (R88.3): el cuadro de la simulación va en el mismo guardado; si el 409 frena el documento, lo frena a él también.
+    // C106: el borrador es del cuestionario; un estudio sin cuestionario lo crea con el primer guardado.
     const { r, base } = await guardarFoto(foto, (f) =>
-      api('PUT', `/api/estudios/${S.estudio}/cuestionario?revision=${S.revision}`, { definicion: f.def, cuadro_guia: f.cuadro }));
+      api('PUT', S.base ? `/api/cuestionarios-base/${S.base.id}/borrador?revision=${S.revision}` : `/api/estudios/${S.estudio}/cuestionario?revision=${S.revision}`,
+        { definicion: f.def, cuadro_guia: f.cuadro }));
     S.defGuardada = base.def;
     S.cuadroGuardado = base.cuadro;
     S.cuestionarioId = r.id;
     S.revision = r.revision;
     S.versionVista = r;
     S.guardando = false;
+    if (!S.base && r.base_id) {
+      const local = S.yo && S.def ? claveLocal() : null;
+      S.base = await api('GET', `/api/cuestionarios-base/${r.base_id}`).catch(() => null);
+      try { if (local && S.base) localStorage.removeItem(local); } catch { /* sin almacenamiento */ }
+      pintarUsadoEn();
+      if (S.base) empezarPresencia();
+    }
     // R79.3: salió bien: si no se escribió nada mientras viajaba, el navegador queda sin copia pendiente.
     alCambiar();
     if (!S.versiones.some((/** @type {any} */ v) => v.id === r.id)) S.versiones.unshift({ id: r.id, version: r.version, publicado_en: null, nombre: S.def.nombre });
@@ -2093,7 +2230,7 @@ async function conflicto(mensaje, c) {
       <button class="btn btn-orange" data-x="recargar">Recargar y perder lo mío</button>` },
   (caja, cerrar) => { $$('[data-x]', caja).forEach((b) => { b.onclick = () => cerrar(b.dataset.x); }); });
   if (que === 'json') H.bajarJson(S.def, '-mio');
-  else if (que === 'recargar') await cargar(S.estudio, undefined, { descartar: true });
+  else if (que === 'recargar') await recargar({ descartar: true });
   else if (que === 'ver') {
     const otro = await api('GET', `/api/cuestionarios/${c.cuestionario_id}`);
     await H.mostrarComparacion(contexto(), otro.definicion, S.def, `Lo de ${c.guardado_por} (revisión ${c.revision})`, 'lo tuyo');
@@ -2101,13 +2238,16 @@ async function conflicto(mensaje, c) {
 }
 
 async function publicar() {
-  const ok = await modal({ titulo: 'Publicar versión', cuerpo: '<p>Una versión publicada no se modifica: las entrevistas quedan atadas a ella. Los cambios posteriores abren una versión nueva.</p>',
-    pie: '<button class="btn btn-orange" data-ok>Publicar</button>' }, (caja, cerrar) => { $('[data-ok]', caja).onclick = () => cerrar(true); });
-  if (!ok) return;
   const r = await guardar();
   if (!r) return;
-  try { await api('POST', `/api/cuestionarios/${r.id}/publicar`); toast(`Versión ${r.version} publicada.`, 'ok'); await cargar(S.estudio, undefined, { descartar: true }); }
-  catch (e) {
+  try {
+    // C106, R106.3: el aviso dice en qué estudios rige (cuáles en campo) y las cuotas que quedan sin su variable; hay que
+    // confirmar. Una versión publicada no se modifica: las entrevistas quedan atadas a ella.
+    const p = await confirmarPublicar(r.id);
+    if (!p) return;
+    toast(`Versión ${r.version} publicada.`, 'ok');
+    await recargar({ descartar: true });
+  } catch (e) {
     const refs = /** @type {any} */ (e).detalle?.referencias;
     const ocultas = /** @type {any} */ (e).detalle?.ocultas;
     if (refs) pintarReferencias(refs, true);
@@ -2126,3 +2266,13 @@ async function verJson() {
 }
 
 void TIPOS_COLUMNA;
+
+// C106: el editor se abre por cuestionario (?cuestionario=ID) o por estudio (?estudio=ID, el que usa ese estudio). Va al
+// final del módulo: antes, las constantes de más arriba todavía no existen.
+{
+  const q = new URLSearchParams(location.search);
+  if (q.get('cuestionario')) await cargarBase(Number(q.get('cuestionario')));
+  else if (q.get('estudio')) await cargar(Number(q.get('estudio')));
+  // R70.3: los recientes de esa persona, sin escribir nada.
+  else abrirBuscador();
+}

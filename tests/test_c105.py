@@ -893,8 +893,11 @@ def test_r105_4_power_corte_en_pantalla_5_sigue_en_el_secundario(cur, esc):
     assert (ce["estado"], ce["ultima_disp_enc"], ce["intentos"]) == ("cerrado", COMPLETA, 2)
     assert db.uno(cur, "SELECT llamada_id::text AS l FROM invoke.evento WHERE caso_id = %s AND tipo = 'disposicion_encuesta'",
                   (c["id"],))["l"] == l2
+    # La misma rotación y la misma versión del cuestionario (C106, la escribe la base) que la entrevista de la llamada 1.
+    q1 = db.uno(cur, """SELECT datos ->> 'cuestionario_id' AS q FROM invoke.evento WHERE llamada_id = %s
+                        AND tipo = 'encuesta_iniciada'""", (l1,))["q"]
     assert db.uno(cur, """SELECT datos FROM invoke.evento WHERE llamada_id = %s AND tipo = 'encuesta_iniciada'""",
-                  (l2,))["datos"] == {"retoma": l1, "rotacion": it1["rotacion"]}
+                  (l2,))["datos"] == {"retoma": l1, "rotacion": it1["rotacion"], "cuestionario_id": int(q1)}
     _reconstruido_igual(cur, esc, c["id"])
 
 

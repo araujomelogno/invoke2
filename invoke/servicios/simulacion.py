@@ -17,7 +17,10 @@ from . import exportacion
 
 
 def exportar(cur, cuestionario_id: int, datos: dict) -> tuple[bytes, str, str]:
-    c = db.uno(cur, """SELECT c.definicion, c.version, e.codigo FROM invoke.cuestionario c JOIN invoke.estudio e ON e.id = c.estudio_id
+    # C106: el código del estudio de origen; un cuestionario creado sin estudio, su nombre.
+    c = db.uno(cur, """SELECT c.definicion, c.version, COALESCE(e.codigo, b.nombre) AS codigo
+                       FROM invoke.cuestionario c JOIN invoke.cuestionario_base b ON b.id = c.base_id
+                       LEFT JOIN invoke.estudio e ON e.id = c.estudio_id
                        WHERE c.id = %s""", (cuestionario_id,))
     if not c:
         raise ErrorHttp(404, "cuestionario inexistente")
@@ -106,13 +109,18 @@ def guia_real(cur, cuestionario_id: int) -> dict:
     más frecuentes. En todas, «sin valor» son los casos sin esa propiedad. Las cantidades son reales: el
     navegador las escala a N. Solo lee.
     """
-    c = db.uno(cur, "SELECT definicion, estudio_id FROM invoke.cuestionario WHERE id = %s", (cuestionario_id,))
+    # C106: los casos de los estudios que usan el cuestionario (o, si ninguno, los de su estudio de origen).
+    c = db.uno(cur, """SELECT q.definicion, COALESCE(
+                              (SELECT array_agg(ec.estudio_id) FROM invoke.estudio_cuestionario_vigente ec WHERE ec.base_id = q.base_id),
+                              ARRAY[q.estudio_id]) AS estudios
+                       FROM invoke.cuestionario q WHERE q.id = %s""", (cuestionario_id,))
     if not c:
         raise ErrorHttp(404, "cuestionario inexistente")
+    c["estudio_id"] = c["estudios"]
     claves = claves_guia(c["definicion"])
-    total = db.uno(cur, "SELECT count(*) AS n FROM invoke.caso WHERE estudio_id = %s", (c["estudio_id"],))["n"]
+    total = db.uno(cur, "SELECT count(*) AS n FROM invoke.caso WHERE estudio_id = ANY(%s)", (c["estudio_id"],))["n"]
     con_guia = db.uno(cur, """SELECT count(*) AS n FROM invoke.caso_propiedad v JOIN invoke.caso k ON k.id = v.caso_id
-                              WHERE k.estudio_id = %s""", (c["estudio_id"],))["n"]
+                              WHERE k.estudio_id = ANY(%s)""", (c["estudio_id"],))["n"]
     if not total or not con_guia:
         return {"disponible": False, "motivo": "El estudio no tiene guía cargada: no hay de dónde copiar.", "casos": total,
                 "propiedades": {}}
@@ -123,7 +131,7 @@ def guia_real(cur, cuestionario_id: int) -> dict:
             continue
         valores = db.todos(cur, """SELECT v.categoria_id, v.valor_num, v.valor_texto FROM invoke.caso_propiedad v
                                    JOIN invoke.caso k ON k.id = v.caso_id
-                                   WHERE k.estudio_id = %s AND v.propiedad_id = %s""", (c["estudio_id"], p["id"]))
+                                   WHERE k.estudio_id = ANY(%s) AND v.propiedad_id = %s""", (c["estudio_id"], p["id"]))
         filas: list[dict] = []
         if p["tipo"] == "categorica":
             cats = db.todos(cur, """SELECT id, clave, etiqueta FROM invoke.propiedad_categoria
@@ -154,19 +162,23 @@ def guia_real(cur, cuestionario_id: int) -> dict:
 # Solo lee hechos: invoke.evento (con la clasificación de los reportes, invoke.clasificar_casos) y
 # invoke.respuesta. Nunca caso_estado (regla 2).
 _DURACION_REAL = """
-WITH q AS (                      -- la versión publicada del estudio del cuestionario que se edita
-  SELECT v.id, v.version, v.estudio_id
-  FROM invoke.cuestionario c JOIN invoke.cuestionario_vigente v ON v.estudio_id = c.estudio_id
-  WHERE c.id = %(cq)s
+WITH q AS (                      -- C106: la última publicada del cuestionario que se edita
+  SELECT v.id, v.version
+  FROM invoke.cuestionario c JOIN invoke.cuestionario v ON v.base_id = c.base_id AND v.publicado_en IS NOT NULL
+  WHERE c.id = %(cq)s ORDER BY v.version DESC LIMIT 1
+),
+estudios AS (                    -- los estudios que lo usan
+  SELECT ec.estudio_id FROM invoke.cuestionario c
+  JOIN invoke.estudio_cuestionario_vigente ec ON ec.base_id = c.base_id WHERE c.id = %(cq)s
 ),
 completas AS (                   -- la misma clasificación que los reportes (símbolo C de las fórmulas)
-  SELECT k.caso_id FROM q, invoke.clasificar_casos(q.estudio_id, 'parcial', clock_timestamp()) k
+  SELECT k.caso_id FROM estudios s, invoke.clasificar_casos(s.estudio_id, 'parcial', clock_timestamp()) k
   WHERE k.simbolo = 'C'
 ),
 cierre AS (                      -- el evento del puesto que la cerró como completa
   SELECT DISTINCT ON (d.caso_id) d.caso_id, d.llamada_id, d.ocurrido_en
-  FROM q
-  JOIN invoke.evento d ON d.estudio_id = q.estudio_id AND d.tipo = 'disposicion_encuesta'
+  FROM estudios s
+  JOIN invoke.evento d ON d.estudio_id = s.estudio_id AND d.tipo = 'disposicion_encuesta'
   JOIN invoke.estudio es ON es.id = d.estudio_id
   JOIN invoke.disposicion_encuesta de ON de.version_diccionario = es.version_diccionario
                                      AND de.codigo = (d.datos ->> 'codigo')::smallint
@@ -185,8 +197,7 @@ duraciones AS (
           SELECT 1 FROM invoke.evento x
           WHERE x.caso_id = ci.caso_id AND x.tipo = 'encuesta_iniciada'
             AND x.llamada_id IS DISTINCT FROM ci.llamada_id)
-    AND (SELECT r.cuestionario_id FROM invoke.respuesta r
-         WHERE r.caso_id = ci.caso_id ORDER BY r.id DESC LIMIT 1) = q.id   -- con la versión publicada
+    AND invoke.cuestionario_de_entrevista(ci.caso_id) = q.id   -- con la versión publicada (C106: la de su entrevista)
 )
 SELECT count(*) AS completas,
        percentile_cont(0.5) WITHIN GROUP (ORDER BY segundos) AS mediana_s,
@@ -201,10 +212,11 @@ def duracion_real(cur, cuestionario_id: int) -> dict:
     cerró como completa, en la misma llamada. Quedan afuera las promovidas y las reclasificadas (no tienen
     entrevista que medir), las que se retomaron en otra llamada, las que no tienen «encuesta_iniciada» y las
     que se respondieron con otra versión. Sin completas, {disponible: False, motivo}. Solo lee."""
-    c = db.uno(cur, "SELECT estudio_id FROM invoke.cuestionario WHERE id = %s", (cuestionario_id,))
+    c = db.uno(cur, "SELECT base_id FROM invoke.cuestionario WHERE id = %s", (cuestionario_id,))
     if not c:
         raise ErrorHttp(404, "cuestionario inexistente")
-    v = db.uno(cur, "SELECT version FROM invoke.cuestionario_vigente WHERE estudio_id = %s", (c["estudio_id"],))
+    v = db.uno(cur, """SELECT version FROM invoke.cuestionario WHERE base_id = %s AND publicado_en IS NOT NULL
+                       ORDER BY version DESC LIMIT 1""", (c["base_id"],))
     if not v:
         return {"disponible": False, "motivo": "El estudio todavía no tiene una versión publicada."}
     x = db.uno(cur, _DURACION_REAL, {"cq": cuestionario_id})

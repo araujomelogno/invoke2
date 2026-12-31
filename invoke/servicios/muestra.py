@@ -704,6 +704,16 @@ def entrevista_abierta(cur, caso_id: int, participante_id: int | None) -> str | 
     return e
 
 
+def cuestionario_del_caso(cur, caso_id: int) -> dict | None:
+    """C106, R106.2: {id, version, nombre} de la versión con que sigue la entrevista del caso
+    (invoke.cuestionario_de_entrevista): la de la entrevista empezada o, si no hay, la vigente del estudio."""
+    if not _con_funcion(cur, "invoke.cuestionario_de_entrevista(bigint)"):
+        return None
+    return db.uno(cur, """SELECT q.id, q.version, b.nombre FROM invoke.cuestionario q
+                          JOIN invoke.cuestionario_base b ON b.id = q.base_id
+                          WHERE q.id = invoke.cuestionario_de_entrevista(%s::bigint)""", (caso_id,))
+
+
 def ficha_caso(cur, caso_id: int) -> dict:
     caso = db.uno(cur, """
         SELECT c.*, ce.estado, ce.intentos, ce.ultima_disp_tel, ce.ultima_disp_enc, ce.agenda_desde, ce.agenda_hasta,
@@ -732,6 +742,8 @@ def ficha_caso(cur, caso_id: int) -> dict:
     caso["otros_numeros"] = otros_numeros(cur, caso_id)
     caso["entrevista"] = entrevista_abierta(cur, caso_id, db.uno(
         cur, "SELECT asignado_a FROM invoke.caso_estado WHERE caso_id = %s", (caso_id,))["asignado_a"])
+    # C106: la versión del cuestionario con que sigue (o empieza) la entrevista del caso; el puesto arma el motor con ella.
+    caso["cuestionario"] = cuestionario_del_caso(cur, caso_id)
     caso["historial"] = db.todos(cur, """
         SELECT l.llamada_id, l.originada_en, l.numero, l.disp_tel, dt.etiqueta AS disp_tel_etiqueta, l.modo,
                (SELECT (x.datos ->> 'codigo')::int FROM invoke.evento x WHERE x.llamada_id = l.llamada_id

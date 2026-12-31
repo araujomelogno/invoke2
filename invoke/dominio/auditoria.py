@@ -517,10 +517,32 @@ def _estudio_modificado(ev, ctx):
         nombre = f" «{q['nombre']}»" if isinstance(q, Mapping) and q.get("nombre") else ""
         return {"cuota_creada": "Cuota creada", "cuota_modificada": "Cuota modificada",
                 "cuota_borrada": "Cuota borrada"}[accion] + nombre
+    # C106: el cambio de cuestionario (R106.2) y la publicación de una versión en cada estudio que lo usa (R106.3).
+    if accion == "cuestionario":
+        return _cuestionario_cambiado(d)
+    if accion == "cuestionario_publicado":
+        nombre = f" «{d['nombre']}»" if d.get("nombre") else ""
+        return _con(f"Cuestionario{nombre} publicado", d.get("version"), ": versión {}")
     cambios = d.get("cambios")
     if accion == "parametros" and isinstance(cambios, Mapping) and cambios:
         return f"Parámetros cambiados: {', '.join(sorted(map(str, cambios)))}"
     return "Estudio modificado"
+
+
+def _cuestionario_cambiado(d) -> str:
+    def nombre(x):
+        if not isinstance(x, Mapping):
+            return "sin cuestionario"
+        v = f" v{x['version']}" if x.get("version") else ""
+        return f"«{x.get('nombre')}»{v}"
+    if d.get("origen") == "primera_version":
+        # El primer guardado de un estudio sin cuestionario le crea uno con su código (tg_cuestionario_base_compat).
+        return f"Cuestionario {nombre(d.get('despues'))} creado para el estudio"
+    texto = f"Cuestionario cambiado: {nombre(d.get('antes'))} → {nombre(d.get('despues'))}"
+    n = d.get("entrevistas_con_anterior")
+    if isinstance(n, int) and n:
+        texto += f" ({n} entrevista{'s' if n != 1 else ''} con el anterior)"
+    return texto
 
 
 def _guia(estado):

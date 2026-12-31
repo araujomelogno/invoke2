@@ -105,9 +105,10 @@ def editar(cur, elemento_id: int, datos: dict) -> dict:
 def comentarios(cur, cuestionario_id: int) -> list[dict]:
     """Los comentarios del estudio de esa versión. Los de un borrador siguen visibles en la versión que
     se publicó a partir de él (el editor los muestra en solo lectura)."""
-    c = db.uno(cur, "SELECT estudio_id FROM invoke.cuestionario WHERE id = %s", (cuestionario_id,))
+    c = db.uno(cur, "SELECT base_id FROM invoke.cuestionario WHERE id = %s", (cuestionario_id,))
     if not c:
         raise ErrorHttp(404, "cuestionario inexistente")
+    # C106: los comentarios son del cuestionario (base_id), lo use el estudio que lo use.
     # C89: un comentario del link trae su nombre como autor (R89.3), sin cruzarlo con los usuarios, y
     # cada comentario trae la revisión del borrador sobre la que se hizo (R89.4).
     return db.todos(cur, """SELECT k.id, k.cuestionario_id, q.version, k.revision, k.link_prueba_id, k.elemento, k.texto, k.creado_en,
@@ -118,12 +119,12 @@ def comentarios(cur, cuestionario_id: int) -> list[dict]:
                             LEFT JOIN invoke.cuestionario q ON q.id = k.cuestionario_id
                             LEFT JOIN invoke.usuario a ON a.uid = k.autor
                             LEFT JOIN invoke.usuario r ON r.uid = k.resuelto_por
-                            WHERE k.estudio_id = %s AND (k.cuestionario_id IS NULL OR q.version <= (SELECT version FROM invoke.cuestionario WHERE id = %s))
-                            ORDER BY k.resuelto, k.creado_en""", (c["estudio_id"], cuestionario_id))
+                            WHERE k.base_id = %s AND (k.cuestionario_id IS NULL OR q.version <= (SELECT version FROM invoke.cuestionario WHERE id = %s))
+                            ORDER BY k.resuelto, k.creado_en""", (c["base_id"], cuestionario_id))
 
 
 def comentar(cur, cuestionario_id: int, datos: dict, autor: str) -> dict:
-    c = db.uno(cur, "SELECT estudio_id, publicado_en FROM invoke.cuestionario WHERE id = %s", (cuestionario_id,))
+    c = db.uno(cur, "SELECT estudio_id, base_id, publicado_en FROM invoke.cuestionario WHERE id = %s", (cuestionario_id,))
     if not c:
         raise ErrorHttp(404, "cuestionario inexistente")
     if c["publicado_en"] is not None:
@@ -132,8 +133,9 @@ def comentar(cur, cuestionario_id: int, datos: dict, autor: str) -> dict:
     texto = str(datos.get("texto") or "").strip()
     if not elemento or not texto:
         raise ErrorHttp(400, "falta el elemento o el texto del comentario")
-    return db.uno(cur, """INSERT INTO invoke.comentario_cuestionario (estudio_id, cuestionario_id, elemento, autor, texto)
-                          VALUES (%s, %s, %s, %s, %s) RETURNING *""", (c["estudio_id"], cuestionario_id, elemento, autor, texto))
+    return db.uno(cur, """INSERT INTO invoke.comentario_cuestionario (estudio_id, base_id, cuestionario_id, elemento, autor, texto)
+                          VALUES (%s, %s, %s, %s, %s, %s) RETURNING *""",
+                  (c["estudio_id"], c["base_id"], cuestionario_id, elemento, autor, texto))
 
 
 def resolver(cur, comentario_id: int, quien: str, resuelto: bool = True) -> dict:

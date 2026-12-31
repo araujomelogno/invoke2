@@ -321,8 +321,11 @@ def preparar(cur, estudio_id: int, datos: dict) -> dict:
 
 
 def _sin_borrador_que_pisar(cur, estudio_id: int, datos: dict) -> None:
-    borrador = db.uno(cur, """SELECT version FROM invoke.cuestionario WHERE estudio_id = %s AND publicado_en IS NULL
-                              ORDER BY version DESC LIMIT 1""", (estudio_id,))
+    # C106: el borrador del cuestionario que usa el estudio (las versiones son del cuestionario).
+    borrador = db.uno(cur, """SELECT q.version FROM invoke.cuestionario q
+                              JOIN invoke.estudio_cuestionario_vigente ec ON ec.base_id = q.base_id
+                              WHERE ec.estudio_id = %s AND q.publicado_en IS NULL
+                              ORDER BY q.version DESC LIMIT 1""", (estudio_id,))
     if borrador and not datos.get("reemplazar"):
         raise ErrorHttp(409, f"el estudio ya tiene un borrador (versión {borrador['version']}): el Word lo reemplazaría",
                         {"borrador": borrador["version"]})

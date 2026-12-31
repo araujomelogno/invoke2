@@ -425,12 +425,20 @@ GUIAS: tuple[Guia, ...] = (
         Validada("invoke.evento", "evento_tipo_check"),
     )),
     Guia("DESPLIEGUE - C105 a C107 teléfonos principal y secundarios.md", (
-        _migraciones("0050"),
+        _migraciones("0050", "0051"),
         Ruta("/api/estacion/casos/1/telefonos", "POST"),
+        Ruta("/api/cuestionarios-base"),
+        Ruta("/api/estudios/1/usar-cuestionario", "POST"),
+        Ruta("/api/cuestionarios/1/aviso-publicar"),
+        Ruta("/api/estacion/cuestionarios/1"),
         Web("telefonos-reglas.js", "export function rotuloTelefono"),
         Web("estacion.js", "agregar-telefono"),
         Web("admin.js", "p-llamar_secundarios"),
         Web("guia-mapeo.js", "export function elegirPrincipal"),
+        Web("cuestionarios-reglas.js", "export function textoUsadoEn"),
+        Web("editor.js", "usado-en"),
+        Web("admin.js", "cambiar-cuestionario"),
+        Web("estacion.js", "/api/estacion/cuestionarios/"),
     )),
 )
 

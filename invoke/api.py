@@ -511,12 +511,8 @@ def cq_obtener(p):
         return cuestionarios.obtener(cur, p.entero("id"))
 
 
-@app.ruta("PUT", "/api/estudios/{id}/cuestionario", "administrador", "investigador")
-def cq_guardar(p):
-    # C88 (R88.3): el editor manda {definicion, cuadro_guia} en el mismo guardado. El cuerpo de siempre,
-    # la definición sola, se sigue aceptando y no toca el cuadro. No se confunden: una definición siempre
-    # trae «bloques» y el esquema no admite «definicion» en la raíz.
-    cuerpo = p.json()
+def _cuerpo_guardado(cuerpo):
+    """{definicion, cuadro_guia} o la definición sola (C88); devuelve (definición, cuadro o SIN_CAMBIO)."""
     cuadro = cuestionarios.SIN_CAMBIO
     if isinstance(cuerpo, dict) and "definicion" in cuerpo and "bloques" not in cuerpo:
         sobran = set(cuerpo) - {"definicion", "cuadro_guia"}
@@ -524,6 +520,15 @@ def cq_guardar(p):
             raise ErrorHttp(422, "el guardado lleva solo definicion y cuadro_guia; sobra " + ", ".join(sorted(sobran)))
         cuadro = cuerpo.get("cuadro_guia", cuestionarios.SIN_CAMBIO)
         cuerpo = cuerpo["definicion"]
+    return cuerpo, cuadro
+
+
+@app.ruta("PUT", "/api/estudios/{id}/cuestionario", "administrador", "investigador")
+def cq_guardar(p):
+    # C88 (R88.3): el editor manda {definicion, cuadro_guia} en el mismo guardado. El cuerpo de siempre,
+    # la definición sola, se sigue aceptando y no toca el cuadro. No se confunden: una definición siempre
+    # trae «bloques» y el esquema no admite «definicion» en la raíz.
+    cuerpo, cuadro = _cuerpo_guardado(p.json())
     with db.transaccion() as cur:
         rev = p.query.get("revision")
         return cuestionarios.guardar(cur, p.entero("id"), cuerpo, p.usuario.uid, int(rev) if rev not in (None, "") else None,
@@ -541,8 +546,108 @@ def cq_desde_word(p):
 
 @app.ruta("POST", "/api/cuestionarios/{id}/publicar", "administrador", "investigador")
 def cq_publicar(p):
+    """C106, R106.3: publicar rige en todos los estudios que usan el cuestionario. Hay que confirmar el aviso: sin
+    `huella` (o con una vieja) responde 409 con el aviso de ahora. Lo que no se puede publicar (422) se dice antes."""
+    huella = (p.json() or {}).get("huella")
     with db.transaccion() as cur:
-        return cuestionarios.publicar(cur, p.entero("id"))
+        if not huella:
+            c = cuestionarios.obtener(cur, p.entero("id"))
+            if c["publicado_en"] is not None:
+                raise ErrorHttp(409, "esa versión ya está publicada")
+            cuestionarios.validar_para_publicar(cur, c)
+            raise ErrorHttp(409, "confirmá la publicación después de leer el aviso",
+                            {"aviso": cuestionarios.aviso_publicar(cur, c["id"])})
+        return cuestionarios.publicar(cur, p.entero("id"), p.usuario.uid, str(huella))
+
+
+@app.ruta("GET", "/api/cuestionarios/{id}/aviso-publicar", *INVEST)
+def cq_aviso_publicar(p):
+    """C106, R106.3: los estudios que usan el cuestionario, cuáles están en campo y sus cuotas sin variable."""
+    with db.transaccion() as cur:
+        return cuestionarios.aviso_publicar(cur, p.entero("id"))
+
+
+# ───────────────────────────── C106: el cuestionario, independiente del estudio ─────────────────────────────
+# /api/cuestionarios/{id} es una versión; el cuestionario (con nombre, versiones y estudios) va por otra ruta.
+
+@app.ruta("GET", "/api/cuestionarios-base", *INVEST)
+def cqb_listar(p):
+    with db.transaccion() as cur:
+        return cuestionarios.listar_bases(cur, p.query.get("q"), int(p.query.get("limite") or cuestionarios.MAX_LISTA))
+
+
+@app.ruta("POST", "/api/cuestionarios-base", *INVEST)
+def cqb_crear(p):
+    with db.transaccion() as cur:
+        return cuestionarios.crear_base(cur, (p.json() or {}).get("nombre"), p.usuario.uid)
+
+
+@app.ruta("GET", "/api/cuestionarios-base/{id}", *INVEST)
+def cqb_obtener(p):
+    with db.transaccion() as cur:
+        return cuestionarios.base(cur, p.entero("id"))
+
+
+@app.ruta("PATCH", "/api/cuestionarios-base/{id}", *INVEST)
+def cqb_renombrar(p):
+    with db.transaccion() as cur:
+        return cuestionarios.renombrar(cur, p.entero("id"), (p.json() or {}).get("nombre"))
+
+
+@app.ruta("PUT", "/api/cuestionarios-base/{id}/borrador", *INVEST)
+def cqb_guardar(p):
+    cuerpo, cuadro = _cuerpo_guardado(p.json())
+    with db.transaccion() as cur:
+        rev = p.query.get("revision")
+        return cuestionarios.guardar_base(cur, p.entero("id"), cuerpo, p.usuario.uid,
+                                          int(rev) if rev not in (None, "") else None, cuadro_guia=cuadro)
+
+
+@app.ruta("GET", "/api/cuestionarios-base/{id}/cuotas/variables", *INVEST)
+def cqb_cuotas_variables(p):
+    with db.transaccion() as cur:
+        return cuestionarios.cuotas_variables_base(cur, p.entero("id"))
+
+
+@app.ruta("GET", "/api/estudios/{id}/cuestionario-base", *GESTION)
+def cqb_de_estudio(p):
+    """El cuestionario que usa el estudio (con versiones y «Usado en»), o null."""
+    with db.transaccion() as cur:
+        return cuestionarios.de_estudio(cur, p.entero("id"))
+
+
+@app.ruta("GET", "/api/estudios/{id}/aviso-cuestionario", *ADMIN)
+def cqb_aviso_usar(p):
+    """C106, R106.2: el aviso antes de cambiar el cuestionario del estudio. ?cuestionario=ID (vacío: quitarlo)."""
+    q = p.query.get("cuestionario")
+    with db.transaccion() as cur:
+        return cuestionarios.aviso_usar(cur, p.entero("id"), int(q) if q not in (None, "", "null") else None)
+
+
+@app.ruta("POST", "/api/estudios/{id}/usar-cuestionario", *ADMIN)
+def cqb_usar(p):
+    """C106, R106.2: `{cuestionario_id, huella}` (cuestionario_id null: sin cuestionario, solo en borrador o cerrado)."""
+    d = p.json() or {}
+    q = d.get("cuestionario_id")
+    try:
+        base_id = int(q) if q is not None else None
+    except (TypeError, ValueError):
+        raise ErrorHttp(400, "cuestionario_id inválido") from None
+    with db.transaccion() as cur:
+        return cuestionarios.usar(cur, p.usuario.uid, p.entero("id"), base_id, d.get("huella"))
+
+
+@app.ruta("POST", "/api/editor/cuestionarios-base/{id}/presencia", *INVEST)
+def editor_presencia_cuestionario(p):
+    with db.transaccion() as cur:
+        return {"otros": estudios.presencia_cuestionario(cur, p.entero("id"), p.usuario.uid)}
+
+
+@app.ruta("DELETE", "/api/editor/cuestionarios-base/{id}/presencia", *INVEST)
+def editor_salir_cuestionario(p):
+    with db.transaccion() as cur:
+        estudios.salir_del_cuestionario(cur, p.entero("id"), p.usuario.uid)
+        return {"ok": True}
 
 
 # C39: el documento de una versión, borrador o publicada. Con html, una página lista para imprimir (PDF).
@@ -1455,6 +1560,13 @@ def est_terminar(p):
     return _accion(p, estacion.terminar_encuesta)
 
 
+@app.ruta("GET", "/api/estacion/cuestionarios/{id}", *ENC)
+def est_cuestionario(p):
+    """C106: la definición de una versión que el puesto necesita (la de la entrevista de un caso suyo, o la vigente)."""
+    with db.transaccion() as cur:
+        return estacion.definicion_para_puesto(cur, p.usuario, p.entero("id"))
+
+
 @app.ruta("POST", "/api/estacion/casos/{id}/telefonos", *ENC)
 def est_agregar_telefono(p):
     """C105, R105.5: «Agregar teléfono». No disca nada: no pasa por _sin_prohibidos."""
@@ -1479,6 +1591,8 @@ def editor_buscar_estudios(p):
         r = estudios.buscar(cur, texto, int(p.query.get("limite") or estudios.MAX_BUSQUEDA))
         # R70.3: sin texto, primero los recientes de esa persona.
         r["recientes"] = [] if texto.strip() else estudios.recientes(cur, p.usuario.uid)
+        # C106: también los cuestionarios, por su nombre o por los estudios que los usan.
+        r["cuestionarios"] = cuestionarios.listar_bases(cur, texto, 8)["cuestionarios"]
         return r
 
 

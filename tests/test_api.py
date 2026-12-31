@@ -38,7 +38,10 @@ def test_flujo_completo(conn, esc):
     assert st == 409 and "cuestionario" in r["error"]
     st, cq = pedir("PUT", f"/api/estudios/{eid}/cuestionario", adm.uid, CUESTIONARIO_MINIMO)
     assert st == 200, cq
-    assert pedir("POST", f"/api/cuestionarios/{cq['id']}/publicar", adm.uid)[0] == 200
+    # C106, R106.3: publicar pide confirmar el aviso; con su huella, publica.
+    st, r = pedir("POST", f"/api/cuestionarios/{cq['id']}/publicar", adm.uid)
+    assert st == 409 and r["detalle"]["aviso"]["estudios"][0]["codigo"] == "PIL01"
+    assert pedir("POST", f"/api/cuestionarios/{cq['id']}/publicar", adm.uid, {"huella": r["detalle"]["aviso"]["huella"]})[0] == 200
     st, r = pedir("PATCH", f"/api/estudios/{eid}", adm.uid, {
         "estado": "activo", "franjas": [{"nombre": "todo", "desde": "00:00", "hasta": "23:59:59"}]})
     assert st == 200, r

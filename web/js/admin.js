@@ -26,6 +26,7 @@ import { montarDiccionario } from './diccionario.js';
 import { cuerpoPlantilla, htmlPlantilla, htmlVistaPrevia, problemaLogo, problemaPie } from './plantilla-documento.js';
 import { MODOS_SUPLENTES, ayudaModo, htmlCondiciones, leerCondicion, marcaGuia, textoModoFijo } from './suplentes.js';
 import { CONSULTA_MS, enCurso, hayConsecuencias, htmlConsecuencias, textoEstadoRecalculo } from './recalculo-reglas.js';
+import { cambiarCuestionario } from './elegir-cuestionario.js';
 import { SIN_VIGENTE, avisoJornales, ayudaDesde, htmlFormulario, htmlHistorial, htmlVigente, leerFormulario, textoCondicion, textoConfirmar } from './liquidacion-reglas.js';
 
 /** @type {any} */
@@ -177,6 +178,7 @@ async function parametros() {
       </div></div>
       <div class="card"><div class="card-header"><span class="card-header-title">Estudio y muestra</span><span>${badgeEstado(e.estado)}</span></div><div class="card-body">
         ${campo('p-nombre', 'Nombre', e.nombre, '', 'text')}
+        <div class="form-group" id="cuestionario-estudio"><label>Cuestionario</label>${htmlCuestionarioEstudio(e.cuestionario, ADMIN)}</div>
         <div class="form-row">${campo('p-objetivo_completas', 'Objetivo de completas', e.objetivo_completas)}${campo('p-cliente', 'Cliente', e.cliente, '', 'text')}</div>
         <div class="form-row">${campo('p-tope_intentos_caso', 'Tope de intentos por caso', e.tope_intentos_caso)}${campo('p-tope_intentos_franja', 'Tope por franja', e.tope_intentos_franja)}</div>
         ${campo('p-tolerancia_inactividad_min', 'Tolerancia de inactividad (min)', e.tolerancia_inactividad_min,
@@ -230,6 +232,9 @@ async function parametros() {
         <input type="checkbox" data-uid="${esc(u.uid)}" ${asignados.has(u.uid) ? 'checked' : ''} ${u.activo ? '' : 'disabled'} /><div class="pick-avatar">${esc(u.nombre[0])}</div>
         <div><div class="pick-name">${esc(u.nombre)}${u.activo ? '' : ' <span class="badge badge-off">inactivo</span>'}</div><div class="pick-email">${esc(u.email)}</div></div></label>`).join('') || '<div class="empty-state">No hay encuestadores dados de alta.</div>'}</div>
       <button class="btn btn-outline btn-sm mt" id="guardar-enc">Guardar asignación</button></div></div>` : ''}`;
+  // C106, R106.2: elegir el cuestionario de una lista con buscador, con el aviso y la confirmación (solo administración).
+  const cambiarCq = $('#cambiar-cuestionario');
+  if (cambiarCq) cambiarCq.onclick = async () => { if (await cambiarCuestionario(e, e.cuestionario?.id ?? null)) parametros(); };
   await tiposEstudio(e);
   // C104, R104.1: solo administración (la investigación no ve la liquidación, R104.6).
   if (ADMIN) await montarLiquidacion($('#liq-estudio'), 'estudio', `/api/estudios/${e.id}/liquidacion`);
@@ -313,6 +318,21 @@ async function parametros() {
     };
   }
   pintarEstadoRecalculo(e, e.recalculo);
+}
+
+/**
+ * C106: el cuestionario que usa el estudio, su versión vigente, cuántos estudios más lo usan, el editor y «Cambiar».
+ * @param {any} c {id, nombre, vigente, estudios} o null @param {boolean} admin
+ */
+function htmlCuestionarioEstudio(c, admin) {
+  const texto = c
+    ? `<b>«${esc(c.nombre)}»</b> ${c.vigente ? `v${c.vigente.version}` : '<span class="badge badge-warn">sin versión publicada</span>'}
+       ${c.estudios > 1 ? `<span class="small muted">· lo usan ${c.estudios} estudios</span>` : ''}`
+    : '<span class="muted">Sin cuestionario</span>';
+  return `<div class="row" id="cuestionario-actual">${texto}
+    ${c ? `<a class="btn btn-ghost btn-sm" href="editor.html?cuestionario=${c.id}" title="Abrir el cuestionario en el editor">Abrir en el editor</a>` : ''}
+    ${admin ? '<button class="btn btn-outline btn-sm" id="cambiar-cuestionario" title="R106.2: elegir de la lista, con aviso y confirmación">Cambiar…</button>' : ''}</div>
+    <div class="field-hint">Se puede cambiar en cualquier momento: lo empezado sigue con su cuestionario y las entrevistas nuevas usan el nuevo.</div>`;
 }
 
 /**

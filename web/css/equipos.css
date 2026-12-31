@@ -595,6 +595,10 @@ details.multi[open] > summary { border-color: var(--orange); }
 /* C34 a C53: editor de cuestionarios */
 .ed-barra { gap: 0.4rem; }
 .ed-sep { width: 1px; align-self: stretch; background: var(--border); margin: 0 0.2rem; }
+/* C106: «Usado en» y quitar un estudio del cuestionario */
+.ed-usado-en { gap: 0.4rem; flex-wrap: wrap; }
+.ed-quitar-estudio { border: 0; background: transparent; color: inherit; cursor: pointer; font-weight: 700; padding: 0 0 0 0.25rem; line-height: 1; }
+.ed-quitar-estudio:hover { color: var(--red); }
 .ed-acciones { gap: 0.35rem; margin-bottom: 0.8rem; padding-bottom: 0.6rem; border-bottom: 1px solid var(--border); }
 .form-row-auto { grid-template-columns: repeat(auto-fit, minmax(160px, 1fr)); }
 .tabla-ed { width: 100%; border-collapse: collapse; margin-bottom: 0.4rem; }

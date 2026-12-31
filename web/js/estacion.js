@@ -28,6 +28,7 @@ import { abrirMisNumeros, porQueApagado } from './mis-numeros.js';
 import { AYUDA_AGREGAR, TEXTOS_OTRO, cadenaEnPuesto, esperaFinDeLlamada, filasTelefonos, ordenarTelefonos, puedeAgregarTelefono,
   puedeLlamarOtro, rotuloTelefono, seguirEnPantalla, sigueLaCadena, textoSigueCadena, volverAEntrevista } from './telefonos-reglas.js';
 import { debeAvanzar, vigilarFlechas } from './avance.js';
+import { versionAPedir } from './cuestionarios-reglas.js';
 
 /** @type {any} */
 const S = {
@@ -737,7 +738,11 @@ async function mostrarCaso(caso, conectada = false) {
     avisarDisparo();
   }
   S.respuestas = await api('GET', `/api/estacion/casos/${caso.id}/respuestas`);
+  // C106, R106.2: el motor se arma con la versión de la entrevista del caso (una parcial empezada con otro cuestionario
+  // sigue con el suyo); la de la sesión es la vigente del estudio.
+  const q = await cuestionarioDe(caso.cuestionario);
   if (S.caso?.id !== caso.id) return; // mientras tanto llegó otro
+  S.cuestionario = q;
   S.motor = new Motor(S.cuestionario.definicion, caso.guia || {}, caso.id, caso.guia_textos || {});
   pintarFicha();
   pintarLlamada();
@@ -946,10 +951,43 @@ async function devolverALaCola() {
  */
 function fijarIntento(it) {
   S.intento = it;
+  // C106: si entre la ficha y «Acepta» se publicó otra versión (o el estudio cambió de cuestionario), el intento trae la
+  // de la entrevista: se pide y se rearma el motor con ella.
+  if (S.caso && versionAPedir(S.cuestionario, it.cuestionario) != null) { cambiarVersion(it); return; }
   const r = rotacionNueva(S.motor?.rotacion, it);
   if (r == null || !S.caso || !S.cuestionario) return;
   const caso = S.caso;
   S.motor = new Motor(S.cuestionario.definicion, caso.guia || {}, caso.id, caso.guia_textos || {}, r);
+}
+
+/** C106: las definiciones que ya se pidieron, por versión (la de la sesión no se pide). @type {Map<number, any>} */
+const DEFINICIONES = new Map();
+
+/**
+ * La versión del cuestionario de un caso: la de la sesión si es esa; si no, se pide una vez (solo se entrega una que
+ * sea de un caso propio o la vigente). Si no se consigue, la de la sesión, como antes de C106.
+ * @param {{id: number}|null|undefined} ref
+ */
+async function cuestionarioDe(ref) {
+  const sesion = S.sesion.cuestionario;
+  const id = versionAPedir(sesion, ref);
+  if (id == null) return sesion;
+  if (!DEFINICIONES.has(id)) {
+    const q = await api('GET', `/api/estacion/cuestionarios/${id}`).catch(() => null);
+    if (!q) return sesion;
+    DEFINICIONES.set(id, q);
+  }
+  return DEFINICIONES.get(id);
+}
+
+/** @param {any} it el intento, con la versión de la entrevista */
+async function cambiarVersion(it) {
+  const caso = S.caso;
+  const q = await cuestionarioDe(it.cuestionario);
+  if (S.caso !== caso || S.intento !== it || q === S.cuestionario) return;
+  S.cuestionario = q;
+  S.motor = new Motor(q.definicion, caso.guia || {}, caso.id, caso.guia_textos || {}, it.rotacion ?? S.motor?.rotacion ?? null);
+  if (!S.pantalla) pintarPrevia();
 }
 
 /** Lo que el servidor sabe del intento (sobre los eventos, ADR-003). */

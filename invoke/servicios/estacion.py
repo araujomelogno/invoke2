@@ -93,6 +93,7 @@ def iniciar_sesion(cur, u: Usuario, estudio_id: int, escucha: bool = False) -> d
         # C27: la lista corta de motivos frecuentes de una interrupción.
         "motivos_interrupcion": db.todos(cur, "SELECT * FROM invoke.motivo_interrupcion ORDER BY orden"),
         "catalogo": estudios.catalogo(cur, estudio_id),
+        # C106: la vigente del estudio. Cada caso dice la suya (ficha y estado_intento); si es otra, el puesto la pide.
         "cuestionario": cq and {"id": cq["id"], "version": cq["version"], "definicion": cq["definicion"]},
         "sip": credenciales.rotar_sip(cur, pid, u.nombre),
         "ice": credenciales.ice(u.uid),
@@ -639,11 +640,12 @@ def guardar_respuestas(cur, u: Usuario, caso_id: int, respuestas: dict[str, Any]
     ce = db.uno(cur, "SELECT asignado_a FROM invoke.caso_estado WHERE caso_id = %s", (caso_id,))
     if not ce or ce["asignado_a"] != pid:
         raise ErrorHttp(409, "ese caso no está asignado a vos")
-    # C91: los enunciados de la versión vigente, calculados en la base (no viaja la definición entera).
+    # C91: los enunciados de la versión, calculados en la base (no viaja la definición entera). C106, R106.2: la versión
+    # es la de la entrevista del caso (invoke.cuestionario_de_entrevista), no la vigente del estudio: una parcial que
+    # se retoma después de un cambio de cuestionario sigue guardando con el suyo.
     cq = db.uno(cur, """SELECT q.id, ARRAY(SELECT x ->> 'id' FROM jsonb_path_query(q.definicion,
                                'strict $.bloques[*].pantallas[*].preguntas[*] ? (@.tipo == "enunciado")') x) AS enunciados
-                        FROM invoke.cuestionario_vigente q JOIN invoke.caso c ON c.estudio_id = q.estudio_id
-                        WHERE c.id = %s""", (caso_id,))
+                        FROM invoke.cuestionario q WHERE q.id = %s""", (cuestionarios.de_entrevista(cur, caso_id),))
     # Un enunciado no ocupa variable (R91.2): lo que diga ser suyo se descarta en silencio. Es la defensa contra
     # un puesto que no recargó y lo lee como pregunta (mandaría E1: null); un 400 trabaría la pantalla entera.
     enunciados = set(cq["enunciados"] or ()) if cq else set()
@@ -658,6 +660,23 @@ def guardar_respuestas(cur, u: Usuario, caso_id: int, respuestas: dict[str, Any]
         db.evento(cur, "pantalla", caso_id=caso_id, participante_id=pid, llamada_id=llamada_id,
                   datos={"pantalla": pantalla.get("id"), "segundos": pantalla.get("segundos")})
     return {"guardadas": len(nuevas)}
+
+
+def definicion_para_puesto(cur, u: Usuario, cuestionario_id: int) -> dict:
+    """C106: la definición de una versión que el puesto puede necesitar: la vigente del estudio de su sesión, o la de la
+    entrevista de un caso que tiene asignado (una parcial empezada con otro cuestionario o con otra versión)."""
+    pid = _participante(cur, u)
+    q = db.uno(cur, """
+        SELECT q.id, q.version, q.definicion, b.nombre FROM invoke.cuestionario q
+        JOIN invoke.cuestionario_base b ON b.id = q.base_id
+        WHERE q.id = %(q)s AND q.publicado_en IS NOT NULL
+          AND (EXISTS (SELECT 1 FROM invoke.participante_estado pe JOIN invoke.cuestionario_vigente v ON v.estudio_id = pe.estudio_id
+                       WHERE pe.participante_id = %(p)s AND v.id = q.id)
+               OR EXISTS (SELECT 1 FROM invoke.caso_estado ce WHERE ce.asignado_a = %(p)s
+                          AND invoke.cuestionario_de_entrevista(ce.caso_id) = q.id))""", {"q": cuestionario_id, "p": pid})
+    if not q:
+        raise ErrorHttp(404, "esa versión del cuestionario no es de tu sesión ni de un caso tuyo")
+    return q
 
 
 def iniciar_encuesta(cur, u: Usuario, caso_id: int, llamada_id: str | None) -> None:
@@ -824,7 +843,10 @@ def estado_intento(cur, pid: int, caso_id: int, llamada_id: str | None) -> dict:
             # caso para «Llamar a otro número»; y la llamada de la entrevista abierta, a la que vuelve el puesto si la
             # llamada nueva no contesta.
             "retoma": f["retoma"], "otros_numeros": muestra.otros_numeros(cur, caso_id) if f["propio"] else [],
-            "entrevista": muestra.entrevista_abierta(cur, caso_id, pid) if f["propio"] else None}
+            "entrevista": muestra.entrevista_abierta(cur, caso_id, pid) if f["propio"] else None,
+            # C106, R106.2: la versión del cuestionario de la entrevista (la que fijó la base en encuesta_iniciada, o con
+            # la que empezaría). Si se publicó otra entre la ficha y «Acepta», el puesto rearma el motor con esta.
+            "cuestionario": muestra.cuestionario_del_caso(cur, caso_id) if f["del_caso"] else None}
 
 
 def _en_curso(cur, pid: int, datos: dict, accion: str) -> tuple[int, str, dict]:
@@ -1058,8 +1080,7 @@ def confirmar_aviso(cur, u: Usuario, caso_id: int, datos: dict) -> None:
     pid = _participante(cur, u)
     _exigir_caso_propio(cur, pid, caso_id)
     pantalla, indice = str(datos.get("pantalla") or ""), datos.get("indice")
-    c = db.uno(cur, """SELECT q.definicion FROM invoke.caso c JOIN invoke.cuestionario_vigente q ON q.estudio_id = c.estudio_id
-                       WHERE c.id = %s""", (caso_id,))
+    c = db.uno(cur, "SELECT definicion FROM invoke.cuestionario WHERE id = %s", (cuestionarios.de_entrevista(cur, caso_id),))
     if not c:
         raise ErrorHttp(409, "el estudio no tiene cuestionario publicado")
     m = Motor(c["definicion"])
