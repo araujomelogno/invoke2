@@ -201,7 +201,7 @@ Cuando nadie atiende, la causa Q.850 de la red decide la disposición de teléfo
 
 Las demás causas (1, 17, 18, 19, 20, 21, 22, 27 y 28) se clasifican igual en todas las versiones.
 
-Una 33 **no suma** a los intentos del caso ni a los intentos por franja, pero **sí** a su propio contador por disposición: rige el tope de su regla, y con la quinta el caso se cierra con el motivo `tope_disposicion`. Nunca activa un sustituto ni un suplente, y en C93 no se ofrece como condición de suplente. En la cadena de secundarios de C105 hace pasar al número siguiente, como 3, 6, 7, 8, 9 y 31.
+Una 33 **no suma** a los intentos del caso ni a los intentos por franja, pero **sí** a su propio contador por disposición: rige el tope de su regla, y con la quinta el caso se cierra con el motivo `tope_disposicion`. Tampoco cierra el caso por el tope de intentos del caso: un caso que ya estaba justo en el tope (por ejemplo, una 4 con 5 Agendada que lo llevó ahí) sigue agendado y se reprograma con la regla de la 33. Nunca activa un sustituto ni un suplente, y en C93 no se ofrece como condición de suplente. En la cadena de secundarios de C105 hace pasar al número siguiente, como 3, 6, 7, 8, 9 y 31; si el tope de la 33 del principal cierra el caso con la disposición de un secundario (por ejemplo, un 6 No contesta que sí es condición de suplente), tampoco hay suplente.
 
 ### Origen del caso
 

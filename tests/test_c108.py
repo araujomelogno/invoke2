@@ -167,7 +167,10 @@ def test_r108_1_las_versiones_1_y_2_quedan_iguales_un_test_compara_sus_filas_ant
                     assert _reglas(cur, e) == reglas[e["id"]] and 33 not in reglas[e["id"]]
                 b = diccionario.borrador(cur)
                 assert b["basada_en"] == 2
-                assert any("Falta la disposición de teléfono 33" in x for x in b["problemas"]), b["problemas"]
+                # Revisión: la etiqueta de la 33 (no «?») y el remedio, no «no se puede sacar».
+                assert b["problemas"] == [
+                    "El borrador está basado en la versión 2, que no tiene la disposición de teléfono 33 "
+                    "«Falla de red telefónica»: descartalo y cloná la vigente."], b["problemas"]
                 with pytest.raises(psycopg.errors.RaiseException, match="teléfono 33"), c.transaction():
                     diccionario.publicar(cur, adm, "con el borrador de antes")
                 assert esc.estudio()["version_diccionario"] == 3
@@ -242,6 +245,19 @@ def test_r108_1_la_33_es_obligatoria(cur, esc):
                           WHERE version_diccionario = 4 AND codigo_telefono = 33""") == \
         {"espera_min": 30, "tope": 5, "ventana": "cualquiera"}
 
+
+def test_r108_1_no_se_clona_una_version_sin_la_33(cur, esc):
+    """Revisión: la 33 es obligatoria, así que un borrador basado en la versión 1 o 2 no se podría publicar nunca y la
+    pantalla no agrega códigos. La base no lo clona y el mensaje (el que ve la administración) dice qué hacer."""
+    adm = _admin(esc)
+    for v in (1, 2):
+        with pytest.raises(psycopg.errors.RaiseException) as x, cur.connection.transaction():
+            diccionario.clonar(cur, adm, v)
+        assert x.value.diag.message_primary == (
+            f"La versión {v} no tiene la disposición de teléfono 33 «Falla de red telefónica»: no se puede publicar "
+            "una versión sin ella. Cloná la vigente.")
+    assert diccionario.borrador(cur) is None
+    assert diccionario.clonar(cur, adm, 3)["basada_en"] == 3
 
 def test_r108_1_un_borrador_que_pasa_a_la_version_3_recibe_la_regla_de_la_33(cur, esc):
     e = db.uno(cur, """INSERT INTO invoke.estudio (codigo, nombre, version_diccionario) VALUES (%s, 'borrador', 2)
@@ -431,6 +447,76 @@ def test_r108_3_ninguna_33_activa_un_sustituto_ni_un_suplente_aunque_el_estudio_
     assert _reservar(cur, e) == []
 
 
+def test_r108_3_un_caso_agendado_en_el_tope_por_caso_que_recibe_una_falla_de_red_sigue_agendado(cur, esc):
+    """Revisión: con el caso justo en el tope por caso (una 6 y una 4 con 5 Agendada, tope 2), la llamada de la agenda
+    que falla por la red no lo cierra con `tope_intentos`: la 33 no gasta el tope (R108.3). Sigue agendado, con su
+    agenda, reprogramado a los 30 minutos por la regla de la 33, y sin suplente."""
+    e = esc.estudio(tope_intentos_caso=2, tope_intentos_franja=10)
+    _regla(cur, e, 6, espera=0)
+    a = esc.usuario()
+    esc.sesion(a, e)
+    c = esc.caso(e, telefono="099 108 401")
+    esc.intento(a, estacion.siguiente_caso(cur, a), 6)
+    ahora = db.uno(cur, "SELECT clock_timestamp() AS t")["t"]
+    esc.intento(a, estacion.siguiente_caso(cur, a), 4, 5,
+                agenda={"desde": (ahora - timedelta(minutes=5)).isoformat(),
+                        "hasta": (ahora + timedelta(hours=2)).isoformat(), "preservar_encuestador": False})
+    antes = esc.caso_estado(c["id"])
+    assert (antes["estado"], antes["intentos"]) == ("agendado", 2)
+    assert estacion.siguiente_caso(cur, a)["id"] == c["id"]
+    ll = str(estacion.llamar(cur, a, {"caso_id": c["id"], "telefono_id": c["telefono_id"]})["llamada_id"])
+    _falla_de_red(cur, c["id"], ll, participante_id=a.participante_id)
+    ce = esc.caso_estado(c["id"])
+    assert (ce["estado"], ce["motivo_cierre"], ce["intentos"]) == ("agendado", None, 2)
+    assert ce["intentos_por_disposicion"] == {"4": 1, "6": 1, "33": 1}
+    assert (ce["agenda_desde"], ce["agenda_hasta"]) == (antes["agenda_desde"], antes["agenda_hasta"])
+    assert ce["disponible_desde"] == _disp(cur, ll)["ocurrido_en"] + timedelta(minutes=30)
+    assert _hechos(cur, e) == []
+    assert _accion_recalculo(cur, e, c["id"])["accion"] is None
+    _reconstruido_igual(cur, esc, c["id"])
+    # C100: si el recálculo baja el tope por caso por debajo de sus intentos, lo cierra aunque la última sea una 33.
+    r = db.uno(cur, """SELECT accion, motivo FROM invoke.recalculo_objetivos(
+                            %(e)s, invoke.config_recalculo(%(e)s) || '{"tope_caso": 1}', now(), NULL,
+                            invoke.config_recalculo(%(e)s)) WHERE caso_id = %(c)s""", {"e": e["id"], "c": c["id"]})
+    assert (r["accion"], r["motivo"]) == ("cerrado", "tope_intentos"), r
+
+
+@pytest.mark.parametrize("principal", [33, 3])
+def test_r108_3_en_la_cadena_el_tope_de_la_33_no_levanta_suplente_por_la_disposicion_del_secundario(cur, esc, principal):
+    """Revisión: el principal da 33 y el secundario 6, que levanta suplente. La quinta cadena cierra el caso por el tope
+    de la 33 (la regla del principal): ninguna 33 activa un suplente, aunque el hecho que cerró sea la 6 del
+    secundario. Con el principal en 3 Ocupado (que sí es intento) sigue como en C105: levanta el suplente."""
+    adm = _admin(esc)
+    e = _estudio_cadena(esc, llamar_secundarios=True, sustitutos_habilitados=True, tope_intentos_caso=20)
+    estudios.actualizar(cur, e["id"], {"condiciones_suplente": [{"tabla": "telefono", "codigo": 6, "levanta": True}]},
+                        adm.uid)
+    _regla(cur, e, principal, espera=0, tope=5)
+    _regla(cur, e, 6, espera=0, tope=10)
+    t = _caso_con(esc, e, "099 108 301", "099 108 302")
+    with _como_superusuario(cur):
+        cur.execute("UPDATE invoke.caso SET identificador = 'T1' WHERE id = %s", (t["id"],))
+    s = esc.caso(e, guia_id=_guia_suplentes(cur, e), sustituto="T1", grupo_sustituto=1)
+    for _ in range(5):
+        ((caso, _, l1),) = _reservar(cur, e)
+        assert caso == t["id"]
+        if principal == 33:
+            _falla_de_red(cur, t["id"], l1)
+        else:
+            _sin_respuesta(cur, t["id"], l1, 3)
+        ((caso, numero, l2),) = _reservar(cur, e)
+        assert (caso, numero) == (t["id"], "99108302")
+        _sin_respuesta(cur, t["id"], l2, 6)
+    ce = esc.caso_estado(t["id"])
+    assert (ce["estado"], ce["motivo_cierre"]) == ("cerrado", "tope_disposicion")
+    assert ce["intentos_por_disposicion"] == {"6": 5, str(principal): 5}
+    if principal == 33:
+        assert _hechos(cur, e) == [] and not _activo(esc, s)
+    else:
+        (h,) = _hechos(cur, e)
+        assert h["datos"]["disparo"]["codigo"] == 6 and _activo(esc, s)
+    _reconstruido_igual(cur, esc, t["id"])
+
+
 def test_r108_3_el_recalculo_coincide_con_el_tope_de_la_33(cur, esc):
     """C100: con la misma configuración el recálculo no hace nada; si se baja el tope de la 33 por debajo de las que
     ya tiene el caso, lo cierra por tope de disposición, como el núcleo."""
@@ -468,7 +554,10 @@ def test_0053_nucleo_solo_cambia_el_contador_por_disposicion():
     inicio = "CREATE OR REPLACE FUNCTION invoke.aplicar_evento_caso_0004(e invoke.evento)"
     viejo, nuevo = _cuerpo(_migracion("0050"), inicio), _cuerpo(m53, inicio)
     contador = "ce.intentos_por_disposicion := jsonb_set(ce.intentos_por_disposicion, ARRAY[v_cod::text],"
-    _solo_cambia(viejo, nuevo, [contador, "to_jsonb(COALESCE((ce.intentos_por_disposicion ->> v_cod::text)::int, 0) + 1));"])
+    # Revisión: además, el tope por caso lo corta solo una disposición que cuenta como intento.
+    _solo_cambia(viejo, nuevo, [contador, "to_jsonb(COALESCE((ce.intentos_por_disposicion ->> v_cod::text)::int, 0) + 1));",
+                                "ce.intentos >= est.tope_intentos_caso THEN"])
+    assert "ELSIF dt.cuenta_intento AND ce.intentos >= est.tope_intentos_caso THEN" in nuevo
     # El contador por disposición estaba dentro del IF de cuenta_intento y ahora va después.
     fin_if = lambda t: t.index("    END IF;\n", t.index("IF dt.cuenta_intento THEN"))  # noqa: E731
     assert viejo.index(contador) < fin_if(viejo) and fin_if(nuevo) < nuevo.index(contador)
@@ -494,6 +583,31 @@ def test_0053_nucleo_solo_cambia_el_contador_por_disposicion():
                  ["CREATE", "IF TG_OP = 'UPDATE' THEN", "INSERT INTO invoke.regla_reintento",
                   "SELECT NEW.id, codigo_telefono", "FROM invoke.regla_reintento_defecto", "ON CONFLICT DO NOTHING",
                   "RETURN NEW;", "END IF;"])
+    # Revisión: el recálculo repite el tope por caso del núcleo; levantar_suplente mira la regla que cerró; clonar y
+    # los problemas de un borrador, con una versión base sin una obligatoria.
+    inicio = "CREATE OR REPLACE FUNCTION invoke.recalculo_objetivos("
+    _solo_cambia(_cuerpo(_migracion("0050"), inicio), _cuerpo(m53, inicio),
+                 ["dt.sigue, dt.retener", "u.franja AS u_franja", "WHEN k.intentos >= v_tope"])
+    assert "CASE WHEN k.intentos >= v_tope AND (k.u_cuenta IS NOT FALSE OR v_tope_bajo) THEN 'tope_intentos'" in m53
+    inicio = "FUNCTION invoke.levantar_suplente(p_ev invoke.evento, p_t timestamptz)"
+    viejo, nuevo = _cuerpo(m48, "CREATE " + inicio), _cuerpo(m53, "CREATE OR REPLACE " + inicio)
+    corte = nuevo[nuevo.index("  IF ce.motivo_cierre = 'tope_disposicion' THEN\n"):nuevo.index("  SELECT * INTO cond FROM")]
+    _solo_cambia(viejo, nuevo.replace(corte, ""), ["CREATE", "v_regla smallint;"])
+    m37 = _migracion("0037")
+    inicio = "FUNCTION invoke.clonar_diccionario(p_autor text, p_version integer DEFAULT NULL)"
+    viejo, nuevo = _cuerpo(m37, "CREATE " + inicio), _cuerpo(m53, "CREATE OR REPLACE " + inicio)
+    rechazo = nuevo[nuevo.index("  SELECT format('La versión %s no tiene"):nuevo.index("  IF EXISTS (SELECT 1 FROM invoke.diccionario_borrador)")]
+    _solo_cambia(viejo, nuevo.replace(rechazo, ""), ["CREATE", "v_falta text;"])
+    inicio = "FUNCTION invoke.problemas_diccionario(p_borrador bigint)"
+    viejo, nuevo = _cuerpo(m37, "CREATE " + inicio), _cuerpo(m53, "CREATE OR REPLACE " + inicio)
+    texto = nuevo[nuevo.index("  SELECT CASE WHEN ba.codigo IS NULL"):nuevo.index("  FROM invoke.disposiciones_obligatorias() o")]
+    ultima = nuevo[nuevo.index("  LEFT JOIN LATERAL ("):nuevo.index("  WHERE f.codigo IS NULL OR NOT f.incluida")]
+    _solo_cambia(viejo, nuevo.replace(texto, "").replace(ultima, ""),
+                 ["CREATE", "SELECT format('Falta la disposición %s %s «%s»: no se puede sacar porque %s.',",
+                  "CASE o.tabla WHEN 'telefono' THEN 'de teléfono' ELSE 'de encuesta' END, o.codigo,",
+                  "COALESCE(ba.etiqueta, '?'), o.porque)"])
+    for f in ("recalculo_objetivos(bigint, jsonb, timestamptz, bigint[], jsonb)", "levantar_suplente(invoke.evento, timestamptz)"):
+        assert f"ALTER FUNCTION invoke.{f} SECURITY DEFINER SET search_path = invoke, pg_temp;" in m53, f
     viejas = _sql_de(_migracion("0037"), "CREATE FUNCTION invoke.disposiciones_obligatorias()")
     _solo_cambia(viejas, _sql_de(m53, "CREATE OR REPLACE FUNCTION invoke.disposiciones_obligatorias()"),
                  ["CREATE", "('telefono', 33::smallint, 'la registra el sistema cuando la llamada falla por la red del operador"])

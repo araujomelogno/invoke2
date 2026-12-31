@@ -9,8 +9,9 @@
 --   tope 5 por caso, ventana «cualquiera». Igual que la 0037 publicó la 2: las versiones publicadas no se tocan (R80.8)
 --   y ningún estudio cambia de versión; los nuevos toman la última (R80.2). No pasa por clonar y publicar: publicar no
 --   agrega códigos (DI-193).
--- * La 33 pasa a obligatoria en la administración de disposiciones (C80). Un borrador abierto basado en una versión
---   sin la 33 no se puede publicar: se descarta y se clona la vigente.
+-- * La 33 pasa a obligatoria en la administración de disposiciones (C80). Una versión sin la 33 (la 1 o la 2) ya no se
+--   clona, y un borrador abierto basado en ella no se puede publicar: lo dice (`problemas_diccionario`), se descarta y
+--   se clona la vigente.
 -- * Un estudio en borrador que cambia de versión recibe las reglas por defecto que le falten (`estudio_defectos_version`).
 -- * Solo el sistema la pone (`evento_validar_falla_de_red`): automática, con llamada y con una causa de red de la tabla.
 --
@@ -20,9 +21,11 @@
 -- `de_red`: su gemelo es `invoke/dominio/telefonia.py`.
 --
 -- R108.3 y R108.4, la proyección (DI-280, DI-281): una 33 no suma a los intentos del caso ni por franja, pero sí a su
--- propio contador por disposición, así que rige el tope de su regla y la quinta cierra con `tope_disposicion`. Hace
--- pasar al número siguiente en la cadena de C105. No es condición de suplente (C93): una disposición que no cuenta
--- como intento no agota los intentos.
+-- propio contador por disposición, así que rige el tope de su regla y la quinta cierra con `tope_disposicion`. Tampoco
+-- cierra por el tope por caso (un caso agendado justo en el tope sigue agendado); `recalculo_objetivos` repite eso.
+-- Hace pasar al número siguiente en la cadena de C105. No es condición de suplente (C93): una disposición que no
+-- cuenta como intento no agota los intentos, y el tope de la 33 tampoco levanta suplente cuando el hecho que cerró es
+-- la disposición de un secundario (`levantar_suplente`).
 --
 -- Tablero y tasa de contacto (DI-282): solo cuentan como intento las disposiciones que cuentan como intento, y el
 -- tablero suma las fallas de red por día (P1), contadas por causa.
@@ -160,6 +163,153 @@ RETURNS TABLE (tabla text, codigo smallint, porque text) LANGUAGE sql IMMUTABLE 
     ('encuesta', 20::smallint, 'cierra los casos sin teléfono discable (C11)'),
     ('encuesta', 22::smallint, 'es una de las salidas de «Calificar encuesta» en el puesto')
 $$;
+
+-- C108: la 33 es obligatoria y las versiones 1 y 2 no la tienen. Un borrador basado en ellas no se publica nunca, y la
+-- pantalla de C80 no agrega códigos. `clonar_diccionario` es la de la 0037 con un rechazo que dice qué hacer, y
+-- `problemas_diccionario` la de la 0037 con otro texto para una obligatoria que la versión base no tiene (la etiqueta
+-- de la última versión que la tiene, no «?», y el remedio): lo ve un borrador abierto antes del despliegue.
+CREATE OR REPLACE FUNCTION invoke.clonar_diccionario(p_autor text, p_version integer DEFAULT NULL)
+RETURNS invoke.diccionario_borrador LANGUAGE plpgsql AS $$
+DECLARE
+  v_base integer := COALESCE(p_version, invoke.ultima_version_diccionario());
+  b      invoke.diccionario_borrador;
+  v_falta text;
+BEGIN
+  IF NOT EXISTS (SELECT 1 FROM invoke.version_diccionario WHERE version = v_base) THEN
+    RAISE EXCEPTION 'la versión % del diccionario no existe', v_base;
+  END IF;
+  -- C108: un borrador sin una obligatoria no se publica nunca (R80.5) y esta pantalla no agrega códigos: no se clona.
+  SELECT format('La versión %s no tiene la disposición %s %s «%s»: no se puede publicar una versión sin ella. Cloná la vigente.',
+                v_base, CASE o.tabla WHEN 'telefono' THEN 'de teléfono' ELSE 'de encuesta' END, o.codigo,
+                COALESCE(ul.etiqueta, '?'))
+  INTO v_falta
+  FROM invoke.disposiciones_obligatorias() o
+  LEFT JOIN LATERAL (
+    SELECT x.etiqueta FROM (
+      SELECT t.etiqueta, t.version_diccionario FROM invoke.disposicion_telefono t
+      WHERE o.tabla = 'telefono' AND t.codigo = o.codigo
+      UNION ALL
+      SELECT d.etiqueta, d.version_diccionario FROM invoke.disposicion_encuesta d
+      WHERE o.tabla = 'encuesta' AND d.codigo = o.codigo) x
+    ORDER BY x.version_diccionario DESC LIMIT 1) ul ON true
+  WHERE NOT EXISTS (SELECT 1 FROM invoke.disposicion_telefono t
+                    WHERE o.tabla = 'telefono' AND t.version_diccionario = v_base AND t.codigo = o.codigo)
+    AND NOT EXISTS (SELECT 1 FROM invoke.disposicion_encuesta d
+                    WHERE o.tabla = 'encuesta' AND d.version_diccionario = v_base AND d.codigo = o.codigo)
+  ORDER BY o.tabla DESC, o.codigo LIMIT 1;
+  IF v_falta IS NOT NULL THEN
+    RAISE EXCEPTION '%', v_falta;
+  END IF;
+  IF EXISTS (SELECT 1 FROM invoke.diccionario_borrador) THEN
+    RAISE EXCEPTION 'ya hay un borrador del diccionario: publicalo o descartalo antes de clonar otra versión';
+  END IF;
+  INSERT INTO invoke.diccionario_borrador (basada_en, telefono, encuesta, creado_por, actualizado_por)
+  SELECT v_base,
+         (SELECT jsonb_agg(to_jsonb(t) - 'version_diccionario' || '{"incluida": true}' ORDER BY t.codigo)
+            FROM invoke.disposicion_telefono t WHERE t.version_diccionario = v_base),
+         (SELECT jsonb_agg(to_jsonb(d) - 'version_diccionario' || '{"incluida": true}' ORDER BY d.codigo)
+            FROM invoke.disposicion_encuesta d WHERE d.version_diccionario = v_base),
+         p_autor, p_autor
+  RETURNING * INTO b;
+  RETURN b;
+END $$;
+
+CREATE OR REPLACE FUNCTION invoke.problemas_diccionario(p_borrador bigint)
+RETURNS TABLE (problema text) LANGUAGE plpgsql STABLE AS $$
+DECLARE
+  b invoke.diccionario_borrador;
+BEGIN
+  SELECT * INTO b FROM invoke.diccionario_borrador WHERE id = p_borrador;
+  IF NOT FOUND THEN
+    RAISE EXCEPTION 'no hay un borrador % del diccionario', p_borrador;
+  END IF;
+  RETURN QUERY
+  WITH filas AS (
+    SELECT 'telefono' AS tabla, x FROM jsonb_array_elements(b.telefono) x
+    UNION ALL
+    SELECT 'encuesta', x FROM jsonb_array_elements(b.encuesta) x
+  ), f AS (
+    SELECT tabla, (x ->> 'codigo')::smallint AS codigo, x ->> 'etiqueta' AS etiqueta,
+           (x ->> 'comportamiento')::smallint AS comportamiento, x ->> 'simbolo' AS simbolo,
+           COALESCE((x ->> 'incluida')::boolean, true) AS incluida,
+           COALESCE((x ->> 'es_estado_interno')::boolean, false) AS interno,
+           x ->> 'efecto_caso' AS efecto, x ->> 'estado' AS estado
+    FROM filas
+  ), base AS (
+    SELECT 'telefono' AS tabla, codigo, etiqueta, comportamiento, es_estado_interno AS interno
+      FROM invoke.disposicion_telefono WHERE version_diccionario = b.basada_en
+    UNION ALL
+    SELECT 'encuesta', codigo, etiqueta, comportamiento, es_estado_interno
+      FROM invoke.disposicion_encuesta WHERE version_diccionario = b.basada_en
+  ), nombre AS (
+    SELECT f.*, CASE f.tabla WHEN 'telefono' THEN 'de teléfono' ELSE 'de encuesta' END AS de
+    FROM f
+  )
+  -- R80.5: lo que el código nombra por número. C108: una obligatoria que la versión base no tiene (un borrador de la 1
+  -- o la 2 abierto antes de que la 33 fuera obligatoria) no se sacó: se descarta y se clona la vigente.
+  SELECT CASE WHEN ba.codigo IS NULL
+              THEN format('El borrador está basado en la versión %s, que no tiene la disposición %s %s «%s»: descartalo y cloná la vigente.',
+                          b.basada_en, CASE o.tabla WHEN 'telefono' THEN 'de teléfono' ELSE 'de encuesta' END, o.codigo,
+                          COALESCE(ul.etiqueta, '?'))
+              ELSE format('Falta la disposición %s %s «%s»: no se puede sacar porque %s.',
+                          CASE o.tabla WHEN 'telefono' THEN 'de teléfono' ELSE 'de encuesta' END, o.codigo,
+                          ba.etiqueta, o.porque) END
+  FROM invoke.disposiciones_obligatorias() o
+  LEFT JOIN f ON f.tabla = o.tabla AND f.codigo = o.codigo
+  LEFT JOIN base ba ON ba.tabla = o.tabla AND ba.codigo = o.codigo
+  LEFT JOIN LATERAL (
+      SELECT x.etiqueta FROM (
+        SELECT t.etiqueta, t.version_diccionario FROM invoke.disposicion_telefono t
+        WHERE o.tabla = 'telefono' AND t.codigo = o.codigo
+        UNION ALL
+        SELECT d.etiqueta, d.version_diccionario FROM invoke.disposicion_encuesta d
+        WHERE o.tabla = 'encuesta' AND d.codigo = o.codigo) x
+      ORDER BY x.version_diccionario DESC LIMIT 1) ul ON true
+  WHERE f.codigo IS NULL OR NOT f.incluida
+  UNION ALL
+  -- Códigos que no estaban: esta pantalla no los agrega ni renumera.
+  SELECT format('La disposición %s %s no está en la versión %s: esta pantalla no agrega ni renumera códigos.', n.de, n.codigo, b.basada_en)
+  FROM nombre n WHERE NOT EXISTS (SELECT 1 FROM base ba WHERE ba.tabla = n.tabla AND ba.codigo = n.codigo)
+  UNION ALL
+  SELECT format('La disposición %s %s está dos veces.', n.de, n.codigo)
+  FROM nombre n GROUP BY n.de, n.codigo HAVING count(*) > 1
+  UNION ALL
+  SELECT format('La disposición %s %s no tiene etiqueta.', n.de, n.codigo)
+  FROM nombre n WHERE n.incluida AND COALESCE(btrim(n.etiqueta), '') = ''
+  UNION ALL
+  -- R80.3: los cuatro comportamientos que existen.
+  SELECT format('La disposición %s %s «%s» tiene un comportamiento que no existe (%s): se elige entre 10 Continúa, 20 Termina, 21 Termina y explica y 22 Termina y agenda.',
+                n.de, n.codigo, n.etiqueta, COALESCE(n.comportamiento::text, 'vacío'))
+  FROM nombre n WHERE n.incluida AND (n.comportamiento IS NULL OR n.comportamiento NOT IN (SELECT codigo FROM invoke.comportamiento))
+  UNION ALL
+  SELECT format('La disposición %s %s «%s» tiene un símbolo de cálculo que no existe (%s): en teléfono se usa UD o AB, o ninguno.', n.de, n.codigo, n.etiqueta, n.simbolo)
+  FROM nombre n WHERE n.incluida AND n.tabla = 'telefono' AND n.simbolo IS NOT NULL AND n.simbolo NOT IN ('UD', 'AB')
+  UNION ALL
+  SELECT format('La disposición %s %s «%s» tiene un símbolo de cálculo que no existe (%s): en encuesta se usa C, I, R, NC o NE, o ninguno.', n.de, n.codigo, n.etiqueta, n.simbolo)
+  FROM nombre n WHERE n.incluida AND n.tabla = 'encuesta' AND n.simbolo IS NOT NULL AND n.simbolo NOT IN ('C', 'I', 'R', 'NC', 'NE')
+  UNION ALL
+  -- Los estados internos no se tocan.
+  SELECT format('La disposición %s %s es un estado interno: no se le cambia el comportamiento.', n.de, n.codigo)
+  FROM nombre n JOIN base ba ON ba.tabla = n.tabla AND ba.codigo = n.codigo
+  WHERE ba.interno AND n.comportamiento IS DISTINCT FROM ba.comportamiento
+  UNION ALL
+  -- Solo la 4 «Contesta» habilita la encuesta: sigue siendo 10 Continúa, y ninguna otra de teléfono lo es.
+  SELECT 'La disposición de teléfono 4 «Contesta» tiene que ser 10 Continúa: es la única que abre el cuestionario.'
+  FROM nombre n WHERE n.tabla = 'telefono' AND n.codigo = 4 AND n.comportamiento IS DISTINCT FROM 10
+  UNION ALL
+  SELECT format('La disposición de teléfono %s «%s» no puede ser 10 Continúa: solo la 4 «Contesta» sigue a la encuesta.', n.codigo, n.etiqueta)
+  FROM nombre n WHERE n.incluida AND n.tabla = 'telefono' AND n.codigo <> 4 AND NOT n.interno AND n.comportamiento = 10
+  UNION ALL
+  SELECT format('La disposición de teléfono %s «%s» no puede ser 22 Termina y agenda: se agenda desde la encuesta.', n.codigo, n.etiqueta)
+  FROM nombre n WHERE n.incluida AND n.tabla = 'telefono' AND n.comportamiento = 22
+  UNION ALL
+  -- 22 Termina y agenda es la que agenda (la base le exige la ventana), y nada más.
+  SELECT format('La disposición de encuesta %s «%s» no puede ser 22 Termina y agenda: no agenda el caso.', n.codigo, n.etiqueta)
+  FROM nombre n WHERE n.incluida AND n.tabla = 'encuesta' AND n.comportamiento = 22 AND n.efecto IS DISTINCT FROM 'agendar'
+  UNION ALL
+  SELECT format('La disposición de encuesta %s «%s» agenda el caso: tiene que ser 22 Termina y agenda.', n.codigo, n.etiqueta)
+  FROM nombre n WHERE n.incluida AND n.tabla = 'encuesta' AND n.efecto = 'agendar' AND n.comportamiento IS DISTINCT FROM 22;
+END $$;
 
 -- R108.2: la disposición de una falla de red en un estudio. 33 si la versión de su diccionario la tiene; si no (un
 -- estudio en la versión 1 o 2, cuya versión no cambia una vez activado, regla 12), 6 No contesta. Sin estudio, 6.
@@ -338,7 +488,10 @@ BEGIN
         -- R105.4: la llamada que retomaba una entrevista no dio resultado. La entrevista sigue en la pantalla del
         -- encuestador: el caso vuelve a asignado, sin reprogramar ni cerrar por tope (cuenta el intento, nada más).
         UPDATE invoke.caso_estado SET estado = 'asignado' WHERE caso_id = e.caso_id AND estado = 'en_llamada';
-      ELSIF ce.intentos >= est.tope_intentos_caso THEN
+      ELSIF dt.cuenta_intento AND ce.intentos >= est.tope_intentos_caso THEN
+        -- C108, R108.3: el tope por caso lo corta solo una disposición que cuenta como intento. Una 33 con el caso
+        -- justo en el tope (una 4 con 5 Agendada que lo llevó ahí) sigue por el tope de su regla y se reprograma
+        -- conservando la agenda vigente.
         PERFORM invoke.cerrar_caso(e.caso_id, 'tope_intentos', e.ocurrido_en);
       ELSIF v_sigue THEN
         -- A mitad de la cadena solo corta el tope por caso (el de arriba): sin regla, sin tope por disposición ni por
@@ -451,6 +604,291 @@ LANGUAGE sql STABLE AS $$
     AND (d.estado = 'final' OR d.cuenta_intento)
   ORDER BY 1, 2
 $$;
+
+-- C100 acoplado (DI-280): `recalculo_objetivos` repite la decisión del núcleo, así que cambia con él. La de la 0050
+-- entera salvo el tope por caso de un caso con base o cerrado por tope: lo corta solo si su última disposición de
+-- teléfono cuenta como intento (o si el recálculo baja el tope por caso). Con la misma configuración, un caso agendado
+-- en el tope que recibió una 33 no se cierra, como en el núcleo.
+CREATE OR REPLACE FUNCTION invoke.recalculo_objetivos(
+  p_estudio bigint, p_cfg jsonb, p_ahora timestamptz, p_casos bigint[] DEFAULT NULL, p_base jsonb DEFAULT NULL
+) RETURNS TABLE (caso_id bigint, estado text, accion text, motivo text, sacar boolean, por_suplente boolean,
+                 estado_nuevo text, disponible_desde timestamptz, intentos_por_franja jsonb, ultima_franja text,
+                 agenda_desde timestamptz, agenda_hasta timestamptz, agenda_participante bigint, agenda_clase text,
+                 disponible_antes timestamptz, motivo_cierre_antes text, cuotas bigint[])
+LANGUAGE plpgsql STABLE SET plan_cache_mode = force_custom_plan AS $$
+#variable_conflict use_column
+DECLARE
+  v_version  integer := (p_cfg ->> 'version_diccionario')::int;
+  v_zona     text := p_cfg ->> 'zona';
+  v_tope     integer := (p_cfg ->> 'tope_caso')::int;
+  v_tope_bajo boolean := p_base IS NOT NULL AND (p_cfg ->> 'tope_caso')::int < (p_base ->> 'tope_caso')::int;
+  v_llenas   jsonb := '[]';
+  v_terminado bigint := COALESCE((SELECT max(q.id) FROM invoke.recalculo q
+                                  WHERE q.estudio_id = p_estudio AND q.estado = 'terminado'), 0);
+BEGIN
+  -- Las cuotas llenas solo si hay algún Fuera de Cuota entre los candidatos: contarlas es lo caro.
+  IF EXISTS (SELECT 1 FROM invoke.caso_estado ce
+             WHERE ce.estudio_id = p_estudio AND (p_casos IS NULL OR ce.caso_id = ANY (p_casos))
+               AND ce.estado = 'cerrado' AND ce.motivo_cierre = 'disposicion_final' AND ce.ultima_disp_enc = 6) THEN
+    v_llenas := invoke.cuotas_llenas_cfg(p_estudio, p_cfg);
+  END IF;
+  RETURN QUERY
+  WITH cand AS MATERIALIZED (
+    SELECT ce.* FROM invoke.caso_estado ce
+    WHERE ce.estudio_id = p_estudio AND (p_casos IS NULL OR ce.caso_id = ANY (p_casos))
+      AND invoke.candidato_recalculo(ce)
+  ),
+  ev AS MATERIALIZED (
+    SELECT e.caso_id, e.id, e.tipo, e.ocurrido_en, e.datos
+    FROM cand JOIN invoke.evento e ON e.caso_id = cand.caso_id
+    WHERE e.tipo IN ('disposicion_telefono', 'disposicion_encuesta', 'caso_liberado', 'caso_asignado', 'suplente_activado')
+  ),
+  fr AS MATERIALIZED (
+    SELECT * FROM jsonb_to_recordset(p_cfg -> 'franjas') AS f(nombre text, tipo_dia text, desde time, hasta time)
+  ),
+  dt AS MATERIALIZED (
+    SELECT ev.caso_id, ev.id, ev.ocurrido_en, d.codigo, d.cuenta_intento, d.estado AS d_estado,
+           -- C105, R105.3: la regla de una cadena terminada es la de la disposición del principal; a mitad de la
+           -- cadena (`sigue`) el núcleo no reprogramó, salvo que después se haya soltado el caso con la cadena sin
+           -- terminar (el `caso_liberado` con `eslabon` que apunta a esta disposición): ahí reprogramó desde ella.
+           COALESCE((ev.datos #>> '{eslabon,regla}')::smallint, d.codigo) AS cod_regla,
+           COALESCE((ev.datos #>> '{eslabon,sigue}')::boolean, false)
+             AND NOT EXISTS (SELECT 1 FROM ev l WHERE l.caso_id = ev.caso_id AND l.tipo = 'caso_liberado'
+                               AND l.datos #>> '{eslabon,disposicion}' = ev.id::text) AS sigue,
+           -- R105.4: una llamada que retenía una entrevista no reprogramó el caso.
+           COALESCE((ev.datos ->> 'retener')::boolean, false) AS retener,
+           COALESCE((SELECT fr.nombre FROM fr
+                     WHERE fr.tipo_dia = invoke.tipo_dia(x.l::date) AND x.l::time >= fr.desde AND x.l::time < fr.hasta
+                     ORDER BY fr.desde LIMIT 1), 'fuera_de_franja') AS franja
+    FROM ev
+    JOIN invoke.disposicion_telefono d ON d.version_diccionario = v_version AND d.codigo = (ev.datos ->> 'codigo')::smallint
+    CROSS JOIN LATERAL (SELECT ev.ocurrido_en AT TIME ZONE v_zona AS l) x
+    WHERE ev.tipo = 'disposicion_telefono'
+  ),
+  pf AS (
+    SELECT x.caso_id, jsonb_object_agg(x.franja, x.n) AS por_franja
+    FROM (SELECT dt.caso_id, dt.franja, count(*) AS n FROM dt WHERE dt.cuenta_intento GROUP BY 1, 2) x
+    GROUP BY 1
+  ),
+  ult AS (   -- la última disposición de teléfono
+    SELECT DISTINCT ON (dt.caso_id) dt.caso_id, dt.id, dt.ocurrido_en, dt.codigo, dt.d_estado, dt.franja, dt.cod_regla,
+           dt.sigue, dt.retener, dt.cuenta_intento
+    FROM dt ORDER BY dt.caso_id, dt.id DESC
+  ),
+  urt AS (   -- la última reintentable (la del tope de la disposición)
+    SELECT DISTINCT ON (dt.caso_id) dt.caso_id, dt.cod_regla AS codigo
+    FROM dt WHERE dt.d_estado = 'reintentable' ORDER BY dt.caso_id, dt.id DESC
+  ),
+  otros AS (
+    SELECT ev.caso_id,
+           max(ev.id) FILTER (WHERE ev.tipo = 'disposicion_encuesta' AND de.efecto_caso IN ('agendar', 'reabrir')) AS agenda_id,
+           bool_or(ev.tipo = 'caso_liberado' AND ev.datos ->> 'motivo' = 'telefono_no_discable') AS no_discable,
+           (array_agg(ev.datos ->> 'paso' ORDER BY ev.id DESC) FILTER (WHERE ev.tipo = 'caso_asignado'))[1] AS paso,
+           bool_or(ev.tipo = 'suplente_activado') AS supl
+    FROM ev
+    LEFT JOIN invoke.disposicion_encuesta de ON ev.tipo = 'disposicion_encuesta' AND de.version_diccionario = v_version
+     AND de.codigo = (ev.datos ->> 'codigo')::smallint
+    GROUP BY ev.caso_id
+  ),
+  -- Gana el último (R100.1): el cierre por tope que dejó un recálculo abandonado de esta cadena (posterior a la última
+  -- corrida terminada) no cuenta como un cierre de verdad. Si el final lo reabre y antes de ese cierre estaba
+  -- agendado, vuelve con su agenda (`antes` del `caso_recalculado`): lo que habría quedado con la configuración final
+  -- sola. La reserva no se perdió (B4: la libera el final de una corrida terminada).
+  lr AS (
+    SELECT DISTINCT ON (x.caso_id) x.caso_id, x.datos
+    FROM cand JOIN invoke.evento x ON x.caso_id = cand.caso_id AND x.tipo = 'caso_recalculado'
+    WHERE cand.estado = 'cerrado' AND cand.motivo_cierre IN ('tope_intentos', 'tope_disposicion', 'tope_franjas')
+    ORDER BY x.caso_id, x.id DESC
+  ),
+  b AS MATERIALIZED (
+    SELECT c.*, u.id AS u_id, u.ocurrido_en AS u_t, u.franja AS u_franja, u.cuenta_intento AS u_cuenta,
+           CASE WHEN lr.datos ->> 'estado' = 'cerrado' AND lr.datos #>> '{antes,agenda_desde}' IS NOT NULL
+                     AND (lr.datos ->> 'recalculo')::bigint > v_terminado
+                     AND (SELECT q.estado FROM invoke.recalculo q WHERE q.id = (lr.datos ->> 'recalculo')::bigint) = 'abandonado'
+                THEN lr.datos -> 'antes' END AS ra,
+           COALESCE(p.por_franja, '{}'::jsonb) AS pf_nuevo,
+           p_cfg -> 'reglas' -> u.cod_regla::text AS regla,
+           r.codigo AS r_cod,
+           (c.estado = 'cerrado' AND c.motivo_cierre = 'disposicion_final') AS fdc,
+           (u.d_estado = 'reintentable' AND NOT u.sigue AND NOT u.retener AND (o.agenda_id IS NULL OR o.agenda_id < u.id)) AS con_base,
+           CASE WHEN o.no_discable THEN (
+             SELECT max(x.ocurrido_en) + invoke.espera_no_discable() FROM invoke.evento x
+             WHERE x.caso_id = c.caso_id AND x.tipo = 'caso_liberado' AND x.id > u.id
+               AND x.datos ->> 'motivo' = 'telefono_no_discable') END AS empuje,
+           COALESCE(o.supl, false) AS supl, o.paso,
+           (c.agenda_desde IS NOT NULL
+            OR (c.reservado_para IS NOT NULL AND c.reserva_hasta > p_ahora)
+            OR (c.estado = 'asignado' AND o.paso IN ('1', '2', '3', '4', '5', '6'))) AS fija
+    FROM cand c
+    LEFT JOIN ult u ON u.caso_id = c.caso_id
+    LEFT JOIN urt r ON r.caso_id = c.caso_id
+    LEFT JOIN pf p ON p.caso_id = c.caso_id
+    LEFT JOIN otros o ON o.caso_id = c.caso_id
+    LEFT JOIN lr ON lr.caso_id = c.caso_id
+  ),
+  k AS MATERIALIZED (
+    SELECT b.*, CASE WHEN b.con_base AND NOT b.fdc THEN invoke.proximo_intento_cfg(p_cfg,
+                       b.u_t + make_interval(mins => COALESCE((b.regla ->> 'espera')::int, 0)),
+                       COALESCE(b.regla ->> 'ventana', 'cualquiera'), b.u_franja, b.pf_nuevo) END AS prox_cfg,
+           -- R100.7: ¿le queda alguna franja con intentos desde ahora? y ¿alguna de sus cuotas sigue llena?
+           CASE WHEN b.fdc THEN invoke.proximo_intento_cfg(p_cfg, p_ahora, 'cualquiera', NULL, b.pf_nuevo) END AS prox_fdc,
+           CASE WHEN b.fdc THEN invoke.cuotas_que_retienen(b.caso_id, v_llenas, p_cfg) END AS retiene,
+           (p_cfg -> 'reglas' -> b.r_cod::text ->> 'tope')::int AS d_tope,
+           COALESCE((b.intentos_por_disposicion ->> b.r_cod::text)::int, 0) AS n_disp,
+           (p_base IS NOT NULL AND (p_cfg -> 'reglas' -> b.r_cod::text ->> 'tope') IS NOT NULL
+            AND ((p_base -> 'reglas' -> b.r_cod::text ->> 'tope') IS NULL
+                 OR (p_cfg -> 'reglas' -> b.r_cod::text ->> 'tope')::int < (p_base -> 'reglas' -> b.r_cod::text ->> 'tope')::int))
+             AS d_tope_bajo
+    FROM b
+  ),
+  t AS MATERIALIZED (
+    SELECT k.*,
+           -- GREATEST ignora los NULL: el empuje no tapa un «sin franja posible».
+           CASE WHEN k.prox_cfg IS NOT NULL THEN GREATEST(k.prox_cfg, k.empuje) END AS prox,
+           CASE
+             WHEN k.fdc THEN
+               CASE WHEN k.intentos >= v_tope THEN 'tope_intentos'
+                    WHEN k.d_tope IS NOT NULL AND k.n_disp >= k.d_tope THEN 'tope_disposicion'
+                    WHEN k.prox_fdc IS NULL THEN 'tope_franjas' END
+             WHEN k.estado = 'cerrado' OR k.con_base THEN
+               -- C108, R108.3: como el núcleo, el tope por caso lo corta una última disposición que cuenta como
+               -- intento (una 33 sigue por el tope de su regla), salvo que el recálculo baje el tope por caso.
+               CASE WHEN k.intentos >= v_tope AND (k.u_cuenta IS NOT FALSE OR v_tope_bajo) THEN 'tope_intentos'
+                    WHEN k.d_tope IS NOT NULL AND k.n_disp >= k.d_tope THEN 'tope_disposicion'
+                    WHEN k.con_base AND k.prox_cfg IS NULL THEN 'tope_franjas' END
+             ELSE
+               CASE WHEN k.intentos >= v_tope AND v_tope_bajo THEN 'tope_intentos'
+                    WHEN k.d_tope IS NOT NULL AND k.n_disp >= k.d_tope AND k.d_tope_bajo THEN 'tope_disposicion' END
+           END AS tope,
+           (NOT k.fdc OR (k.retiene IS NOT NULL AND cardinality(k.retiene) = 0)) AS libre
+    FROM k
+  ),
+  a AS (
+    SELECT t.*,
+           CASE
+             WHEN t.fdc THEN CASE WHEN t.libre AND t.tope IS NULL AND NOT t.supl THEN 'reabierto' END
+             WHEN t.estado = 'cerrado' THEN CASE WHEN t.tope IS NULL AND NOT t.supl THEN 'reabierto' END
+             WHEN t.tope IS NOT NULL THEN CASE WHEN t.estado = 'asignado' THEN 'sacado_de_pantalla' ELSE 'cerrado' END
+             -- R100.5 y DI-239: un agendado, reservado, asignado desde una agenda o sin base no cambia de próximo
+             -- intento, pero sus intentos por franja se recuentan con las franjas de la foto (motivo `franjas`).
+             WHEN t.fija OR NOT t.con_base THEN
+               CASE WHEN t.pf_nuevo <> t.intentos_por_franja
+                         OR COALESCE(t.u_franja, t.ultima_franja) IS DISTINCT FROM t.ultima_franja THEN 'reprogramado' END
+             -- R100.6: la misma regla que el rechazo de un discado (sección D), con el próximo intento nuevo.
+             WHEN t.estado = 'asignado'
+                  AND invoke.no_disponible_para_discar(t.prox, t.agenda_desde, t.agenda_hasta,
+                                                       t.reservado_para = t.asignado_a AND t.reserva_hasta > p_ahora,
+                                                       t.paso, p_ahora) THEN 'sacado_de_pantalla'
+             WHEN t.prox IS DISTINCT FROM t.disponible_desde OR t.pf_nuevo <> t.intentos_por_franja THEN 'reprogramado'
+           END AS acc
+    FROM t
+  )
+  SELECT a.caso_id, a.estado, a.acc,
+         CASE WHEN a.acc IS NULL THEN NULL
+              WHEN a.acc = 'reabierto' THEN CASE WHEN a.fdc THEN 'fuera_de_cuota' ELSE 'tope' END
+              WHEN a.tope IS NOT NULL THEN a.tope
+              WHEN a.acc = 'reprogramado' AND (a.fija OR NOT a.con_base) THEN 'franjas'
+              ELSE 'proximo_intento' END,
+         a.acc = 'sacado_de_pantalla',
+         a.estado = 'cerrado' AND a.tope IS NULL AND a.supl AND a.libre,
+         CASE WHEN a.acc IS NULL THEN a.estado
+              WHEN a.acc = 'reabierto' AND a.ra IS NOT NULL THEN 'agendado'
+              WHEN a.acc = 'reabierto' OR (a.acc = 'sacado_de_pantalla' AND a.tope IS NULL) THEN 'pendiente'
+              WHEN a.tope IS NOT NULL THEN 'cerrado'
+              ELSE a.estado END,
+         CASE WHEN a.acc = 'reprogramado' AND (a.fija OR NOT a.con_base) THEN a.disponible_desde
+              WHEN a.acc = 'reprogramado' OR (a.acc = 'sacado_de_pantalla' AND a.tope IS NULL) THEN a.prox
+              WHEN a.acc = 'reabierto' AND a.fdc THEN p_ahora
+              WHEN a.acc = 'reabierto' AND a.ra IS NOT NULL THEN (a.ra ->> 'disponible_desde')::timestamptz
+              WHEN a.acc = 'reabierto' THEN COALESCE(a.prox, a.disponible_desde)
+              ELSE a.disponible_desde END,
+         CASE WHEN a.acc IS NULL THEN a.intentos_por_franja ELSE a.pf_nuevo END,
+         CASE WHEN a.acc IS NULL THEN a.ultima_franja ELSE COALESCE(a.u_franja, a.ultima_franja) END,
+         CASE WHEN a.acc = 'reabierto' AND a.ra IS NOT NULL THEN (a.ra ->> 'agenda_desde')::timestamptz
+              WHEN a.tope IS NULL THEN a.agenda_desde END,
+         CASE WHEN a.acc = 'reabierto' AND a.ra IS NOT NULL THEN (a.ra ->> 'agenda_hasta')::timestamptz
+              WHEN a.tope IS NULL THEN a.agenda_hasta END,
+         CASE WHEN a.acc = 'reabierto' AND a.ra IS NOT NULL THEN (a.ra ->> 'agenda_participante')::bigint
+              WHEN a.tope IS NULL THEN a.agenda_participante END,
+         CASE WHEN a.acc = 'reabierto' AND a.ra IS NOT NULL THEN a.ra ->> 'agenda_clase'
+              WHEN a.tope IS NULL THEN a.agenda_clase END,
+         a.disponible_desde, a.motivo_cierre,
+         CASE WHEN a.acc = 'reabierto' AND a.fdc THEN invoke.cuotas_que_lo_sacaron(a.caso_id, p_cfg) END
+  FROM a;
+END $$;
+-- CREATE OR REPLACE la deja SECURITY INVOKER: se repone como en la 0048.
+ALTER FUNCTION invoke.recalculo_objetivos(bigint, jsonb, timestamptz, bigint[], jsonb) SECURITY DEFINER SET search_path = invoke, pg_temp;
+
+-- R108.3 y C105 (DI-281): `levantar_suplente` es la de la 0048 con un corte. Con un cierre por `tope_disposicion`, mira
+-- la regla cuyo tope cerró (en la cadena, la del principal) y no el código del hecho que cerró: si es la de una
+-- disposición que no cuenta como intento, no levanta suplente. Con un principal en 3 Ocupado (que es intento) todo
+-- sigue como en C105: se busca la condición con el código del hecho.
+CREATE OR REPLACE FUNCTION invoke.levantar_suplente(p_ev invoke.evento, p_t timestamptz) RETURNS void
+LANGUAGE plpgsql AS $$
+DECLARE
+  ce      invoke.caso_estado;
+  c       invoke.caso;
+  est     invoke.estudio;
+  v_tabla text := CASE WHEN p_ev.tipo IN ('disposicion_telefono', 'caso_recalculado') THEN 'telefono' ELSE 'encuesta' END;
+  v_cod   smallint := (p_ev.datos ->> 'codigo')::smallint;
+  cond    record;
+  el      record;
+  v_regla smallint;
+BEGIN
+  SELECT * INTO ce FROM invoke.caso_estado WHERE caso_id = p_ev.caso_id;
+  IF ce.estado IS DISTINCT FROM 'cerrado' THEN RETURN; END IF;
+  IF p_ev.tipo = 'caso_recalculado' THEN
+    v_cod := ce.ultima_disp_tel;
+  END IF;
+  IF v_tabla = 'encuesta' AND ce.ultima_disp_enc IS DISTINCT FROM v_cod THEN RETURN; END IF;
+  IF v_tabla = 'telefono' AND ce.ultima_disp_tel IS DISTINCT FROM v_cod THEN RETURN; END IF;
+  SELECT * INTO est FROM invoke.estudio WHERE id = ce.estudio_id;
+  IF NOT est.sustitutos_habilitados THEN RETURN; END IF;
+  -- C108, R108.3: ninguna 33 activa un suplente. En la cadena de C105 el tope por disposición que cierra es el de la
+  -- regla del principal (`eslabon.regla`), aunque el hecho que cerró sea la disposición de un secundario: si esa regla
+  -- es de una disposición que no cuenta como intento (la 33), no se agotaron los intentos y no hay suplente. En el
+  -- recálculo, la regla de la última reintentable (la del tope por disposición de `recalculo_objetivos`).
+  IF ce.motivo_cierre = 'tope_disposicion' THEN
+    IF p_ev.tipo = 'caso_recalculado' THEN
+      SELECT COALESCE((x.datos #>> '{eslabon,regla}')::smallint, d.codigo) INTO v_regla
+      FROM invoke.evento x
+      JOIN invoke.disposicion_telefono d ON d.version_diccionario = est.version_diccionario
+                                        AND d.codigo = (x.datos ->> 'codigo')::smallint
+      WHERE x.caso_id = p_ev.caso_id AND x.tipo = 'disposicion_telefono' AND d.estado = 'reintentable'
+      ORDER BY x.id DESC LIMIT 1;
+    ELSE
+      v_regla := COALESCE((p_ev.datos #>> '{eslabon,regla}')::smallint, v_cod);
+    END IF;
+    IF EXISTS (SELECT 1 FROM invoke.disposicion_telefono d
+               WHERE d.version_diccionario = est.version_diccionario AND d.codigo = v_regla AND NOT d.cuenta_intento) THEN
+      RETURN;
+    END IF;
+  END IF;
+  SELECT * INTO cond FROM invoke.condiciones_suplente(est.id) x WHERE x.tabla = v_tabla AND x.codigo = v_cod;
+  IF NOT FOUND OR NOT cond.vale THEN RETURN; END IF;
+  IF EXISTS (SELECT 1 FROM invoke.evento x WHERE x.caso_id = p_ev.caso_id AND x.tipo = 'suplente_activado') THEN
+    RETURN;   -- un caso reabierto que vuelve a caer no pide otro reemplazo
+  END IF;
+  SELECT * INTO c FROM invoke.caso WHERE id = p_ev.caso_id;
+  -- En uno a uno, un caso sin ranura propia y que ninguna ranura de la reserva nombra no tiene suplente
+  -- previsto: no es un pedido (los estudios de antes no llenan el registro de reemplazos sin cubrir). Si la
+  -- reserva llega después de que cayó, la carga la rechaza (tg_caso_suplente_valido).
+  IF est.modo_suplentes = 'uno_a_uno' AND c.sustituto IS NULL
+     AND (c.identificador IS NULL OR NOT EXISTS (
+           SELECT 1 FROM invoke.caso s JOIN invoke.guia g ON g.id = s.guia_id AND g.de_suplentes
+           WHERE s.estudio_id = c.estudio_id AND s.sustituto = c.identificador)) THEN
+    RETURN;
+  END IF;
+  SELECT * INTO el FROM invoke.elegir_suplente(p_ev.caso_id);
+  INSERT INTO invoke.evento (tipo, ocurrido_en, estudio_id, caso_id, autor, datos)
+  VALUES ('suplente_activado', p_t, est.id, p_ev.caso_id, 'sistema', jsonb_build_object(
+    'caso_caido', p_ev.caso_id, 'entrante', el.entrante, 'modo', el.modo, 'como_libre', el.como_libre,
+    'ranura', el.ranura, 'motivo_cierre', ce.motivo_cierre, 'evento', p_ev.id,
+    'disparo', jsonb_build_object('tabla', v_tabla, 'codigo', v_cod,
+                                  'segun', CASE WHEN cond.anulacion IS NULL THEN 'diccionario' ELSE 'estudio' END)));
+END $$;
+-- CREATE OR REPLACE la deja SECURITY INVOKER: se repone como en la 0048 (los GRANT se conservan; no tiene).
+ALTER FUNCTION invoke.levantar_suplente(invoke.evento, timestamptz) SECURITY DEFINER SET search_path = invoke, pg_temp;
 
 -- ═════════════════════════════ D. Tablero y tasa de contacto (DI-282) ═════════════════════════════
 -- Cuentan como intento solo las disposiciones que cuentan como intento: una caída del tronco no baja la contactabilidad
