@@ -24,7 +24,7 @@ from ..dominio import fuera_de_recorrido as dominio
 from ..dominio.cuestionario import COMPLETA, Motor
 from ..dominio.expresiones import ErrorExpresion
 from ..enrutador import ErrorHttp, Usuario
-from . import muestra
+from . import cuestionarios, muestra
 
 log = logging.getLogger("invoke.fuera_de_recorrido")
 
@@ -60,8 +60,10 @@ def rotacion(cur, caso_id: int) -> int | None:
 def contexto(cur, caso_id: int, respuestas: dict[str, Any] | None = None) -> Contexto | None:
     """El contexto del caso; None si el estudio no tiene cuestionario publicado. `respuestas` reemplaza a las
     vigentes (las cuotas en vivo suman las en curso). Armar el motor puede tirar ErrorExpresion: lo decide quien llama."""
+    # C106, R106.2: la versión de la entrevista del caso (la empezada sigue con la suya), no la vigente del estudio.
     c = db.uno(cur, """SELECT c.id, c.estrato, c.area, q.id AS cuestionario_id, q.definicion FROM invoke.caso c
-                       JOIN invoke.cuestionario_vigente q ON q.estudio_id = c.estudio_id WHERE c.id = %s""", (caso_id,))
+                       JOIN invoke.cuestionario q ON q.id = %s WHERE c.id = %s""",
+               (cuestionarios.de_entrevista(cur, caso_id), caso_id))
     if not c:
         return None
     guia, guia_textos = muestra.guia_del_caso(muestra.propiedades_del_caso(cur, caso_id), c)

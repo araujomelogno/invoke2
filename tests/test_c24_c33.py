@@ -311,7 +311,8 @@ def test_r29_1_otra_que_4_cierra_el_intento(cur, esc):
     a = esc.usuario("Ana")
     c = _caso_en_mano(esc, a, e)
     ll = _llamada(esc, a, c)
-    r = estacion.calificar_llamada(cur, a, _d(c, ll, codigo=9, siguiente_estado="pausa"))
+    # C107: la pausa al terminar lleva su tipo (1 es «Almuerzo», de arranque).
+    r = estacion.calificar_llamada(cur, a, _d(c, ll, codigo=9, siguiente_estado="pausa", tipo_pausa_id=1))
     assert r["caso"]["id"] == c["id"]
     assert esc.caso_estado(c["id"])["asignado_a"] is None
     # «Pausa al terminar» sigue funcionando con las salidas nuevas (R29.4).

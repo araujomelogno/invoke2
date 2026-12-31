@@ -27,9 +27,15 @@ def sala(cur, estudio_id: int | None = None) -> list[dict]:
                q.perdida_pct, q.jitter_ms, q.rtt_ms, q.relay, q.codec, q.tomada_en AS calidad_en,
                EXTRACT(epoch FROM (clock_timestamp() - l.visto_en))::int AS segundos_sin_latido,
                -- C16: el discador le entregó una llamada y no respondió: quedó en pausa.
-               pe.estado = 'pausa' AND (SELECT x.datos ->> 'motivo' FROM invoke.evento x
-                                         WHERE x.participante_id = p.id AND x.tipo = 'estado_participante'
-                                         ORDER BY x.id DESC LIMIT 1) = 'no_atendio' AS no_atendio,
+               pe.estado = 'pausa' AND ult.datos ->> 'motivo' = 'no_atendio' AS no_atendio,
+               -- C107, R107.3: la pausa con su tipo y cuánto lleva (desde su evento: después de una pausa automática, la
+               -- proyección no mueve `desde`) y los minutos máximos de su versión. La pausa con que arranca la sesión
+               -- no tiene tipo.
+               CASE WHEN pe.estado = 'pausa' THEN tpv.nombre END AS pausa_tipo,
+               CASE WHEN pe.estado = 'pausa' AND tpv.id IS NOT NULL
+                    THEN EXTRACT(epoch FROM (clock_timestamp() - ult.ocurrido_en))::int END AS pausa_s,
+               CASE WHEN pe.estado = 'pausa' THEN tpv.minutos_maximos END AS pausa_max_min,
+               pe.estado = 'pausa' AND tp.codigo_sistema IS NOT NULL AS pausa_sistema,
                -- C26, R26.4: cuántos casos devolvió a la cola en el turno (desde que abrió la sesión).
                -- Solo el salteo común: la salida por teléfono no discable y lo que libera el sistema, no.
                e.permite_devolver,
@@ -51,6 +57,13 @@ def sala(cur, estudio_id: int | None = None) -> list[dict]:
                            AND q.tomada_en > clock_timestamp() - interval '2 minutes'
                            ORDER BY q.tomada_en DESC LIMIT 1) q ON true
         LEFT JOIN LATERAL invoke.inactividad_del_dia(p.id, pe.estudio_id) ina ON true
+        LEFT JOIN LATERAL (SELECT x.ocurrido_en, x.datos FROM invoke.evento x
+                           WHERE x.participante_id = p.id AND x.tipo = 'estado_participante'
+                           ORDER BY x.ocurrido_en DESC, x.id DESC LIMIT 1) ult
+               ON pe.sesion_id IS NULL OR NOT (ult.datos ? 'sesion_id') OR ult.datos ->> 'sesion_id' = pe.sesion_id::text
+        LEFT JOIN invoke.tipo_pausa_version tpv ON tpv.id = (ult.datos ->> 'tipo_pausa_version')::bigint
+                                                AND ult.datos ->> 'sesion_id' = pe.sesion_id::text
+        LEFT JOIN invoke.tipo_pausa tp ON tp.id = tpv.tipo_pausa_id
         WHERE pe.estado <> 'desconectado' AND (%s::bigint IS NULL OR pe.estudio_id = %s)
         ORDER BY e.codigo, p.nombre""", (estudio_id, estudio_id))
     for f in filas:
@@ -266,9 +279,13 @@ def no_discables(cur, estudio_id: int) -> list[dict]:
     todavía (C11; la lista la arma la vista invoke.casos_no_discables, sobre el log)."""
     return db.todos(cur, """
         SELECT n.caso_id, c.identificador, n.reportado_en, n.reportes, n.detalle, p.nombre AS encuestador,
-               coalesce((SELECT jsonb_agg(jsonb_build_object('numero', t.numero,
-                                 'discable', invoke.telefono_discable(t.numero_normalizado) IS NOT NULL) ORDER BY t.orden, t.id)
-                         FROM invoke.telefono t WHERE t.caso_id = c.id), '[]') AS telefonos
+               -- C105, R105.1: el principal primero, con su rótulo y quién agregó cada secundario.
+               coalesce((SELECT jsonb_agg(jsonb_build_object('numero', t.numero, 'principal', t.principal,
+                                 'agregado_por', t.agregado_por, 'agregado_por_nombre', u.nombre,
+                                 'discable', invoke.telefono_discable(t.numero_normalizado) IS NOT NULL)
+                                 ORDER BY t.principal DESC, t.orden, t.id)
+                         FROM invoke.telefono t LEFT JOIN invoke.usuario u ON u.uid = t.agregado_por
+                         WHERE t.caso_id = c.id), '[]') AS telefonos
         FROM invoke.casos_no_discables n JOIN invoke.caso c ON c.id = n.caso_id
         LEFT JOIN invoke.participante p ON p.id = n.participante_id
         WHERE n.estudio_id = %s ORDER BY n.reportado_en DESC""", (estudio_id,))

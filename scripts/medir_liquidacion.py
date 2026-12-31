@@ -7,8 +7,9 @@ Crea una base descartable (`tmp_c104_medir`) en el servidor del DSN, le aplica l
 de campo: 100 encuestadores en 10 estudios, de lunes a sábado, desde cuatro meses antes del mes pasado hasta ayer.
 Cada jornada es una sesión de 09:00 a 15:00 en su estudio (y de 15:00 a 17:00 en otro, tres de cada diez días) con
 60 intentos cada 6 minutos: 13 completas, 20 rechazos y 27 no contesta, con sus eventos de caso, de llamada y tres
-tramos inactivos. Son unos 6 millones de eventos. Hay 300 completas promovidas y 1.000 corregidas a rechazo en el
-mes medido. Las vigencias (valor de los estudios, condición de cada encuestador y parámetros) rigen desde antes.
+tramos inactivos. C107: cada jornada tiene además una pausa de Almuerzo (no cuenta como horas trabajadas) y una de
+Capacitación (cuenta), con su tipo y su versión como las sella la base; terminan en el intento siguiente. Son unos 6
+millones de eventos. Hay 300 completas promovidas y 1.000 corregidas a rechazo en el mes medido. Las vigencias (valor de los estudios, condición de cada encuestador y parámetros) rigen desde antes.
 
 La carga va por SQL con los disparadores de usuario de `invoke.evento` y `invoke.caso` apagados (el cálculo lee solo
 eventos y vigencias: regla 2) y en orden cronológico; después ANALYZE. Mide con JIT encendido en la sesión, como
@@ -98,6 +99,16 @@ INSERT INTO invoke.evento (tipo, ocurrido_en, registrado_en, estudio_id, caso_id
   ) x(tipo, t, ll, datos, va)
   WHERE x.va
   ORDER BY x.t;
+-- C107: una pausa de Almuerzo y una de Capacitación por jornada, después del intento 30 y del 40 (las corta el siguiente).
+INSERT INTO invoke.evento (tipo, ocurrido_en, registrado_en, estudio_id, participante_id, datos)
+  SELECT 'estado_participante', x.t, x.t, j.est1, 100000 + j.p,
+         jsonb_build_object('estado', 'pausa', 'motivo', v.nombre, 'tipo_pausa_id', v.tipo_pausa_id,
+                            'tipo_pausa_version', v.version_id, 'sesion_id', 's1-' || j.j)
+  FROM jornada j
+  CROSS JOIN LATERAL (VALUES ('Almuerzo', j.t0 + interval '3 hours 4 min 40 s'),
+                             ('Capacitación', j.t0 + interval '4 hours 4 min 40 s')) x(nombre, t)
+  JOIN invoke.tipos_pausa_vigentes() v ON v.nombre = x.nombre
+  ORDER BY x.t;
 -- En el mes medido: 1.000 completas corregidas a rechazo y 300 interrumpidas promovidas (C60), hoy.
 INSERT INTO invoke.evento (tipo, ocurrido_en, registrado_en, estudio_id, caso_id, llamada_id, autor, datos)
   SELECT 'disposicion_encuesta', now(), now(), x.est1, 1000000 + x.caso_id, x.ll, 'medir-sup',
@@ -162,7 +173,10 @@ def medir(dsn: str, encuestadores: int, meses_antes: int, salida=print) -> dict:
             c.execute(sql.replace("%%", "%"))
             c.commit()
             eventos = c.execute("SELECT count(*) FROM invoke.evento").fetchone()[0]
-            salida(f"carga: {eventos} eventos, {encuestadores} encuestadores, {desde} a {hasta}, en {time.monotonic() - t0:.0f} s")
+            pausas = c.execute("""SELECT count(*) FROM invoke.evento WHERE tipo = 'estado_participante'
+                                  AND datos ? 'tipo_pausa_version'""").fetchone()[0]
+            salida(f"carga: {eventos} eventos ({pausas} pausas con tipo), {encuestadores} encuestadores, {desde} a {hasta}, "
+                   f"en {time.monotonic() - t0:.0f} s")
             c.execute("ANALYZE")
             c.commit()
             c.execute("SET jit = on")

@@ -246,9 +246,10 @@ FORMATOS = ("xlsx", "csv")
 TIPO_CSV = "text/csv; charset=utf-8"
 MONTO, PCT, HORAS = "#,##0.00", "0.00", "[h]:mm"
 COLUMNAS_RESUMEN = ["Encuestador", "Condición", "Completas", "Por casos", "Complementos", "Ajustes", "Total"]
+# C107 (R107.4): las horas de la liquidación son horas trabajadas (las del mínimo del jornal); el CSV conserva sus claves.
 COLUMNAS_DETALLE = ["Encuestador", "Día", "Estudio", "Completas", "Valor del caso", "Antigüedad %", "Idiomas %",
-                    "Por casos", "Horas del estudio", "Horas del día", "Por casos del día", "Mínimo de horas", "Jornal",
-                    "Jornal $", "Complemento", "Total del día"]
+                    "Por casos", "Horas trabajadas del estudio", "Horas trabajadas del día", "Por casos del día",
+                    "Mínimo de horas", "Jornal", "Jornal $", "Complemento", "Total del día"]
 COLUMNAS_AJUSTES = ["Encuestador", "Mes de origen", "Día", "Caso", "Motivo", "Monto"]
 # El CSV del detalle: (encabezado, campo de la fila del detalle, cómo se escribe).
 COLUMNAS_CSV = [("encuestador", "encuestador", "texto"), ("dia", "dia", "fecha"), ("estudio", "estudio", "texto"),
@@ -399,7 +400,7 @@ def a_xlsx(datos: dict) -> bytes:
                formatos={**{c: MONTO for c in ("Valor del caso", "Por casos", "Por casos del día", "Jornal $",
                                                 "Complemento", "Total del día")},
                          "Antigüedad %": PCT, "Idiomas %": PCT,
-                         **{c: HORAS for c in ("Horas del estudio", "Horas del día", "Mínimo de horas")}})
+                         **{c: HORAS for c in ("Horas trabajadas del estudio", "Horas trabajadas del día", "Mínimo de horas")}})
     libro.hoja("Ajustes", COLUMNAS_AJUSTES,
                [[x["encuestador"], _texto_mes(x["mes_origen"]) if x["mes_origen"] else None, x["dia"], x["caso_id"],
                  x["motivo"], x["monto"]] for x in datos["ajustes"]], formatos={"Monto": MONTO})

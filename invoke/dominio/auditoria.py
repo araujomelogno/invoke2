@@ -41,7 +41,7 @@ OPERATIVOS: frozenset[str] = frozenset({
     "guia_activada", "guia_desactivada", "cuestionario_importado", "limpieza_fuera_de_recorrido", "descarga_pedida",
     "descarga_enlace", "detalle_llamadas_descargado", "auditoria_consultada", "auditoria_descargada",
     "recalculo_iniciado", "caso_recalculado", "recalculo_terminado", "liquidacion_configurada", "liquidacion_cerrada",
-    "liquidacion_reabierta", "liquidacion_descargada",
+    "liquidacion_reabierta", "liquidacion_descargada", "tipo_pausa_configurado",
 })
 TECNICOS: frozenset[str] = frozenset({
     "llamada_timbrando", "grabacion", "grabacion_subida", "estado_participante", "audio_conectado",
@@ -61,7 +61,7 @@ CATEGORIAS: dict[str, tuple[str, ...]] = {
     "Supervisión": ("escucha_iniciada", "escucha_finalizada", "caso_nota"),
     "Muestra": ("muestra_cargada", "caso_creado", "telefono_agregado"),
     "Configuración": ("estudio_modificado", "guia_activada", "guia_desactivada", "cuestionario_importado",
-                      "limpieza_fuera_de_recorrido"),
+                      "limpieza_fuera_de_recorrido", "tipo_pausa_configurado"),
     "Lista negra": ("lista_negra_reporte", "lista_negra_validada", "lista_negra_descartada", "lista_negra_baja"),
     "Descargas y auditorías": ("descarga_pedida", "descarga_enlace", "detalle_llamadas_descargado",
                                "auditoria_consultada", "auditoria_descargada"),
@@ -262,15 +262,27 @@ def _reserva_liberada(ev, ctx):
     return _con("Reserva liberada", _RESERVA_LIBERADA.get(motivo, motivo), ": {}")
 
 
+# C105, P1: a qué teléfono del caso fue la llamada (`rol_telefono`, lo marca la base desde la 0050).
+_ROL_TELEFONO = {"principal": "principal", "secundario": "secundario"}
+
+
 def _llamada_originada(ev, ctx):
     d = _datos(ev)
     if d.get("tipo") == "administrativa":
         return f"Llamada administrativa al {_numero_llamado(ev)}"
+    rol = _ROL_TELEFONO.get(d.get("rol_telefono"))
     if ev.get("participante_id") is None:
         # DI-228: la del pacer (predictivo o power) no tiene encuestador todavía.
-        return _con("Seleccionado del estudio por el discador", d.get("modo"), " {}")
-    texto = f"Llamada al {_numero_llamado(ev)}"
-    return texto + (" (disparo automático)" if d.get("disparo") else "")
+        return _con(_con("Seleccionado del estudio por el discador", d.get("modo"), " {}"), rol, " ({})")
+    # C105, R105.4: la llamada que retoma una entrevista cortada (`retoma`, «Llamar a otro número»).
+    extras = [x for x in (rol, "disparo automático" if d.get("disparo") else None,
+                          "retoma la entrevista" if d.get("retoma") else None) if x]
+    return f"Llamada al {_numero_llamado(ev)}" + (f" ({', '.join(extras)})" if extras else "")
+
+
+def _encuesta_iniciada(ev, ctx):
+    # C105, R105.4: la entrevista que sigue en otra llamada después de un corte.
+    return "Entrevista retomada en otra llamada" if _datos(ev).get("retoma") else "Encuesta iniciada"
 
 
 _AMD = {"HUMAN": "persona", "MACHINE": "contestador", "NOTSURE": "sin certeza", "HANGUP": "cortó durante la detección"}
@@ -505,10 +517,32 @@ def _estudio_modificado(ev, ctx):
         nombre = f" «{q['nombre']}»" if isinstance(q, Mapping) and q.get("nombre") else ""
         return {"cuota_creada": "Cuota creada", "cuota_modificada": "Cuota modificada",
                 "cuota_borrada": "Cuota borrada"}[accion] + nombre
+    # C106: el cambio de cuestionario (R106.2) y la publicación de una versión en cada estudio que lo usa (R106.3).
+    if accion == "cuestionario":
+        return _cuestionario_cambiado(d)
+    if accion == "cuestionario_publicado":
+        nombre = f" «{d['nombre']}»" if d.get("nombre") else ""
+        return _con(f"Cuestionario{nombre} publicado", d.get("version"), ": versión {}")
     cambios = d.get("cambios")
     if accion == "parametros" and isinstance(cambios, Mapping) and cambios:
         return f"Parámetros cambiados: {', '.join(sorted(map(str, cambios)))}"
     return "Estudio modificado"
+
+
+def _cuestionario_cambiado(d) -> str:
+    def nombre(x):
+        if not isinstance(x, Mapping):
+            return "sin cuestionario"
+        v = f" v{x['version']}" if x.get("version") else ""
+        return f"«{x.get('nombre')}»{v}"
+    if d.get("origen") == "primera_version":
+        # El primer guardado de un estudio sin cuestionario le crea uno con su código (tg_cuestionario_base_compat).
+        return f"Cuestionario {nombre(d.get('despues'))} creado para el estudio"
+    texto = f"Cuestionario cambiado: {nombre(d.get('antes'))} → {nombre(d.get('despues'))}"
+    n = d.get("entrevistas_con_anterior")
+    if isinstance(n, int) and n:
+        texto += f" ({n} entrevista{'s' if n != 1 else ''} con el anterior)"
+    return texto
 
 
 def _guia(estado):
@@ -626,6 +660,20 @@ def _liquidacion_descargada(ev, ctx):
             f"({estado})")
 
 
+# C107 (R107.1): cada cambio de un tipo de pausa, con la foto de la versión que dejó.
+_ACCIONES_PAUSA = {"creado": "creado", "editado": "editado", "desactivado": "desactivado", "reactivado": "reactivado"}
+
+
+def _tipo_pausa_configurado(ev, ctx):
+    d = _datos(ev)
+    texto = f"Tipo de pausa «{_req(d.get('nombre'))}» {_ACCIONES_PAUSA[d.get('accion')]}"
+    if d.get("accion") == "desactivado":
+        return texto + ": ya no se ofrece en el puesto"
+    cuenta = "cuenta como horas trabajadas" if d.get("cuenta_trabajadas") else "no cuenta como horas trabajadas"
+    maximo = f"máximo {_num(d['minutos_maximos'])} min" if d.get("minutos_maximos") else "sin máximo"
+    return f"{texto}: {cuenta}, {maximo}, orden {_num(d.get('orden'))}"
+
+
 def _estado_participante(ev, ctx):
     d = _datos(ev)
     return _con(f"Estado: {_req(d.get('estado'))}", d.get("motivo"), " ({})")
@@ -687,7 +735,7 @@ PLANTILLAS: dict[str, Callable[[Mapping, Contexto], str]] = {
     "llamada_finalizada": _llamada_finalizada,
     "disposicion_telefono": _disposicion_telefono,
     "reclasificacion_amd": _reclasificacion_amd,
-    "encuesta_iniciada": _fijo("Encuesta iniciada"),
+    "encuesta_iniciada": _encuesta_iniciada,
     "pantalla": _pantalla,
     "aviso_confirmado": _aviso_confirmado,
     "disposicion_encuesta": _disposicion_encuesta,
@@ -724,6 +772,7 @@ PLANTILLAS: dict[str, Callable[[Mapping, Contexto], str]] = {
     "liquidacion_cerrada": _liquidacion_cerrada,
     "liquidacion_reabierta": _liquidacion_reabierta,
     "liquidacion_descargada": _liquidacion_descargada,
+    "tipo_pausa_configurado": _tipo_pausa_configurado,
     # técnicos
     "llamada_timbrando": _fijo("Timbrando"),
     "grabacion": _fijo("Grabación terminada"),

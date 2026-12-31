@@ -6,7 +6,7 @@
  */
 
 /**
- * @typedef {{ destino: string, reservada?: string, propiedad?: string, valores?: Record<string, string|null> }} Destino
+ * @typedef {{ destino: string, reservada?: string, propiedad?: string, valores?: Record<string, string|null>, principal?: boolean }} Destino
  * @typedef {Record<string, Destino>} Mapeo
  */
 
@@ -23,7 +23,49 @@ export function mapeoInicial(analisis) {
     m[c.columna] = { ...c.sugerido };
     if (c.sugerido.destino === 'propiedad') m[c.columna].valores = valoresPropuestos(c, c.sugerido.propiedad);
   }
+  // C105, R105.1: viene marcada como principal la primera columna de teléfono (la elige el servidor).
+  if (analisis.principal_sugerido && m[analisis.principal_sugerido]?.destino === 'telefono') m[analisis.principal_sugerido].principal = true;
   return m;
+}
+
+/**
+ * C105, R105.1: la columna elegida pasa a ser la principal y las demás de teléfono, secundarias. Solo una columna de
+ * teléfono puede ser la principal; si no es de teléfono, el mapeo queda como estaba.
+ * @param {Mapeo} mapeo @param {string} columna
+ * @returns {Mapeo}
+ */
+export function elegirPrincipal(mapeo, columna) {
+  if (mapeo[columna]?.destino !== 'telefono') return mapeo;
+  /** @type {Mapeo} */
+  const m = {};
+  for (const [c, d] of Object.entries(mapeo)) {
+    const { principal: _, ...resto } = d;
+    m[c] = c === columna ? { ...resto, principal: true } : resto;
+  }
+  return m;
+}
+
+/**
+ * C105, R105.1: la columna principal del mapeo, o null (el servidor elige entonces la primera de teléfono).
+ * @param {Mapeo} mapeo
+ */
+export function columnaPrincipal(mapeo) {
+  return Object.entries(mapeo).find(([, d]) => d.destino === 'telefono' && d.principal)?.[0] ?? null;
+}
+
+/**
+ * C105: lo que la revisión dice del teléfono principal, antes de confirmar. Es un dato, no un problema.
+ * @param {{ columna: string|null, sin_principal: { total: number } }} p
+ * @returns {string[]}
+ */
+export function textosPrincipal(p) {
+  if (!p?.columna) return [];
+  const t = [`Teléfono principal: «${p.columna}»; las demás columnas de teléfono son secundarias.`];
+  const n = p.sin_principal?.total ?? 0;
+  if (n) {
+    t.push(`${n === 1 ? 'En 1 línea' : `En ${n} líneas`} «${p.columna}» está vacío o no se carga: hace de principal el primer secundario que se carga.`);
+  }
+  return t;
 }
 
 /**

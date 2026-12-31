@@ -259,3 +259,43 @@ export function liberadoPorRecalculo(m, { casoId, llamada }) {
 export function esNoElegible(e) {
   return e?.detalle?.motivo === 'no_elegible';
 }
+
+// ───────────────────────────── C107: tipos de pausa (R107.2) ─────────────────────────────
+
+/** Lo que dice el puesto (y la API) cuando se intenta pausar sin tipo. */
+export const SIN_TIPO_DE_PAUSA = 'Elegí el tipo de pausa: sin tipo no se pausa.';
+
+/**
+ * Los tipos que el selector ofrece: activos y no del sistema, en su orden (la API ya los manda así; un tipo
+ * desactivado no se ofrece aunque haya quedado en memoria).
+ * @param {{id: number, nombre: string, orden?: number, activo?: boolean, sistema?: boolean}[]} tipos
+ */
+export function tiposParaOfrecer(tipos) {
+  return (tipos || []).filter((t) => t.activo !== false && !t.sistema)
+    .sort((a, b) => (a.orden ?? 0) - (b.orden ?? 0) || a.nombre.localeCompare(b.nombre, 'es'));
+}
+
+/**
+ * El cuerpo de POST /api/estacion/estado. Una pausa sin tipo no sale: null.
+ * @param {'disponible'|'pausa'} estado @param {{id: number}|null} [tipo]
+ * @returns {{estado: string, tipo_pausa_id?: number} | null}
+ */
+export function cuerpoEstado(estado, tipo) {
+  if (estado !== 'pausa') return { estado };
+  return tipo && tipo.id != null ? { estado, tipo_pausa_id: tipo.id } : null;
+}
+
+/**
+ * El botón de la barra de la llamada: «Disponible» en pausa; si no, «Pausa al terminar» y, con el tipo elegido,
+ * «Pausa al terminar ✓ · Almuerzo».
+ * @param {string} estado @param {{nombre: string}|null|false|undefined} pendiente
+ */
+export function textoBotonPausaAlTerminar(estado, pendiente) {
+  if (estado === 'pausa') return 'Disponible';
+  return pendiente ? `Pausa al terminar ✓ · ${pendiente.nombre}` : 'Pausa al terminar';
+}
+
+/** El título de la pantalla de espera en pausa: «Estás en pausa · Almuerzo». @param {string|null|undefined} tipo */
+export function textoEnPausa(tipo) {
+  return tipo ? `Estás en pausa · ${tipo}` : 'Estás en pausa';
+}

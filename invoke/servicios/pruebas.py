@@ -181,9 +181,12 @@ _LISTA = """
 
 
 def listar(cur, estudio_id: int) -> list[dict]:
-    """R59.5: cada link con su estado, vencimiento y cuántas entrevistas tiene de cada estado."""
-    cur.execute("SELECT invoke.abandonar_entrevistas_prueba(id) FROM invoke.link_prueba WHERE estudio_id = %s", (estudio_id,))
-    return db.todos(cur, _LISTA.format(donde="l.estudio_id = %s"), (estudio_id,))
+    """R59.5: cada link con su estado, vencimiento y cuántas entrevistas tiene de cada estado. C106: los del cuestionario
+    que usa el estudio (y los que se crearon desde el estudio, de cualquier cuestionario)."""
+    donde = """(l.estudio_id = %s OR l.base_id = (SELECT ec.base_id FROM invoke.estudio_cuestionario_vigente ec
+                                                 WHERE ec.estudio_id = %s))"""
+    cur.execute(f"SELECT invoke.abandonar_entrevistas_prueba(l.id) FROM invoke.link_prueba l WHERE {donde}", (estudio_id, estudio_id))
+    return db.todos(cur, _LISTA.format(donde=donde), (estudio_id, estudio_id))
 
 
 def listar_cuestionario(cur, cuestionario_id: int) -> list[dict]:
@@ -240,6 +243,7 @@ def tabla(link: dict, filas_e: list[dict]) -> tuple[list[str], list[dict], dict]
         fila: dict[str, Any] = {k: None for k in exportacion.COLUMNAS_FIJAS}
         fila.update({"caso_id": e["id"], "identificador": f"PRUEBA-{e['id']}", "origen": "prueba",
                      "grupo_calculo": "C" if e["fin"] == COMPLETA else None, "disposicion_encuesta": e["fin"],
+                     "cuestionario": link.get("cuestionario"),   # C106, R106.4: el nombre del cuestionario
                      "version_cuestionario": link["version"], "ponderable": 0})
         fila.update(exportacion.valores(variables, meta, e["respuestas"], definicion, e["semilla"], guia=e["guia"]))
         fila.update({"link": link["nombre"], "estado": e["estado"]})
@@ -253,7 +257,9 @@ def exportar(cur, link_id: int, formato: str) -> tuple[bytes, str, str]:
         raise ErrorHttp(400, "formato: csv, xlsx o sav")
     obtener(cur, link_id)
     cur.execute("SELECT invoke.abandonar_entrevistas_prueba(%s)", (link_id,))
-    link = db.uno(cur, """SELECT l.*, e.codigo FROM invoke.link_prueba l JOIN invoke.estudio e ON e.id = l.estudio_id
+    link = db.uno(cur, """SELECT l.*, COALESCE(e.codigo, b.nombre) AS codigo, b.nombre AS cuestionario
+                          FROM invoke.link_prueba l LEFT JOIN invoke.estudio e ON e.id = l.estudio_id
+                          LEFT JOIN invoke.cuestionario_base b ON b.id = l.base_id
                           WHERE l.id = %s""", (link_id,))
     filas_e = db.todos(cur, "SELECT * FROM invoke.entrevista_prueba WHERE link_id = %s ORDER BY iniciada_en, id", (link_id,))
     columnas, filas, meta = tabla(link, filas_e)
@@ -273,8 +279,9 @@ def _link(cur, token: Any, *, para_crear: bool = False) -> dict:
     """El link del token, o el motivo por el que no sirve. Nada del cuestionario sale antes de esto."""
     if not isinstance(token, str) or not 20 <= len(token) <= 100:
         raise _no_sirve("invalido")
-    l = db.uno(cur, """SELECT l.*, invoke.problema_link_prueba(l) AS problema, e.nombre AS estudio
-                       FROM invoke.link_prueba l JOIN invoke.estudio e ON e.id = l.estudio_id
+    l = db.uno(cur, """SELECT l.*, invoke.problema_link_prueba(l) AS problema, COALESCE(e.nombre, b.nombre) AS estudio
+                       FROM invoke.link_prueba l LEFT JOIN invoke.estudio e ON e.id = l.estudio_id
+                       LEFT JOIN invoke.cuestionario_base b ON b.id = l.base_id
                        WHERE l.token_hash = %s""", (hash_token(token),))
     if not l:
         raise _no_sirve("invalido")

@@ -331,7 +331,10 @@ tbody tr:hover td { background: #FAFAFA; }
 .ficha dd { font-weight: 600; color: var(--dark2); word-break: break-word; }
 .tel-list .tel { display: flex; align-items: center; justify-content: space-between; gap: 0.5rem; padding: 0.55rem 0; border-bottom: 1px solid var(--border); }
 .tel-list .tel:last-child { border-bottom: none; }
-.tel .num { font-weight: 800; font-variant-numeric: tabular-nums; }
+.tel .num { font-weight: 800; font-variant-numeric: tabular-nums; white-space: nowrap; }
+/* C105, R105.1: el rótulo (Principal / Secundario · agregado por …) va en su renglón, arriba del número y sus botones. */
+.tel-list .tel { flex-wrap: wrap; }
+.tel-list .tel .tel-rotulo { flex-basis: 100%; }
 .hist { font-size: 0.76rem; }
 .hist li { list-style: none; padding: 0.35rem 0; border-bottom: 1px dashed var(--border); }
 .speech { font-size: 1.12rem; font-weight: 600; color: var(--dark); line-height: 1.5; background: var(--orange-light); border-left: 4px solid var(--orange); padding: 1rem 1.15rem; border-radius: 3px; }
@@ -394,6 +397,10 @@ tbody tr:hover td { background: #FAFAFA; }
 .puesto .p-inactivo { white-space: nowrap; }
 .puesto .p-inactivo.con { color: #7A5310; font-weight: 700; }
 .puesto .p-aviso-inactivo { color: var(--orange); }
+/* C107, R107.3: la pausa con su tipo; pasado el máximo del tipo, el color de aviso (no la corta). */
+.puesto .p-pausa { color: var(--gray); }
+.puesto .p-pausa-excedida { color: var(--red); }
+.puesto.pausa-excedida { box-shadow: inset 0 0 0 2px var(--amber); }
 .puesto .p-nombre { font-weight: 800; color: var(--dark); font-size: 0.92rem; }
 .puesto .p-meta { font-size: 0.74rem; color: var(--gray); margin-top: 0.2rem; }
 .puesto .p-red { display: flex; gap: 0.7rem; font-size: 0.72rem; font-weight: 700; margin-top: 0.6rem; color: var(--gray); font-variant-numeric: tabular-nums; }
@@ -592,6 +599,10 @@ details.multi[open] > summary { border-color: var(--orange); }
 /* C34 a C53: editor de cuestionarios */
 .ed-barra { gap: 0.4rem; }
 .ed-sep { width: 1px; align-self: stretch; background: var(--border); margin: 0 0.2rem; }
+/* C106: «Usado en» y quitar un estudio del cuestionario */
+.ed-usado-en { gap: 0.4rem; flex-wrap: wrap; }
+.ed-quitar-estudio { border: 0; background: transparent; color: inherit; cursor: pointer; font-weight: 700; padding: 0 0 0 0.25rem; line-height: 1; }
+.ed-quitar-estudio:hover { color: var(--red); }
 .ed-acciones { gap: 0.35rem; margin-bottom: 0.8rem; padding-bottom: 0.6rem; border-bottom: 1px solid var(--border); }
 .form-row-auto { grid-template-columns: repeat(auto-fit, minmax(160px, 1fr)); }
 .tabla-ed { width: 100%; border-collapse: collapse; margin-bottom: 0.4rem; }

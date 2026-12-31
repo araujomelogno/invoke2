@@ -9,10 +9,11 @@ import { $, $$, api, apiArchivo, barraLateral, conectarSala, crearFiltro, descar
 import { GENERAL, NOTA_MAX, OPCIONES_CLASE, OPCIONES_ENTREGA, OPCIONES_FECHA, encuestadorDe, entrega, motivosNoEntrega, rangosDeFecha, situacion,
   textoAlertaHard, textoNoSeEntregan, ventana } from './agendas-reglas.js';
 import { htmlNumeros } from './mis-numeros-reglas.js';
+import { rotuloTelefono } from './telefonos-reglas.js';
 import { AVISO_CERRADO, avisosCorreccion, disposicionDe, resumenLote } from './reclasificar-reglas.js';
 import { montarDiccionario } from './diccionario.js';
 import { TIPOS_HISTORIAL, confirmacionResolver, numerosElegidos, resumenGrupo, textoOrigen } from './lista-negra-reglas.js';
-import { OPCIONES_INACTIVIDAD, errorRango, filasInforme, inactividadDePuesto, inactivoAhora, resumenInactivos, rutaInforme, textoInactivoAhora,
+import { OPCIONES_INACTIVIDAD, errorRango, filasInforme, inactividadDePuesto, inactivoAhora, pausaDePuesto, resumenInactivos, rutaInforme, textoInactivoAhora,
   textoInactivoHoy } from './inactividad-reglas.js';
 import { LIMITE_PARTE, avisoSinGrabacion, duracionTotal, estadoPedido, hayEnCurso, partesEstimadas, quedan, rangoPorDefecto, tamano, textoFiltro }
   from './descargas-reglas.js';
@@ -133,11 +134,13 @@ function pintarSala() {
     const seg = p.segundos_en_estado + Math.floor((ahora - S.fotoEn) / 1000 || 0);
     // C99, R99.7 y R99.8: lo inactivo de hoy en este estudio, y si lo está ahora, hace cuánto y desde qué hora.
     const ina = inactividadDePuesto(p, (ahora - S.fotoEn) / 1000);
+    // C107, R107.3: el tipo de la pausa y cuánto lleva; pasado el máximo del tipo, con el color de aviso. No la corta.
+    const pz = pausaDePuesto(p, (ahora - S.fotoEn) / 1000);
     const malP = p.perdida_pct != null && p.perdida_pct > 3, malJ = p.jitter_ms != null && p.jitter_ms > 30;
     // C16: sin latido hace más de 45 s el puesto probablemente se fue; a los 90 s se cierra solo.
     const sinSenal = p.segundos_sin_latido != null && p.segundos_sin_latido > 45;
     // C62: tocar la tarjeta abre sus números del turno; los botones hacen lo suyo (R62.2).
-    return `<div class="puesto p-${esc(p.estado)} ${p.red_degradada ? 'red-mala' : ''} ${p.no_atendio ? 'no-atendio' : ''} ${ina.hace_s != null ? 'inactivo' : ''} ${S.panel?.pid === p.participante_id ? 'elegido' : ''}"
+    return `<div class="puesto p-${esc(p.estado)} ${p.red_degradada ? 'red-mala' : ''} ${p.no_atendio ? 'no-atendio' : ''} ${pz.excedida ? 'pausa-excedida' : ''} ${ina.hace_s != null ? 'inactivo' : ''} ${S.panel?.pid === p.participante_id ? 'elegido' : ''}"
       data-puesto="${p.participante_id}" tabindex="0" role="button" title="Ver sus números de hoy">
       <div class="row between"><span class="p-nombre">${esc(p.nombre)}</span><span class="est est-${esc(p.estado)}">${esc(p.estado.replace('_', ' '))}</span></div>
       <div class="p-meta">${duracion(seg)} en el estado${p.caso_id ? ` · caso ${esc(p.caso_identificador || p.caso_id)}` : ''}
@@ -147,6 +150,7 @@ function pintarSala() {
         ${S.cobrado && seLiquida(p) ? `<span class="p-cobrado" title="Lo que lleva cobrado en el mes según la liquidación: no incluye aportes ni impuestos">· ${
           esc(textoCobrado(S.cobrado.mes, S.cobrado.totales[p.participante_id]))}</span>` : ''}</div>
       ${p.no_atendio ? '<div class="p-aviso">No atendió la llamada que le entregó el discador: quedó en pausa.</div>' : ''}
+      ${pz.texto ? `<div class="p-aviso p-pausa${pz.excedida ? ' p-pausa-excedida' : ''}" title="${pz.excedida ? 'Pasó los minutos máximos de este tipo de pausa' : 'Tipo de pausa y cuánto lleva'}">${esc(pz.texto)}</div>` : ''}
       ${ina.hace_s != null ? `<div class="p-aviso p-aviso-inactivo">${esc(textoInactivoAhora(ina.hace_s, hora(p.inactivo_desde)))}</div>` : ''}
       <div class="p-red">${sinSenal ? `<span class="mal">sin señal hace ${duracion(p.segundos_sin_latido)}</span>` : ''}${p.audio_conectado ? '' : '<span class="mal">sin audio</span>'}
         <span class="${malP ? 'mal' : ''}">pérdida ${p.perdida_pct ?? '—'}%</span>
@@ -535,7 +539,7 @@ async function buscarCaso() {
     : `${filas.length > 1 ? `<div class="alert alert-warn">${filas.length} casos con ese dato: elegí el que corresponde.</div>` : ''}
     <div class="table-wrap"><table><thead><tr><th>Caso</th><th>Teléfonos</th><th>Estado</th><th>Intentos</th><th>Última disposición</th><th></th></tr></thead><tbody>
     ${filas.map((/** @type {any} */ c) => `<tr><td class="td-strong">${esc(c.identificador || c.caso_id)}</td>
-      <td>${c.telefonos.map((/** @type {any} */ t) => `<span class="mono">${esc(t.numero)}</span>${t.lista_negra ? ' <span class="badge badge-err">no volver a llamar</span>' : ''}`).join('<br>') || '—'}</td>
+      <td>${c.telefonos.map((/** @type {any} */ t) => `<span class="mono">${esc(t.numero)}</span> <span class="small muted">${esc(rotuloTelefono(t))}</span>${t.lista_negra ? ' <span class="badge badge-err">no volver a llamar</span>' : ''}`).join('<br>') || '—'}</td>
       <td>${esc(c.estado)}${c.reservado_para ? ` · reservado para ${esc(c.reservado_para)}` : ''}</td><td>${c.intentos}</td>
       <td class="td-muted">${esc(c.ultima_disp_enc || c.ultima_disp_tel || '—')}</td>
       <td><div class="row" style="flex-wrap:nowrap">${c.asignable ? `<button class="btn btn-orange btn-sm" data-asignar="${c.caso_id}">Asignar…</button>` : ''}
@@ -1018,6 +1022,9 @@ async function verCasoCorregido(casoId) {
     ${x.estudio_cerrado ? '<span class="badge badge-warn">con el estudio cerrado</span>' : ''}<br><span class="muted">${esc(x.motivo)}</span></li>`;
   await modal({ titulo: `Caso ${c.identificador || c.id}`, ancho: 720,
     cuerpo: `<p class="small muted">Estado: ${esc(c.estado)} · ${c.intentos} intentos${c.muestra ? ` · ${esc(c.muestra)}` : ''}</p>
+    ${(c.telefonos || []).length ? `<ul class="hist" id="caso-telefonos">${c.telefonos.map((/** @type {any} */ t) =>
+      `<li class="small"><span class="badge ${t.principal ? 'badge-info' : 'badge-user'}">${esc(rotuloTelefono(t))}</span> <span class="mono">${esc(t.numero)}</span>
+        ${t.bloqueado ? ' <span class="badge badge-err">no volver a llamar</span>' : !t.discable ? ' <span class="badge badge-warn">no se puede discar</span>' : ''}</li>`).join('')}</ul>` : ''}
     ${c.historial.length ? `<ul class="hist">${c.historial.map((/** @type {any} */ h) => `<li><b>${fechaHora(h.originada_en)}</b> · ${esc(h.disp_tel_etiqueta || 'en curso')}
       ${h.disp_enc != null ? ` · <span class="td-strong">${esc(h.disp_enc_etiqueta || h.disp_enc)}</span>` : ''}${h.encuestador ? ` · ${esc(h.encuestador)}` : ''}
       ${h.nota ? `<br><span class="muted small">${esc(h.nota)}</span>` : ''}
@@ -1140,7 +1147,7 @@ async function pintarNoDiscables() {
     $('#tabla').innerHTML = !filas.length ? '<div class="empty-state"><span class="ei">✅</span>No hay casos con el teléfono pendiente de corregir.</div>' : !vis.length ? fnd.vacio()
       : `<div class="table-wrap"><table><thead><tr><th>Caso</th><th>Teléfonos</th><th>Reportado</th><th>Encuestador</th><th>Detalle</th><th></th></tr></thead><tbody>
     ${vis.map((/** @type {any} */ f) => `<tr><td class="td-strong">${esc(f.identificador || f.caso_id)}</td>
-      <td>${f.telefonos.map((/** @type {any} */ t) => `<span class="mono">${esc(t.numero)}</span>${t.discable ? '' : ' <span class="badge badge-err">no discable</span>'}`).join('<br>') || '—'}</td>
+      <td>${f.telefonos.map((/** @type {any} */ t) => `<span class="mono">${esc(t.numero)}</span> <span class="small muted">${esc(rotuloTelefono(t))}</span>${t.discable ? '' : ' <span class="badge badge-err">no discable</span>'}`).join('<br>') || '—'}</td>
       <td>${fechaHora(f.reportado_en)}${f.reportes > 1 ? ` <span class="badge badge-warn">${f.reportes} veces</span>` : ''}</td>
       <td>${esc(f.encuestador || '—')}</td><td class="td-muted">${esc(f.detalle || '')}</td>
       <td><div class="row" style="flex-wrap:nowrap"><button class="btn btn-orange btn-sm" data-corregir="${f.caso_id}">Agregar teléfono</button>
@@ -1882,7 +1889,7 @@ async function cargarDetalleLiquidacion(/** @type {number} */ pid) {
   if (!celda || S.liq?.mes !== mes) return;
   if (r.error) { celda.innerHTML = `<div class="alert alert-error">${esc(r.error)}</div>`; return; }
   const dias = r.dias.length ? `<table class="tabla-mini liq-dias"><thead><tr><th>Día</th><th>Completas por estudio</th><th class="td-num">Por casos</th>
-      <th class="td-num">Horas</th><th class="td-num">Mínimo de horas</th><th>Jornal</th><th class="td-num">Complemento</th><th class="td-num">Total del día</th></tr></thead>
+      <th class="td-num" title="Tiempo logueado menos las pausas de tipos que no cuentan como horas trabajadas">Horas trabajadas</th><th class="td-num">Mínimo de horas</th><th>Jornal</th><th class="td-num">Complemento</th><th class="td-num">Total del día</th></tr></thead>
       <tbody>${r.dias.map((/** @type {any} */ x) => `<tr><td>${esc(textoDia(x.dia))}</td><td>${esc(textoCompletasPorEstudio(x.estudios))}</td>
         <td class="td-num">${esc(pesos(x.por_casos))}</td><td class="td-num">${esc(horasLiq(x.logueado_s))}</td><td class="td-num">${esc(textoMinimo(x))}</td>
         <td>${esc(textoJornal(x))}</td><td class="td-num">${esc(pesos(x.complemento))}</td><td class="td-num td-strong">${esc(pesos(x.total))}</td></tr>`).join('')}</tbody></table>`

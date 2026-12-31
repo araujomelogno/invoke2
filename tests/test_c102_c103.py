@@ -154,6 +154,10 @@ EJEMPLOS = {
     # C104 (R104.5): cada descarga, con quién, qué mes, qué estado y qué formato (DI-254).
     "liquidacion_descargada": _ev("liquidacion_descargada", {"mes": "2026-11-01", "estado": "cerrada", "formato": "xlsx",
                                                              "vigente": True, "cierre_id": 3}, estudio_id=None, **JUAN),
+    # C107 (R107.1): cada cambio de un tipo de pausa, con quién.
+    "tipo_pausa_configurado": _ev("tipo_pausa_configurado", {"tipo_pausa_id": 5, "version_id": 7, "accion": "creado",
+                                                             "nombre": "Baño", "activo": True, "cuenta_trabajadas": True,
+                                                             "minutos_maximos": 10, "orden": 30}, estudio_id=None, **JUAN),
     "llamada_timbrando": _ev("llamada_timbrando", llamada_id=LLAMADA, estudio_id=None),
     "grabacion": _ev("grabacion", {"archivo": "llamada.wav"}, **DE_LLAMADA),
     "grabacion_subida": _ev("grabacion_subida", {"uri": "gs://b/o", "bytes": 10}, llamada_id=LLAMADA, autor="ari",
@@ -194,8 +198,8 @@ def test_r102_2_cada_tipo_del_check_tiene_traduccion_y_grupo(cur):
     clasifica (criterio 1 de R102.2), y un sobrante (una errata) también."""
     tipos, _ = _tipos_del_check(cur)
     # C100: recalculo_iniciado, caso_recalculado, recalculo_terminado; C104: liquidacion_configurada, liquidacion_cerrada,
-    # liquidacion_reabierta y liquidacion_descargada.
-    assert len(tipos) == 69
+    # liquidacion_reabierta y liquidacion_descargada; C107: tipo_pausa_configurado.
+    assert len(tipos) == 70
     assert tipos == dom.OPERATIVOS | dom.TECNICOS == set(dom.PLANTILLAS)
     assert not dom.OPERATIVOS & dom.TECNICOS
     # C103 «por grupo»: cada tipo en exactamente una categoría; los técnicos son la suya.
@@ -219,10 +223,12 @@ def test_r102_2_grupos_como_la_tabla_del_pedido():
         prueba_audio pacer_ajuste prueba_discado prueba_discado_resultado descarga_reintentada descarga_lista
         descarga_fallida usuario_desactivado usuario_reactivado""".split()
     assert len(operativos) == 45 and len(tecnicos) == 15
-    # Más los dos de R102.3, los tres del recálculo de casos (C100, R100.1 y R100.4) y los de la liquidación (C104).
+    # Más los dos de R102.3, los tres del recálculo de casos (C100, R100.1 y R100.4), los de la liquidación (C104) y el
+    # cambio de un tipo de pausa (C107, R107.1: «cada cambio queda como hecho, con quién»).
     assert dom.OPERATIVOS == set(operativos) | {"auditoria_consultada", "auditoria_descargada", "recalculo_iniciado",
                                                 "caso_recalculado", "recalculo_terminado", "liquidacion_configurada",
-                                                "liquidacion_cerrada", "liquidacion_reabierta", "liquidacion_descargada"}
+                                                "liquidacion_cerrada", "liquidacion_reabierta", "liquidacion_descargada",
+                                                "tipo_pausa_configurado"}
     assert dom.TECNICOS == set(tecnicos)
     assert all(dom.grupo(t) == "operativo" for t in operativos) and all(dom.grupo(t) == "tecnico" for t in tecnicos)
 
@@ -441,7 +447,8 @@ def test_r102_1_asignacion_de_la_sala_contra_agenda_propia(cur, esc):
     assert [(f["fecha"], f["hora"]) for f in linea] == sorted((f["fecha"], f["hora"]) for f in linea)
     originada = next(f for f in linea if f["evento"] == "llamada_originada")
     assert originada["numero"] == del_pool["numero"] and originada["del_numero"] and originada["llamada"]
-    assert originada["descripcion"] == f"Llamada al {del_pool['numero']}"
+    # C105, P1: desde la 0050 la llamada dice a qué teléfono del caso fue.
+    assert originada["descripcion"] == f"Llamada al {del_pool['numero']} (principal)"
     assert next(f for f in linea if f["evento"] == "caso_asignado")["numero"] == ""
 
 
@@ -996,7 +1003,8 @@ def test_r102_6_preview_dos_intentos_en_orden(cur, esc):
     linea = [f for f in r["lineas"][caso["id"]] if dom.visible(f, tecnicos=False, solo_numero=False)]
     # La finalizada la escribe ARI al cortar; el resto es el ejemplo del pedido. La clasificación libera el caso sin
     # un caso_liberado propio (la proyección lo suelta con la disposición): «Liberado» sale solo cuando hay uno.
-    intento = ["Seleccionado del estudio y asignado a Ana Pérez", "Llamada al 099123456",
+    # C105, P1: desde la 0050 la llamada dice a qué teléfono del caso fue (este tiene uno solo: el principal).
+    intento = ["Seleccionado del estudio y asignado a Ana Pérez", "Llamada al 099123456 (principal)",
                "Llamada finalizada (causa 16)", "Disposición de teléfono: 6 No contesta"]
     assert [f["descripcion"] for f in linea] == intento * 2
     assert [f["evento"] for f in linea] == ["caso_asignado", "llamada_originada", "llamada_finalizada",
@@ -1027,7 +1035,8 @@ def test_r102_6_predictivo_seleccionado_antes_de_conectado(cur, esc):
         db.evento(cur, "llamada_conectada", caso_id=caso["id"], llamada_id=ll, participante_id=a.participante_id)
     r = auditoria.buscar_caso(cur, sup, e["id"], "099123456")
     textos = [f["descripcion"] for f in r["lineas"][caso["id"]]]
-    sel, con = textos.index("Seleccionado del estudio por el discador predictivo"), textos.index("Conectado con Ana Pérez")
+    # C105, P1: desde la 0050 la llamada dice a qué teléfono del caso fue.
+    sel, con = textos.index("Seleccionado del estudio por el discador predictivo (principal)"), textos.index("Conectado con Ana Pérez")
     assert sel < con
     originada = r["lineas"][caso["id"]][sel]
     # La del pacer la hizo el discador (autor pacer) y ya dice de quién terminó siendo: el encuestador que conectó.
@@ -1582,7 +1591,8 @@ def test_r103_1_vista_previa_total_y_primeras_50_en_orden(cur, esc):
     hoy = _hoy(cur, e)
     ayer = (dt.date.fromisoformat(hoy) - dt.timedelta(days=1)).isoformat()
     r = auditoria.resumen(cur, sup, e["id"], {"desde": ayer, "hasta": hoy})
-    assert r["total"] == 72 and len(r["primeras"]) == 50 and r["directa"] is True
+    # 72 cargas más el estudio_modificado con que el estudio empezó a usar su cuestionario (C106, DI-265).
+    assert r["total"] == 73 and len(r["primeras"]) == 50 and r["directa"] is True
     esperado = db.todos(cur, """SELECT id FROM invoke.evento WHERE estudio_id = %s ORDER BY ocurrido_en, id LIMIT 50""",
                         (e["id"],))
     assert [f["id"] for f in r["primeras"]] == [x["id"] for x in esperado]
@@ -1695,7 +1705,8 @@ def test_r103_1_un_millon_de_eventos_en_menos_de_5_segundos_y_por_el_indice():
             _carga_masiva(k, e, otro, encuestadores)
             k.execute("VACUUM ANALYZE invoke.evento")
             k.execute("SET ROLE invoke_app")
-            assert db.uno(k, "SELECT count(*) AS n FROM invoke.evento WHERE estudio_id = %s", (e["id"],))["n"] == 1_000_000
+            # Un millón de la carga y el estudio_modificado del primer cuestionario del estudio (C106, DI-265).
+            assert db.uno(k, "SELECT count(*) AS n FROM invoke.evento WHERE estudio_id = %s", (e["id"],))["n"] == 1_000_001
             hoy = _hoy(k, e)
             desde = (dt.date.fromisoformat(hoy) - dt.timedelta(days=31)).isoformat()
             semana = (dt.date.fromisoformat(hoy) - dt.timedelta(days=6)).isoformat()
@@ -1705,8 +1716,9 @@ def test_r103_1_un_millon_de_eventos_en_menos_de_5_segundos_y_por_el_indice():
             # La vista previa elige los 50 ids solo por el índice (Index Only Scan, ordenado: Limit sin Sort) y lee la
             # tabla solo para esas filas (por la clave primaria), también con un filtro que deja menos de 50 eventos
             # en el rango: si no, recorre todas las páginas del estudio (revisión de C103).
+            # «Lista negra»: ningún evento en el rango («Configuración» ya trae el primer cuestionario, C106).
             raro = db.Jsonb(auditoria._con_corte(k, auditoria.filtro_estudio(
-                {"desde": desde, "hasta": hoy, "categorias": ["Configuración"]})))
+                {"desde": desde, "hasta": hoy, "categorias": ["Lista negra"]})))
             for filtro in (f, raro):
                 vista = _plan_json(k, auditoria.fuente_tramo(False), (e["id"], filtro, 50))
                 limite = next(n for n in _nodos(vista) if n["Node Type"] == "Limit")
@@ -1725,7 +1737,7 @@ def test_r103_1_un_millon_de_eventos_en_menos_de_5_segundos_y_por_el_indice():
             assert all(n.get("Actual Loops", 0) == 0 for n in _nodos(analisis)
                        if n.get("Index Name") == "evento_pkey"), analisis
             t0 = time.perf_counter()
-            vacio = auditoria.resumen(k, sup, e["id"], {"desde": desde, "hasta": hoy, "categorias": ["Configuración"]})
+            vacio = auditoria.resumen(k, sup, e["id"], {"desde": desde, "hasta": hoy, "categorias": ["Lista negra"]})
             assert vacio["total"] == 0 and vacio["primeras"] == [] and time.perf_counter() - t0 < 5.0
             tiempos = {}
             for que, d in (("todo, operativos", {"desde": desde, "hasta": hoy}),

@@ -223,6 +223,20 @@ export function despuesDeCerrar({ estado, modo }) {
 }
 
 /**
+ * C105, R105.4: el caso se fue con una disposición del sistema (la llamada no dio resultado y la base lo soltó), sin
+ * pasar por la fila de acciones. El puesto puede haber quedado «clasificando» (lo deja así la llamada conectada que se
+ * cortó antes de «Llamar a otro número»): como después de cerrar cualquier intento, vuelve a disponible, así el
+ * discador lo cuenta y se pide el próximo caso. Con «Pausa al terminar», a la pausa; en pausa o disponible, nada.
+ * @param {{estado: string, pausaAlTerminar?: any}} s
+ * @returns {'pausa'|'disponible'|null}
+ */
+export function estadoAlSoltarse({ estado, pausaAlTerminar }) {
+  if (pausaAlTerminar) return 'pausa';
+  if (estado === 'pausa' || estado === 'disponible') return null;
+  return 'disponible';
+}
+
+/**
  * C26: lo que el puesto cuenta de los casos que el sistema liberó por no tener número discable.
  * @param {{identificador?: string|null, caso_id: number, texto: string}[]} liberados
  */
@@ -243,10 +257,12 @@ export const AVISO_DISPARO = 'En este estudio la llamada sale sola al llegar el 
 /**
  * R25.4: qué dice la pantalla cuando el disparo no salió. C90, R90.6: si fue por el tope global
  * (`sin_canales`), el motivo ya dice que se reintente; no es el audio.
- * @param {{ok: boolean, motivo?: string, reintentar?: boolean, sin_canales?: boolean}|null|undefined} d
+ * @param {{ok: boolean, motivo?: string, reintentar?: boolean, sin_canales?: boolean, llamada_en_curso?: boolean}|null|undefined} d
  */
 export function textoDisparo(d) {
   if (!d || d.ok) return '';
   if (d.sin_canales) return `La llamada no salió: ${d.motivo}`;
+  // C105, R105.3: la llamada al siguiente número sale cuando termina la anterior.
+  if (d.llamada_en_curso) return 'Cortando la llamada anterior: enseguida sale la llamada al siguiente número.';
   return d.reintentar ? `La llamada no salió: ${d.motivo}. Revisá el audio y reintentá.` : `La llamada no salió: ${d.motivo}`;
 }

@@ -6,13 +6,15 @@
  * catálogo de propiedades de guía, la telefonía (tipos de número, C17) y la
  * plantilla del documento del cuestionario (logo, tipografía y pie, C81) y la configuración de la liquidación de
  * los encuestadores, con vigencia (C104): valor del caso del estudio, condición del encuestador y parámetros del
- * sistema, solo para administración.
+ * sistema, solo para administración. Los tipos de pausa (C107): qué elige el encuestador al pausar y si cuenta como horas
+ * trabajadas, solo para administración.
  */
 import { $, $$, api, barraLateral, base64DeArchivo, crearFiltro, descargar, encabezado, esc, exigir, fechaHora, guardarArchivo, modal, salir, toast } from './comun.js';
 import { contador, cuentasMarcar, quitados, textoQuitar } from './asignacion.js';
-import { CLAVE_VALIDA, claveSugerida, destinoDe, hayProblemas, mapeoInicial, opcionDe, textoRepetidos, textoRevisionRepetidos, valoresPropuestos } from './guia-mapeo.js';
+import { CLAVE_VALIDA, claveSugerida, destinoDe, elegirPrincipal, hayProblemas, mapeoInicial, opcionDe, textoRepetidos, textoRevisionRepetidos, textosPrincipal,
+  valoresPropuestos } from './guia-mapeo.js';
 import { montarArmador } from './armador.js';
-import { ESCALONES, escalonDe, guardarEscalon, textoModo } from './escalera.js';
+import { ESCALONES, ayudaSecundarios, escalonDe, guardarEscalon, textoModo } from './escalera.js';
 import { AVISO_NOTAS } from './acciones.js';
 import { desdeArbol, leer, operandos } from './condiciones.js';
 import { REFRESCO_MS, htmlObservabilidad } from './observabilidad.js';
@@ -25,7 +27,9 @@ import { montarDiccionario } from './diccionario.js';
 import { cuerpoPlantilla, htmlPlantilla, htmlVistaPrevia, problemaLogo, problemaPie } from './plantilla-documento.js';
 import { MODOS_SUPLENTES, ayudaModo, htmlCondiciones, leerCondicion, marcaGuia, textoModoFijo } from './suplentes.js';
 import { CONSULTA_MS, enCurso, hayConsecuencias, htmlConsecuencias, textoEstadoRecalculo } from './recalculo-reglas.js';
+import { cambiarCuestionario } from './elegir-cuestionario.js';
 import { SIN_VIGENTE, avisoJornales, ayudaDesde, htmlFormulario, htmlHistorial, htmlVigente, leerFormulario, textoCondicion, textoConfirmar } from './liquidacion-reglas.js';
+import { cuerpoTipo, textoCuenta, textoEstadoTipo, textoHistorial, textoMaximo } from './tipos-pausa-reglas.js';
 
 /** @type {any} */
 const S = { yo: null, vista: 'estudios', estudio: null };
@@ -48,6 +52,7 @@ function pintar() {
     { id: 'plantillaDocumento', icono: '🖨️', texto: 'Plantilla del documento' },
     ...(ADMIN ? [{ id: 'usuarios', icono: '👥', texto: 'Usuarios' }, { id: 'telefonia', icono: '☎️', texto: 'Telefonía' },
       { id: 'motivosListaNegra', icono: '⛔', texto: 'Motivos de lista negra' },
+      { id: 'tiposPausa', icono: '☕', texto: 'Tipos de pausa' },
       { id: 'parametrosSistema', icono: '💲', texto: 'Parámetros del sistema' },
       { id: 'observabilidad', icono: '🩺', texto: 'Observabilidad' }] : []),
   ];
@@ -55,7 +60,7 @@ function pintar() {
   $('#app').innerHTML = barraLateral(S.yo, items, S.vista) + '<main class="main" id="main"></main>';
   $$('[data-nav]').forEach((b) => { b.onclick = () => { S.vista = b.dataset.nav; pintar(); }; });
   $('#salir').onclick = salir;
-  const f = /** @type {Record<string, () => Promise<void>>} */ ({ estudios, parametros, muestra, cuotas, reportes, exportar, usuarios, propiedades, telefonia, observabilidad, motivosListaNegra, disposiciones, plantillaDocumento, parametrosSistema })[S.vista];
+  const f = /** @type {Record<string, () => Promise<void>>} */ ({ estudios, parametros, muestra, cuotas, reportes, exportar, usuarios, propiedades, telefonia, observabilidad, motivosListaNegra, tiposPausa, disposiciones, plantillaDocumento, parametrosSistema })[S.vista];
   f().catch((e) => { $('#main').innerHTML += `<div class="alert alert-error">${esc(e.message)}</div>`; });
 }
 
@@ -161,6 +166,8 @@ async function parametros() {
             <input type="radio" name="escalon" value="${x.id}" ${x.id === escalonDe(e).id ? 'checked' : ''} ${ADMIN ? '' : 'disabled'} />
             <span class="escalon-n">${i + 1}</span><span><b>${esc(x.titulo)}</b><br><span class="small muted">${esc(x.ayuda)}</span></span></label>`).join('')}</div>
           <div class="field-hint">De menos a más agresivo. En manual y preview los parámetros del discador no aplican.</div></div>
+        ${check('p-llamar_secundarios', 'Llamar automáticamente a los teléfonos secundarios', e.llamar_secundarios)}
+        <div class="field-hint mb" id="ayuda-secundarios">${esc(ayudaSecundarios(escalonDe(e)))}</div>
         <div id="params-pacer">
         <div class="form-row">${campo('p-n_inicial', 'N inicial', e.n_inicial, 'Llamadas por encuestador disponible al arrancar')}${campo('p-n_maximo', 'N máximo', e.n_maximo, 'Techo duro, no superable por el ajuste')}</div>
         <div class="form-row">${campo('p-abandono_objetivo', 'Abandono objetivo', e.abandono_objetivo, 'Proporción: 0,03 = 3 %')}${campo('p-ventana_abandono_min', 'Ventana (min)', e.ventana_abandono_min, 'Ventana deslizante, entre 30 y 60')}</div>
@@ -174,6 +181,7 @@ async function parametros() {
       </div></div>
       <div class="card"><div class="card-header"><span class="card-header-title">Estudio y muestra</span><span>${badgeEstado(e.estado)}</span></div><div class="card-body">
         ${campo('p-nombre', 'Nombre', e.nombre, '', 'text')}
+        <div class="form-group" id="cuestionario-estudio"><label>Cuestionario</label>${htmlCuestionarioEstudio(e.cuestionario, ADMIN)}</div>
         <div class="form-row">${campo('p-objetivo_completas', 'Objetivo de completas', e.objetivo_completas)}${campo('p-cliente', 'Cliente', e.cliente, '', 'text')}</div>
         <div class="form-row">${campo('p-tope_intentos_caso', 'Tope de intentos por caso', e.tope_intentos_caso)}${campo('p-tope_intentos_franja', 'Tope por franja', e.tope_intentos_franja)}</div>
         ${campo('p-tolerancia_inactividad_min', 'Tolerancia de inactividad (min)', e.tolerancia_inactividad_min,
@@ -227,6 +235,9 @@ async function parametros() {
         <input type="checkbox" data-uid="${esc(u.uid)}" ${asignados.has(u.uid) ? 'checked' : ''} ${u.activo ? '' : 'disabled'} /><div class="pick-avatar">${esc(u.nombre[0])}</div>
         <div><div class="pick-name">${esc(u.nombre)}${u.activo ? '' : ' <span class="badge badge-off">inactivo</span>'}</div><div class="pick-email">${esc(u.email)}</div></div></label>`).join('') || '<div class="empty-state">No hay encuestadores dados de alta.</div>'}</div>
       <button class="btn btn-outline btn-sm mt" id="guardar-enc">Guardar asignación</button></div></div>` : ''}`;
+  // C106, R106.2: elegir el cuestionario de una lista con buscador, con el aviso y la confirmación (solo administración).
+  const cambiarCq = $('#cambiar-cuestionario');
+  if (cambiarCq) cambiarCq.onclick = async () => { if (await cambiarCuestionario(e, e.cuestionario?.id ?? null)) parametros(); };
   await tiposEstudio(e);
   // C104, R104.1: solo administración (la investigación no ve la liquidación, R104.6).
   if (ADMIN) await montarLiquidacion($('#liq-estudio'), 'estudio', `/api/estudios/${e.id}/liquidacion`);
@@ -256,6 +267,8 @@ async function parametros() {
     const verPacer = () => {
       const x = ESCALONES.find((y) => y.id === $('input[name="escalon"]:checked')?.value);
       $('#params-pacer').classList.toggle('hidden', !x?.pacer);
+      // C105, R105.2: el parámetro rige en preview con disparo, power y predictivo; en los otros se guarda igual.
+      $('#ayuda-secundarios').textContent = ayudaSecundarios(x);
     };
     $$('input[name="escalon"]').forEach((/** @type {any} */ r) => { r.onchange = verPacer; });
     verPacer();
@@ -308,6 +321,21 @@ async function parametros() {
     };
   }
   pintarEstadoRecalculo(e, e.recalculo);
+}
+
+/**
+ * C106: el cuestionario que usa el estudio, su versión vigente, cuántos estudios más lo usan, el editor y «Cambiar».
+ * @param {any} c {id, nombre, vigente, estudios} o null @param {boolean} admin
+ */
+function htmlCuestionarioEstudio(c, admin) {
+  const texto = c
+    ? `<b>«${esc(c.nombre)}»</b> ${c.vigente ? `v${c.vigente.version}` : '<span class="badge badge-warn">sin versión publicada</span>'}
+       ${c.estudios > 1 ? `<span class="small muted">· lo usan ${c.estudios} estudios</span>` : ''}`
+    : '<span class="muted">Sin cuestionario</span>';
+  return `<div class="row" id="cuestionario-actual">${texto}
+    ${c ? `<a class="btn btn-ghost btn-sm" href="editor.html?cuestionario=${c.id}" title="Abrir el cuestionario en el editor">Abrir en el editor</a>` : ''}
+    ${admin ? '<button class="btn btn-outline btn-sm" id="cambiar-cuestionario" title="R106.2: elegir de la lista, con aviso y confirmación">Cambiar…</button>' : ''}</div>
+    <div class="field-hint">Se puede cambiar en cualquier momento: lo empezado sigue con su cuestionario y las entrevistas nuevas usan el nuevo.</div>`;
 }
 
 /**
@@ -563,7 +591,7 @@ const TIPO_PROP = /** @type {Record<string, string>} */ ({ categorica: 'categór
  * @param {any} e @param {string} csv @param {any} an
  */
 function pasoMapeo(e, csv, an) {
-  const mapeo = mapeoInicial(an);
+  let mapeo = mapeoInicial(an);
   const props = /** @type {Record<string, any>} */ (Object.fromEntries(an.catalogo.map((/** @type {any} */ p) => [p.clave, p])));
   /** @type {any} */
   let revision = null;
@@ -594,13 +622,17 @@ function pasoMapeo(e, csv, an) {
         <span class="muted small">${an.filas} líneas · separador «${esc(an.separador)}»</span></div><div class="card-body">
       <div class="alert alert-info mb">Todo lo que el cuestionario o una cuota vayan a usar tiene que estar en el catálogo de propiedades de guía. Lo demás, si se quiere ver, es «solo para la ficha»: el encuestador lo ve y nada más.
         El sistema propone un destino cuando el encabezado coincide con una propiedad; no se aplica hasta que confirmás la carga.</div>
-      <div class="table-wrap"><table><thead><tr><th>Columna</th><th>Ejemplo</th><th>Valores distintos</th><th>Destino</th></tr></thead><tbody>
+      <div class="table-wrap"><table><thead><tr><th>Columna</th><th>Ejemplo</th><th>Valores distintos</th><th>Destino</th>
+        <th title="C105: el teléfono principal del caso; las demás columnas de teléfono son secundarias">Principal</th></tr></thead><tbody>
       ${an.columnas.map((/** @type {any} */ c) => `<tr><td class="td-strong">${esc(c.columna)}</td><td class="td-muted mono">${esc(c.ejemplo)}</td>
         <td class="td-muted">${c.distintos}${c.vacios ? ` · ${c.vacios} vacías` : ''}</td>
         <td>${an.catalogo.length > 8 ? `<input type="search" class="buscar-destino" data-buscar="${esc(c.columna)}" placeholder="Buscar propiedad…" />` : ''}
-          <select class="fselect" data-col="${esc(c.columna)}">${opciones(c)}</select></td></tr>
-        ${pintarValores(c) ? `<tr><td colspan="4">${pintarValores(c)}</td></tr>` : ''}`).join('')}
+          <select class="fselect" data-col="${esc(c.columna)}">${opciones(c)}</select></td>
+        <td>${mapeo[c.columna].destino === 'telefono' ? `<label class="check-inline"><input type="radio" name="g-principal" data-principal="${esc(c.columna)}"
+          ${mapeo[c.columna].principal ? 'checked' : ''} /> Principal</label>` : ''}</td></tr>
+        ${pintarValores(c) ? `<tr><td colspan="5">${pintarValores(c)}</td></tr>` : ''}`).join('')}
       </tbody></table></div>
+      <div class="field-hint">Por defecto el principal es la primera columna de teléfono. Las demás columnas de teléfono son secundarias, en su orden.</div>
       <button class="btn btn-orange mt" id="g-revisar">Siguiente: revisar</button><div id="g-revision" class="mt"></div></div></div>`;
     $$('[data-col]').forEach((sel) => {
       sel.onchange = () => {
@@ -608,6 +640,14 @@ function pasoMapeo(e, csv, an) {
         mapeo[col.columna] = destinoDe(sel.value);
         revision = null;
         pintar();
+      };
+    });
+    // C105, R105.1: una sola columna de teléfono es la principal.
+    $$('[data-principal]').forEach((r) => {
+      r.onchange = () => {
+        mapeo = elegirPrincipal(mapeo, r.dataset.principal);
+        revision = null;
+        $('#g-revision').innerHTML = '';
       };
     });
     $$('[data-buscar]').forEach((inp) => {
@@ -704,7 +744,9 @@ function pintarRevision(rev) {
   if (rev.columnas_ignoradas.length) {
     bloques.push(`<div class="revision-item"><b>Columnas ignoradas</b>: ${rev.columnas_ignoradas.map((/** @type {string} */ c) => `«${esc(c)}»`).join(', ')}.</div>`);
   }
-  const dato = rep?.filas && !rep.impedidos ? `<div class="alert alert-info mt">${esc(textoRevisionRepetidos(rep))}</div>` : '';
+  const dato = (rep?.filas && !rep.impedidos ? `<div class="alert alert-info mt">${esc(textoRevisionRepetidos(rep))}</div>` : '')
+    // C105: qué columna es la principal y en cuántas líneas hace de principal un secundario (un dato, no un problema).
+    + textosPrincipal(rev.principal).map((t) => `<div class="alert alert-info mt" data-revision-principal>${esc(t)}</div>`).join('');
   return bloques.length ? `<div class="alert alert-warn">Esto va a quedar mal si confirmás. Podés volver al mapeo y corregirlo, o cargar igual a sabiendas.</div>${bloques.join('')}${dato}`
     : `<div class="alert alert-success">${rev.filas} líneas sin problemas: todos los teléfonos son discables, todos los valores están mapeados y no se ignora ninguna columna.</div>${dato}`;
 }
@@ -1532,6 +1574,84 @@ async function motivosListaNegra() {
       if (!ok) return;
       try { await api('DELETE', `/api/lista-negra/motivos/${m.id}`); toast('Motivo dado de baja.', 'ok'); motivosListaNegra(); }
       catch (e) { toast(/** @type {any} */ (e).message, 'err'); }
+    };
+  });
+}
+
+// ───────────────────────────── C107: tipos de pausa ─────────────────────────────
+
+/**
+ * R107.1: lo que el encuestador elige al tocar «Pausa» o «Pausa al terminar», si cuenta como horas trabajadas para el
+ * jornal (C104), los minutos máximos (pasarlos solo marca la card de la sala) y el orden en la lista del puesto. Los
+ * del sistema se ven y no se editan. No hay borrar: un tipo usado no se borra, se desactiva.
+ */
+async function tiposPausa() {
+  const lista = await api('GET', '/api/tipos-pausa');
+  $('#main').innerHTML = encabezado('Tipos', 'de pausa', 'Lo que el encuestador elige al pausar. Si un tipo no cuenta como horas trabajadas, su tiempo se resta del logueado para el mínimo de horas del jornal.') +
+    `<div class="card"><div class="card-body tight"><div class="table-wrap"><table id="t-tipos-pausa"><thead><tr><th>Nombre</th><th title="Cuenta como horas trabajadas">Cuenta</th>
+      <th title="Minutos máximos">Máximo</th><th>Orden</th><th>Estado</th><th>Último cambio</th><th></th></tr></thead>
+    <tbody>${lista.map((/** @type {any} */ t) => `<tr data-tipo-pausa="${t.id}">
+      <td class="td-strong">${esc(t.nombre)}</td><td>${textoCuenta(t.cuenta_trabajadas)}</td><td>${esc(textoMaximo(t.minutos_maximos))}</td>
+      <td>${t.sistema ? '—' : t.orden}</td>
+      <td><span class="badge ${t.sistema ? 'badge-user' : t.activo ? 'badge-on' : 'badge-off'}">${textoEstadoTipo(t)}</span></td>
+      <td class="td-muted small">${esc(t.historial[0].quien || 'de arranque')} · ${fechaHora(t.historial[0].cuando)}</td>
+      <td style="white-space:nowrap">${t.editable ? `<button class="btn btn-outline btn-sm" data-editar-pausa="${t.id}">Editar</button>
+        <button class="btn btn-outline btn-sm" data-activar-pausa="${t.id}">${t.activo ? 'Desactivar' : 'Reactivar'}</button>` : ''}
+        <button class="btn btn-outline btn-sm" data-historial-pausa="${t.id}">Historial</button></td></tr>`).join('')}</tbody></table></div></div></div>
+    <p class="small muted mt">Los tipos del sistema son las pausas automáticas: Inactividad (C99) y No atendió (el discador). Se ven acá pero no se editan ni se ofrecen al encuestador. Cambiar si un tipo cuenta no cambia las pausas ya hechas.</p>`;
+  $('#ph-acciones').innerHTML = '<button class="btn btn-orange" id="nuevo-tipo-pausa">Nuevo tipo</button>';
+  /** @param {string} id */
+  const tipo = (id) => lista.find((/** @type {any} */ x) => String(x.id) === id);
+  /** @param {any} [t] */
+  const guardar = async (t) => {
+    const cuerpo = await modal({ titulo: t ? `Editar «${t.nombre}»` : 'Nuevo tipo de pausa', ancho: 480,
+      cuerpo: `<div class="form-group"><label>Nombre</label><input class="finput" id="tp-nombre" maxlength="40" value="${esc(t?.nombre || '')}" />
+        <div class="field-hint">Lo que ve el encuestador.</div></div>
+        <label class="check-inline"><input type="checkbox" id="tp-cuenta" ${t?.cuenta_trabajadas ? 'checked' : ''} /> Cuenta como horas trabajadas</label>
+        <div class="form-row mt"><div class="form-group"><label>Minutos máximos</label><input class="finput" id="tp-minutos" inputmode="numeric" placeholder="sin máximo" value="${t?.minutos_maximos ?? ''}" />
+          <div class="field-hint">Opcional. Pasarlos marca la card en la sala; no corta la pausa.</div></div>
+        <div class="form-group"><label>Orden</label><input class="finput" id="tp-orden" inputmode="numeric" placeholder="al final" value="${t?.orden ?? ''}" />
+          <div class="field-hint">El orden en la lista del puesto.</div></div></div>
+        <label class="check-inline"><input type="checkbox" id="tp-activo" ${!t || t.activo ? 'checked' : ''} /> Activo (se ofrece en el puesto)</label>
+        <div class="alert alert-error small hidden mt" id="tp-error"></div>`,
+      pie: `<button class="btn btn-orange" data-ok>${t ? 'Guardar' : 'Crear'}</button>` }, (k, cerrar) => {
+      $('[data-ok]', k).onclick = () => {
+        const r = cuerpoTipo({ nombre: $('#tp-nombre', k).value, cuenta: $('#tp-cuenta', k).checked, activo: $('#tp-activo', k).checked,
+          minutos: $('#tp-minutos', k).value, orden: $('#tp-orden', k).value });
+        if (r.error) { const e = $('#tp-error', k); e.textContent = r.error; e.classList.remove('hidden'); return; }
+        cerrar(r.cuerpo);
+      };
+    });
+    if (!cuerpo) return;
+    try {
+      await (t ? api('PUT', `/api/tipos-pausa/${t.id}`, cuerpo) : api('POST', '/api/tipos-pausa', cuerpo));
+      toast(t ? 'Tipo de pausa guardado.' : 'Tipo de pausa creado.', 'ok');
+      tiposPausa();
+    } catch (e) { toast(/** @type {any} */ (e).message, 'err'); }
+  };
+  $('#nuevo-tipo-pausa').onclick = () => guardar();
+  $$('[data-editar-pausa]').forEach((b) => { b.onclick = () => guardar(tipo(b.dataset.editarPausa)); });
+  $$('[data-activar-pausa]').forEach((b) => {
+    b.onclick = async () => {
+      const t = tipo(b.dataset.activarPausa);
+      const ok = await modal({ titulo: `${t.activo ? 'Desactivar' : 'Reactivar'} «${t.nombre}»`,
+        cuerpo: t.activo ? '<p>Deja de ofrecerse en el puesto. Las pausas ya hechas con este tipo lo siguen mostrando y siguen contando como antes.</p>'
+          : '<p>Vuelve a ofrecerse en el puesto.</p>',
+        pie: `<button class="btn btn-orange" data-ok>${t.activo ? 'Desactivar' : 'Reactivar'}</button>` }, (k, cerrar) => { $('[data-ok]', k).onclick = () => cerrar(true); });
+      if (!ok) return;
+      try {
+        await api('PUT', `/api/tipos-pausa/${t.id}`, { nombre: t.nombre, cuenta_trabajadas: t.cuenta_trabajadas, minutos_maximos: t.minutos_maximos,
+          orden: t.orden, activo: !t.activo });
+        toast(t.activo ? 'Tipo de pausa desactivado.' : 'Tipo de pausa reactivado.', 'ok');
+        tiposPausa();
+      } catch (e) { toast(/** @type {any} */ (e).message, 'err'); }
+    };
+  });
+  $$('[data-historial-pausa]').forEach((b) => {
+    b.onclick = () => {
+      const t = tipo(b.dataset.historialPausa);
+      modal({ titulo: `Historial de «${t.nombre}»`, ancho: 620, cuerpo: `<div class="historial-pausa">${t.historial.map((/** @type {any} */ h) =>
+        `<p class="mb"><span class="small muted">${fechaHora(h.cuando)}</span><br>${esc(textoHistorial(h))}</p>`).join('')}</div>` });
     };
   });
 }

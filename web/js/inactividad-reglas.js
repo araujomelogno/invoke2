@@ -87,16 +87,48 @@ export function rutaInforme(f) {
   return `/api/supervision/inactividad?${q}`;
 }
 
+/** Las columnas de C99, para un informe que no trae las suyas. */
+const COLUMNAS_C99 = ['dia', 'encuestador', 'estudios', 'logueado_s', 'asignado_s', 'inactivo_s', 'tramos'];
+
 /**
- * Las filas de la vista previa, en texto, con el total al final (el mismo que traen el Excel y el CSV).
- * @param {{filas: any[], totales: any}} d lo que devuelve la API
+ * Las filas de la vista previa, en texto, con el total al final (el mismo que traen el Excel y el CSV). C107, R107.4:
+ * las columnas las trae el informe: las de C99, una por tipo de pausa con tiempo en el período (`pausa_<id>_s`) y las
+ * horas trabajadas (`trabajado_s`). Lo que termina en `_s` es una duración.
+ * @param {{filas: any[], totales: any, columnas?: {campo: string}[]}} d lo que devuelve la API
  * @returns {string[][]}
  */
 export function filasInforme(d) {
-  const filas = d.filas.map((f) => [String(f.dia), f.encuestador, f.estudios, hms(f.logueado_s), hms(f.asignado_s), hms(f.inactivo_s), String(f.tramos)]);
+  const campos = d.columnas ? d.columnas.map((c) => c.campo) : COLUMNAS_C99;
+  /** @param {any} f @param {string} c */
+  const celda = (f, c) => (c.endsWith('_s') ? hms(f[c] ?? 0) : String(f[c] ?? ''));
+  const filas = d.filas.map((f) => campos.map((c) => celda(f, c)));
   if (filas.length) {
-    const t = d.totales;
-    filas.push(['', 'Total', '', hms(t.logueado_s), hms(t.asignado_s), hms(t.inactivo_s), String(t.tramos)]);
+    const t = { ...d.totales, dia: '', encuestador: 'Total', estudios: '' };
+    filas.push(campos.map((c) => celda(t, c)));
   }
   return filas;
+}
+
+/**
+ * C107, R107.3: lo que dice la card de un encuestador en pausa con tipo: «Almuerzo · 18 min» y, si el tipo tiene
+ * minutos máximos y se pasaron, «Almuerzo · 42 min de 30», marcada (el color de aviso). Siempre en minutos («75 min de
+ * 60»): el máximo se configura en minutos. Llegar justo al máximo no es pasarse. Sin tipo (la pausa con que arranca la
+ * sesión), nada. No corta la pausa ni saca al encuestador: solo se muestra.
+ * @param {{tipo?: string|null, segundos?: number|null, max?: number|null}} p
+ * @returns {{texto: string, excedida: boolean}}
+ */
+export function textoPausa({ tipo, segundos, max }) {
+  if (!tipo) return { texto: '', excedida: false };
+  const min = Math.floor(Math.max(0, segundos || 0) / 60);
+  const excedida = max != null && max > 0 && min > max;
+  return { texto: excedida ? `${tipo} · ${min} min de ${max}` : `${tipo} · ${min} min`, excedida };
+}
+
+/**
+ * La pausa de un puesto de la foto, con lo que pasó desde la foto (la card se repinta cada segundo).
+ * @param {{pausa_tipo?: string|null, pausa_s?: number|null, pausa_max_min?: number|null}} p @param {number} transcurridoS
+ */
+export function pausaDePuesto(p, transcurridoS) {
+  if (!p.pausa_tipo || p.pausa_s == null) return { texto: '', excedida: false };
+  return textoPausa({ tipo: p.pausa_tipo, segundos: p.pausa_s + Math.max(0, Math.floor(transcurridoS || 0)), max: p.pausa_max_min });
 }

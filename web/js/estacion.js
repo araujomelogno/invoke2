@@ -18,14 +18,18 @@ import { vigilar } from './calidad.js';
 import { DESACTIVADO, ESPERA_AUTO_MS, NO_ATENDIO, NO_DISCABLE, avisoCierre, cuerpoSalteo, esAuto, puedeLlamar,
   textoCierre, tipoDeCierre, CLASES_AGENDA, agendaCompleta, hastaSugerido, textoNoSeDisca, cambioDeEstudio, estudiosParaCambiar,
   CAMBIO_SIN_PRUEBA, esSinCanales, efectoInactividad, textoInactividad, textoFueraDeRecorrido,
-  liberadoPorRecalculo, textoNoCorresponde, esNoElegible } from './estacion-reglas.js';
+  liberadoPorRecalculo, textoNoCorresponde, esNoElegible, SIN_TIPO_DE_PAUSA, cuerpoEstado, textoBotonPausaAlTerminar,
+  textoEnPausa, tiposParaOfrecer } from './estacion-reglas.js';
 import { AVISO_DISPARO, CALIFICAR_LLAMADA, CASO_CERRADO, ERROR_INESPERADO, MOMENTOS, NOTA_MAX, NOTAS_AYUDA, SALIDAS_ENCUESTA, TIPO_NOTA,
-  atajo, contadorNota, cuerpoInterrupcion, despuesDeCerrar, fila, momento, pideMotivo, textoDisparo, textoLiberados,
-  tituloNotas, rotacionNueva } from './acciones.js';
+  atajo, contadorNota, cuerpoInterrupcion, despuesDeCerrar, estadoAlSoltarse, fila, momento, pideMotivo, textoDisparo,
+  textoLiberados, tituloNotas, rotacionNueva } from './acciones.js';
 import { textoAgendasHoy } from './agendas-reglas.js';
 import { AVISO_REPORTE, reportable } from './lista-negra-reglas.js';
 import { abrirMisNumeros, porQueApagado } from './mis-numeros.js';
+import { AYUDA_AGREGAR, TEXTOS_OTRO, cadenaEnPuesto, esperaFinDeLlamada, filasTelefonos, ordenarTelefonos, puedeAgregarTelefono,
+  puedeLlamarOtro, rotuloTelefono, seguirEnPantalla, sigueLaCadena, textoSigueCadena, volverAEntrevista } from './telefonos-reglas.js';
 import { debeAvanzar, vigilarFlechas } from './avance.js';
+import { versionAPedir } from './cuestionarios-reglas.js';
 
 /** @type {any} */
 const S = {
@@ -49,6 +53,9 @@ const S = {
   // C99: el puesto está en la pausa automática por inactividad (la decide la base, con el latido). No cambia
   // S.estado: el caso sigue en pantalla y la primera interacción lo devuelve al estado que tenía.
   inactivo: false,
+  // C107, R107.2: el tipo elegido al tocar «Pausa al terminar» (se manda al cerrar el caso) y el de la pausa en curso.
+  pausaAlTerminar: /** @type {{id: number, nombre: string} | false} */ (false),
+  pausaTipo: /** @type {string | null} */ (null),
 };
 
 const main = () => $('#main');
@@ -194,6 +201,7 @@ async function montarTurno() {
     if (vivo) reconexion = true;
   }, { latido: true });
   S.estado = 'pausa';
+  S.pausaTipo = null;
   S.disparoAvisado = false;
   S.avisoDisparo = '';
   pintarEstado();
@@ -443,6 +451,7 @@ async function alMensajeSala(m) {
       } else if (S.inactivo) avisoInactividad(null);
       if (m.datos?.motivo === 'no_atendio') {
         S.estado = 'pausa';
+        S.pausaTipo = null;
         pintarEstado();
         toast(NO_ATENDIO, 'err');
       }
@@ -472,7 +481,11 @@ function avisoInactividad(datos) {
   pintarEstado();
 }
 
-/** Una llamada que no conectó la clasifica el sistema (no contesta, ocupado...). @param {string} llamada */
+/**
+ * Una llamada que no conectó la clasifica el sistema (no contesta, ocupado...). C105, R105.3: si la cadena de discado
+ * sigue por este puesto (preview con disparo automático), el caso se queda y sale la llamada al siguiente número.
+ * @param {string} llamada
+ */
 async function esperarDisposicionAutomatica(llamada) {
   if (!S.caso) return;
   const ficha = await api('GET', `/api/estacion/caso`);
@@ -480,10 +493,77 @@ async function esperarDisposicionAutomatica(llamada) {
   if (!ficha.caso) {
     toast(`Intento registrado automáticamente.`, 'ok');
     S.llamada = null;
+    // «Pausa al terminar» vale también cuando el caso se va con una disposición del sistema; si no, el puesto vuelve a
+    // disponible (C105: después de «Llamar a otro número» podía quedar clasificando, fuera del discador).
+    const despues = estadoAlSoltarse({ estado: S.estado, pausaAlTerminar: S.pausaAlTerminar });
+    if (despues === 'pausa') await pausaPendiente();
+    else if (despues === 'disponible') await volverADisponible();
     await siguienteOEsperar();
+  } else if (ultimo?.disp_tel && S.llamada === llamada && ficha.caso.id === S.caso.id && volverAEntrevista(ficha.caso, llamada)) {
+    // C105, R105.4: la llamada a otro número no contestó y el caso sigue con la entrevista abierta.
+    toast(TEXTOS_OTRO.noContesto(ultimo.disp_tel_etiqueta), 'ok');
+    await volverALaEntrevista(ficha.caso);
+  } else if (ultimo?.disp_tel && S.llamada === llamada && ficha.caso.id === S.caso.id && cadenaEnPuesto(ficha.caso)) {
+    toast(textoSigueCadena(ultimo.disp_tel_etiqueta), 'ok');
+    S.caso = ficha.caso;
+    await reintentarDisparo();
   } else if (ultimo?.disp_tel && S.llamada === llamada) {
     toast(`Intento registrado: ${ultimo.disp_tel_etiqueta}.`, 'ok');
   }
+}
+
+/**
+ * C105, R105.4: la llamada a otro número no dio resultado y la entrevista sigue abierta (la base no soltó el caso). El
+ * puesto vuelve a la llamada de la entrevista: el cuestionario queda en la misma pantalla, y Agendar, Interrumpir y
+ * «Llamar a otro número» vuelven a estar.
+ * @param {any} caso la ficha, con `entrevista`
+ */
+async function volverALaEntrevista(caso) {
+  S.caso = { ...S.caso, ...caso };
+  S.llamada = caso.entrevista;
+  S.conectada = false;
+  S.numero = null;
+  pintarFicha();
+  pintarLlamada(true);
+  await refrescarIntento();
+}
+
+/**
+ * R29.4: la pausa que pidió con «Pausa al terminar», cuando el caso se fue sin pasar por la fila de acciones. C107: con
+ * el tipo que eligió al tocarlo.
+ */
+async function pausaPendiente() {
+  const tipo = S.pausaAlTerminar;
+  S.pausaAlTerminar = false;
+  if (!tipo) return;
+  try {
+    const r = await api('POST', '/api/estacion/estado', cuerpoEstado('pausa', tipo));
+    S.estado = r.estado;
+    S.pausaTipo = tipo.nombre;
+    pintarEstado();
+    pintarEspera();
+  } catch (e) { toast(/** @type {any} */ (e).message, 'err'); /* queda como estaba; el encuestador la pide de nuevo */ }
+}
+
+/**
+ * C107, R107.2: el tipo de pausa, de la lista de tipos activos (se pide cada vez: uno que la administración desactivó
+ * deja de ofrecerse). Sin tipo no se pausa: cerrar el selector es no pausar. Devuelve el tipo o null.
+ * @param {string} [aviso] por qué se pregunta otra vez (la pausa no se pudo poner)
+ * @returns {Promise<{id: number, nombre: string} | null>}
+ */
+async function elegirTipoPausa(aviso) {
+  /** @type {any[]} */
+  let tipos;
+  try { tipos = tiposParaOfrecer(await api('GET', '/api/estacion/tipos-pausa')); }
+  catch (e) { toast(/** @type {any} */ (e).message, 'err'); return null; }
+  if (!tipos.length) { toast('No hay tipos de pausa activos: avisale a la coordinación.', 'err'); return null; }
+  const id = await modal({ titulo: 'Tipo de pausa', ancho: 420, cuerpo: `${aviso ? `<div class="alert alert-warn small">${esc(aviso)}</div>` : ''}
+      <p class="small muted">${esc(SIN_TIPO_DE_PAUSA)}</p>
+      ${tipos.map((t) => `<button class="opcion-grande" data-tipo-pausa="${t.id}"><b>${esc(t.nombre)}</b>
+        ${t.minutos_maximos ? `<span>hasta ${esc(t.minutos_maximos)} min</span>` : ''}</button>`).join('')}` }, (k, cerrar) => {
+    $$('[data-tipo-pausa]', k).forEach((b) => { b.onclick = () => cerrar(Number(b.dataset.tipoPausa)); });
+  });
+  return tipos.find((t) => t.id === id) || null;
 }
 
 // ───────────────────────────── puesto ─────────────────────────────
@@ -522,7 +602,7 @@ function pintarEspera() {
   if (S.caso) return;
   const auto = S.modo === 'power' || S.modo === 'predictivo';
   $('#entrevista').innerHTML = `<div class="vacio-grande" id="espera"><div class="accent-bar"></div>
-    <h3>${S.estado === 'disponible' ? (auto ? 'Esperando que alguien atienda' : 'Listo para el próximo caso') : 'Estás en pausa'}</h3>
+    <h3>${S.estado === 'disponible' ? (auto ? 'Esperando que alguien atienda' : 'Listo para el próximo caso') : esc(textoEnPausa(S.estado === 'pausa' ? S.pausaTipo : null))}</h3>
     <p>${auto ? 'En este estudio el sistema disca por vos: cuando un respondente atienda, su ficha y el cuestionario aparecen acá solos.'
       : S.modo === 'manual' ? 'Pedí un caso o marcá un número con el teclado.'
         : S.sesion?.estudio?.disparo_automatico ? 'Pedí el próximo caso: la llamada sale sola en cuanto llega.'
@@ -532,16 +612,20 @@ function pintarEspera() {
       ${!auto && S.estado === 'disponible' ? '<button class="btn btn-orange" id="pedir">Pedir caso</button>' : ''}
     </div></div>`;
   $('#disp') && ($('#disp').onclick = () => cambiarEstado('disponible'));
-  $('#pausa') && ($('#pausa').onclick = () => cambiarEstado('pausa'));
+  // C107, R107.2: «Pausa» pide el tipo; sin tipo no se pausa.
+  $('#pausa') && ($('#pausa').onclick = async () => { const t = await elegirTipoPausa(); if (t) await cambiarEstado('pausa', t); });
   $('#pedir') && ($('#pedir').onclick = () => pedirCaso().catch(alFallar));
   pintarAcciones();
 }
 
-/** @param {string} estado */
-async function cambiarEstado(estado) {
+/** @param {'disponible'|'pausa'} estado @param {{id: number, nombre: string} | null} [tipo] el de la pausa (C107) */
+async function cambiarEstado(estado, tipo = null) {
+  const cuerpo = cuerpoEstado(estado, tipo);
+  if (!cuerpo) { toast(SIN_TIPO_DE_PAUSA, 'err'); return; }
   try {
-    const r = await api('POST', '/api/estacion/estado', { estado });
+    const r = await api('POST', '/api/estacion/estado', cuerpo);
     S.estado = r.estado;
+    S.pausaTipo = estado === 'pausa' && tipo ? tipo.nombre : null;
     pintarEstado();
     pintarEspera();
     if (estado === 'disponible' && S.modo === 'preview') await pedirCaso();
@@ -636,14 +720,18 @@ async function resincronizar(aviso = null) {
  */
 async function casoSoltado(texto) {
   toast(texto, 'err');
-  if (S.sesion && S.estado !== 'pausa') {
-    try {
-      const r = await api('POST', '/api/estacion/estado', { estado: 'disponible' });
-      S.estado = r.estado;
-      pintarEstado();
-    } catch { /* el próximo pedido lo vuelve a intentar */ }
-  }
+  if (S.estado !== 'pausa') await volverADisponible();
   await siguienteOEsperar();
+}
+
+/** El puesto vuelve a disponible después de que el caso se fue sin pasar por la fila de acciones. */
+async function volverADisponible() {
+  if (!S.sesion) return;
+  try {
+    const r = await api('POST', '/api/estacion/estado', { estado: 'disponible' });
+    S.estado = r.estado;
+    pintarEstado();
+  } catch { /* el próximo pedido lo vuelve a intentar */ }
 }
 
 /**
@@ -695,7 +783,11 @@ async function mostrarCaso(caso, conectada = false) {
     avisarDisparo();
   }
   S.respuestas = await api('GET', `/api/estacion/casos/${caso.id}/respuestas`);
+  // C106, R106.2: el motor se arma con la versión de la entrevista del caso (una parcial empezada con otro cuestionario
+  // sigue con el suyo); la de la sesión es la vigente del estudio.
+  const q = await cuestionarioDe(caso.cuestionario);
   if (S.caso?.id !== caso.id) return; // mientras tanto llegó otro
+  S.cuestionario = q;
   S.motor = new Motor(S.cuestionario.definicion, caso.guia || {}, caso.id, caso.guia_textos || {});
   pintarFicha();
   pintarLlamada();
@@ -736,12 +828,19 @@ function pintarFicha() {
       ${c.estrato ? `<dt>Estrato</dt><dd>${esc(c.estrato)}</dd>` : ''}
       <dt>Intentos</dt><dd>${c.intentos}</dd>
       ${c.agenda_desde ? `<dt>Agenda</dt><dd>${fechaHora(c.agenda_desde)} – ${fechaHora(c.agenda_hasta)}</dd>` : ''}</dl>
-    <div class="tel-list mt">${c.telefonos.map((/** @type {any} */ t) => `<div class="tel"><span class="num">${esc(t.numero)}</span>
-      ${t.bloqueado ? '<span class="badge badge-err">No llamar</span>'
-        : !conBoton ? '' : `<button class="btn btn-green btn-sm" data-tel="${t.id}" ${S.llamada ? 'disabled' : ''}>Llamar</button>`}
+    <div class="tel-list mt">${filasTelefonos(c.telefonos, { conBoton }).map((f, i) => {
+      const t = c.telefonos[i];
+      // C105, R105.1: cada número con su rótulo, el principal primero (el orden lo da el servidor).
+      return `<div class="tel"><div class="tel-rotulo"><span class="badge ${f.principal ? 'badge-info' : 'badge-user'}" data-rotulo="${f.id}">${esc(f.rotulo)}</span></div>
+      <span class="num">${esc(f.numero)}</span>
+      ${f.bloqueado ? '<span class="badge badge-err">No llamar</span>'
+        : !f.llamar ? '' : `<button class="btn btn-green btn-sm" data-tel="${f.id}" ${S.llamada ? 'disabled' : ''}>Llamar</button>`}
       ${t.reportado && !t.bloqueado ? '<span class="badge badge-warn" title="Lo valida la supervisión; mientras tanto sigue saliendo.">Reportado</span>' : ''}
-      ${reportable(t).ok ? `<button class="btn btn-outline btn-sm" data-reportar="${t.id}" title="Reportar el número para la lista negra">Reportar</button>` : ''}</div>`).join('')}</div>`;
+      ${reportable(t).ok ? `<button class="btn btn-outline btn-sm" data-reportar="${t.id}" title="Reportar el número para la lista negra">Reportar</button>` : ''}</div>`;
+    }).join('')}</div>
+    ${puedeAgregarTelefono(S) ? '<button class="btn btn-outline btn-sm mt-sm" id="agregar-telefono" title="Agregar un número al caso sin llamarlo">Agregar teléfono</button>' : ''}`;
   $$('[data-tel]').forEach((b) => { b.onclick = () => llamar(Number(b.dataset.tel)); });
+  $('#agregar-telefono') && ($('#agregar-telefono').onclick = agregarTelefono);
   $$('[data-reportar]').forEach((b) => { b.onclick = () => reportarNumero(Number(b.dataset.reportar)); });
   $('#reintentar-disparo') && ($('#reintentar-disparo').onclick = reintentarDisparo);
   $('#historial').innerHTML = c.historial?.length
@@ -815,6 +914,32 @@ async function reportarNumero(telefonoId) {
   } catch (e) { alFallar(e); }
 }
 
+/** C105, R105.5: «Agregar teléfono». La base valida (lista negra, prohibido, tipo, otro caso) y dice por qué no. */
+async function agregarTelefono() {
+  if (sinCaso()) return;
+  const caso = S.caso.id;
+  const numero = await modal({ titulo: 'Agregar teléfono', cuerpo: `<p class="small muted">${esc(AYUDA_AGREGAR)}</p>
+      <div class="form-group"><label for="tel-nuevo">Número</label>
+      <input type="tel" class="finput" id="tel-nuevo" placeholder="Ej.: 099 123 456" autocomplete="off" /></div>`,
+    pie: '<button class="btn btn-orange" data-ok>Agregar</button>' }, (k, cerrar) => {
+    const inp = /** @type {HTMLInputElement} */ ($('#tel-nuevo', k));
+    inp.focus();
+    const ok = () => { if (inp.value.trim()) cerrar(inp.value.trim()); };
+    $('[data-ok]', k).onclick = ok;
+    inp.onkeydown = (/** @type {KeyboardEvent} */ ev) => { if (ev.key === 'Enter') ok(); };
+  });
+  if (!numero) return;
+  try {
+    const r = await api('POST', `/api/estacion/casos/${caso}/telefonos`, { numero });
+    if (S.caso?.id !== caso) return;
+    S.caso.telefonos = r.telefonos;
+    pintarFicha();
+    toast(`${numero} quedó agregado como secundario.`, 'ok');
+    // R105.5: disponible enseguida también para «Llamar a otro número» (la lista sale del intento).
+    await refrescarIntento();
+  } catch (e) { toast(/** @type {any} */ (e).message, 'err'); }
+}
+
 async function guardarNota() {
   if (sinCaso()) return;
   const caso = S.caso.id;
@@ -873,10 +998,43 @@ async function devolverALaCola() {
  */
 function fijarIntento(it) {
   S.intento = it;
+  // C106: si entre la ficha y «Acepta» se publicó otra versión (o el estudio cambió de cuestionario), el intento trae la
+  // de la entrevista: se pide y se rearma el motor con ella.
+  if (S.caso && versionAPedir(S.cuestionario, it.cuestionario) != null) { cambiarVersion(it); return; }
   const r = rotacionNueva(S.motor?.rotacion, it);
   if (r == null || !S.caso || !S.cuestionario) return;
   const caso = S.caso;
   S.motor = new Motor(S.cuestionario.definicion, caso.guia || {}, caso.id, caso.guia_textos || {}, r);
+}
+
+/** C106: las definiciones que ya se pidieron, por versión (la de la sesión no se pide). @type {Map<number, any>} */
+const DEFINICIONES = new Map();
+
+/**
+ * La versión del cuestionario de un caso: la de la sesión si es esa; si no, se pide una vez (solo se entrega una que
+ * sea de un caso propio o la vigente). Si no se consigue, la de la sesión, como antes de C106.
+ * @param {{id: number}|null|undefined} ref
+ */
+async function cuestionarioDe(ref) {
+  const sesion = S.sesion.cuestionario;
+  const id = versionAPedir(sesion, ref);
+  if (id == null) return sesion;
+  if (!DEFINICIONES.has(id)) {
+    const q = await api('GET', `/api/estacion/cuestionarios/${id}`).catch(() => null);
+    if (!q) return sesion;
+    DEFINICIONES.set(id, q);
+  }
+  return DEFINICIONES.get(id);
+}
+
+/** @param {any} it el intento, con la versión de la entrevista */
+async function cambiarVersion(it) {
+  const caso = S.caso;
+  const q = await cuestionarioDe(it.cuestionario);
+  if (S.caso !== caso || S.intento !== it || q === S.cuestionario) return;
+  S.cuestionario = q;
+  S.motor = new Motor(q.definicion, caso.guia || {}, caso.id, caso.guia_textos || {}, it.rotacion ?? S.motor?.rotacion ?? null);
+  if (!S.pantalla) pintarPrevia();
 }
 
 /** Lo que el servidor sabe del intento (sobre los eventos, ADR-003). */
@@ -916,11 +1074,37 @@ function pintarAcciones() {
     <ol class="pasos" id="pasos" aria-label="En qué paso está el intento">${MOMENTOS.map((x, j) => `<li class="${j < i ? 'hecho' : j === i ? 'actual' : ''}" ${j === i ? 'aria-current="step"' : ''}>${esc(x.texto)}</li>`).join('')}</ol>
     <p class="small muted paso-ayuda" id="paso-ayuda">${esc(MOMENTOS[i].ayuda)}</p>
     <div class="row fila-acciones" id="fila-acciones">${acciones.filter((a) => a.visible).map((a) => `<button class="btn ${a.id === 'terminar' ? 'btn-orange' : a.id === 'interrumpir' ? 'btn-outline btn-del' : 'btn-outline'}"
-        data-accion="${a.id}" ${a.habilitada && !S.ocupado ? '' : 'disabled'} title="${esc(a.porque || `Atajo: Alt+${a.tecla.toUpperCase()}`)}">${esc(a.texto)} <span class="kbd">Alt+${a.tecla.toUpperCase()}</span></button>`).join('')}</div>
+        data-accion="${a.id}" ${a.habilitada && !S.ocupado ? '' : 'disabled'} title="${esc(a.porque || `Atajo: Alt+${a.tecla.toUpperCase()}`)}">${esc(a.texto)} <span class="kbd">Alt+${a.tecla.toUpperCase()}</span></button>`).join('')}
+      ${puedeLlamarOtro(S) ? `<button class="btn btn-green" id="llamar-otro" ${S.ocupado ? 'disabled' : ''} title="${esc(TEXTOS_OTRO.ayuda)}">${esc(TEXTOS_OTRO.boton)}</button>` : ''}</div>
     ${acciones.some((a) => a.visible && !a.habilitada && a.porque) && m !== 'fin'
       ? `<div class="field-hint" id="fila-porque">${esc(acciones.find((a) => a.visible && !a.habilitada && a.porque)?.porque || '')}</div>` : ''}
   </div>`;
   $$('[data-accion]', caja).forEach((b) => { b.onclick = () => ejecutar(b.dataset.accion); });
+  $('#llamar-otro', caja) && ($('#llamar-otro', caja).onclick = llamarOtro);
+}
+
+/**
+ * C105, R105.4: «Llamar a otro número» después de un corte, en cualquier modo. Elige entre los otros teléfonos
+ * discables del caso (los manda el servidor con el intento) y llama. El cuestionario no se toca: si había una
+ * entrevista, la llamada nueva la retoma y sigue en la misma pantalla con las mismas respuestas.
+ */
+async function llamarOtro() {
+  if (sinCaso() || S.ocupado) return;
+  const caso = S.caso.id;
+  const otros = S.intento?.otros_numeros || [];
+  const tel = await modal({ titulo: TEXTOS_OTRO.titulo, ancho: 480, cuerpo: `<p class="small muted">${esc(TEXTOS_OTRO.ayuda)}</p>
+      ${otros.map((/** @type {any} */ t) => `<button class="opcion-grande" data-otro="${t.id}"><b>${esc(t.numero)}</b>
+        <span>${esc(rotuloTelefono(t))}</span></button>`).join('')}` }, (k, cerrar) => {
+    $$('[data-otro]', k).forEach((b) => { b.onclick = () => cerrar(Number(b.dataset.otro)); });
+  });
+  if (!tel || S.caso?.id !== caso) return;
+  try {
+    const r = await api('POST', '/api/estacion/llamar', { caso_id: caso, telefono_id: tel, otro_numero: true });
+    S.llamada = r.llamada_id; S.numero = r.numero; S.llamadaDesde = Date.now(); S.conectada = false;
+    S.estado = 'preview';
+    pintarEstado(); pintarLlamada(); pintarFicha();
+    await refrescarIntento();
+  } catch (e) { alFallar(e); }
 }
 
 // R28.4 y R29.6: atajos de teclado (Alt + letra) para la fila.
@@ -953,11 +1137,14 @@ async function accion(ruta, cuerpo) {
   pintarAcciones();
   try {
     /** @type {any} */ const d = { caso_id: S.caso.id, llamada_id: S.llamada, ...cuerpo };
-    // R29.4: «Pausa al terminar» sigue valiendo con todas las salidas.
-    if (S.pausaAlTerminar) d.siguiente_estado = 'pausa';
+    // R29.4: «Pausa al terminar» sigue valiendo con todas las salidas. C107: con el tipo que eligió al tocarlo.
+    const pendiente = S.pausaAlTerminar;
+    if (pendiente) { d.siguiente_estado = 'pausa'; d.tipo_pausa_id = pendiente.id; }
     const r = await api('POST', ruta, d);
     if (r.intento) { fijarIntento(r.intento); return r; }
-    S.pausaAlTerminar = false;
+    if (pendiente && !r.pausa_rechazada) S.pausaTipo = pendiente.nombre;
+    // C105, R105.3: si la cadena sigue, el caso no se fue: «Pausa al terminar» sigue pendiente.
+    if (!sigueLaCadena(r) && !volverAEntrevista(r.caso, S.llamada)) S.pausaAlTerminar = false;
     await cerrado(r, d.siguiente_estado);
     return r;
   } catch (e) {
@@ -981,6 +1168,33 @@ async function cerrado(res, siguienteEstado) {
   if (res?.aviso) toast(res.aviso, 'err');
   // C19: el estudio se pausó o se cerró mientras estaba en llamada: recién ahora sale.
   if (res?.sesion_cerrada) { await sesionCerrada(res.sesion_cerrada); return; }
+  // C105, R105.4: la llamada a otro número no dio resultado (9 u 8 del encuestador) y la entrevista sigue abierta.
+  if (volverAEntrevista(res?.caso, S.llamada)) {
+    toast(TEXTOS_OTRO.noContesto(res.caso.historial?.[0]?.disp_tel_etiqueta), 'ok');
+    await volverALaEntrevista(res.caso);
+    return;
+  }
+  // C105, R105.3: preview con disparo automático y una disposición de la cadena: el caso se queda y la llamada al
+  // siguiente número ya salió (o la ficha dice por qué no, con «Reintentar»).
+  if (sigueLaCadena(res)) {
+    const ultimo = res.caso.historial?.[0];
+    toast(textoSigueCadena(ultimo?.disp_tel_etiqueta), 'ok');
+    S.llamada = null;
+    await mostrarCaso(res.caso);
+    if (esperaFinDeLlamada(res.caso.disparo)) await dispararTrasFin();
+    return;
+  }
+  if (res?.pausa_rechazada) {
+    // C107, R107.2: la clasificación quedó, la pausa no (el tipo se desactivó mientras tanto). El puesto queda
+    // clasificando, sin que el discador le entregue nada, hasta que elija otro tipo o quede disponible.
+    toast(res.pausa_rechazada, 'err');
+    S.estado = 'clasificando';
+    pintarEstado();
+    await siguienteOEsperar();
+    const tipo = await elegirTipoPausa(res.pausa_rechazada);
+    await cambiarEstado(tipo ? 'pausa' : 'disponible', tipo);
+    return;
+  }
   S.estado = siguienteEstado || 'disponible';
   pintarEstado();
   await siguienteOEsperar();
@@ -1001,6 +1215,12 @@ async function calificarLlamada() {
   });
   if (codigo == null) return;
   const r = await accion('/api/estacion/calificar-llamada', { codigo });
+  // C105, R105.4: contestó la llamada que retoma la entrevista: sigue donde quedó, sin «Calificar encuesta».
+  if (r?.intento && seguirEnPantalla(r.intento)) {
+    toast(TEXTOS_OTRO.sigue, 'ok');
+    if (!S.pantalla) iniciarEntrevista();
+    return;
+  }
   if (r?.intento && momento(S) === 'contesta') await calificarEncuesta();
 }
 
@@ -1122,16 +1342,39 @@ async function agendar() {
 async function reintentarDisparo() {
   if (sinCaso()) return;
   try {
-    const r = await api('POST', `/api/estacion/casos/${S.caso.id}/disparar`, {});
-    S.caso.disparo = { ok: true, ...r };
-    S.llamada = r.llamada_id; S.numero = r.numero; S.llamadaDesde = Date.now(); S.conectada = false;
-    S.estado = 'preview';
-    avisarDisparo();
-    pintarEstado(); pintarFicha(); pintarLlamada();
-    await refrescarIntento();
+    await tomarDisparo(await api('POST', `/api/estacion/casos/${S.caso.id}/disparar`, {}));
   } catch (e) {
     if (esSinCanales(e) && S.caso) { S.caso.disparo = { ok: false, motivo: /** @type {any} */ (e).message, reintentar: true, sin_canales: true }; pintarFicha(); }
     alFallar(e);
+  }
+}
+
+/** La llamada que salió sola, en la pantalla. @param {any} r lo que devuelve el disparo */
+async function tomarDisparo(r) {
+  S.caso.disparo = { ok: true, ...r };
+  S.llamada = r.llamada_id; S.numero = r.numero; S.llamadaDesde = Date.now(); S.conectada = false;
+  S.estado = 'preview';
+  avisarDisparo();
+  pintarEstado(); pintarFicha(); pintarLlamada();
+  await refrescarIntento();
+}
+
+/**
+ * C105, R105.3: el encuestador calificó 9 u 8 con la línea abierta y la cadena sigue. El puesto ya pidió cortarla; el
+ * disparo al siguiente número sale cuando el sistema registra que terminó (se vuelve a pedir cada medio segundo, un rato).
+ * Si no termina, queda «Reintentar».
+ */
+async function dispararTrasFin() {
+  const caso = S.caso?.id;
+  for (let i = 0; i < 20 && S.caso?.id === caso && !S.llamada; i++) {
+    await new Promise((listo) => setTimeout(listo, 500));
+    if (S.caso?.id !== caso || S.llamada) return;
+    try {
+      await tomarDisparo(await api('POST', `/api/estacion/casos/${caso}/disparar`, {}));
+      return;
+    } catch (e) {
+      if (!esperaFinDeLlamada(e)) { alFallar(e); return; }
+    }
   }
 }
 
@@ -1149,7 +1392,7 @@ function pintarLlamada(terminada = false) {
     <div class="cb-acciones">
       <button class="btn btn-danger btn-sm" id="cb-colgar" ${en ? '' : 'disabled'}>Colgar</button>
       <button class="btn btn-outline btn-sm" id="cb-mudo" ${en ? '' : 'disabled'}>${S.mudo ? 'Activar micrófono' : 'Mudo'}</button>
-      <button class="btn btn-outline btn-sm" id="cb-pausa">${S.estado === 'pausa' ? 'Disponible' : S.pausaAlTerminar ? 'Pausa al terminar ✓' : 'Pausa al terminar'}</button>
+      <button class="btn btn-outline btn-sm" id="cb-pausa">${esc(textoBotonPausaAlTerminar(S.estado, S.pausaAlTerminar))}</button>
     </div>`;
   // R25.5: Colgar funciona desde el primer segundo, también con la llamada que salió sola.
   $('#cb-colgar').onclick = () => api('POST', '/api/estacion/llamada/colgar', {}).catch((e) => toast(e.message, 'err'));
@@ -1158,10 +1401,18 @@ function pintarLlamada(terminada = false) {
     await api('POST', '/api/estacion/llamada/mudo', { activar: S.mudo }).catch((e) => toast(e.message, 'err'));
     pintarLlamada();
   };
-  $('#cb-pausa').onclick = () => {
+  $('#cb-pausa').onclick = async () => {
     if (S.estado === 'pausa') return cambiarEstado('disponible');
-    S.pausaAlTerminar = !S.pausaAlTerminar;
-    toast(S.pausaAlTerminar ? 'Quedás en pausa al cerrar este caso.' : 'Seguís disponible al terminar.');
+    // C107, R107.2: «Pausa al terminar» pide el tipo al tocarlo; tocarlo de nuevo la cancela.
+    if (S.pausaAlTerminar) {
+      S.pausaAlTerminar = false;
+      toast('Seguís disponible al terminar.');
+    } else {
+      const t = await elegirTipoPausa();
+      if (!t) return;
+      S.pausaAlTerminar = t;
+      toast(`Quedás en pausa (${t.nombre}) al cerrar este caso.`);
+    }
     pintarLlamada(terminada);
   };
   clearInterval(S.reloj);
@@ -1215,7 +1466,9 @@ async function marcarManual(numero, administrativa = false) {
       const ficha = await api('GET', '/api/estacion/caso');
       await mostrarCaso(ficha.caso);
     } else {
-      S.caso.telefonos.push({ id: r.telefono_id, numero, bloqueado: false });
+      // C105: queda secundario, al final, agregado por quien lo marcó.
+      S.caso.telefonos = ordenarTelefonos([...S.caso.telefonos, { id: r.telefono_id, numero, bloqueado: false, principal: false,
+        agregado_por: S.yo?.uid ?? '', agregado_por_nombre: S.yo?.nombre ?? '', orden: Number.MAX_SAFE_INTEGER }]);
     }
     await llamar(r.telefono_id);
   } catch (e) { toast(/** @type {any} */ (e).message, esSinCanales(e) ? '' : 'err'); }

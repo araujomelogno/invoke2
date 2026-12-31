@@ -2583,16 +2583,18 @@ def test_c99_solo_la_automatica_se_deshace(cur, esc):
     # (b) pidió pausa en medio de la automática: la interacción cierra el tramo pero no lo saca de la pausa.
     e, b, caso = _con_caso(cur, esc, caso_hace=900, interaccion_hace=600)
     sesiones.latir(cur, b.participante_id, 600)
-    estacion.cambiar_estado(cur, b, "pausa")
+    # C107: la pausa pedida lleva su tipo (1 es «Almuerzo», de arranque) y la base le agrega el nombre y la versión.
+    estacion.cambiar_estado(cur, b, "pausa", 1)
     sesiones.latir(cur, b.participante_id, 0)
     assert esc.estado(b)["estado"] == "pausa" and esc.estado(b)["inactivo_desde"] is None
-    assert _ultimo_estado(cur, b)["datos"] == {"estado": "pausa"}
+    ult = _ultimo_estado(cur, b)["datos"]
+    assert ult["estado"] == "pausa" and ult["tipo_pausa_id"] == 1 and ult["motivo"] == "Almuerzo"
     # (c) ya estaba en pausa pedida, con el caso: el tramo se cuenta, pero no hay pausa automática que deshacer.
     e, c, caso = _con_caso(cur, esc, caso_hace=900, interaccion_hace=1000)
     db.evento(cur, "estado_participante", estudio_id=e["id"], participante_id=c.participante_id,
-              ocurrido_en=_t(_ahora(cur), -800), datos={"estado": "pausa"})
+              ocurrido_en=_t(_ahora(cur), -800), datos={"estado": "pausa", "tipo_pausa_id": 1})
     assert sesiones.latir(cur, c.participante_id, 1000) == "inactividad_iniciada"
-    assert _ultimo_estado(cur, c)["datos"] == {"estado": "pausa"}
+    assert _ultimo_estado(cur, c)["datos"]["tipo_pausa_id"] == 1
     assert sesiones.latir(cur, c.participante_id, 0) == "inactividad_terminada"
     assert esc.estado(c)["estado"] == "pausa"
 
@@ -2971,8 +2973,9 @@ def test_c99_informe(cur, esc, monkeypatch):
     assert r.cuerpo.startswith("\ufeff".encode())
     texto = r.cuerpo.decode("utf-8-sig")
     lineas = list(csv.reader(io.StringIO(texto), delimiter=";"))
-    assert lineas[0] == ["fecha", "encuestador", "estudios", "logueado_s", "asignado_s", "inactivo_s", "tramos"]
-    por_csv = {(ln[0], ln[1]): [int(v) for v in ln[3:]] for ln in lineas[1:]}
+    # C107: al final, las horas trabajadas (sin pausas con tipo, no hay columnas por tipo).
+    assert lineas[0] == ["fecha", "encuestador", "estudios", "logueado_s", "asignado_s", "inactivo_s", "tramos", "trabajado_s"]
+    por_csv = {(ln[0], ln[1]): [int(v) for v in ln[3:7]] for ln in lineas[1:]}
     for f in nuestras:
         assert por_csv[(f["dia"], f["encuestador"])] == [f["logueado_s"], f["asignado_s"], f["inactivo_s"], f["tramos"]]
     r = _get(sup, "/api/supervision/inactividad", {**q, "formato": "xlsx"})
@@ -2983,7 +2986,8 @@ def test_c99_informe(cur, esc, monkeypatch):
     assert ficha["Zona horaria"] == ZONA_C99 and ficha["Estudios"] == ", ".join(sorted([a["codigo"], b["codigo"]]))
     hoja = libro["Inactividad por día"]
     cab = [c.value for c in hoja[1]]
-    assert cab == ["Fecha", "Encuestador", "Estudios", "Tiempo logueado", "Tiempo asignado", "Tiempo inactivo", "Tramos inactivos"]
+    assert cab == ["Fecha", "Encuestador", "Estudios", "Tiempo logueado", "Tiempo asignado", "Tiempo inactivo", "Tramos inactivos",
+                   "Horas trabajadas"]
     assert hoja.cell(row=2, column=6).number_format == "[h]:mm:ss"
     por_xlsx = {}
     for fila in hoja.iter_rows(min_row=2, values_only=True):

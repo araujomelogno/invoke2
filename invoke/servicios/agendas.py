@@ -37,11 +37,14 @@ _CASO = """
            invoke.caso_tiene_telefono(c.id, false) AS tiene_telefono,
            invoke.cuota_que_excluye(c.id, (SELECT invoke.cuotas_pool_llenas_detalle(c.estudio_id))) AS fuera_de_cuota,
            g.activa AS guia_activa, g.nombre AS guia,
+           -- C105, R105.1: el principal primero, con su rótulo y quién agregó cada secundario.
            coalesce((SELECT jsonb_agg(jsonb_build_object(
-                        'numero', t.numero,
+                        'numero', t.numero, 'principal', t.principal,
+                        'agregado_por', t.agregado_por, 'agregado_por_nombre', u.nombre,
                         'lista_negra', EXISTS (SELECT 1 FROM invoke.lista_negra n WHERE n.numero_normalizado = t.numero_normalizado))
-                        ORDER BY t.orden, t.id)
-                     FROM invoke.telefono t WHERE t.caso_id = c.id), '[]') AS telefonos
+                        ORDER BY t.principal DESC, t.orden, t.id)
+                     FROM invoke.telefono t LEFT JOIN invoke.usuario u ON u.uid = t.agregado_por
+                     WHERE t.caso_id = c.id), '[]') AS telefonos
     FROM invoke.caso c
     JOIN invoke.caso_estado ce ON ce.caso_id = c.id
     JOIN invoke.estudio e ON e.id = c.estudio_id
@@ -175,7 +178,7 @@ def listado(cur, estudio_id: int) -> list[dict]:
     _estudio(cur, estudio_id)
     filas = db.todos(cur, """
         SELECT c.id AS caso_id, c.identificador, ce.estado,
-               (SELECT t.numero FROM invoke.telefono t WHERE t.caso_id = c.id ORDER BY t.orden, t.id LIMIT 1) AS telefono,
+               (SELECT t.numero FROM invoke.telefono t WHERE t.caso_id = c.id ORDER BY t.principal DESC, t.orden, t.id LIMIT 1) AS telefono,
                ce.agenda_desde, ce.agenda_hasta, ce.reservado_para IS NOT NULL AS personal,
                pr.nombre AS para, pr.usuario_uid AS para_uid, ce.reserva_origen AS origen, ce.reserva_hasta,
                r.datos ->> 'nota' AS nota, pa.nombre AS abierto_por,

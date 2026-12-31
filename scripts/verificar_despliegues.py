@@ -424,6 +424,65 @@ GUIAS: tuple[Guia, ...] = (
         Web("comun.js", "export async function apiArchivo"),
         Validada("invoke.evento", "evento_tipo_check"),
     )),
+    Guia("DESPLIEGUE - C105 a C107 teléfonos principal y secundarios.md", (
+        _migraciones("0050", "0051", "0052"),
+        # La sala muestra los rótulos de los teléfonos y el tipo de la pausa (invoke/servicios/muestra.py y
+        # supervision.py) y el trabajo traduce los hechos nuevos en la auditoría por la cola (invoke/dominio/auditoria.py)
+        # y lee la versión de cada caso en fuera de recorrido: el último commit que toca lo que copian sus Dockerfile
+        # (invoke/, schemas/, services/sala o services/descargas, requirements.txt) es el de la revisión. El pacer
+        # conserva su imagen: solo una revisión nueva, por la columna nueva de invoke.estudio (a mano). ari no cambia.
+        Imagen("sala", "788d3e99ff5ec238ac8b6f38f4353503fda660b4"),
+        Imagen("descargas", "788d3e99ff5ec238ac8b6f38f4353503fda660b4", trabajo=True),
+        # C105: teléfonos principal y secundarios.
+        Ruta("/api/estacion/casos/1/telefonos", "POST"),
+        Web("telefonos-reglas.js", "export function rotuloTelefono"),
+        Web("telefonos-reglas.js", "export function puedeLlamarOtro"),
+        Web("telefonos-reglas.js", "export function textoSigueCadena"),
+        Web("estacion.js", "agregar-telefono"),
+        Web("estacion.js", "llamar-otro"),
+        Web("acciones.js", "export function estadoAlSoltarse"),
+        Web("admin.js", "p-llamar_secundarios"),
+        Web("escalera.js", "export function ayudaSecundarios"),
+        Web("guia-mapeo.js", "export function elegirPrincipal"),
+        Web("guia-mapeo.js", "export function textosPrincipal"),
+        Web("supervision.js", "caso-telefonos"),
+        # C106: un cuestionario en varios estudios.
+        Ruta("/api/cuestionarios-base"),
+        Ruta("/api/cuestionarios-base", "POST"),
+        Ruta("/api/cuestionarios-base/1"),
+        Ruta("/api/cuestionarios-base/1", "PATCH"),
+        Ruta("/api/cuestionarios-base/1/borrador", "PUT"),
+        Ruta("/api/cuestionarios-base/1/cuotas/variables"),
+        Ruta("/api/cuestionarios/1/aviso-publicar"),
+        Ruta("/api/estudios/1/cuestionario-base"),
+        Ruta("/api/estudios/1/aviso-cuestionario"),
+        Ruta("/api/estudios/1/usar-cuestionario", "POST"),
+        Ruta("/api/editor/cuestionarios-base/1/presencia", "POST"),
+        Ruta("/api/editor/cuestionarios-base/1/presencia", "DELETE"),
+        Ruta("/api/estacion/cuestionarios/1"),
+        Web("cuestionarios-reglas.js", "export function textoUsadoEn"),
+        Web("cuestionarios-reglas.js", "export function textoAvisoPublicar"),
+        Web("cuestionarios-reglas.js", "export function versionAPedir"),
+        Web("editor.js", "usado-en"),
+        Web("editor.js", "agregar-estudio"),
+        Web("elegir-cuestionario.js", "export async function cambiarCuestionario"),
+        Web("admin.js", "cambiar-cuestionario"),
+        Web("estacion.js", "/api/estacion/cuestionarios/"),
+        # C107: tipos de pausa.
+        Ruta("/api/tipos-pausa"),
+        Ruta("/api/tipos-pausa", "POST"),
+        Ruta("/api/tipos-pausa/1", "PUT"),
+        Ruta("/api/estacion/tipos-pausa"),
+        Web("admin.js", "tiposPausa"),
+        Web("tipos-pausa-reglas.js", "export function cuerpoTipo"),
+        Web("inactividad-reglas.js", "export function textoPausa"),
+        Web("supervision.js", "pausaDePuesto"),
+        Web("estacion.js", "tipo_pausa_id"),
+        Web("estacion-reglas.js", "export function textoBotonPausaAlTerminar"),
+        Web("estacion-reglas.js", "SIN_TIPO_DE_PAUSA"),
+        Validada("invoke.evento", "evento_tipo_check"),
+        AMano("la revisión nueva del pacer con INVOKE_RENOVADO=c105 (parte C2 de la guía)"),
+    )),
 )
 
 

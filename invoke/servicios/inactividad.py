@@ -29,6 +29,9 @@ COLUMNAS = [("dia", "fecha", "Fecha"), ("encuestador", "encuestador", "Encuestad
             ("logueado_s", "logueado_s", "Tiempo logueado"), ("asignado_s", "asignado_s", "Tiempo asignado"),
             ("inactivo_s", "inactivo_s", "Tiempo inactivo"), ("tramos", "tramos", "Tramos inactivos")]
 SEGUNDOS = ("logueado_s", "asignado_s", "inactivo_s")
+# C107, R107.4: después de las de C99, una columna por tipo de pausa con tiempo en el período (`pausa_<id>_s`, estable
+# aunque el tipo cambie de nombre; el título es el nombre de hoy) y las horas trabajadas.
+TRABAJADO = ("trabajado_s", "trabajado_s", "Horas trabajadas")
 NOTAS = [
     "Una fila por encuestador y día. Con varios estudios, la fila los suma y dice cuáles trabajó ese día.",
     "Tiempo logueado: sus sesiones de trabajo (la escucha del supervisor no cuenta). Tiempo asignado: con un caso "
@@ -38,7 +41,21 @@ NOTAS = [
     "la hora del corte.",
     "Veinte minutos en un tramo es alguien que se fue; veinte minutos en quince tramos es otra cosa: por eso van "
     "los tramos además del total.",
+    "Una columna por tipo de pausa con el tiempo en pausas de ese tipo, partido en la medianoche como el resto.",
+    "Horas trabajadas: el tiempo logueado menos las pausas de tipos que no cuentan como horas trabajadas (se decide por "
+    "tipo en Administración; una pausa conserva lo que valía su tipo cuando se hizo). La pausa con que arranca la "
+    "sesión y las de antes de los tipos de pausa cuentan. El tiempo logueado no cambia.",
 ]
+
+
+def columnas(tipos: list[dict]) -> list[tuple[str, str, str]]:
+    """Las de C99, una por tipo de pausa (en el orden de la lista del puesto, los del sistema al final) y las horas
+    trabajadas: (campo, encabezado del CSV, título)."""
+    return [*COLUMNAS, *((f"pausa_{t['id']}_s", f"pausa_{t['id']}_s", t["nombre"]) for t in tipos), TRABAJADO]
+
+
+def es_duracion(campo: str) -> bool:
+    return campo.endswith("_s")
 
 
 def _zona() -> str:
@@ -85,11 +102,27 @@ def informe(cur, query: dict) -> dict:
         if len(encontrados) != len(f["estudios"]):
             raise ErrorHttp(404, "estudio inexistente en el filtro")
         codigos = [e["codigo"] for e in encontrados]
-    filas = db.todos(cur, "SELECT * FROM invoke.informe_inactividad(%s, %s, %s, %s::bigint[])",
-                     (f["desde"], f["hasta"], f["zona"], f["estudios"] or None))
-    totales = {c: sum(x[c] for x in filas) for c in (*SEGUNDOS, "tramos")}
+    args = (f["desde"], f["hasta"], f["zona"], f["estudios"] or None)
+    filas = db.todos(cur, "SELECT * FROM invoke.informe_inactividad(%s, %s, %s, %s::bigint[])", args)
+    # C107, R107.4: las horas trabajadas y el tiempo en cada tipo de pausa, por encuestador y día (los mismos estudios).
+    trabajado = {(t["dia"], t["participante_id"]): t["trabajado_s"]
+                 for t in db.todos(cur, "SELECT * FROM invoke.informe_trabajado(%s, %s, %s, %s::bigint[])", args)}
+    pausas = db.todos(cur, "SELECT * FROM invoke.informe_pausas(%s, %s, %s, %s::bigint[])", args)
+    tipos = sorted({p["tipo_pausa_id"]: {"id": p["tipo_pausa_id"], "nombre": p["tipo"], "orden": p["orden"]}
+                    for p in pausas}.values(), key=lambda t: (t["orden"], t["nombre"].lower(), t["id"]))
+    por_fila: dict[tuple, dict[str, int]] = {}
+    for p in pausas:
+        por_fila.setdefault((p["dia"], p["participante_id"]), {})[f"pausa_{p['tipo_pausa_id']}_s"] = p["pausa_s"]
+    cols = columnas(tipos)
+    for x in filas:
+        clave = (x["dia"], x["participante_id"])
+        x.update({c: por_fila.get(clave, {}).get(c, 0) for c, _, _ in cols[len(COLUMNAS):-1]})
+        x["trabajado_s"] = trabajado.get(clave, x["logueado_s"])
+    sumables = [c for c, _, _ in cols if es_duracion(c) or c == "tramos"]
+    totales = {c: sum(x[c] for x in filas) for c in sumables}
     return {"filtro": {**f, "estudios_codigos": codigos}, "zona": f["zona"], "corte": db.uno(cur, "SELECT clock_timestamp() AS t")["t"],
-            "columnas": [{"campo": c, "titulo": t} for c, _, t in COLUMNAS], "filas": filas, "totales": totales,
+            "columnas": [{"campo": c, "titulo": t, "csv": h} for c, h, t in cols], "tipos_pausa": tipos,
+            "filas": filas, "totales": totales,
             "nombre": {"xlsx": nombre(f, "xlsx"), "csv": nombre(f, "csv")}, "notas": NOTAS}
 
 
@@ -97,9 +130,9 @@ def a_csv(d: dict) -> bytes:
     """UTF-8 con BOM y punto y coma (abre en Excel), con los segundos en enteros, como el detalle de llamadas."""
     buf = io.StringIO()
     w = csv.writer(buf, delimiter=";", lineterminator="\r\n")
-    w.writerow([h for _, h, _ in COLUMNAS])
+    w.writerow([c["csv"] for c in d["columnas"]])
     for x in d["filas"]:
-        w.writerow([x["dia"].isoformat(), x["encuestador"], x["estudios"], *(x[c] for c in SEGUNDOS), x["tramos"]])
+        w.writerow([x["dia"].isoformat() if c["campo"] == "dia" else x[c["campo"]] for c in d["columnas"]])
     return ("\ufeff" + buf.getvalue()).encode("utf-8")
 
 

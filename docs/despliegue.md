@@ -1135,6 +1135,31 @@ El paso desde un entorno ya desplegado está en `docs/DESPLIEGUE - C104 liquidac
 
 En un despliegue de cero la `0049` arma los dos índices sola. Se hacen aparte dos cosas: validar el CHECK de `invoke.evento` con `psql` (parte F) y la carga inicial (parte G).
 
+### Una sola vez: C105 a C107, teléfonos principal y secundarios, un cuestionario en varios estudios y tipos de pausa
+
+Tres pedidos en una sola entrega, con tres migraciones que se aplican juntas.
+
+**C105.** Cada teléfono de un caso pasa a ser principal o secundario, con exactamente un principal por caso: la migración `0050` marca como principal el de orden 1 de cada caso ya cargado, y la carga de guía deja elegir la columna principal en el mapeo (por defecto, la primera de teléfono). Las fichas del puesto y de la sala los rotulan (R105.1). En preview con disparo, power y predictivo, el discador llama al principal o, si no se puede discar, al primer secundario discable, y **deja de rotar al menos llamado**, en todos los estudios (R105.2). Con el parámetro del estudio «Llamar automáticamente a los teléfonos secundarios», apagado por defecto, si el principal da ocupado, no contesta, fuera de servicio, desconectado o contestador, la cadena sigue con los secundarios en la misma asignación; cada llamada cuenta para el tope por caso (R105.3). El puesto suma **Llamar a otro número**, que retoma la entrevista cortada donde quedó (R105.4), y **Agregar teléfono** (R105.5). La auditoría de caso dice si cada llamada fue al principal o a un secundario (P1).
+
+**C106.** El cuestionario existe por sí mismo, con nombre propio, y se elige en qué estudios se usa. La migración `0051` pasa cada cuestionario a uno con el código de su estudio como nombre y compara, estudio por estudio, la versión vigente, las versiones, las respuestas, las entrevistas y las completas: si algo difiere, no se aplica (R106.1). El cuestionario de un estudio se cambia en cualquier momento, con un aviso de las entrevistas y las cuotas afectadas; lo empezado sigue con el suyo (R106.2). Publicar rige en todos los estudios que lo usan, con un aviso que los nombra (R106.3). La exportación suma la columna `cuestionario`, y `version_cuestionario` pasa a ser la de cada caso (R106.4).
+
+**C107.** Tipos de pausa en **Administración → Tipos de pausa** (Almuerzo y Capacitación de arranque, e Inactividad y No atendió del sistema), con quién cambió qué (R107.1). **Pausa** y **Pausa al terminar** piden el tipo: sin tipo no se pausa, y lo exige la base desde la `0052` (R107.2). La card de la sala dice el tipo y los minutos, y marca el máximo pasado (R107.3). Las horas trabajadas (logueadas menos las pausas de tipos que no cuentan) van al informe de inactividad y al mínimo de horas del jornal de C104; los meses cerrados no cambian (R107.4).
+
+Trae un índice sobre `invoke.evento` que se arma antes con `CREATE INDEX CONCURRENTLY`, las migraciones `0050`, `0051` y `0052`, la imagen nueva de la `sala` y del trabajo `descargas`, una revisión nueva del `pacer` con la misma imagen, Functions y Hosting, en ese orden. **No corta llamadas** (`ari` no se toca), pero va **fuera de horario de campo y con la sala vacía** de la migración a Hosting: la `0052` rechaza las pausas sin tipo que manda el puesto viejo, la `0051` frena los eventos mientras compara, y la `sala` y el `pacer` dan errores de planes cacheados hasta que arrancan de nuevo.
+
+El paso desde un entorno ya desplegado está en `docs/DESPLIEGUE - C105 a C107 teléfonos principal y secundarios.md`. Incluye:
+
+- la copia de la base, la exportación de un estudio real y la foto de antes (por estudio: versión vigente, versiones, respuestas, entrevistas, completas y teléfonos; los meses cerrados y el mes en curso de la liquidación);
+- los estudios en campo a los que les cambia el discado (casos con más de un teléfono en un modo automático);
+- el índice con `CREATE INDEX CONCURRENTLY`, obligatorio con más de un millón de eventos (sin él la `0052` no se aplica);
+- la comprobación de que no queda nadie en el puesto antes de migrar, lo que deja cada migración y la comparación con la foto;
+- por qué la `sala` y el `pacer` van enseguida de la migración, el trabajo `descargas` antes que Functions y por qué el puesto tiene que recargarse;
+- la comparación de la exportación antes y después (solo cambia `version_cuestionario` en los casos tomados con una versión anterior, más la columna `cuestionario`);
+- la prueba de cada criterio en dos estudios de prueba, con los ejemplos del pedido y tres teléfonos del equipo;
+- por qué volver atrás exige la copia de la base o una migración nueva (el puesto viejo no puede pausar con la `0052`).
+
+En un despliegue de cero la `0052` arma su índice sola. Hay una sola cosa que se hace aparte: validar el CHECK de `invoke.evento` con `psql` (parte G).
+
 ## Operar
 
 ### Qué mirar todos los días

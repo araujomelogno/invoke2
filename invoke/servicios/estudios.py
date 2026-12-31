@@ -25,6 +25,8 @@ EDITABLES = {
     "tolerancia_inactividad_min",
     # C100, R100.8: el control de franjas (prendido por defecto). Apagado, los reintentos solo respetan la espera.
     "control_franjas",
+    # C105, R105.2: «Llamar automáticamente a los teléfonos secundarios». No mueve casos: no está en RECALCULABLES.
+    "llamar_secundarios",
 }
 MODOS_SUPLENTES = ("uno_a_uno", "cuota", "libre")
 ESTADOS = {"borrador", "activo", "pausado", "cerrado"}
@@ -68,16 +70,25 @@ def buscar(cur, texto: str | None, limite: int = MAX_BUSQUEDA) -> dict:
 
 def recientes(cur, uid: str, limite: int = MAX_RECIENTES) -> list[dict]:
     """C70, R70.3: los estudios que esa persona abrió en el editor o cuyo borrador guardó, el último
-    primero. Sale de la presencia del editor (C72) y de quién guardó cada borrador."""
+    primero. Sale de la presencia del editor (C72) y de quién guardó cada borrador. C106: desde que el editor trabaja
+    por cuestionario, abrir un estudio con cuestionario late en la presencia del cuestionario y el borrador es de un
+    cuestionario: cuentan para cada estudio que usa ese cuestionario. La presencia por estudio queda para los que no
+    tienen cuestionario."""
     return db.todos(cur, f"""
         SELECT {_CAMPOS_BUSQUEDA}, r.cuando FROM (
           SELECT estudio_id, max(cuando) AS cuando FROM (
-            SELECT estudio_id, visto_en AS cuando FROM invoke.presencia_editor WHERE usuario_uid = %s
+            SELECT estudio_id, visto_en AS cuando FROM invoke.presencia_editor WHERE usuario_uid = %(u)s
             UNION ALL
-            SELECT estudio_id, guardado_en FROM invoke.cuestionario WHERE creado_por = %s
+            SELECT ec.estudio_id, p.visto_en FROM invoke.presencia_cuestionario p
+            JOIN invoke.estudio_cuestionario_vigente ec ON ec.base_id = p.base_id
+            WHERE p.usuario_uid = %(u)s
+            UNION ALL
+            SELECT ec.estudio_id, q.guardado_en FROM invoke.cuestionario q
+            JOIN invoke.estudio_cuestionario_vigente ec ON ec.base_id = q.base_id
+            WHERE q.creado_por = %(u)s
           ) x GROUP BY estudio_id
         ) r JOIN invoke.estudio e ON e.id = r.estudio_id
-        ORDER BY r.cuando DESC LIMIT %s""", (uid, uid, limite))
+        ORDER BY r.cuando DESC LIMIT %(n)s""", {"u": uid, "n": limite})
 
 
 def presencia(cur, estudio_id: int, uid: str) -> list[dict]:
@@ -86,6 +97,18 @@ def presencia(cur, estudio_id: int, uid: str) -> list[dict]:
     if not db.uno(cur, "SELECT 1 FROM invoke.estudio WHERE id = %s", (estudio_id,)):
         raise ErrorHttp(404, "estudio inexistente")
     return db.todos(cur, "SELECT * FROM invoke.presencia_editor_latir(%s, %s)", (estudio_id, uid))
+
+
+def presencia_cuestionario(cur, base_id: int, uid: str) -> list[dict]:
+    """C106: la presencia del editor por cuestionario (C72): quien lo abre desde cualquier estudio lo ve."""
+    if not db.uno(cur, "SELECT 1 FROM invoke.cuestionario_base WHERE id = %s", (base_id,)):
+        raise ErrorHttp(404, "cuestionario inexistente")
+    return db.todos(cur, "SELECT * FROM invoke.presencia_cuestionario_latir(%s, %s)", (base_id, uid))
+
+
+def salir_del_cuestionario(cur, base_id: int, uid: str) -> None:
+    cur.execute("""UPDATE invoke.presencia_cuestionario SET visto_en = now() - invoke.vencimiento_presencia_editor() - interval '1 second'
+                   WHERE base_id = %s AND usuario_uid = %s""", (base_id, uid))
 
 
 def salir_del_editor(cur, estudio_id: int, uid: str) -> None:
@@ -129,6 +152,10 @@ def obtener(cur, estudio_id: int) -> dict:
         WHERE eu.estudio_id = %s ORDER BY u.nombre""", (estudio_id,))
     # C100, P1: el último recálculo, para la línea de estado junto a Guardar.
     e["recalculo"] = recalculo.estado(cur, estudio_id)
+    # C106, R106.2: el cuestionario que usa (sin columna en estudio: el pacer y la sala leen la fila con SELECT *).
+    from .cuestionarios import resumen_de_estudio
+
+    e["cuestionario"] = resumen_de_estudio(cur, estudio_id)
     return e
 
 
@@ -166,6 +193,8 @@ def actualizar(cur, estudio_id: int, datos: dict[str, Any], autor: str) -> dict:
         if isinstance(t, bool) or not isinstance(t, (int, float)) or t != int(t) or not 1 <= t <= 60:
             raise ErrorHttp(400, "la tolerancia de inactividad son minutos enteros, de 1 a 60")
         cambios["tolerancia_inactividad_min"] = int(t)
+    if "llamar_secundarios" in cambios and not isinstance(cambios["llamar_secundarios"], bool):
+        raise ErrorHttp(400, "llamar a los secundarios es prendido (true) o apagado (false)")
     _validar_recalculables(cambios)
     # C25, R25.1: el disparo automático es solo de preview. La base lo rechaza con un CHECK; acá se
     # dice con palabras. Pasar a otro modo sin tocar el disparo lo apaga solo (tg_estudio_disparo).

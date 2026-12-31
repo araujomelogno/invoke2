@@ -308,6 +308,8 @@ export function urlArmarDesdeWord(estudio) {
 /** R47.1 y R47.2. @param {Ctx} ctx */
 export async function armarDesdeWord(ctx) {
   const { S } = ctx;
+  // C106: el Word entra al cuestionario del estudio; un cuestionario que no usa ningún estudio todavía no tiene por dónde.
+  if (!S.estudio) { toast('Agregá un estudio a este cuestionario para armar el borrador desde un Word.', 'err'); return; }
   if (S.sucio && !confirm('Hay cambios sin guardar. El Word arma un borrador nuevo y los cambios en pantalla se pierden. ¿Seguís?')) return;
   const i = document.createElement('input');
   i.type = 'file';
@@ -843,7 +845,10 @@ export async function linksPrueba(ctx) {
       /** @type {any[]} */ let links;
       // R78.1: los de este cuestionario; con la casilla, los de todo el estudio.
       const todos = /** @type {HTMLInputElement} */ ($('#l-todos', caja)).checked;
-      try { links = todos || !id() ? await api('GET', `/api/estudios/${S.estudio}/links-prueba`) : await api('GET', `/api/cuestionarios/${id()}/links-prueba`); }
+      try {
+        links = (todos || !id()) && S.estudio ? await api('GET', `/api/estudios/${S.estudio}/links-prueba`)
+          : id() ? await api('GET', `/api/cuestionarios/${id()}/links-prueba`) : [];
+      }
       catch (e) { toast(/** @type {Error} */ (e).message, 'err'); return; }
       $('#l-lista', caja).innerHTML = links.length ? `<table class="tabla-sim"><tr><th>Link</th><th>Estado</th><th>Vence</th><th>Borrador</th><th>Entrevistas</th><th></th></tr>
         ${links.map((l) => `<tr><td><b>${esc(l.nombre)}</b><div class="small muted">${esc(l.creado_por_nombre)} · ${esc(fechaHora(l.creado_en))}${l.guia_fija && Object.keys(l.guia_fija).length ? `<br>fijada: ${esc(textoGuia(l.guia_fija))}` : ''}</div></td>
