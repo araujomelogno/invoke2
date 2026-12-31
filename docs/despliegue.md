@@ -1135,7 +1135,7 @@ El paso desde un entorno ya desplegado está en `docs/DESPLIEGUE - C104 liquidac
 
 En un despliegue de cero la `0049` arma los dos índices sola. Se hacen aparte dos cosas: validar el CHECK de `invoke.evento` con `psql` (parte F) y la carga inicial (parte G).
 
-### Una sola vez: C105 a C107, teléfonos principal y secundarios, cuestionario en varios estudios y tipos de pausa
+### Una sola vez: C105 a C107, teléfonos principal y secundarios, un cuestionario en varios estudios y tipos de pausa
 
 Tres pedidos en una sola entrega, con tres migraciones que se aplican juntas.
 

@@ -519,7 +519,7 @@ Para responder un reclamo («me llamaron diez veces», «nunca me llamaron», «
 - «Llamada al 099123456», «Atendida», «Llamada finalizada (causa 16)»: la central anota cómo terminó cada llamada. La causa es el número del código de corte.
 - «Disposición de teléfono: 6 No contesta» con autor `sistema`: la clasificó el sistema solo; el encuestador sigue en su columna.
 - «Pantalla S_SUC, 42 s»: la pantalla y cuánto estuvo en ella.
-- «Seleccionado del estudio por el discador power (principal)» o «Llamada al 099123456 (secundario, disparo automático, retoma la entrevista)»: a qué teléfono del caso fue cada llamada y, si siguió una entrevista cortada, que la retomó. «Entrevista retomada en otra llamada» marca dónde siguió.
+- «Seleccionado del estudio por el discador power (principal)» o «Llamada al 099123456 (secundario, retoma la entrevista)»: a qué teléfono del caso fue cada llamada y, si siguió una entrevista cortada, que la retomó. «Entrevista retomada en otra llamada» marca dónde siguió.
 
 **Autor** se llena solo cuando no fue el encuestador: un supervisor, la administración, `sistema` o `pacer` (el discador). Al clasificar, el caso se suelta sin una fila propia: no busques un «Liberado» después de cada disposición. «Liberado» aparece cuando el caso se devolvió o se soltó por otra razón (devuelto a la cola, sesión cerrada, inactividad).
 
