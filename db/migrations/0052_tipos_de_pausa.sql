@@ -401,8 +401,11 @@ $$;
 -- evento_participante_idx), el fin de su sesión (evento_sesion_fin_idx: cubre un cierre sin latido, fechado en el
 -- último latido) o ahora; nunca antes de empezar. Si cuenta como horas trabajadas sale de la versión que la pausa tiene
 -- (la foto): cambiar el tipo no cambia lo hecho. Las pausas sin tipo (la del inicio de la sesión, las de antes de C107)
--- no son pedazos: cuentan como trabajadas. Una pausa no sobrevive a su sesión, así que se buscan desde un día antes.
--- p_solo_no_cuenta: solo las que se restan (las horas trabajadas).
+-- no son pedazos: cuentan como trabajadas. Las pausas se buscan desde un día antes del período (evento_pausa_idx) y,
+-- como una pausa con tipo puede durar más (C16 ya no cierra la sesión mientras el navegador late, DI-272), también la
+-- que venía de antes: de cada encuestador, su última transición anterior a esa cota (evento_participante_idx), si es una
+-- pausa con tipo. Las anteriores a esa terminaron antes de la cota (las terminó otra transición), y el cruce con los días
+-- descarta la que terminó antes del período. p_solo_no_cuenta: solo las que se restan (las horas trabajadas).
 CREATE FUNCTION invoke.pausas_por_dia(p_desde date, p_hasta date, p_zona text, p_estudios bigint[] DEFAULT NULL,
                                       p_solo_no_cuenta boolean DEFAULT false)
 RETURNS TABLE (dia date, participante_id bigint, estudio_id bigint, tipo_pausa_id bigint, pausa_s integer, cuenta boolean)
@@ -419,6 +422,19 @@ LANGUAGE sql STABLE AS $$
                         AND e.ocurrido_en >= lim.t0 - interval '1 day' AND e.ocurrido_en < lim.t1
     JOIN invoke.tipo_pausa_version v ON v.id = (e.datos ->> 'tipo_pausa_version')::bigint
     WHERE lim.t0 < lim.t1 AND e.participante_id IS NOT NULL
+      AND (p_estudios IS NULL OR e.estudio_id = ANY (p_estudios))
+      AND (NOT p_solo_no_cuenta OR NOT v.cuenta_trabajadas)
+    UNION ALL
+    SELECT e.id, e.participante_id, e.estudio_id, e.ocurrido_en, e.datos, v.tipo_pausa_id, v.cuenta_trabajadas
+    FROM lim
+    CROSS JOIN invoke.participante p
+    CROSS JOIN LATERAL (
+      SELECT x.id, x.participante_id, x.estudio_id, x.ocurrido_en, x.datos, x.tipo FROM invoke.evento x
+      WHERE x.participante_id = p.id AND x.ocurrido_en < lim.t0 - interval '1 day'
+        AND x.tipo IN ('estado_participante', 'caso_asignado', 'llamada_conectada', 'sesion_iniciada', 'sesion_finalizada')
+      ORDER BY x.ocurrido_en DESC, x.id DESC LIMIT 1) e
+    JOIN invoke.tipo_pausa_version v ON v.id = (e.datos ->> 'tipo_pausa_version')::bigint
+    WHERE lim.t0 < lim.t1 AND e.tipo = 'estado_participante'
       AND (p_estudios IS NULL OR e.estudio_id = ANY (p_estudios))
       AND (NOT p_solo_no_cuenta OR NOT v.cuenta_trabajadas)
   ), t AS (
@@ -574,12 +590,21 @@ BEGIN
         AND e.ocurrido_en >= s.mes::timestamp AT TIME ZONE s.zona AND e.ocurrido_en < (v_fin + 1)::timestamp AT TIME ZONE s.zona
         AND e.registrado_en >= v_desde
       UNION
-      -- C107: una pausa con tipo de S registrada desde la foto (llegó tarde) cambia sus horas trabajadas.
+      -- C107: una pausa con tipo de S registrada desde la foto (llegó tarde) cambia sus horas trabajadas. También la
+      -- que empezó antes del mes y seguía (la última transición del encuestador antes de esa cota, como pausas_por_dia).
       SELECT e.participante_id FROM invoke.evento e
       WHERE e.tipo = 'estado_participante' AND e.datos ? 'tipo_pausa_version' AND e.participante_id IS NOT NULL
         AND e.ocurrido_en >= s.mes::timestamp AT TIME ZONE s.zona - interval '1 day'
         AND e.ocurrido_en < (v_fin + 1)::timestamp AT TIME ZONE s.zona
-        AND e.registrado_en >= v_desde) x;
+        AND e.registrado_en >= v_desde
+      UNION
+      SELECT p.id FROM invoke.participante p
+      CROSS JOIN LATERAL (
+        SELECT x.tipo, x.datos, x.registrado_en FROM invoke.evento x
+        WHERE x.participante_id = p.id AND x.ocurrido_en < s.mes::timestamp AT TIME ZONE s.zona - interval '1 day'
+          AND x.tipo IN ('estado_participante', 'caso_asignado', 'llamada_conectada', 'sesion_iniciada', 'sesion_finalizada')
+        ORDER BY x.ocurrido_en DESC, x.id DESC LIMIT 1) e
+      WHERE e.tipo = 'estado_participante' AND e.datos ? 'tipo_pausa_version' AND e.registrado_en >= v_desde) x;
     CONTINUE WHEN v_p IS NULL;
     RETURN QUERY
     WITH dif AS (

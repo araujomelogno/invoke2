@@ -703,6 +703,77 @@ def test_r107_4_horas_trabajadas_iguales_en_informe_y_liquidacion(cur, esc, monk
     assert {k: f["logueado_s"] for k, f in _estudios(cur, ana, d, d2).items()} == tpd
 
 
+def _sesion_larga(cur, e, u, ini, pausa_desde, pausa_hasta, fin, nombre="Almuerzo"):
+    """Una sesión que dura días: la pestaña queda abierta y latiendo en una pausa con tipo, que C16 ya no cierra por
+    inactividad (DI-272). Disponible desde `ini`, la pausa de `pausa_desde` a `pausa_hasta`, sale en `fin`."""
+    sid = str(uuid.uuid4())
+    cur.execute("INSERT INTO invoke.estudio_usuario VALUES (%s, %s) ON CONFLICT DO NOTHING", (e["id"], u.uid))
+    db.evento(cur, "sesion_iniciada", estudio_id=e["id"], participante_id=u.participante_id, ocurrido_en=ini,
+              datos={"sesion_id": sid})
+    _disponible(cur, u, e, ini)
+    _pausa(cur, u, e, pausa_desde, _id(cur, nombre))
+    _disponible(cur, u, e, pausa_hasta)
+    db.evento(cur, "sesion_finalizada", estudio_id=e["id"], participante_id=u.participante_id, ocurrido_en=fin,
+              datos={"sesion_id": sid, "motivo": "salir"})
+
+
+@pytest.mark.usefixtures("dsn_base")
+def test_r107_4_una_pausa_de_mas_de_un_dia_se_resta_igual_en_el_informe_de_un_dia_y_en_el_de_un_rango(cur, esc):
+    """Horas trabajadas = logueado menos las pausas de tipos que no cuentan, también con una pausa de más de un día: la
+    pestaña de Ana queda en Almuerzo desde las 20:30 del día d-2 hasta las 09:00 del día d, y sale a las 10:00. El día d
+    tiene 10 h logueadas y 1 h trabajada, se pida solo ese día o un rango que lo contiene; el d-1, ninguna trabajada."""
+    m0, _, _ = _meses(cur)
+    x = cargar_ejemplo_de_ana(cur, esc, m0)
+    d = _habil(m0 + dt.timedelta(days=11))
+    d2 = d - dt.timedelta(days=2)
+    _sesion_larga(cur, x["a"], x["ana"], _h(cur, d2, "20:00"), _h(cur, d2, "20:30"), _h(cur, d, "09:00"), _h(cur, d, "10:00"))
+    solo = {f["dia"]: (f["logueado_s"], f["trabajado_s"]) for f in _de(_trabajado(cur, d, d), x["ana"])}
+    rango = {f["dia"]: (f["logueado_s"], f["trabajado_s"]) for f in _de(_trabajado(cur, d2, d), x["ana"])}
+    assert solo == {d: (36000, 3600)}
+    assert rango == {d2: (14400, 1800), d - dt.timedelta(days=1): (86400, 0), d: (36000, 3600)}
+
+
+@pytest.mark.usefixtures("dsn_base")
+def test_r107_4_una_pausa_que_cruza_el_inicio_del_mes_no_cuenta_el_dia_1(cur, esc):
+    """La liquidación de C104 compara el mínimo con las horas trabajadas también el día 1 del mes, cuando la pausa que no
+    cuenta empezó más de un día antes: Almuerzo desde las 18:00 de dos días antes del 1 hasta las 09:00 del 1, y sale a
+    las 11:00. El 1 tiene 2 h trabajadas, menos que el mínimo (3 h de fin de semana, 4 h de semana): sin complemento."""
+    m0, m1, _ = _meses(cur)
+    x = cargar_ejemplo_de_ana(cur, esc, m0)
+    ult = m1 - dt.timedelta(days=2)
+    _sesion_larga(cur, x["a"], x["ana"], _h(cur, ult, "17:00"), _h(cur, ult, "18:00"), _h(cur, m1, "09:00"), _h(cur, m1, "11:00"))
+    r = _dias(cur, x["ana"], m1, m1)[m1]
+    assert (r["logueado_s"], r["complemento"], r["total"]) == (2 * 3600, D("0"), D("0"))
+
+
+@pytest.mark.usefixtures("dsn_base")
+def test_r107_4_pausa_tardia_que_empezo_antes_del_mes_cerrado_va_como_ajuste(cur, esc):
+    """«Un mes ya cerrado en C104 no cambia»: la pausa que llega tarde va como ajuste al primer mes abierto (DI-252),
+    también si empezó más de un día antes del mes. Ana estuvo logueada desde tres días antes del 1 hasta las 10:00 del
+    2 (registrado a tiempo) y cobró el complemento esos dos días; se cierra el mes y llega tarde un Almuerzo desde
+    antes del mes hasta las 09:00 del 2: los dos complementos vuelven como ajuste."""
+    m0, m1, _ = _meses(cur)
+    x = cargar_ejemplo_de_ana(cur, esc, m0)
+    adm, ana, a = x["adm"], x["ana"], x["a"]
+    ini, fin = _h(cur, m0 - dt.timedelta(days=3), "20:00"), _h(cur, m0 + dt.timedelta(days=1), "10:00")
+    sid = str(uuid.uuid4())
+    cur.execute("INSERT INTO invoke.estudio_usuario VALUES (%s, %s) ON CONFLICT DO NOTHING", (a["id"], ana.uid))
+    _crudo(cur, "sesion_iniciada", ini, estudio_id=a["id"], participante_id=ana.participante_id, datos={"sesion_id": sid})
+    _crudo(cur, "estado_participante", ini, estudio_id=a["id"], participante_id=ana.participante_id,
+           datos={"estado": "disponible", "sesion_id": sid})
+    _crudo(cur, "sesion_finalizada", fin, estudio_id=a["id"], participante_id=ana.participante_id,
+           datos={"sesion_id": sid, "motivo": "salir"})
+    _cerrar(cur, adm, m0)
+    dias = (m0, m0 + dt.timedelta(days=1))
+    cobrado = sum(_dia_de(_lineas(cur, adm, m0), ana, d)["complemento"] for d in dias)
+    assert cobrado > 0
+    _pausa_tardia(cur, ana, a, _h(cur, m0 - dt.timedelta(days=3), "20:30"), _h(cur, m0 + dt.timedelta(days=1), "09:00"),
+                  "Almuerzo")
+    ajustes = _ajustes(cur, adm, m1)
+    assert {x["participante_id"] for x in ajustes} == {ana.participante_id}
+    assert sum(x["monto"] for x in ajustes) == -cobrado
+
+
 # ═════════════════════════════ la migración 0052 ═════════════════════════════
 
 def test_0052_forma():
