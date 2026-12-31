@@ -62,7 +62,7 @@ El modo lo elige la administración para cada estudio y figura al lado del nombr
 | Modo | Quién llama | Qué hacés vos |
 | --- | --- | --- |
 | preview | El sistema, cuando vos tocás «Llamar» | Quedás **Disponible** y el caso aparece solo. Leés la ficha y el historial, y tocás **Llamar** en el teléfono que corresponda |
-| preview con disparo automático | El sistema, apenas te llega el caso | Como preview, pero la llamada sale sola, al teléfono que elige el sistema: no hay botón **Llamar**. La ficha, la nota de la supervisión y la última nota del caso ya están en pantalla mientras suena, y **Colgar** anda desde el primer segundo. La primera vez en el turno, la barra de llamada lo avisa. Si tu audio no está conectado, la llamada no sale: la ficha lo dice y ofrece **Reintentar** |
+| preview con disparo automático | El sistema, apenas te llega el caso | Como preview, pero la llamada sale sola, al teléfono principal: no hay botón **Llamar**. La ficha, la nota de la supervisión y la última nota del caso ya están en pantalla mientras suena, y **Colgar** anda desde el primer segundo. La primera vez en el turno, la barra de llamada lo avisa. Si tu audio no está conectado, la llamada no sale: la ficha lo dice y ofrece **Reintentar** |
 | manual | Vos, con el teclado | Pedí un caso o marcá un número en el **Teclado**. Si el número no está en la muestra, el sistema te pregunta quién es antes de llamar |
 | power / predictivo | El sistema, antes de que estés libre | Quedás **Disponible** y esperás. Cuando alguien atiende, su ficha y la primera pantalla aparecen al instante y la llamada ya está conectada. Un caso que reservaste («Que la retome yo»), una agenda o un caso que el sistema abandonó antes te llega **como en preview**: ves la ficha y tocás **Llamar** |
 
@@ -71,14 +71,28 @@ El modo lo elige la administración para cada estudio y figura al lado del nombr
 Lo que ves en el puesto:
 
 - **Barra de llamada** (oscura, arriba a la izquierda): estado, número, tiempo, y los botones **Colgar**, **Mudo** y **Pausa al terminar**.
-- **Ficha del contacto**: las propiedades de guía del caso, los datos que se cargaron «solo para la ficha» y los teléfonos. Un número marcado **No llamar** pidió no ser llamado nunca más, en ningún estudio.
+- **Ficha del contacto**: las propiedades de guía del caso, los datos que se cargaron «solo para la ficha» y los teléfonos. Un número marcado **No llamar** pidió no ser llamado nunca más, en ningún estudio. Ver «Los teléfonos del caso».
 - **Muestra**: en la ficha, la carga de la que salió el caso. Sirve para saber, por ejemplo, si es de la base del cliente o de una muestra de refuerzo.
 - **Notas del caso**: debajo de la ficha. Ver «Las notas del caso».
 - **Historial**: los intentos anteriores, con su resultado, quién llamó y la nota si la hubo.
 - **Los pasos y la fila de acciones**: arriba de la entrevista. Ver «La fila de acciones».
 - Si el caso dice **derivado**, alguien lo agregó fuera de la muestra original.
 
-**Pausas.** Con **Pausa** dejás de recibir casos. En medio de una llamada no se puede: usá **Pausa al terminar** (queda con un ✓) y quedás en pausa apenas se cierre el intento. Las horas de sesión se cuentan desde que empezás el turno hasta que salís, así que salí con **Salir** al terminar.
+**Pausas.** Con **Pausa** dejás de recibir casos. El puesto te pide el **tipo de pausa** (por ejemplo **Almuerzo** o **Capacitación**; los define la administración, y algunos dicen «hasta 30 min»): sin tipo no se pausa. Arriba queda «Estás en pausa · Almuerzo», y la supervisión ve el tipo y cuánto llevás. Para seguir, **Quedar disponible**. Para cambiar de tipo, volvé a disponible y pausá de nuevo. En medio de una llamada no se puede pausar: usá **Pausa al terminar**, que también pide el tipo; el botón queda «Pausa al terminar ✓ · Almuerzo» y quedás en pausa apenas se cierre el intento. Si un tipo tiene máximo y lo pasás, la supervisión lo ve marcado, pero la pausa no se corta: volvé cuando corresponda. Si el puesto dice «No hay tipos de pausa activos: avisale a la coordinación.», no hay ninguno para elegir.
+
+Las horas de sesión se cuentan desde que empezás el turno hasta que salís, así que salí con **Salir** al terminar. Las **horas trabajadas** son esas horas menos las pausas de tipos que no cuentan (por ejemplo, Almuerzo): son las que se miran para el mínimo del jornal.
+
+### Los teléfonos del caso
+
+Cada teléfono de la ficha dice si es el **Principal** (arriba) o **Secundario**. Un número que agregó un encuestador dice «Secundario · agregado por Ana».
+
+- **En manual y en preview** elegís vos a cuál llamar: cada número tiene su **Llamar**.
+- **Con disparo automático, en power y en predictivo** el sistema llama al principal. Si el principal no se puede llamar (por ejemplo, está marcado **No llamar**), llama al primer secundario que sí.
+- **Si el estudio llama a los secundarios automáticamente** (lo decide la administración) y el principal da ocupado, no contesta, fuera de servicio, desconectado o contestador, el sistema sigue enseguida con el secundario siguiente, sin soltar el caso. En preview con disparo lo ves pasar en tu pantalla: «No contesta: llamando al siguiente número del caso.». Cada llamada cuenta como un intento.
+
+**Llamar a otro número.** Cuando una llamada termina y el caso sigue en tu pantalla (se cortó, no contestó), la fila de acciones ofrece **Llamar a otro número** con los otros teléfonos del caso que se pueden llamar. La llamada nueva cuenta como intento. Si la llamada que se cortó estaba en la entrevista, la nueva **la retoma donde quedó**: mismas respuestas, misma pantalla, sin volver a calificar la encuesta («La entrevista sigue donde quedó.»). Si no aparece, el caso no tiene otro número que se pueda llamar.
+
+**Agregar teléfono.** Con un caso en pantalla, **Agregar teléfono** (debajo de los teléfonos) suma un número sin llamarlo: escribilo en **Número** (por ejemplo «099 123 456») y tocá **Agregar**. Queda como secundario, con tu nombre, y enseguida aparece para **Llamar** y **Llamar a otro número**. Si no se puede, el puesto dice por qué y no lo agrega: «Ese número pidió no ser llamado nunca más: no se agrega.», «Ese número ya está en el caso N de este estudio: no se agrega.», «Ese número ya es de este caso.» o «Este número no se puede discar: no se agrega.». Sin un caso en pantalla, el botón no aparece.
 
 **Si no hay canales libres.** Las líneas para llamar son las que da el proveedor, y se comparten entre todos los estudios y el discador. Cuando están todas ocupadas, al tocar **Llamar** el puesto dice «No hay canales libres en este momento: todas las líneas están ocupadas. Volvé a intentar en unos segundos.». No pasó nada con el caso: sigue en tu pantalla, no se gastó un intento y no hay nada que clasificar. Esperá unos segundos y tocá **Llamar** otra vez, sin recargar. Con disparo automático, la ficha dice «La llamada no salió: …» y ofrece **Reintentar**.
 
@@ -294,6 +308,10 @@ Con la sala 100% remota, esta consola es el único mecanismo de control. Se actu
 | Ámbar | Clasificando: la llamada terminó y falta la disposición |
 | Gris | En pausa |
 
+**Pausas con tipo.** Una tarjeta en pausa dice el tipo y cuánto lleva: «Almuerzo · 18 min». Si el tipo tiene minutos máximos y se pasaron, se marca con el color de aviso: «Almuerzo · 42 min de 30». No se corta la pausa ni se saca al encuestador: si hace falta, hablale. Un encuestador en una pausa con tipo no se desconecta por estar 20 minutos sin tocar nada (sí si cierra la pestaña). Los tipos los define la administración (**Tipos de pausa**).
+
+**Los teléfonos del caso.** En la ficha de un caso, los teléfonos dicen **Principal** (arriba) o **Secundario**, y «Secundario · agregado por Ana» si lo sumó un encuestador.
+
 **Casos devueltos.** En los estudios donde el encuestador puede devolver casos a la cola, cada tarjeta dice «· devolvió N»: cuántos devolvió en el turno. No cuenta los que el sistema liberó solo por no tener un número discable. El filtro **Devolvió casos** deja solo a quienes devolvieron alguno. Muchos devueltos seguidos suelen ser alguien eligiendo qué casos llamar.
 
 **Lo cobrado en el mes.** Cada tarjeta dice «· cobrado en diciembre $1.200,00»: lo que ese encuestador lleva cobrado en el mes según la **Liquidación**, el total de su fila (sin aportes ni impuestos). Se pide al entrar a **Sala en vivo** y cada 5 minutos, así que puede ir unos minutos atrás. Quien todavía no trabajó en el mes dice $0,00; un agente IA no se liquida y su tarjeta no lo dice. Lo ven la supervisión y la administración.
@@ -479,8 +497,10 @@ Para ver todo lo que le pasó al caso, no solo sus intentos, la ficha tiene **Ve
 **Inactividad**, en la barra lateral de la consola, es el informe por encuestador y día del tiempo quieto con un caso abierto. Lo ven la supervisión y la administración.
 
 1. Elegí **Desde** y **Hasta** (los dos días entran; a lo sumo 92 días por informe) y, en **Estudios**, uno, varios o ninguno marcado para todos.
-2. La vista previa trae una fila por día y encuestador: **Fecha**, **Encuestador**, **Estudios**, **Tiempo logueado**, **Tiempo asignado** (con un caso en pantalla), **Tiempo inactivo** y **Tramos inactivos**, con el total al final.
+2. La vista previa trae una fila por día y encuestador: **Fecha**, **Encuestador**, **Estudios**, **Tiempo logueado**, **Tiempo asignado** (con un caso en pantalla), **Tiempo inactivo** y **Tramos inactivos**; después, una columna por cada tipo de pausa usado en el período (por ejemplo **Almuerzo** o **Capacitación**, también los desactivados) con su tiempo, y **Horas trabajadas**; con el total al final.
 3. **Descargar CSV** o **Descargar Excel** bajan lo mismo. El Excel trae además una hoja «Ficha» con el período, los estudios y la hora del corte.
+
+**Horas trabajadas** = tiempo logueado menos las pausas de tipos que no cuentan como horas trabajadas (por ejemplo, logueada 5 h con 45 min de Almuerzo y 30 de Capacitación: 4 h 15). Son las mismas que usa la **Liquidación** para el mínimo de horas del jornal. Las pausas de antes de los tipos de pausa no tienen tipo y no restan; cambiar si un tipo cuenta no cambia las pausas ya hechas.
 
 Un tramo inactivo empieza en lo último que tocó el encuestador (no en el aviso) y se cuenta entero: con una tolerancia de 3 minutos, una parada de 10 son 10 minutos inactivos, no 7. Quieto en una llamada o sin caso no es inactividad. Un tramo se cuenta el día en que empieza. Los días son los del sistema; los tableros usan la zona del estudio, así que un tramo cerca de la medianoche puede caer en otro día.
 
@@ -499,6 +519,7 @@ Para responder un reclamo («me llamaron diez veces», «nunca me llamaron», «
 - «Llamada al 099123456», «Atendida», «Llamada finalizada (causa 16)»: la central anota cómo terminó cada llamada. La causa es el número del código de corte.
 - «Disposición de teléfono: 6 No contesta» con autor `sistema`: la clasificó el sistema solo; el encuestador sigue en su columna.
 - «Pantalla S_SUC, 42 s»: la pantalla y cuánto estuvo en ella.
+- «Seleccionado del estudio por el discador power (principal)» o «Llamada al 099123456 (secundario, disparo automático, retoma la entrevista)»: a qué teléfono del caso fue cada llamada y, si siguió una entrevista cortada, que la retomó. «Entrevista retomada en otra llamada» marca dónde siguió.
 
 **Autor** se llena solo cuando no fue el encuestador: un supervisor, la administración, `sistema` o `pacer` (el discador). Al clasificar, el caso se suelta sin una fila propia: no busques un «Liberado» después de cada disposición. «Liberado» aparece cuando el caso se devolvió o se soltó por otra razón (devuelto a la cola, sesión cerrada, inactividad).
 
@@ -560,7 +581,7 @@ Al lado dice en qué zona se cuentan los días («Días en America/Montevideo.»
 | Día | «lun 02/11» |
 | Completas por estudio | «3 en A, 1 en B»; un estudio sin valor lo aclara |
 | Por casos | Lo de ese día, redondeado al centavo |
-| Horas | El tiempo logueado del día, el mismo del informe de **Inactividad** |
+| Horas trabajadas | El tiempo logueado del día menos las pausas de tipos que no cuentan (por ejemplo, Almuerzo): las mismas **Horas trabajadas** del informe de **Inactividad** |
 | Mínimo de horas | El de lunes a viernes o el de sábado y domingo; «—» para un variable |
 | Jornal | «común $1.200,00» o «calificado $1.500,00» (si ese día tuvo horas en un estudio calificado); «—» para un variable |
 | Complemento | Lo que falta hasta el jornal, si llegó al mínimo de horas |
@@ -572,7 +593,7 @@ Debajo, **Ajustes**: lo que viene de un mes ya cerrado, con su motivo, por ejemp
 
 - Una completa es la última disposición de encuesta del caso, si es completa. Cuenta para el encuestador que hizo la entrevista y el día de la entrevista, aunque la haya corregido o promovido un supervisor otro día. Una completa corregida a otro código deja de contar.
 - Por casos = completas × valor del caso × (1 + % antigüedad + % idiomas). Se redondea al centavo una vez por día.
-- Un fijo que llegó a las horas mínimas del día y cobró por casos menos que el jornal recibe la diferencia (el complemento). El jornal es el calificado si ese día trabajó, aunque sea un rato, en un estudio calificado. Un variable cobra solo por casos.
+- Un fijo que llegó a las horas mínimas del día (en horas trabajadas) y cobró por casos menos que el jornal recibe la diferencia (el complemento). El jornal es el calificado si ese día trabajó, aunque sea un rato, en un estudio calificado. Un variable cobra solo por casos.
 - Cada día se calcula con los valores vigentes ese día: un cambio de valor a mitad de mes no altera los días anteriores.
 - Los agentes IA no se liquidan.
 
@@ -609,7 +630,7 @@ El tablero no es en vivo: cada vez que cambiás el estudio o el período lee lo 
 1. **Estudios → Nuevo estudio**: código, nombre, cliente, **tipo de marco** y modo de discado. Marcá «prueba o capacitación» si no es un estudio real: así no aparece en ningún reporte.
 2. **Parámetros**: completá el objetivo de completas, los topes de intentos, los reintentos y las franjas. **Tolerancia de inactividad (min)** es cuánto puede quedar quieto un puesto con un caso abierto y sin llamada antes del aviso y la pausa (5 por omisión, de 1 a 60; ver «Inactividad», en Supervisor). Cambiarla rige para los tramos que empiezan después: no reescribe lo pasado.
 3. **Muestra**: cargá la guía.
-4. El investigador publica el **cuestionario** en el editor.
+4. El **cuestionario**: el investigador lo publica en el editor, o en **Parámetros → Estudio y muestra** elegís uno que ya existe (ver «El cuestionario del estudio»).
 5. **Encuestadores asignados**: marcá quiénes trabajan en el estudio. Con muchos encuestadores, buscá por nombre o elegí **Asignación: asignados** para ver solo los tildados (cuenta lo que está tildado en pantalla, aunque todavía no guardaste).
 6. **Activar**. Un estudio sin cuestionario publicado no se puede activar. Al activarse, quedan fijas las versiones del diccionario y de las fórmulas con las que se va a reportar.
    Si el cuestionario usa `{guia.ciudad}` y ninguna guía del estudio carga esa propiedad, la activación lo avisa: el speech la mostraría vacía. No la bloquea, porque puede ser una guía que todavía no se cargó.
@@ -643,11 +664,13 @@ La **alerta de composición derivada** (por estrato) es del estudio. El **tope d
 | --- | --- | --- |
 | **Manual** | El encuestador marca los números con el teclado | No |
 | **Preview** | El encuestador, cuando toca **Llamar** después de leer la ficha | No |
-| **Preview con disparo automático** | El sistema, apenas le llega el caso al encuestador, al teléfono que elige la base | No: la llamada sale con un encuestador ya asignado |
+| **Preview con disparo automático** | El sistema, apenas le llega el caso al encuestador, al teléfono principal | No: la llamada sale con un encuestador ya asignado |
 | **Power** | El sistema, varias por encuestador disponible, con N fijo | Sí |
 | **Predictivo** | El sistema, con N ajustado al abandono objetivo | Sí |
 
-Los parámetros del discador (abajo) solo aparecen en Power y Predictivo. Pasar a cualquier otro escalón apaga el disparo automático. El documento `docs/Selección de casos y modos de discado — INVOKE 2.md` explica cada modo en detalle y qué tocar para cambiar cada cosa.
+Los parámetros del discador (abajo) solo aparecen en Power y Predictivo. Pasar a cualquier otro escalón apaga el disparo automático.
+
+**Teléfonos secundarios.** Cada caso tiene un teléfono **principal** y, si tiene más, **secundarios** (se elige al cargar la guía: ver «Muestra y cuotas»). Con disparo automático, en power y en predictivo, el sistema llama al principal; si el principal no se puede discar (lista negra, número prohibido, tipo que el estudio no disca), al primer secundario que sí. Ya no rota entre los números del caso. En la tarjeta **Discado**, la casilla **Llamar automáticamente a los teléfonos secundarios** (apagada de entrada) hace que, si el principal da **3 Ocupado**, **6 No contesta**, **7 Fuera de servicio**, **8 Desconectado**, **9 Contestador verificado** o **31 Contestador detectado**, se llame enseguida al secundario siguiente, en su orden, en la misma asignación, hasta que uno da otro resultado o no quedan números. Si la cadena termina sin éxito, el caso se reprograma con la regla de la disposición del principal. **Cada llamada cuenta como intento**: un caso con tres números puede usar tres en una asignación, así que revisá el **Tope de intentos por caso** antes de prenderla. En manual y en preview no aplica (el encuestador elige a qué número llamar), pero el valor se guarda. Cambiarla queda registrado y rige desde la próxima asignación. El documento `docs/Selección de casos y modos de discado — INVOKE 2.md` explica cada modo en detalle y qué tocar para cambiar cada cosa.
 
 **Devolver casos a la cola.** **El encuestador puede devolver casos a la cola** viene tildado. Destildado, el puesto no ofrece **Devolver a la cola**, así que el encuestador llama lo que le toca. Los casos sin un número que se pueda discar vuelven a la cola solos igual.
 
@@ -680,6 +703,8 @@ Los parámetros del discador (abajo) solo aparecen en Power y Predictivo. Pasar 
 - **Si falla**, la línea dice «El recálculo del … falló: … Se reintenta desde Observabilidad.». Lo hecho hasta ahí queda; **Reintentar** (en **Observabilidad**) sigue desde donde quedó.
 - **El primer cambio después de este pedido** recalcula con la configuración de ese momento: además de lo que cambiaste, puede reabrir casos que hoy están cerrados de más (por un tope que se subió antes, o Fuera de Cuota de una cuota que ya no está llena). El aviso lo muestra antes de guardar.
 - **Qué queda registrado.** El recálculo queda en la auditoría del estudio (grupo **Recálculos**): quién lo pidió y qué cambió («Recálculo de casos iniciado por cambio de configuración: tope por caso (N casos)»), cada caso que cambió y cuánto tardó («Recálculo de casos terminado: …»). La ficha de cada caso tocado lo dice (ver «Corregir clasificaciones»). Al encuestador que tenía en pantalla un caso que ya no corresponde llamar, el puesto le avisa y le da otro (ver «Clasificar el intento», en Encuestador).
+
+**El cuestionario del estudio.** En **Parámetros → Estudio y muestra**, el campo **Cuestionario** dice cuál usa el estudio y su versión («Bancos 2026» v3), cuántos estudios lo usan («· lo usan 2 estudios») y tiene **Abrir en el editor**. **Cambiar…** (solo la administración) abre una lista con buscador, por nombre del cuestionario o por estudio. Se puede cambiar en cualquier momento, también con el estudio en campo: lo empezado sigue con su cuestionario (una parcial se retoma con el anterior) y las entrevistas nuevas usan el nuevo. Antes de confirmar, el aviso dice de qué a qué pasa, cuántas entrevistas quedan con el anterior, que la base va a mezclar dos estructuras (la exportación trae las variables de los dos) y qué cuotas de entrevista quedan sin su variable, por ejemplo «Cuotas de entrevista que quedan sin su variable: «Usa la app» (P_APP no existe en el cuestionario). No se bloquea: revisalas.». **Confirmar el cambio** lo guarda, con quién, en la auditoría del estudio. Un estudio en campo no puede quedar sin cuestionario ni con uno sin versión publicada.
 
 **Tipos de número que disca.** En **Parámetros**, la tarjeta marca qué tipos de número disca este estudio. Un estudio nuevo arranca con los nacionales (fijo, celular, 0800, 0900 y cortos). Un número de un tipo desmarcado se rechaza al cargar la guía, con el motivo «es de tipo …, que este estudio no disca», y al marcarlo a mano en el puesto; el discador no lo llama. Debajo, **Destinos del exterior** lista los países que el estudio disca; para sumar otro, escribí su nombre o su código (`+54`) en **Agregar un país** y **Agregar**: queda marcado, y se disca cuando guardás. Solo un administrador cambia la tarjeta. Al marcar un tipo internacional, antes de guardar aparece una advertencia: las llamadas internacionales se cobran según el destino, y conviene mirar la tarifa del destino en la página de precios del proveedor de telefonía. Debajo queda **Cambios**: quién habilitó o deshabilitó qué, y cuándo. El 911 no se disca nunca, marques lo que marques.
 
@@ -728,6 +753,8 @@ La carga tiene tres pasos. Elegís el archivo y tocás **Siguiente: mapear colum
 | Solo para la ficha | El encuestador lo ve en la ficha, y nada más: el cuestionario no lo puede citar |
 | Ignorar | No entra |
 
+**El teléfono principal.** Las columnas que van a **Teléfono** tienen la columna **Principal**: marcá cuál es el principal de cada caso; las demás columnas de teléfono son secundarias, en su orden. Viene marcada la primera (`telefono` antes que `telefono2`). Si en una línea el principal está vacío o no se carga, hace de principal el primer secundario que se carga. Ver «Teléfonos secundarios», en «Crear y configurar un estudio».
+
 **Todo lo que el cuestionario o una cuota vayan a usar tiene que estar en el catálogo.** Lo demás, si se quiere ver, va «solo para la ficha».
 
 Cuando el encabezado coincide con la clave o la etiqueta de una propiedad, sin importar mayúsculas, tildes ni espacios, el destino aparece **propuesto**. Una columna `Departamento` propone la propiedad `departamento`. Es solo una propuesta: no se aplica hasta que confirmás la carga, y la podés cambiar.
@@ -741,6 +768,7 @@ Las **numéricas** aceptan coma o punto decimal (`29,5` o `29.5`), sin separador
 **2. La revisión.** **Siguiente: revisar** muestra, antes de cargar nada, todo lo que va a quedar mal, con la cantidad y las líneas:
 
 - teléfonos no discables, con el motivo, y las líneas que no van a entrar porque no tienen ninguno discable;
+- el teléfono principal, «Teléfono principal: «telefono2»; las demás columnas de teléfono son secundarias.», y en cuántas líneas está vacío o no se carga;
 - valores categóricos sin mapear, por propiedad;
 - valores numéricos ilegibles, por propiedad;
 - columnas ignoradas.
@@ -908,6 +936,24 @@ La administración carga los valores con los que se liquida (el valor del caso d
 
 **Queda registrado.** Cada vigencia, cierre, reapertura y descarga queda en el log, con quién y cuándo (sin montos, salvo el total de un cierre). Las cargas de valor de un estudio se ven en su **Auditoría de estudio**, grupo **Liquidación**: «Liquidación: valor del caso, nueva vigencia desde el 01/12/2026».
 
+### Tipos de pausa
+
+**Administración → ☕ Tipos de pausa** (solo administrador): lo que el encuestador elige al pausar. La tabla dice, por tipo, **Nombre**, **Cuenta** (si cuenta como horas trabajadas), **Máximo** («30 min» o «—»), **Orden** (el de la lista del puesto), **Estado** («se ofrece», «desactivado» o «del sistema») y **Último cambio**.
+
+| Tipo de arranque | Cuenta como horas trabajadas | Editable |
+| --- | --- | --- |
+| Almuerzo | No | Sí |
+| Capacitación | Sí | Sí |
+| Inactividad | Sí | No: es la pausa automática por inactividad |
+| No atendió | Sí | No: es la pausa automática del discador |
+
+- **Nuevo tipo** pide **Nombre** (único, hasta 40 caracteres; «Inactividad» y «No atendió» están reservados), **Cuenta como horas trabajadas**, **Minutos máximos** (opcional, de 1 a 1440: pasarlo solo marca la tarjeta en la sala, no corta la pausa), **Orden** (vacío, al final) y **Activo (se ofrece en el puesto)**.
+- **Editar** cambia cualquiera de esos datos. Cambiar si un tipo cuenta rige para las pausas nuevas: las ya hechas siguen contando como cuando se hicieron.
+- **Desactivar** deja de ofrecerlo en el puesto. Un tipo no se borra: las pausas hechas con él lo siguen mostrando y siguen contando como antes. **Reactivar** lo vuelve a ofrecer.
+- **Historial** dice cada cambio, con quién y cuándo. Cada cambio también queda en el log.
+
+Si no queda ningún tipo activo, el encuestador no puede pausar: el puesto le dice que avise a la coordinación.
+
 ### Observabilidad
 
 **Administración → Observabilidad** (solo administrador) dice si el sistema está sano. Se refresca sola cada 30 segundos mientras está a la vista. Arriba, un semáforo general con lo que lo pinta; abajo, cinco bloques, cada uno con su semáforo y la regla que lo pinta escrita al pie:
@@ -954,7 +1000,11 @@ Cada vista se baja con **Exportar a Excel** (ver «Tablero: vista Sala», en el 
 
 El editor produce el mismo documento que ejecuta el puesto. La vista previa usa el mismo motor que el encuestador: lo que ves es lo que va a ver.
 
-**Abrir un estudio.** Arriba, el buscador: escribí parte del código, del nombre o del cliente y elegilo. Sin escribir nada, muestra primero **tus recientes**, los estudios que abriste o guardaste hace poco. Si tenés cambios sin guardar, pregunta antes de cambiar de estudio.
+**Un cuestionario, varios estudios.** El cuestionario tiene nombre propio y sus versiones, y cada estudio usa uno. Varios estudios pueden usar el mismo: se mantiene una sola vez. Los cuestionarios que ya existían quedaron con el código de su estudio como nombre; **✎ Renombrar**, arriba, le pone el que corresponde.
+
+**Abrir un cuestionario.** Arriba, el buscador: escribí parte del nombre del cuestionario, o del código, el nombre o el cliente de un estudio, y elegilo. La lista trae **Estudios** (se abre el cuestionario que usa) y **Cuestionarios** (📋 con sus estudios). Sin escribir nada, muestra primero **tus recientes**. Para empezar uno de cero, escribí su nombre y tocá **＋ Nuevo cuestionario «…»**. Si tenés cambios sin guardar, pregunta antes de cambiar.
+
+**Usado en.** Arriba dice «Cuestionario «Bancos 2026»» y «Usado en: BCO-2026, SOC-2026», con «· en campo» en los activos, o «Sin estudios: no lo usa ningún estudio todavía». La administración ve además **×** para quitarle un estudio y **+ Agregar estudio**; los dos piden confirmar un aviso, como **Cambiar…** en los parámetros del estudio (ver «El cuestionario del estudio», en Administrador). A un estudio en campo no se le puede quitar el cuestionario sin elegir otro.
 
 **Quién más lo tiene abierto.** Si otra persona tiene abierto el mismo cuestionario, arriba dice «También lo tiene abierto …, desde …», y se va cuando cierra. No bloquea nada: los dos pueden editar, y si los dos guardan, al segundo le aparece el aviso de «Dos personas en el mismo borrador».
 
@@ -1018,7 +1068,7 @@ Mientras tanto, los cambios quedan en tu navegador y arriba dice **Cambios sin g
 
 ![Guardar con referencias rotas: el borrador se guarda y la lista dice dónde está cada una](img/editor-referencias-rotas.jpg)
 
-**Publicar** no publica si queda una sola referencia rota. Una versión publicada ya no se modifica: las entrevistas quedan atadas a ella, y los cambios posteriores abren una versión nueva. También se puede importar y exportar el JSON; uno importado se valida igual al guardarlo.
+**Publicar** no publica si queda una sola referencia rota. Antes de publicar, el aviso dice en qué estudios rige, «Publicar la versión 4 de «Bancos 2026» rige desde ya en los 2 estudios que lo usan», con los que están en campo marcados, y, por estudio, las cuotas de entrevista que quedarían sin su variable (una pregunta borrada o renombrada): «SOC-2026: cuotas de entrevista sin su variable: …». **Publicar** lo confirma: desde ese momento, las entrevistas nuevas de todos esos estudios usan la versión nueva y las empezadas siguen con la suya. Una versión publicada ya no se modifica: las entrevistas quedan atadas a ella, y los cambios posteriores abren una versión nueva. También se puede importar y exportar el JSON; uno importado se valida igual al guardarlo.
 
 **Editar sin perder nada.** El formulario cambia solo los campos que muestra. Lo demás queda como estaba: condiciones de una opción, saltos, atributos que el formulario no tiene. Las filas de una grilla se editan como las opciones: código, texto, «otro», fija.
 
@@ -1141,6 +1191,8 @@ Con menos de 30 casos en el denominador, la tasa se muestra como «x de y» y no
 - `duracion_neta_s`: los segundos que los encuestadores tuvieron el caso en pantalla, sumando todos sus tramos, menos el tiempo que estuvieron quietos (ver «Inactividad»), sin la escucha de la supervisión. Queda **vacía**, no en cero, si nadie trabajó el caso.
 - Si el cuestionario conserva las respuestas fuera del recorrido, la columna `fuera_de_recorrido` lista las variables de cada caso que quedaron afuera, también en los no completos, con la regla de su final: en una Interrumpida o una Agendada, lo salteado antes de la pantalla donde quedó. Si no las conserva, la columna no hace falta: se descartaron al cerrar cada entrevista.
 - Una variable que el caso no tiene (porque no se mostró, o porque la pregunta se ocultó después) queda vacía, también en las columnas 0/1 de una múltiple.
+- `cuestionario` y `version_cuestionario`: el nombre del cuestionario y la versión con que se tomó **cada caso** (antes, `version_cuestionario` repetía la vigente). Un caso sin entrevista va con la vigente.
+- **Un estudio que cambió de cuestionario** exporta las variables de los dos en un solo archivo: primero las del que usa hoy y después las que solo tiene el otro, y cada caso deja vacías las del que no usó. Una variable con el mismo nombre y el mismo tipo en los dos va en una sola columna; con distinto tipo, en dos, con el nombre del cuestionario como sufijo, y la ficha de variables lo explica.
 
 **Abiertas en mayúscula.** **Respuestas abiertas en mayúscula, sin tildes (la Ñ se conserva)** saca en mayúscula y sin tildes ni diéresis las respuestas de texto libre: las preguntas de texto, las celdas de texto de una grilla o una tabla y todo lo especificado en un «otro». «José Muñoz» sale «JOSE MUÑOZ», «pingüino» sale «PINGUINO». Solo cambia el archivo que baja: el dato guardado no se toca, y las etiquetas, los códigos, los nombres de variable, las fechas y las propiedades del caso quedan igual. Se elige en cada exportación.
 
