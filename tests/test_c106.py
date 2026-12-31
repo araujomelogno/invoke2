@@ -144,18 +144,18 @@ def _modificados(cur, estudio_id, accion):
 
 # ───────────────────────────── R106.1 el cuestionario, independiente del estudio ─────────────────────────────
 
-def test_r106_1_migracion_mismo_cuestionario_y_vigente():
+@pytest.fixture(scope="module")
+def migracion_c106():
     """Una base en 0050 con datos: un estudio con dos versiones publicadas y un borrador, entrevistas completas y una
-    parcial con la versión 1 y otras con la 2; otro estudio con una sola versión y uno sin cuestionario. Después de la
-    0051 cada estudio sigue con el mismo cuestionario y la misma versión vigente (id y número), sus versiones, sus
-    respuestas, sus casos con respuestas, sus completas y su exportación son los mismos. Cada estudio con versiones
-    tiene un cuestionario propio (mismo id, su código como nombre) que usa solo él."""
+    parcial con la versión 1 y otras con la 2; otro estudio con una sola versión y uno sin cuestionario. Se saca la foto
+    (y la exportación, con el código de hoy sobre el esquema de antes, que es la de b4269d0 más la columna
+    `cuestionario` vacía), se aplica la 0051 y se saca otra. La base queda viva para los tests del módulo."""
     from migrar import migraciones
     from psycopg.rows import dict_row
 
     from invoke.servicios import exportacion
     from tests.conftest import Escenario
-    from tests.test_c24_c33 import INTERRUMPIDA, _d
+    from tests.test_c24_c33 import _d
 
     admin = os.environ.get("INVOKE_TEST_DSN")
     if not admin:
@@ -177,9 +177,11 @@ def test_r106_1_migracion_mismo_cuestionario_y_vigente():
                                              JOIN invoke.caso c ON c.id = r.caso_id WHERE c.estudio_id = %s""", (e,)),
                 "simbolos": db.todos(cur, """SELECT simbolo, count(*) AS n FROM invoke.clasificar_casos(%s, 'parcial', clock_timestamp())
                                              GROUP BY 1 ORDER BY 1""", (e,)),
-                "exportacion": exportacion.datos(cur, e, solo_completas=False) if e in con_cq else None,
             }
         return out
+
+    def exportaciones(cur, estudios):
+        return {e: exportacion.datos(cur, e, solo_completas=False) for e in estudios}
 
     try:
         with psycopg.connect(dsn, autocommit=True) as c:
@@ -195,12 +197,12 @@ def test_r106_1_migracion_mismo_cuestionario_y_vigente():
                 bco = esc.estudio(codigo="BCO-2026", modo_discado="preview")
                 soc = esc.estudio(codigo="SOC-2026", modo_discado="preview", cuestionario=NUEVO)
                 vacio = db.uno(cur, "INSERT INTO invoke.estudio (codigo, nombre) VALUES ('VAC-2026', 'Sin cuestionario') RETURNING id")["id"]
-                for _ in range(3):
-                    _completa(esc, bco, a, {"SEXO": "1", "NOTA": 7})
+                con_v1 = [_completa(esc, bco, a, {"SEXO": "1", "NOTA": 7})["id"] for _ in range(3)]
                 c_parcial, ll = _entrevista(esc, bco, a)
                 estacion.guardar_respuestas(cur, a, c_parcial["id"], {"SEXO": "2"}, ll)
                 estacion.interrumpir(cur, a, _d(c_parcial, ll, motivo_frecuente="corto"))
                 _colgar(cur, a, c_parcial, ll)
+                con_v1.append(c_parcial["id"])
                 # Una versión 2 publicada (el editor de antes, por estudio) y un borrador 3.
                 v2 = copy.deepcopy(CUESTIONARIO_MINIMO)
                 v2["nombre"] = "Mínimo v2"
@@ -211,36 +213,96 @@ def test_r106_1_migracion_mismo_cuestionario_y_vigente():
                 for _ in range(2):
                     _completa(esc, bco, a, {"SEXO": "2", "NOTA": 9})
                 _completa(esc, soc, b, {"SEXO": "1", "EDAD": 40})
-                con_cq = {bco["id"], soc["id"]}
-                antes = foto(cur, [bco["id"], soc["id"], vacio])
+                # Un caso sin entrevista: va con la vigente, antes y después.
+                sin_entrevista = esc.caso(bco)["id"]
+                estudios = [bco["id"], soc["id"], vacio]
+                antes = foto(cur, estudios)
+                exp_antes = exportaciones(cur, [bco["id"], soc["id"]])
                 db.usar_conexion(None)
             c.commit()
-        assert antes[bco["id"]]["vigente"]["version"] == 2 and len(antes[bco["id"]]["versiones"]) == 3
-        assert antes[bco["id"]]["respuestas"]["casos"] == 6 and antes[vacio]["vigente"] is None
         with psycopg.connect(dsn, autocommit=True) as c:
             c.execute(M0051.read_text(encoding="utf-8"))
         with psycopg.connect(dsn, row_factory=dict_row) as c:
             with c.cursor() as cur:
                 cur.execute("SET ROLE invoke_app")
                 db.usar_conexion(c)
-                despues = foto(cur, [bco["id"], soc["id"], vacio])
-                assert despues == antes
-                bases = db.todos(cur, """SELECT b.id, b.nombre, ec.estudio_id, ec.autor FROM invoke.cuestionario_base b
-                                         JOIN invoke.estudio_cuestionario_vigente ec ON ec.base_id = b.id ORDER BY b.id""")
-                assert [(x["id"], x["nombre"], x["estudio_id"], x["autor"]) for x in bases] == [
-                    (bco["id"], "BCO-2026", bco["id"], "migracion"), (soc["id"], "SOC-2026", soc["id"], "migracion")]
-                assert _base_de(cur, vacio) is None
-                # Las versiones ahora son del cuestionario; la próxima del estudio sigue la numeración.
-                assert [v["version"] for v in cuestionarios.versiones(cur, bco["id"])] == [3, 2, 1]
-                # Lo empezado sigue con su versión: la parcial se retoma con la 1.
-                assert db.uno(cur, "SELECT invoke.cuestionario_de_entrevista(%s) AS q", (c_parcial["id"],))["q"] == antes[bco["id"]]["versiones"][0][0]
-                # La migración no deja la función de la comparación.
-                assert db.uno(cur, "SELECT to_regproc('invoke.c106_completas') IS NULL AS si")["si"]
+                despues = foto(cur, estudios)
+                exp_despues = exportaciones(cur, [bco["id"], soc["id"]])
                 db.usar_conexion(None)
+        yield {"dsn": dsn, "antes": antes, "despues": despues, "exp_antes": exp_antes, "exp_despues": exp_despues,
+               "bco": bco["id"], "soc": soc["id"], "vacio": vacio, "c_parcial": c_parcial["id"], "con_v1": con_v1,
+               "sin_entrevista": sin_entrevista}
     finally:
         db.usar_conexion(None)
         with psycopg.connect(admin, autocommit=True) as c:
             c.execute(f'DROP DATABASE IF EXISTS "{nombre}" WITH (FORCE)')
+
+
+def test_r106_1_migracion_mismo_cuestionario_y_vigente(migracion_c106):
+    """Después de la 0051 cada estudio sigue con el mismo cuestionario y la misma versión vigente (id y número), sus
+    versiones, sus respuestas, sus casos con respuestas y sus completas son los mismos. Cada estudio con versiones
+    tiene un cuestionario propio (mismo id, su código como nombre) que usa solo él."""
+    from psycopg.rows import dict_row
+
+    m = migracion_c106
+    antes, despues, bco, soc, vacio = m["antes"], m["despues"], m["bco"], m["soc"], m["vacio"]
+    assert antes[bco]["vigente"]["version"] == 2 and len(antes[bco]["versiones"]) == 3
+    assert antes[bco]["respuestas"]["casos"] == 6 and antes[vacio]["vigente"] is None
+    assert despues == antes
+    with psycopg.connect(m["dsn"], row_factory=dict_row) as c:
+        with c.cursor() as cur:
+            cur.execute("SET ROLE invoke_app")
+            db.usar_conexion(c)
+            try:
+                bases = db.todos(cur, """SELECT b.id, b.nombre, ec.estudio_id, ec.autor FROM invoke.cuestionario_base b
+                                         JOIN invoke.estudio_cuestionario_vigente ec ON ec.base_id = b.id ORDER BY b.id""")
+                assert [(x["id"], x["nombre"], x["estudio_id"], x["autor"]) for x in bases] == [
+                    (bco, "BCO-2026", bco, "migracion"), (soc, "SOC-2026", soc, "migracion")]
+                assert _base_de(cur, vacio) is None
+                # Las versiones ahora son del cuestionario; la próxima del estudio sigue la numeración.
+                assert [v["version"] for v in cuestionarios.versiones(cur, bco)] == [3, 2, 1]
+                # Lo empezado sigue con su versión: la parcial se retoma con la 1.
+                assert db.uno(cur, "SELECT invoke.cuestionario_de_entrevista(%s) AS q", (m["c_parcial"],))["q"] == antes[bco]["versiones"][0][0]
+                # La migración no deja la función de la comparación.
+                assert db.uno(cur, "SELECT to_regproc('invoke.c106_completas') IS NULL AS si")["si"]
+            finally:
+                db.usar_conexion(None)
+
+
+# Las columnas fijas de la exportación en b4269d0 (antes de C106).
+FIJAS_B4269D0 = ["caso_id", "identificador", "origen", "caso_origen", "estrato", "area", "guia", "grupo_calculo",
+                 "disposicion_encuesta", "disposicion_telefono", "intentos", "encuestador_cierre", "duracion_neta_s",
+                 "version_cuestionario", "ponderable", "notas"]
+
+
+def _sin_cuestionario(fila):
+    return {k: v for k, v in fila.items() if k not in ("cuestionario", "version_cuestionario")}
+
+
+def test_r106_1_migracion_exporta_igual(migracion_c106):
+    """R106.1 y R106.4: la exportación de cada estudio, con el código de hoy sobre el esquema de antes de la 0051 (la de
+    b4269d0) y después: mismas columnas, mismas filas y mismo diccionario. Solo cambian `cuestionario`, que antes iba
+    vacía y ahora trae el código del estudio (el nombre del cuestionario migrado), y `version_cuestionario` en los
+    casos que se tomaron con la versión 1, que ahora dice 1 (antes repetía la vigente, DI-205). Los casos tomados con
+    la vigente y el que no tuvo entrevista no cambian."""
+    m = migracion_c106
+    for e, codigo in ((m["bco"], "BCO-2026"), (m["soc"], "SOC-2026")):
+        col_a, filas_a, meta_a = m["exp_antes"][e]
+        col_d, filas_d, meta_d = m["exp_despues"][e]
+        assert col_d == col_a
+        assert [x for x in col_d if x != "cuestionario"][:len(FIJAS_B4269D0)] == FIJAS_B4269D0
+        assert col_d.index("cuestionario") == col_d.index("version_cuestionario") - 1
+        assert meta_d == meta_a
+        assert len(filas_d) == len(filas_a)
+        for fa, fd in zip(filas_a, filas_d):
+            assert fa["cuestionario"] is None and fd["cuestionario"] == codigo
+            esperada = 1 if fd["caso_id"] in m["con_v1"] else fa["version_cuestionario"]
+            assert fd["version_cuestionario"] == esperada
+            assert _sin_cuestionario(fd) == _sin_cuestionario(fa)
+    filas = {f["caso_id"]: f for f in m["exp_despues"][m["bco"]][1]}
+    assert [filas[c]["version_cuestionario"] for c in m["con_v1"]] == [1, 1, 1, 1]
+    assert filas[m["sin_entrevista"]]["version_cuestionario"] == 2
+    assert sorted(f["version_cuestionario"] for f in filas.values()) == [1, 1, 1, 1, 2, 2, 2]
 
 
 def test_r106_1_la_comparacion_aborta_la_migracion_si_algo_difiere():
@@ -756,6 +818,223 @@ def test_r106_3_el_buscador_del_editor_trae_cuestionarios(cur, esc, dev):
     esc.estudio(codigo="BCO-2026")
     st, r = _pedir(inv, "GET", "/api/editor/estudios", query={"q": "BCO-2026"})
     assert st == 200 and [c["nombre"] for c in r["cuestionarios"]] == ["BCO-2026"]
+
+
+# ───────────────────────────── R106.4 exportar un estudio con dos cuestionarios ─────────────────────────────
+
+# Los dos cuestionarios del ejemplo de R106.4: P5 es simple en «A» y número en «B»; P6 es simple en los dos.
+DEF_A = {"formato": 1, "id": "a", "nombre": "A", "bloques": [{"id": "B", "pantallas": [
+    {"id": "S1", "preguntas": [{"id": "P5", "tipo": "simple", "texto": "¿Tiene auto?",
+                                "opciones": [{"codigo": "1", "texto": "Sí"}, {"codigo": "2", "texto": "No"}]}]},
+    {"id": "S2", "preguntas": [{"id": "P6", "tipo": "simple", "texto": "¿Cómo lo atendieron?",
+                                "opciones": [{"codigo": "1", "texto": "Bien"}, {"codigo": "2", "texto": "Mal"}]}]},
+]}]}
+DEF_B = {"formato": 1, "id": "b", "nombre": "B", "bloques": [{"id": "B", "pantallas": [
+    {"id": "S1", "preguntas": [{"id": "P5", "tipo": "numero", "texto": "¿Cuántos autos tiene?", "minimo": 0, "maximo": 99}]},
+    {"id": "S2", "preguntas": [{"id": "P6", "tipo": "simple", "texto": "¿Cómo lo atendieron?",
+                                "opciones": [{"codigo": "1", "texto": "Muy bien"}, {"codigo": "3", "texto": "Regular"}]}]},
+]}]}
+
+
+def _fijas_con_cuestionario():
+    fijas = list(FIJAS_B4269D0)
+    fijas.insert(fijas.index("version_cuestionario"), "cuestionario")
+    return fijas
+
+
+def _exportar(u, estudio_id, formato):
+    """La exportación por la ruta, como la pide la pantalla (todas las filas, no solo completas)."""
+    from invoke import api
+    from invoke.enrutador import Peticion
+
+    r = api.despachar(Peticion("GET", f"/api/estudios/{estudio_id}/exportar", {"formato": formato, "todas": "1"}, b"",
+                               {"X-Dev-Uid": u.uid}))
+    assert r.estado == 200, r.cuerpo
+    return r.cuerpo
+
+
+def _csv(contenido):
+    import csv
+    import io
+
+    return list(csv.DictReader(io.StringIO(contenido.decode("utf-8-sig"))))
+
+
+def _sav(contenido, tmp_path):
+    import pyreadstat
+
+    ruta = tmp_path / "datos.sav"
+    ruta.write_bytes(contenido)
+    df, meta = pyreadstat.read_sav(str(ruta))
+    return df, meta
+
+
+def test_r106_4_un_solo_cuestionario_igual_mas_columna(cur, esc, dev, tmp_path):
+    """Un estudio de un solo cuestionario exporta igual que hoy, más la columna `cuestionario`: la cabecera es la de
+    b4269d0 con `cuestionario` justo antes de `version_cuestionario`, las variables y los valores son los mismos, y la
+    nueva columna trae el nombre del cuestionario (el código del estudio, en uno migrado o creado desde el estudio)."""
+    from invoke.servicios import exportacion
+
+    adm, a = _admin(esc), esc.usuario("Ana")
+    e = esc.estudio(codigo="BCO-2026", modo_discado="preview")
+    c1 = _completa(esc, e, a, {"SEXO": "1", "NOTA": 7})
+    c2 = _completa(esc, e, a, {"SEXO": "2", "NOTA": 9})
+    columnas, filas, meta = exportacion.datos(cur, e["id"])
+    assert columnas == _fijas_con_cuestionario() + ["SEXO", "NOTA"]
+    assert [(f["caso_id"], f["SEXO"], f["NOTA"], f["cuestionario"], f["version_cuestionario"], f["grupo_calculo"])
+            for f in filas] == [(c1["id"], "1", 7, "BCO-2026", 1, "C"), (c2["id"], "2", 9, "BCO-2026", 1, "C")]
+    # El diccionario, el de siempre: las variables del cuestionario con sus etiquetas.
+    assert meta["SEXO"] == {"texto": "Sexo", "etiquetas": {"1": "Hombre", "2": "Mujer"}}
+    assert meta["NOTA"] == {"texto": "Nota", "etiquetas": {}}
+    # Por la ruta, en los tres formatos.
+    texto = _exportar(adm, e["id"], "csv").decode("utf-8-sig")
+    assert texto.splitlines()[0] == ",".join(_fijas_con_cuestionario() + ["SEXO", "NOTA"])
+    assert [(f["cuestionario"], f["version_cuestionario"]) for f in _csv(_exportar(adm, e["id"], "csv"))] == \
+        [("BCO-2026", "1"), ("BCO-2026", "1")]
+    df, _ = _sav(_exportar(adm, e["id"], "sav"), tmp_path)
+    assert list(df["cuestionario"]) == ["BCO-2026", "BCO-2026"] and list(df["version_cuestionario"]) == [1, 1]
+    import io
+
+    from openpyxl import load_workbook
+    wb = load_workbook(io.BytesIO(_exportar(adm, e["id"], "xlsx")))
+    assert [c.value for c in wb["datos"][1]] == _fijas_con_cuestionario() + ["SEXO", "NOTA"]
+
+
+def test_r106_4_dos_cuestionarios_nombre_y_version_por_fila(cur, esc, dev, tmp_path):
+    """Con dos cuestionarios, cada fila trae el nombre y la versión del que usó y deja vacías las variables del otro. El
+    estudio arranca con «BCO-2026» (versión 1: SEXO y NOTA), toma dos entrevistas, cambia a «Nuevo 2026» (versión 2:
+    SEXO y EDAD) y toma una más. El archivo trae SEXO una sola vez, EDAD y NOTA; primero el orden del que usa hoy."""
+    from invoke.servicios import exportacion
+
+    adm, a = _admin(esc), esc.usuario("Ana")
+    e = esc.estudio(codigo="BCO-2026", modo_discado="preview")
+    c1 = _completa(esc, e, a, {"SEXO": "1", "NOTA": 7})
+    c2 = _completa(esc, e, a, {"SEXO": "2", "NOTA": 9})
+    base_nueva, _ = _nueva_base(cur, "Nuevo 2026", NUEVO, adm.uid)
+    v2 = cuestionarios.guardar_base(cur, base_nueva, NUEVO, adm.uid)
+    cuestionarios.publicar(cur, v2["id"])
+    _usar(cur, adm, e["id"], base_nueva)
+    c3 = _completa(esc, e, a, {"SEXO": "2", "EDAD": 33})
+    sin = esc.caso(e)                                # sin entrevista: va con la vigente (Nuevo 2026, versión 2)
+    columnas, filas, meta = exportacion.datos(cur, e["id"], solo_completas=False)
+    assert columnas == _fijas_con_cuestionario() + ["SEXO", "EDAD", "NOTA"]
+    assert [(f["caso_id"], f["cuestionario"], f["version_cuestionario"], f["SEXO"], f["EDAD"], f["NOTA"]) for f in filas] == [
+        (c1["id"], "BCO-2026", 1, "1", None, 7),
+        (c2["id"], "BCO-2026", 1, "2", None, 9),
+        (c3["id"], "Nuevo 2026", 2, "2", 33, None),
+        (sin["id"], "Nuevo 2026", 2, None, None, None),
+    ]
+    assert meta["NOTA"]["texto"] == "Nota" and meta["EDAD"]["texto"] == "Edad"
+    # CSV y SPSS dicen lo mismo.
+    assert [(f["cuestionario"], f["version_cuestionario"], f["EDAD"], f["NOTA"]) for f in _csv(_exportar(adm, e["id"], "csv"))] == [
+        ("BCO-2026", "1", "", "7"), ("BCO-2026", "1", "", "9"), ("Nuevo 2026", "2", "33", ""), ("Nuevo 2026", "2", "", "")]
+    df, _ = _sav(_exportar(adm, e["id"], "sav"), tmp_path)
+    assert list(df["cuestionario"]) == ["BCO-2026", "BCO-2026", "Nuevo 2026", "Nuevo 2026"]
+    assert list(df["version_cuestionario"]) == [1, 1, 2, 2]
+
+
+def test_r106_4_misma_variable_mismo_tipo_una_columna(cur, esc):
+    """Una variable con el mismo nombre y el mismo tipo en los dos va en una sola columna: P6 es simple en «A» y en
+    «B». La etiqueta es la del cuestionario que usa hoy el estudio y suma los códigos que solo tiene el otro."""
+    from invoke.servicios import exportacion
+
+    adm, a = _admin(esc), esc.usuario("Ana")
+    e = esc.estudio(codigo="BCO-2026", modo_discado="preview")
+    base_a, _ = _nueva_base(cur, "A", DEF_A, adm.uid)
+    base_b, _ = _nueva_base(cur, "B", DEF_B, adm.uid)
+    _usar(cur, adm, e["id"], base_a)
+    ca = _completa(esc, e, a, {"P5": "1", "P6": "2"})
+    _usar(cur, adm, e["id"], base_b)
+    cb = _completa(esc, e, a, {"P5": 2, "P6": "3"})
+    columnas, filas, meta = exportacion.datos(cur, e["id"])
+    assert columnas.count("P6") == 1 and not [c for c in columnas if c.startswith("P6_")]
+    assert meta["P6"] == {"texto": "¿Cómo lo atendieron?", "etiquetas": {"1": "Muy bien", "3": "Regular", "2": "Mal"}}
+    assert [(f["caso_id"], f["cuestionario"], f["P6"]) for f in filas] == [(ca["id"], "A", "2"), (cb["id"], "B", "3")]
+
+
+def test_r106_4_misma_variable_distinto_tipo_dos_columnas(cur, esc, dev, tmp_path):
+    """Con el mismo nombre y distinto tipo, va en dos columnas con el nombre del cuestionario como sufijo: P5 simple en
+    «A» y número en «B» da P5_A y P5_B (nombres válidos en el .sav) y la ficha de variables (la hoja «diccionario»)
+    explica la división. Cada caso deja vacía la del cuestionario que no usó."""
+    import io
+
+    from openpyxl import load_workbook
+
+    from invoke.servicios import exportacion
+
+    adm, a = _admin(esc), esc.usuario("Ana")
+    e = esc.estudio(codigo="BCO-2026", modo_discado="preview")
+    base_a, _ = _nueva_base(cur, "A", DEF_A, adm.uid)
+    base_b, _ = _nueva_base(cur, "B", DEF_B, adm.uid)
+    _usar(cur, adm, e["id"], base_a)
+    ca = _completa(esc, e, a, {"P5": "1", "P6": "2"})
+    _usar(cur, adm, e["id"], base_b)
+    cb = _completa(esc, e, a, {"P5": 2, "P6": "3"})
+    columnas, filas, meta = exportacion.datos(cur, e["id"])
+    # Primero el que usa hoy el estudio («B»), y al lado la del otro.
+    assert columnas[len(_fijas_con_cuestionario()):] == ["P5_B", "P5_A", "P6"] and "P5" not in columnas
+    assert [(f["caso_id"], f["P5_A"], f["P5_B"]) for f in filas] == [(ca["id"], "1", None), (cb["id"], None, 2)]
+    assert meta["P5_A"]["texto"] == "¿Tiene auto? (cuestionario «A»)"
+    assert meta["P5_A"]["etiquetas"] == {"1": "Sí", "2": "No"}
+    assert meta["P5_B"]["texto"] == "¿Cuántos autos tiene? (cuestionario «B»)" and meta["P5_B"]["etiquetas"] == {}
+    nota = ("C106: P5 tiene distinto tipo según el cuestionario y va en 2 columnas (P5_B, numero en «B»; P5_A, simple en "
+            "«A»). Cada caso deja vacía la del cuestionario que no usó.")
+    assert meta["P5_A"]["nota"] == meta["P5_B"]["nota"] == nota
+    # La hoja «diccionario» suma la fila que explica la división, debajo de cada columna.
+    wb = load_workbook(io.BytesIO(_exportar(adm, e["id"], "xlsx")))
+    dic = [tuple(c.value for c in fila) for fila in wb["diccionario"].iter_rows(min_row=2)]
+    assert ("P5_A", nota, None, None) in dic and ("P5_B", nota, None, None) in dic
+    assert dic.index(("P5_A", nota, None, None)) == dic.index(("P5_A", "¿Tiene auto? (cuestionario «A»)", "2", "No")) + 1
+    # En el .sav: nombres válidos, la simple con sus etiquetas de valor y la numérica como número.
+    df, m = _sav(_exportar(adm, e["id"], "sav"), tmp_path)
+    assert {"P5_A", "P5_B", "P6", "cuestionario"} <= set(df.columns)
+    assert m.column_names_to_labels["P5_A"] == "¿Tiene auto? (cuestionario «A»)"
+    assert m.variable_value_labels["P5_A"] == {1: "Sí", 2: "No"}
+    assert list(df["cuestionario"]) == ["A", "B"]
+    assert df["P5_A"].iloc[0] == 1 and df["P5_B"].iloc[1] == 2
+
+
+def test_r106_4_sufijo_saneado_y_sin_choques(cur, esc):
+    """El sufijo es el nombre del cuestionario con lo que no es letra ni número cambiado por «_»; si ese nombre ya es
+    otra variable, se numera."""
+    from invoke.servicios import exportacion
+
+    def parte(nombre, d):
+        return dict(zip(("variables", "meta", "tipos"), exportacion._variables_y_tipos(d), strict=True), clave=nombre, nombre=nombre)
+
+    con_choque = copy.deepcopy(DEF_B)
+    con_choque["bloques"][0]["pantallas"].append({"id": "S3", "preguntas": [
+        {"id": "P5_SOC_2026", "tipo": "texto", "texto": "Ya existe"}]})
+    columnas, _, renombres = exportacion._union([parte("SOC 2026", con_choque), parte("Encuesta A", DEF_A)])
+    assert columnas == ["P5_SOC_2026_2", "P5_Encuesta_A", "P6", "P5_SOC_2026"]
+    assert renombres["Encuesta A"] == {"P5": "P5_Encuesta_A", "P6": "P6"}
+    assert renombres["SOC 2026"]["P5"] == "P5_SOC_2026_2"
+
+
+def test_r106_4_prueba_y_simulacion_traen_cuestionario(cur, esc):
+    """La exportación de las entrevistas de prueba (C59) y la de una simulación (C40) también traen `cuestionario`, con
+    el nombre del cuestionario, al lado de `version_cuestionario`."""
+    from invoke.servicios import pruebas, simulacion
+
+    adm = _admin(esc)
+    inv = esc.usuario("Inv", ("investigador",))
+    _, v1 = _nueva_base(cur, "Nuevo 2026", NUEVO, adm.uid)
+    # Simulación: el archivo, por el servicio, con la versión publicada.
+    contenido, _, nombre = simulacion.exportar(cur, v1, {"formato": "csv", "n": 10, "semilla": 3})
+    filas = _csv(contenido)
+    assert nombre.startswith("Nuevo 2026-v1-SIMULADO") and len(filas) == 10
+    assert list(filas[0])[:len(_fijas_con_cuestionario())] == _fijas_con_cuestionario()
+    assert {(f["cuestionario"], f["version_cuestionario"]) for f in filas} == {("Nuevo 2026", "1")}
+    # Prueba: un link de la versión, una entrevista completa y su exportación.
+    link = pruebas.crear(cur, inv, v1, {"nombre": "Cliente: revisión 1"})
+    s = pruebas.empezar(cur, {"token": link["token"], "guia": {}})
+    s = pruebas.pantalla(cur, {"token": link["token"], "entrevista": s["entrevista"], "pantalla": "S1", "respuestas": {"SEXO": "1"}})
+    pruebas.pantalla(cur, {"token": link["token"], "entrevista": s["entrevista"], "pantalla": "S2", "respuestas": {"EDAD": 40}})
+    contenido, _, _ = pruebas.exportar(cur, link["link"]["id"], "csv")
+    filas = _csv(contenido)
+    assert list(filas[0])[:len(_fijas_con_cuestionario())] == _fijas_con_cuestionario()
+    assert [(f["cuestionario"], f["version_cuestionario"], f["origen"], f["SEXO"], f["EDAD"]) for f in filas] == [
+        ("Nuevo 2026", "1", "prueba", "1", "40")]
 
 
 # ───────────────────────────── la migración ─────────────────────────────

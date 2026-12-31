@@ -243,6 +243,7 @@ def tabla(link: dict, filas_e: list[dict]) -> tuple[list[str], list[dict], dict]
         fila: dict[str, Any] = {k: None for k in exportacion.COLUMNAS_FIJAS}
         fila.update({"caso_id": e["id"], "identificador": f"PRUEBA-{e['id']}", "origen": "prueba",
                      "grupo_calculo": "C" if e["fin"] == COMPLETA else None, "disposicion_encuesta": e["fin"],
+                     "cuestionario": link.get("cuestionario"),   # C106, R106.4: el nombre del cuestionario
                      "version_cuestionario": link["version"], "ponderable": 0})
         fila.update(exportacion.valores(variables, meta, e["respuestas"], definicion, e["semilla"], guia=e["guia"]))
         fila.update({"link": link["nombre"], "estado": e["estado"]})

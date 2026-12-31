@@ -18,7 +18,7 @@ from . import exportacion
 
 def exportar(cur, cuestionario_id: int, datos: dict) -> tuple[bytes, str, str]:
     # C106: el código del estudio de origen; un cuestionario creado sin estudio, su nombre.
-    c = db.uno(cur, """SELECT c.definicion, c.version, COALESCE(e.codigo, b.nombre) AS codigo
+    c = db.uno(cur, """SELECT c.definicion, c.version, COALESCE(e.codigo, b.nombre) AS codigo, b.nombre AS cuestionario
                        FROM invoke.cuestionario c JOIN invoke.cuestionario_base b ON b.id = c.base_id
                        LEFT JOIN invoke.estudio e ON e.id = c.estudio_id
                        WHERE c.id = %s""", (cuestionario_id,))
@@ -45,15 +45,16 @@ def exportar(cur, cuestionario_id: int, datos: dict) -> tuple[bytes, str, str]:
         res = simular(definicion, n, semilla, fijadas, guia)
     except ValueError as e:
         raise ErrorHttp(400, str(e)) from e
-    columnas, filas, meta = tabla(definicion, c["version"], res)
+    columnas, filas, meta = tabla(definicion, c["version"], res, cuestionario=c["cuestionario"])
     contenido = {"csv": lambda: exportacion.a_csv(columnas, filas), "xlsx": lambda: exportacion.a_xlsx(columnas, filas, meta),
                  "sav": lambda: exportacion.a_sav(columnas, filas, meta)}[formato]()
     tipo, ext = exportacion.TIPOS[formato]
     return contenido, tipo, f"{c['codigo']}-v{c['version']}-SIMULADO-{n}x{semilla}.{ext}"
 
 
-def tabla(definicion: dict, version: int, res: dict) -> tuple[list[str], list[dict], dict]:
-    """Las columnas, las filas y el diccionario de una simulación, como los de exportacion.datos."""
+def tabla(definicion: dict, version: int, res: dict, *, cuestionario: str | None = None) -> tuple[list[str], list[dict], dict]:
+    """Las columnas, las filas y el diccionario de una simulación, como los de exportacion.datos (C106, R106.4: con el
+    nombre del cuestionario en la columna `cuestionario`)."""
     respuestas = [e["respuestas"] for e in res["entrevistas"]]
     variables, meta = exportacion._variables(definicion, respuestas)
     meta["simulado"] = {"texto": "Entrevista simulada (C40): no es un dato de campo", "etiquetas": {}}
@@ -62,7 +63,7 @@ def tabla(definicion: dict, version: int, res: dict) -> tuple[list[str], list[di
         fila = {k: None for k in exportacion.COLUMNAS_FIJAS}
         fila.update({"caso_id": e["numero"], "identificador": f"SIMULADO-{e['numero']}", "origen": "simulado",
                      "grupo_calculo": "C" if e["fin"] == COMPLETA else None, "disposicion_encuesta": e["fin"],
-                     "version_cuestionario": version, "ponderable": 0, "simulado": 1})
+                     "cuestionario": cuestionario, "version_cuestionario": version, "ponderable": 0, "simulado": 1})
         # La semilla de la entrevista es la del caso: la rama (_RAMA) sale igual que en la simulación.
         # C85: con la guía de la entrevista, la marca de precarga compara contra lo mismo que vio el simulador.
         fila.update(exportacion.valores(variables, meta, e["respuestas"], definicion, e["semilla"], guia=e.get("guia"),

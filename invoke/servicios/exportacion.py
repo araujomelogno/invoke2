@@ -17,11 +17,13 @@ from ..dominio import cuestionario as cq
 from ..dominio import expresiones as ex
 from ..dominio import fuera_de_recorrido as fdr
 from ..enrutador import ErrorHttp
-from . import muestra
+from . import cuestionarios, muestra
 
+# C106, R106.4: `cuestionario` (el nombre del que usó el caso) va justo antes de `version_cuestionario`.
 COLUMNAS_FIJAS = ["caso_id", "identificador", "origen", "caso_origen", "estrato", "area", "guia",
                   "grupo_calculo", "disposicion_encuesta", "disposicion_telefono", "intentos",
-                  "encuestador_cierre", "duracion_neta_s", "version_cuestionario", "ponderable", "notas"]
+                  "encuestador_cierre", "duracion_neta_s", "cuestionario", "version_cuestionario", "ponderable",
+                  "notas"]
 
 # C94, R94.3: la duración neta del caso va en segundos enteros (se promedia y se filtra sin parsear nada). Sale del
 # reloj compartido (invoke.reloj_caso), no de un contador. Vacía si nadie trabajó el caso (R94.4).
@@ -246,9 +248,38 @@ def _variables(definicion: dict, respuestas: list[dict[str, Any]] | None = None)
 
     C38: una pregunta de un bloque que se repite exporta una columna por vuelta, P6[3] (P6_3 en SPSS),
     con la etiqueta de la pregunta y la de la vuelta («… — Marca C»)."""
+    orden, meta, _ = _variables_y_tipos(definicion, respuestas)
+    return orden, meta
+
+
+def _clase(v: str, m: dict) -> str:
+    """Qué es la columna dentro de su pregunta: el valor, una opción de múltiple, una posición, la marca de precarga,
+    el «otro (especificar)»."""
+    if v.endswith(".otro"):
+        return "otro"
+    return next((k for k in ("multiple_de", "posicion_de", "precarga_de") if k in m), "valor")
+
+
+def _tipo_columna(q: dict, v: str, m: dict) -> tuple[str, ...]:
+    """C106, R106.4: el tipo de una columna de pregunta, para decidir si dos cuestionarios la comparten: el tipo de la
+    pregunta, el de la celda (grilla) o el de la columna (tabla), y la clase de la columna."""
+    sub = ""
+    if q["tipo"] == "grilla":
+        sub = q.get("tipo_celda") or "simple"
+    elif q["tipo"] == "tabla":
+        partes = (m.get("multiple_de") or v).split(".")
+        cid = partes[2] if len(partes) > 2 else ""
+        sub = next((c["tipo"] for c in q.get("columnas", []) if c["id"] == cid), "")
+    return (q["tipo"], sub, _clase(v, m))
+
+
+def _variables_y_tipos(definicion: dict, respuestas: list[dict[str, Any]] | None = None
+                       ) -> tuple[list[str], dict[str, dict], dict[str, tuple[str, ...]]]:
+    """Lo de `_variables`, más el tipo de cada columna (C106, R106.4: la unión de dos cuestionarios)."""
     vueltas_vistas, filas_vistas = _codigos_vistos(respuestas or [])
     orden: list[str] = []
     meta: dict[str, dict] = {}
+    tipos: dict[str, tuple[str, ...]] = {}
     for b in definicion["bloques"]:
         vueltas = cq.vueltas_estaticas(definicion, b) if b.get("repetir") else None
         for p in b["pantallas"]:
@@ -258,6 +289,7 @@ def _variables(definicion: dict, respuestas: list[dict[str, Any]] | None = None)
                     for v, m in cols:
                         orden.append(v)
                         meta[v] = m
+                        tipos[v] = _tipo_columna(q, v, m)
                     continue
                 for x in (vueltas if vueltas is not None else _lista_vueltas(definicion, b, vueltas_vistas)):
                     for v, m in cols:
@@ -268,13 +300,16 @@ def _variables(definicion: dict, respuestas: list[dict[str, Any]] | None = None)
                                 m2[k] = f"{q['id']}[{x['codigo']}]{m[k][len(q['id']):]}"
                         orden.append(vv)
                         meta[vv] = m2
+                        tipos[vv] = _tipo_columna(q, v, m)
     if definicion.get("ramas"):
         orden.append("_RAMA")
         meta["_RAMA"] = {"texto": "Rama del cuestionario (C42)", "etiquetas": {}}
+        tipos["_RAMA"] = ("rama",)
     for v, m in _variables_de_orden(definicion, vueltas_vistas):
         orden.append(v)
         meta[v] = m
-    return orden, meta
+        tipos[v] = ("orden", m["orden_de"]["tipo"])
+    return orden, meta, tipos
 
 
 class _Caso:
@@ -358,11 +393,121 @@ def _valores(variables: list[str], meta: dict[str, dict], caso: _Caso) -> dict[s
     return fila
 
 
+def _sufijo(nombre: str) -> str:
+    """C106, R106.4: el nombre del cuestionario como sufijo de una variable: letras y números, lo demás «_»."""
+    return re.sub(r"[^A-Za-z0-9]", "_", nombre or "") or "Q"
+
+
+def _union(partes: list[dict]) -> tuple[list[str], dict[str, dict], dict[Any, dict[str, str]]]:
+    """C106, R106.4: las columnas de varios cuestionarios en un archivo. `partes` va en orden (primero el que usa hoy
+    el estudio) y cada una trae `clave`, `nombre`, `variables`, `meta` y `tipos`.
+
+    - El orden es el del primero; después, las variables que solo tienen los otros, en su orden.
+    - Mismo nombre y mismo tipo: una sola columna. La etiqueta y el texto son los del primero que la tiene; los códigos
+      que solo tiene otro se suman.
+    - Mismo nombre y distinto tipo: una columna por tipo, `{variable}_{cuestionario}` (el nombre saneado del primero que
+      la tiene con ese tipo), al lado de la otra. El texto dice de qué cuestionario es y la ficha de variables (la hoja
+      «diccionario») suma una fila que explica la división.
+
+    Devuelve las columnas, su meta y, por cuestionario, el nombre final de cada una de sus variables. Con un solo
+    cuestionario, las columnas y la meta son las suyas, sin cambios."""
+    if len(partes) == 1:
+        p = partes[0]
+        return list(p["variables"]), p["meta"], {p["clave"]: {v: v for v in p["variables"]}}
+    variantes: dict[str, list[dict]] = {}       # variable → [{tipo, meta, partes}]
+    orden: list[tuple[str, int]] = []
+    for p in partes:
+        for v in p["variables"]:
+            m, t = p["meta"][v], p["tipos"].get(v)
+            lista = variantes.setdefault(v, [])
+            x = next((k for k, w in enumerate(lista) if w["tipo"] == t), None)
+            if x is None:
+                lista.append({"tipo": t, "meta": {**m, "etiquetas": dict(m.get("etiquetas") or {})}, "partes": [p]})
+                x = len(lista) - 1
+                donde = max((k for k, (n, _) in enumerate(orden) if n == v), default=None)
+                if donde is None:
+                    orden.append((v, x))
+                else:
+                    orden.insert(donde + 1, (v, x))
+            else:
+                w = lista[x]
+                w["partes"].append(p)
+                for cod, et in (m.get("etiquetas") or {}).items():
+                    w["meta"]["etiquetas"].setdefault(cod, et)
+    usados = {v for v, lista in variantes.items() if len(lista) == 1}
+    finales: dict[tuple[str, int], str] = {}
+    for v, x in orden:
+        lista = variantes[v]
+        if len(lista) == 1:
+            finales[(v, x)] = v
+            continue
+        nombre = f"{v}_{_sufijo(lista[x]['partes'][0]['nombre'])}"
+        base, n = nombre, 1
+        while nombre in usados:
+            n += 1
+            nombre = f"{base}_{n}"
+        usados.add(nombre)
+        finales[(v, x)] = nombre
+    columnas = [finales[k] for k in orden]
+    meta: dict[str, dict] = {}
+    renombres: dict[Any, dict[str, str]] = {p["clave"]: {} for p in partes}
+    for (v, x), final in finales.items():
+        lista = variantes[v]
+        w = lista[x]
+        m = dict(w["meta"])
+        if len(lista) > 1:
+            m["texto"] = f"{m['texto']} (cuestionario {_nombres(w['partes'])})"
+            cada = "; ".join(f"{finales[(v, k)]}, {_describir_tipo(o['tipo'])} en {_nombres(o['partes'])}"
+                             for k, o in enumerate(lista))
+            m["nota"] = (f"C106: {v} tiene distinto tipo según el cuestionario y va en {len(lista)} columnas ({cada}). "
+                         f"Cada caso deja vacía la del cuestionario que no usó.")
+        meta[final] = m
+        for q in w["partes"]:
+            renombres[q["clave"]][v] = final
+    return columnas, meta, renombres
+
+
+def _nombres(partes: list[dict]) -> str:
+    return ", ".join(f"«{p['nombre']}»" for p in partes)
+
+
+_CLASES = {"multiple_de": "opción de múltiple", "posicion_de": "posición", "precarga_de": "marca de precarga",
+           "otro": "otro (especificar)"}
+
+
+def _describir_tipo(tipo: tuple[str, ...] | None) -> str:
+    """«simple», «numero», «grilla de texto», «tabla de multiple, opción de múltiple»: para la ficha de variables."""
+    if not tipo or tipo[0] in ("rama", "orden"):
+        return " ".join(tipo or ("sin tipo",))
+    texto = tipo[0] + (f" de {tipo[1]}" if tipo[1] else "")
+    return texto + (f", {_CLASES[tipo[2]]}" if tipo[2] in _CLASES else "")
+
+
+def _cuestionarios_de_casos(cur, estudio_id: int, ids: list[int]) -> tuple[dict | None, dict[int, int | None], dict[int, dict]]:
+    """C106, R106.4: la versión vigente del estudio, la versión con que se tomó cada caso (invoke.cuestionarios_de_entrevista:
+    la de su encuesta_iniciada, la de su última respuesta si es de antes de C106, o la vigente si no tuvo entrevista) y,
+    por versión, {id, version, base_id, nombre}.
+
+    En un esquema anterior a la 0051 (los tests de migración), todos los casos van con la vigente y sin nombre, como antes."""
+    vig = db.uno(cur, "SELECT id, version FROM invoke.cuestionario_vigente WHERE estudio_id = %s", (estudio_id,))
+    if not cuestionarios._con_c106(cur):
+        if not vig:
+            return None, {}, {}
+        return vig, {i: vig["id"] for i in ids}, {vig["id"]: {"id": vig["id"], "version": vig["version"],
+                                                               "base_id": None, "nombre": None}}
+    de_caso: dict[int, int | None] = {i: None for i in ids}
+    if ids:
+        for f in db.todos(cur, "SELECT caso_id, cuestionario_id FROM invoke.cuestionarios_de_entrevista(%s) WHERE caso_id = ANY(%s)",
+                          (estudio_id, ids)):
+            de_caso[f["caso_id"]] = f["cuestionario_id"]
+    usadas = {q for q in de_caso.values() if q is not None} | ({vig["id"]} if vig else set())
+    versiones = {f["id"]: f for f in db.todos(cur, """
+        SELECT q.id, q.version, q.base_id, b.nombre FROM invoke.cuestionario q
+        JOIN invoke.cuestionario_base b ON b.id = q.base_id WHERE q.id = ANY(%s)""", (list(usadas),))}
+    return vig, de_caso, versiones
+
+
 def datos(cur, estudio_id: int, solo_completas: bool = True, con_avisos: bool = False) -> tuple[list[str], list[dict], dict]:
-    cq_ = db.uno(cur, "SELECT * FROM invoke.cuestionario_vigente WHERE estudio_id = %s", (estudio_id,))
-    if not cq_:
-        raise ErrorHttp(409, "el estudio no tiene cuestionario publicado")
-    definicion = cq_["definicion"]
     casos = db.todos(cur, """
         SELECT k.caso_id, c.identificador, c.origen, c.caso_origen, c.estrato, c.area, g.nombre AS guia,
                k.simbolo AS grupo_calculo, k.ultima_disp_enc AS disposicion_encuesta,
@@ -374,11 +519,44 @@ def datos(cur, estudio_id: int, solo_completas: bool = True, con_avisos: bool = 
         WHERE (NOT %s OR k.simbolo = 'C')
         ORDER BY k.caso_id""", (estudio_id, solo_completas))
     ids = [c["caso_id"] for c in casos]
+    # C106, R106.4: cada caso con el cuestionario y la versión con que se tomó. Los cuestionarios del archivo son el que
+    # usa hoy el estudio (primero, da el orden) y los de las filas. Un estudio sin vigente y sin casos con cuestionario
+    # no tiene qué exportar, como antes.
+    vig, de_caso, versiones = _cuestionarios_de_casos(cur, estudio_id, ids)
+    if not vig and not any(q is not None for q in de_caso.values()):
+        raise ErrorHttp(409, "el estudio no tiene cuestionario publicado")
+    claves: list[Any] = []                      # la base de cada cuestionario (el id de la vigente en un esquema viejo)
+
+    def clave_de(q: int) -> Any:
+        return versiones[q]["base_id"] or q
+
+    for q in ([vig["id"]] if vig else []) + [de_caso[i] for i in ids if de_caso[i] is not None]:
+        if clave_de(q) not in claves:
+            claves.append(clave_de(q))
+    # Cada cuestionario se calcula con su última versión publicada (el Motor, las vueltas, las precargas, el orden): la
+    # misma limitación de DI-205, ahora por cuestionario (DI-268). La columna version_cuestionario sí dice la exacta.
+    if vig and versiones[vig["id"]]["base_id"] is None:
+        definiciones = {vig["id"]: db.uno(cur, "SELECT definicion FROM invoke.cuestionario WHERE id = %s", (vig["id"],))["definicion"]}
+    else:
+        definiciones = {f["base_id"]: f["definicion"] for f in db.todos(cur, """
+            SELECT DISTINCT ON (base_id) base_id, definicion FROM invoke.cuestionario
+            WHERE base_id = ANY(%s) AND publicado_en IS NOT NULL ORDER BY base_id, version DESC""", (claves,))}
+    for q in versiones:                          # una base sin publicada no debería estar: su versión, entonces
+        if clave_de(q) not in definiciones:
+            definiciones[clave_de(q)] = db.uno(cur, "SELECT definicion FROM invoke.cuestionario WHERE id = %s", (q,))["definicion"]
+    nombres = {clave_de(q): v["nombre"] for q, v in versiones.items()}
+    clave_caso = {i: (clave_de(de_caso[i]) if de_caso[i] is not None else None) for i in ids}
     respuestas: dict[int, dict[str, Any]] = {}
     if ids:
         for r in db.todos(cur, "SELECT caso_id, variable, valor FROM invoke.respuesta_vigente WHERE caso_id = ANY(%s)", (ids,)):
             respuestas.setdefault(r["caso_id"], {})[r["variable"]] = r["valor"]
-    variables, meta = _variables(definicion, list(respuestas.values()))
+    partes = []
+    for k in claves:
+        vs, ms, ts = _variables_y_tipos(definiciones[k], [respuestas[i] for i in ids if clave_caso[i] == k and i in respuestas])
+        partes.append({"clave": k, "nombre": nombres.get(k), "variables": vs, "meta": ms, "tipos": ts})
+    variables, meta, renombres = _union(partes)
+    meta_de = {p["clave"]: p["meta"] for p in partes}
+    vars_de = {p["clave"]: p["variables"] for p in partes}
     meta["duracion_neta_s"] = META_DURACION_NETA
     # C94: la vida entera del caso hasta ahora, sumando a todos los que lo trabajaron. Un caso sin fila en el reloj
     # no lo trabajó nadie: queda None (la celda vacía), no 0 (R94.4).
@@ -406,8 +584,10 @@ def datos(cur, estudio_id: int, solo_completas: bool = True, con_avisos: bool = 
                                       LEFT JOIN invoke.usuario u ON u.uid = e.autor
                                       WHERE e.tipo = 'aviso_confirmado' AND e.caso_id = ANY(%s) ORDER BY e.caso_id, e.id""", (ids,)):
                 avisos.setdefault(a["caso_id"], []).append(a)
-    conservar = definicion.get("fuera_de_recorrido") == "conservar"
-    if conservar:                                    # C52, R52.3
+    # C52, R52.3: la columna, si algún cuestionario del archivo conserva; se llena en las filas del que conserva.
+    conserva = {k: definiciones[k].get("fuera_de_recorrido") == "conservar" for k in claves}
+    conservar = any(conserva.values())
+    if conservar:
         extra.append("fuera_de_recorrido")
         meta["fuera_de_recorrido"] = {"texto": "Variables respondidas que quedaron fuera del recorrido (C52)", "etiquetas": {}}
     # C101: el efecto de cada disposición del diccionario del estudio decide la regla (cierre o tramo) de la columna.
@@ -416,7 +596,7 @@ def datos(cur, estudio_id: int, solo_completas: bool = True, con_avisos: bool = 
         JOIN invoke.estudio e ON e.version_diccionario = d.version_diccionario WHERE e.id = %s""", (estudio_id,))} if conservar else {}
     # La guía de cada caso, en una sola consulta, solo si el motor la va a leer: para la marca de precarga
     # (C85) y para el recorrido de `conservar`, que así sigue las mismas condiciones de guía que el puesto.
-    con_guia = conservar or any("precarga_de" in meta[v] or "orden_de" in meta[v] for v in variables)
+    con_guia = conservar or any("precarga_de" in m or "orden_de" in m for ms in meta_de.values() for m in ms.values())
     props = muestra.propiedades_de_casos(cur, ids) if con_guia else {}
     # C84: el ordinal de rotación de cada caso, el de su primer encuesta_iniciada (lo fija la 0041).
     rotaciones: dict[int, int] = {}
@@ -430,20 +610,28 @@ def datos(cur, estudio_id: int, solo_completas: bool = True, con_avisos: bool = 
     for c in casos:
         r = respuestas.get(c["caso_id"], {})
         guia = muestra.guia_del_caso(props.get(c["caso_id"], []), c)[0] if con_guia else None
-        caso = _Caso(definicion, r, c["caso_id"], guia, rotaciones.get(c["caso_id"]))
+        q, k = de_caso[c["caso_id"]], clave_caso[c["caso_id"]]
         fila = dict(c)
         fila["notas"] = "\n".join(notas.get(c["caso_id"], [])) or None
         fila["duracion_neta_s"] = netas.get(c["caso_id"])
-        fila["version_cuestionario"] = cq_["version"]
+        # C106, R106.4: el cuestionario y la versión con que se tomó el caso (el que no tuvo entrevista, la vigente).
+        fila["cuestionario"] = versiones[q]["nombre"] if q is not None else None
+        fila["version_cuestionario"] = versiones[q]["version"] if q is not None else None
         # Política: un caso fuera de marco no tiene peso de diseño y queda fuera del análisis ponderado.
         fila["ponderable"] = 1 if c["origen"] == "marco" else 0
-        fila.update(_valores(variables, meta, caso))
+        # Las variables de su cuestionario, con su nombre en el archivo; las de los otros quedan vacías.
+        fila.update(dict.fromkeys(variables))
+        caso = None
+        if k is not None:
+            caso = _Caso(definiciones[k], r, c["caso_id"], guia, rotaciones.get(c["caso_id"]))
+            nombre = renombres[k]
+            fila.update({nombre[v]: x for v, x in _valores(vars_de[k], meta_de[k], caso).items()})
         if con_avisos:
             fila["avisos_confirmados"] = len(avisos.get(c["caso_id"], []))
             fila["_avisos"] = avisos.get(c["caso_id"], [])
         if conservar:
             disp = c["disposicion_encuesta"]
-            fila["fuera_de_recorrido"] = caso.fuera_de_recorrido(disp, efectos.get(disp))
+            fila["fuera_de_recorrido"] = caso.fuera_de_recorrido(disp, efectos.get(disp)) if caso and conserva[k] else None
         filas.append(fila)
     return COLUMNAS_FIJAS + variables + extra, filas, meta
 
@@ -489,6 +677,8 @@ def a_xlsx(columnas: list[str], filas: list[dict], meta: dict, *, hoja: str = "d
                 dic.append([v, m["texto"], cod, et])
         else:
             dic.append([v, m["texto"], None, None])
+        if m.get("nota"):                             # C106, R106.4: por qué la variable va en dos columnas
+            dic.append([v, m["nota"], None, None])
     out = io.BytesIO()
     wb.save(out)
     return out.getvalue()
