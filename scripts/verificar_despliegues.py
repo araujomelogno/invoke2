@@ -425,7 +425,7 @@ GUIAS: tuple[Guia, ...] = (
         Validada("invoke.evento", "evento_tipo_check"),
     )),
     Guia("DESPLIEGUE - C105 a C107 teléfonos principal y secundarios.md", (
-        _migraciones("0050", "0051"),
+        _migraciones("0050", "0051", "0052"),
         Ruta("/api/estacion/casos/1/telefonos", "POST"),
         Ruta("/api/cuestionarios-base"),
         Ruta("/api/estudios/1/usar-cuestionario", "POST"),
@@ -439,6 +439,13 @@ GUIAS: tuple[Guia, ...] = (
         Web("editor.js", "usado-en"),
         Web("admin.js", "cambiar-cuestionario"),
         Web("estacion.js", "/api/estacion/cuestionarios/"),
+        # C107: tipos de pausa.
+        Ruta("/api/tipos-pausa"),
+        Ruta("/api/tipos-pausa", "POST"),
+        Ruta("/api/estacion/tipos-pausa"),
+        Web("admin.js", "tiposPausa"),
+        Web("inactividad-reglas.js", "export function textoPausa"),
+        Web("estacion.js", "tipo_pausa_id"),
     )),
 )
 

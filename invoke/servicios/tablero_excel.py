@@ -325,12 +325,17 @@ def inactividad(d: dict) -> tuple[bytes, str]:
                 ["Estudios", ", ".join(f["estudios_codigos"]) or "todos"], ["Zona horaria", d["zona"]],
                 ["Cifras al", d["corte"]]] + [["Nota", n] for n in d["notas"]])
     t = d["totales"]
-    libro.hoja("Inactividad por día",
-               ["Fecha", "Encuestador", "Estudios", "Tiempo logueado", "Tiempo asignado", "Tiempo inactivo", "Tramos inactivos"],
-               [[x["dia"], x["encuestador"], x["estudios"], _dur(x["logueado_s"]), _dur(x["asignado_s"]), _dur(x["inactivo_s"]),
-                 x["tramos"]] for x in d["filas"]] +
-               ([[None, "Total", None, _dur(t["logueado_s"]), _dur(t["asignado_s"]), _dur(t["inactivo_s"]), t["tramos"]]]
-                if d["filas"] else []))
+    # C107, R107.4: las columnas las decide el informe (una por tipo de pausa con tiempo en el período y las horas
+    # trabajadas, después de las de C99).
+    cols = [c["campo"] for c in d["columnas"]]
+
+    def celda(x: dict, c: str):
+        return _dur(x.get(c)) if c.endswith("_s") else x.get(c)
+
+    total = {**t, "encuestador": "Total"}
+    libro.hoja("Inactividad por día", [c["titulo"] for c in d["columnas"]],
+               [[celda(x, c) for c in cols] for x in d["filas"]] +
+               ([[celda(total, c) for c in cols]] if d["filas"] else []))
     return libro.bytes(), d["nombre"]["xlsx"]
 
 

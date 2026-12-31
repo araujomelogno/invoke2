@@ -18,7 +18,7 @@ from ..dominio.expresiones import ErrorExpresion
 from ..dominio.expresiones import variables as ex_variables
 from ..dominio.fuera_de_recorrido import CIERRE, regla_de
 from ..enrutador import SIN_CANALES, ErrorHttp, Usuario
-from . import credenciales, cuestionarios, estudios, muestra, notas, sesiones
+from . import credenciales, cuestionarios, estudios, muestra, notas, sesiones, tipos_pausa
 from . import fuera_de_recorrido as fdr
 
 ESTADOS_ELEGIBLES = ("disponible", "pausa")
@@ -36,6 +36,9 @@ AGENDADA, INTERRUMPIDA = 5, 7
 # llegando, el puesto queda esperando y lo vuelve a pedir (nunca un bucle sin fin).
 MAX_NO_DISCABLES = 10
 EN_CURSO = "Solo se puede {} con una llamada en curso"
+# C107, R107.2.
+SIN_TIPO_DE_PAUSA = "elegí el tipo de pausa: sin tipo no se pausa"
+CAMBIAR_TIPO_DE_PAUSA = "ya estás en pausa: para cambiar de tipo, volvé a disponible y pausá de nuevo"
 
 
 def _participante(cur, u: Usuario) -> int:
@@ -92,6 +95,8 @@ def iniciar_sesion(cur, u: Usuario, estudio_id: int, escucha: bool = False) -> d
                                          "permite_devolver")},
         # C27: la lista corta de motivos frecuentes de una interrupción.
         "motivos_interrupcion": db.todos(cur, "SELECT * FROM invoke.motivo_interrupcion ORDER BY orden"),
+        # C107, R107.2: los tipos de pausa que se ofrecen (el puesto los vuelve a pedir al abrir el selector).
+        "tipos_pausa": tipos_pausa.ofrecidos(cur),
         "catalogo": estudios.catalogo(cur, estudio_id),
         # C106: la vigente del estudio. Cada caso dice la suya (ficha y estado_intento); si es otra, el puesto la pide.
         "cuestionario": cq and {"id": cq["id"], "version": cq["version"], "definicion": cq["definicion"]},
@@ -100,16 +105,54 @@ def iniciar_sesion(cur, u: Usuario, estudio_id: int, escucha: bool = False) -> d
     }
 
 
-def cambiar_estado(cur, u: Usuario, estado: str) -> dict:
+def _tipo_pausa(valor: Any) -> int:
+    """C107, R107.2: el tipo de una pausa del encuestador. Sin tipo no se pausa (la base lo vuelve a exigir)."""
+    if valor is None or isinstance(valor, bool) or str(valor).strip() == "":
+        raise ErrorHttp(400, SIN_TIPO_DE_PAUSA)
+    try:
+        return int(valor)
+    except (TypeError, ValueError):
+        raise ErrorHttp(400, SIN_TIPO_DE_PAUSA) from None
+
+
+def en_pausa_con_tipo(cur, pid: int, pe: dict) -> bool:
+    """C107, R107.2: está en una pausa que pidió él, con su tipo, en la sesión actual (no la del inicio de la sesión ni
+    una automática). Es la misma condición con que la base exime la pausa del cierre por inactividad (0052)."""
+    if pe.get("estado") != "pausa" or not pe.get("sesion_id"):
+        return False
+    u = db.uno(cur, """SELECT autor, datos FROM invoke.evento WHERE participante_id = %s AND tipo = 'estado_participante'
+                       ORDER BY ocurrido_en DESC, id DESC LIMIT 1""", (pid,))
+    return bool(u and u["autor"] is None and "tipo_pausa_version" in u["datos"]
+                and u["datos"].get("sesion_id") == str(pe["sesion_id"]))
+
+
+def _pausar(cur, pid: int, estudio_id: int | None, tipo: int) -> None:
+    """La pausa con su tipo. La base la rechaza si el tipo ya no está activo: 409 con su texto, sin escribir nada."""
+    try:
+        with cur.connection.transaction():
+            db.evento(cur, "estado_participante", estudio_id=estudio_id, participante_id=pid,
+                      datos={"estado": "pausa", "tipo_pausa_id": tipo})
+    except psycopg.errors.CheckViolation as e:
+        raise ErrorHttp(409, e.diag.message_primary or SIN_TIPO_DE_PAUSA) from None
+
+
+def cambiar_estado(cur, u: Usuario, estado: str, tipo_pausa_id: Any = None) -> dict:
     if estado not in ESTADOS_ELEGIBLES:
         raise ErrorHttp(400, "el encuestador solo elige entre disponible y pausa")
+    tipo = _tipo_pausa(tipo_pausa_id) if estado == "pausa" else None
     pid = _participante(cur, u)
     pe = _estado(cur, pid)
     if pe["estado"] == "desconectado":
         raise ErrorHttp(409, "no hay sesión abierta")
     if pe["estado"] == "en_llamada":
         raise ErrorHttp(409, "no se cambia de estado en medio de una llamada")
-    db.evento(cur, "estado_participante", estudio_id=pe["estudio_id"], participante_id=pid, datos={"estado": estado})
+    if tipo is not None:
+        # R107.2: para cambiar de tipo, vuelve a disponible y pausa de nuevo.
+        if en_pausa_con_tipo(cur, pid, pe):
+            raise ErrorHttp(409, CAMBIAR_TIPO_DE_PAUSA)
+        _pausar(cur, pid, pe["estudio_id"], tipo)
+    else:
+        db.evento(cur, "estado_participante", estudio_id=pe["estudio_id"], participante_id=pid, datos={"estado": estado})
     return _estado(cur, pid)
 
 
@@ -706,6 +749,9 @@ def finalizar(cur, u: Usuario, datos: dict, cuotas: list[int] | None = None) -> 
     pid = _participante(cur, u)
     caso_id = int(datos["caso_id"])
     llamada_id = datos.get("llamada_id")
+    siguiente = datos.get("siguiente_estado") or "disponible"
+    # C107, R107.2: «Pausa al terminar» trae el tipo que eligió al tocarlo; sin tipo no se escribe nada.
+    tipo_pausa = _tipo_pausa(datos.get("tipo_pausa_id")) if siguiente == "pausa" else None
     # Una disposición de teléfono es el resultado de una llamada: sin llamada no hay
     # intento, y sin intento no hay nada que clasificar (C11). Antes esto se salteaba el
     # registro en silencio y liberaba el caso intacto, que volvía a entregarse enseguida.
@@ -784,10 +830,21 @@ def finalizar(cur, u: Usuario, datos: dict, cuotas: list[int] | None = None) -> 
     if ce["asignado_a"] == pid and disp_tel != 4:
         db.evento(cur, "caso_liberado", caso_id=caso_id, participante_id=pid, datos={"motivo": "clasificado"})
     pe = _estado(cur, pid)
-    siguiente = datos.get("siguiente_estado", "disponible")
-    if siguiente in ESTADOS_ELEGIBLES and pe["estado"] != siguiente:
+    rechazada = None
+    if tipo_pausa is not None:
+        # C107, R107.2: la pausa empieza con su tipo al terminar el caso; también después de una pausa automática (la
+        # de no_atendio). Si la administración desactivó el tipo mientras tanto, la clasificación queda y la pausa no:
+        # el puesto queda clasificando (el discador no le entrega nada) y pide el tipo de nuevo.
+        if not en_pausa_con_tipo(cur, pid, pe):
+            try:
+                _pausar(cur, pid, pe["estudio_id"], tipo_pausa)
+            except ErrorHttp as e:
+                rechazada = e.mensaje
+    elif siguiente in ESTADOS_ELEGIBLES and pe["estado"] != siguiente:
         db.evento(cur, "estado_participante", estudio_id=pe["estudio_id"], participante_id=pid, datos={"estado": siguiente})
     r = {"caso": muestra.ficha_caso(cur, caso_id)}
+    if rechazada:
+        r["pausa_rechazada"] = rechazada
     if aviso_cuota:
         r["aviso"] = aviso_cuota
     return r
@@ -876,6 +933,8 @@ def _cierre(cur, u: Usuario, datos: dict, cuotas: list[int] | None = None, **dis
     d = {"caso_id": datos["caso_id"], "llamada_id": datos["llamada_id"], **disp}
     if datos.get("siguiente_estado"):
         d["siguiente_estado"] = datos["siguiente_estado"]
+    if datos.get("tipo_pausa_id") is not None:
+        d["tipo_pausa_id"] = datos["tipo_pausa_id"]
     return finalizar(cur, u, d, cuotas=cuotas)
 
 

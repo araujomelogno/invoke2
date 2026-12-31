@@ -18,7 +18,8 @@ import { vigilar } from './calidad.js';
 import { DESACTIVADO, ESPERA_AUTO_MS, NO_ATENDIO, NO_DISCABLE, avisoCierre, cuerpoSalteo, esAuto, puedeLlamar,
   textoCierre, tipoDeCierre, CLASES_AGENDA, agendaCompleta, hastaSugerido, textoNoSeDisca, cambioDeEstudio, estudiosParaCambiar,
   CAMBIO_SIN_PRUEBA, esSinCanales, efectoInactividad, textoInactividad, textoFueraDeRecorrido,
-  liberadoPorRecalculo, textoNoCorresponde, esNoElegible } from './estacion-reglas.js';
+  liberadoPorRecalculo, textoNoCorresponde, esNoElegible, SIN_TIPO_DE_PAUSA, cuerpoEstado, textoBotonPausaAlTerminar,
+  textoEnPausa, tiposParaOfrecer } from './estacion-reglas.js';
 import { AVISO_DISPARO, CALIFICAR_LLAMADA, CASO_CERRADO, ERROR_INESPERADO, MOMENTOS, NOTA_MAX, NOTAS_AYUDA, SALIDAS_ENCUESTA, TIPO_NOTA,
   atajo, contadorNota, cuerpoInterrupcion, despuesDeCerrar, fila, momento, pideMotivo, textoDisparo, textoLiberados,
   tituloNotas, rotacionNueva } from './acciones.js';
@@ -52,6 +53,9 @@ const S = {
   // C99: el puesto está en la pausa automática por inactividad (la decide la base, con el latido). No cambia
   // S.estado: el caso sigue en pantalla y la primera interacción lo devuelve al estado que tenía.
   inactivo: false,
+  // C107, R107.2: el tipo elegido al tocar «Pausa al terminar» (se manda al cerrar el caso) y el de la pausa en curso.
+  pausaAlTerminar: /** @type {{id: number, nombre: string} | false} */ (false),
+  pausaTipo: /** @type {string | null} */ (null),
 };
 
 const main = () => $('#main');
@@ -197,6 +201,7 @@ async function montarTurno() {
     if (vivo) reconexion = true;
   }, { latido: true });
   S.estado = 'pausa';
+  S.pausaTipo = null;
   S.disparoAvisado = false;
   S.avisoDisparo = '';
   pintarEstado();
@@ -446,6 +451,7 @@ async function alMensajeSala(m) {
       } else if (S.inactivo) avisoInactividad(null);
       if (m.datos?.motivo === 'no_atendio') {
         S.estado = 'pausa';
+        S.pausaTipo = null;
         pintarEstado();
         toast(NO_ATENDIO, 'err');
       }
@@ -519,14 +525,42 @@ async function volverALaEntrevista(caso) {
   await refrescarIntento();
 }
 
-/** R29.4: la pausa que pidió con «Pausa al terminar», cuando el caso se fue sin pasar por la fila de acciones. */
+/**
+ * R29.4: la pausa que pidió con «Pausa al terminar», cuando el caso se fue sin pasar por la fila de acciones. C107: con
+ * el tipo que eligió al tocarlo.
+ */
 async function pausaPendiente() {
+  const tipo = S.pausaAlTerminar;
   S.pausaAlTerminar = false;
+  if (!tipo) return;
   try {
-    const r = await api('POST', '/api/estacion/estado', { estado: 'pausa' });
+    const r = await api('POST', '/api/estacion/estado', cuerpoEstado('pausa', tipo));
     S.estado = r.estado;
+    S.pausaTipo = tipo.nombre;
     pintarEstado();
-  } catch { /* queda como estaba; el encuestador la pide de nuevo */ }
+    pintarEspera();
+  } catch (e) { toast(/** @type {any} */ (e).message, 'err'); /* queda como estaba; el encuestador la pide de nuevo */ }
+}
+
+/**
+ * C107, R107.2: el tipo de pausa, de la lista de tipos activos (se pide cada vez: uno que la administración desactivó
+ * deja de ofrecerse). Sin tipo no se pausa: cerrar el selector es no pausar. Devuelve el tipo o null.
+ * @param {string} [aviso] por qué se pregunta otra vez (la pausa no se pudo poner)
+ * @returns {Promise<{id: number, nombre: string} | null>}
+ */
+async function elegirTipoPausa(aviso) {
+  /** @type {any[]} */
+  let tipos;
+  try { tipos = tiposParaOfrecer(await api('GET', '/api/estacion/tipos-pausa')); }
+  catch (e) { toast(/** @type {any} */ (e).message, 'err'); return null; }
+  if (!tipos.length) { toast('No hay tipos de pausa activos: avisale a la coordinación.', 'err'); return null; }
+  const id = await modal({ titulo: 'Tipo de pausa', ancho: 420, cuerpo: `${aviso ? `<div class="alert alert-warn small">${esc(aviso)}</div>` : ''}
+      <p class="small muted">${esc(SIN_TIPO_DE_PAUSA)}</p>
+      ${tipos.map((t) => `<button class="opcion-grande" data-tipo-pausa="${t.id}"><b>${esc(t.nombre)}</b>
+        ${t.minutos_maximos ? `<span>hasta ${esc(t.minutos_maximos)} min</span>` : ''}</button>`).join('')}` }, (k, cerrar) => {
+    $$('[data-tipo-pausa]', k).forEach((b) => { b.onclick = () => cerrar(Number(b.dataset.tipoPausa)); });
+  });
+  return tipos.find((t) => t.id === id) || null;
 }
 
 // ───────────────────────────── puesto ─────────────────────────────
@@ -565,7 +599,7 @@ function pintarEspera() {
   if (S.caso) return;
   const auto = S.modo === 'power' || S.modo === 'predictivo';
   $('#entrevista').innerHTML = `<div class="vacio-grande" id="espera"><div class="accent-bar"></div>
-    <h3>${S.estado === 'disponible' ? (auto ? 'Esperando que alguien atienda' : 'Listo para el próximo caso') : 'Estás en pausa'}</h3>
+    <h3>${S.estado === 'disponible' ? (auto ? 'Esperando que alguien atienda' : 'Listo para el próximo caso') : esc(textoEnPausa(S.estado === 'pausa' ? S.pausaTipo : null))}</h3>
     <p>${auto ? 'En este estudio el sistema disca por vos: cuando un respondente atienda, su ficha y el cuestionario aparecen acá solos.'
       : S.modo === 'manual' ? 'Pedí un caso o marcá un número con el teclado.'
         : S.sesion?.estudio?.disparo_automatico ? 'Pedí el próximo caso: la llamada sale sola en cuanto llega.'
@@ -575,16 +609,20 @@ function pintarEspera() {
       ${!auto && S.estado === 'disponible' ? '<button class="btn btn-orange" id="pedir">Pedir caso</button>' : ''}
     </div></div>`;
   $('#disp') && ($('#disp').onclick = () => cambiarEstado('disponible'));
-  $('#pausa') && ($('#pausa').onclick = () => cambiarEstado('pausa'));
+  // C107, R107.2: «Pausa» pide el tipo; sin tipo no se pausa.
+  $('#pausa') && ($('#pausa').onclick = async () => { const t = await elegirTipoPausa(); if (t) await cambiarEstado('pausa', t); });
   $('#pedir') && ($('#pedir').onclick = () => pedirCaso().catch(alFallar));
   pintarAcciones();
 }
 
-/** @param {string} estado */
-async function cambiarEstado(estado) {
+/** @param {'disponible'|'pausa'} estado @param {{id: number, nombre: string} | null} [tipo] el de la pausa (C107) */
+async function cambiarEstado(estado, tipo = null) {
+  const cuerpo = cuerpoEstado(estado, tipo);
+  if (!cuerpo) { toast(SIN_TIPO_DE_PAUSA, 'err'); return; }
   try {
-    const r = await api('POST', '/api/estacion/estado', { estado });
+    const r = await api('POST', '/api/estacion/estado', cuerpo);
     S.estado = r.estado;
+    S.pausaTipo = estado === 'pausa' && tipo ? tipo.nombre : null;
     pintarEstado();
     pintarEspera();
     if (estado === 'disponible' && S.modo === 'preview') await pedirCaso();
@@ -1090,10 +1128,12 @@ async function accion(ruta, cuerpo) {
   pintarAcciones();
   try {
     /** @type {any} */ const d = { caso_id: S.caso.id, llamada_id: S.llamada, ...cuerpo };
-    // R29.4: «Pausa al terminar» sigue valiendo con todas las salidas.
-    if (S.pausaAlTerminar) d.siguiente_estado = 'pausa';
+    // R29.4: «Pausa al terminar» sigue valiendo con todas las salidas. C107: con el tipo que eligió al tocarlo.
+    const pendiente = S.pausaAlTerminar;
+    if (pendiente) { d.siguiente_estado = 'pausa'; d.tipo_pausa_id = pendiente.id; }
     const r = await api('POST', ruta, d);
     if (r.intento) { fijarIntento(r.intento); return r; }
+    if (pendiente && !r.pausa_rechazada) S.pausaTipo = pendiente.nombre;
     // C105, R105.3: si la cadena sigue, el caso no se fue: «Pausa al terminar» sigue pendiente.
     if (!sigueLaCadena(r) && !volverAEntrevista(r.caso, S.llamada)) S.pausaAlTerminar = false;
     await cerrado(r, d.siguiente_estado);
@@ -1133,6 +1173,17 @@ async function cerrado(res, siguienteEstado) {
     S.llamada = null;
     await mostrarCaso(res.caso);
     if (esperaFinDeLlamada(res.caso.disparo)) await dispararTrasFin();
+    return;
+  }
+  if (res?.pausa_rechazada) {
+    // C107, R107.2: la clasificación quedó, la pausa no (el tipo se desactivó mientras tanto). El puesto queda
+    // clasificando, sin que el discador le entregue nada, hasta que elija otro tipo o quede disponible.
+    toast(res.pausa_rechazada, 'err');
+    S.estado = 'clasificando';
+    pintarEstado();
+    await siguienteOEsperar();
+    const tipo = await elegirTipoPausa(res.pausa_rechazada);
+    await cambiarEstado(tipo ? 'pausa' : 'disponible', tipo);
     return;
   }
   S.estado = siguienteEstado || 'disponible';
@@ -1332,7 +1383,7 @@ function pintarLlamada(terminada = false) {
     <div class="cb-acciones">
       <button class="btn btn-danger btn-sm" id="cb-colgar" ${en ? '' : 'disabled'}>Colgar</button>
       <button class="btn btn-outline btn-sm" id="cb-mudo" ${en ? '' : 'disabled'}>${S.mudo ? 'Activar micrófono' : 'Mudo'}</button>
-      <button class="btn btn-outline btn-sm" id="cb-pausa">${S.estado === 'pausa' ? 'Disponible' : S.pausaAlTerminar ? 'Pausa al terminar ✓' : 'Pausa al terminar'}</button>
+      <button class="btn btn-outline btn-sm" id="cb-pausa">${esc(textoBotonPausaAlTerminar(S.estado, S.pausaAlTerminar))}</button>
     </div>`;
   // R25.5: Colgar funciona desde el primer segundo, también con la llamada que salió sola.
   $('#cb-colgar').onclick = () => api('POST', '/api/estacion/llamada/colgar', {}).catch((e) => toast(e.message, 'err'));
@@ -1341,10 +1392,18 @@ function pintarLlamada(terminada = false) {
     await api('POST', '/api/estacion/llamada/mudo', { activar: S.mudo }).catch((e) => toast(e.message, 'err'));
     pintarLlamada();
   };
-  $('#cb-pausa').onclick = () => {
+  $('#cb-pausa').onclick = async () => {
     if (S.estado === 'pausa') return cambiarEstado('disponible');
-    S.pausaAlTerminar = !S.pausaAlTerminar;
-    toast(S.pausaAlTerminar ? 'Quedás en pausa al cerrar este caso.' : 'Seguís disponible al terminar.');
+    // C107, R107.2: «Pausa al terminar» pide el tipo al tocarlo; tocarlo de nuevo la cancela.
+    if (S.pausaAlTerminar) {
+      S.pausaAlTerminar = false;
+      toast('Seguís disponible al terminar.');
+    } else {
+      const t = await elegirTipoPausa();
+      if (!t) return;
+      S.pausaAlTerminar = t;
+      toast(`Quedás en pausa (${t.nombre}) al cerrar este caso.`);
+    }
     pintarLlamada(terminada);
   };
   clearInterval(S.reloj);

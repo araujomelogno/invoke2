@@ -6,7 +6,8 @@
  * catálogo de propiedades de guía, la telefonía (tipos de número, C17) y la
  * plantilla del documento del cuestionario (logo, tipografía y pie, C81) y la configuración de la liquidación de
  * los encuestadores, con vigencia (C104): valor del caso del estudio, condición del encuestador y parámetros del
- * sistema, solo para administración.
+ * sistema, solo para administración. Los tipos de pausa (C107): qué elige el encuestador al pausar y si cuenta como horas
+ * trabajadas, solo para administración.
  */
 import { $, $$, api, barraLateral, base64DeArchivo, crearFiltro, descargar, encabezado, esc, exigir, fechaHora, guardarArchivo, modal, salir, toast } from './comun.js';
 import { contador, cuentasMarcar, quitados, textoQuitar } from './asignacion.js';
@@ -28,6 +29,7 @@ import { MODOS_SUPLENTES, ayudaModo, htmlCondiciones, leerCondicion, marcaGuia, 
 import { CONSULTA_MS, enCurso, hayConsecuencias, htmlConsecuencias, textoEstadoRecalculo } from './recalculo-reglas.js';
 import { cambiarCuestionario } from './elegir-cuestionario.js';
 import { SIN_VIGENTE, avisoJornales, ayudaDesde, htmlFormulario, htmlHistorial, htmlVigente, leerFormulario, textoCondicion, textoConfirmar } from './liquidacion-reglas.js';
+import { cuerpoTipo, textoCuenta, textoEstadoTipo, textoHistorial, textoMaximo } from './tipos-pausa-reglas.js';
 
 /** @type {any} */
 const S = { yo: null, vista: 'estudios', estudio: null };
@@ -50,6 +52,7 @@ function pintar() {
     { id: 'plantillaDocumento', icono: '🖨️', texto: 'Plantilla del documento' },
     ...(ADMIN ? [{ id: 'usuarios', icono: '👥', texto: 'Usuarios' }, { id: 'telefonia', icono: '☎️', texto: 'Telefonía' },
       { id: 'motivosListaNegra', icono: '⛔', texto: 'Motivos de lista negra' },
+      { id: 'tiposPausa', icono: '☕', texto: 'Tipos de pausa' },
       { id: 'parametrosSistema', icono: '💲', texto: 'Parámetros del sistema' },
       { id: 'observabilidad', icono: '🩺', texto: 'Observabilidad' }] : []),
   ];
@@ -57,7 +60,7 @@ function pintar() {
   $('#app').innerHTML = barraLateral(S.yo, items, S.vista) + '<main class="main" id="main"></main>';
   $$('[data-nav]').forEach((b) => { b.onclick = () => { S.vista = b.dataset.nav; pintar(); }; });
   $('#salir').onclick = salir;
-  const f = /** @type {Record<string, () => Promise<void>>} */ ({ estudios, parametros, muestra, cuotas, reportes, exportar, usuarios, propiedades, telefonia, observabilidad, motivosListaNegra, disposiciones, plantillaDocumento, parametrosSistema })[S.vista];
+  const f = /** @type {Record<string, () => Promise<void>>} */ ({ estudios, parametros, muestra, cuotas, reportes, exportar, usuarios, propiedades, telefonia, observabilidad, motivosListaNegra, tiposPausa, disposiciones, plantillaDocumento, parametrosSistema })[S.vista];
   f().catch((e) => { $('#main').innerHTML += `<div class="alert alert-error">${esc(e.message)}</div>`; });
 }
 
@@ -1571,6 +1574,84 @@ async function motivosListaNegra() {
       if (!ok) return;
       try { await api('DELETE', `/api/lista-negra/motivos/${m.id}`); toast('Motivo dado de baja.', 'ok'); motivosListaNegra(); }
       catch (e) { toast(/** @type {any} */ (e).message, 'err'); }
+    };
+  });
+}
+
+// ───────────────────────────── C107: tipos de pausa ─────────────────────────────
+
+/**
+ * R107.1: lo que el encuestador elige al tocar «Pausa» o «Pausa al terminar», si cuenta como horas trabajadas para el
+ * jornal (C104), los minutos máximos (pasarlos solo marca la card de la sala) y el orden en la lista del puesto. Los
+ * del sistema se ven y no se editan. No hay borrar: un tipo usado no se borra, se desactiva.
+ */
+async function tiposPausa() {
+  const lista = await api('GET', '/api/tipos-pausa');
+  $('#main').innerHTML = encabezado('Tipos', 'de pausa', 'Lo que el encuestador elige al pausar. Si un tipo no cuenta como horas trabajadas, su tiempo se resta del logueado para el mínimo de horas del jornal.') +
+    `<div class="card"><div class="card-body tight"><div class="table-wrap"><table id="t-tipos-pausa"><thead><tr><th>Nombre</th><th title="Cuenta como horas trabajadas">Cuenta</th>
+      <th title="Minutos máximos">Máximo</th><th>Orden</th><th>Estado</th><th>Último cambio</th><th></th></tr></thead>
+    <tbody>${lista.map((/** @type {any} */ t) => `<tr data-tipo-pausa="${t.id}">
+      <td class="td-strong">${esc(t.nombre)}</td><td>${textoCuenta(t.cuenta_trabajadas)}</td><td>${esc(textoMaximo(t.minutos_maximos))}</td>
+      <td>${t.sistema ? '—' : t.orden}</td>
+      <td><span class="badge ${t.sistema ? 'badge-user' : t.activo ? 'badge-on' : 'badge-off'}">${textoEstadoTipo(t)}</span></td>
+      <td class="td-muted small">${esc(t.historial[0].quien || 'de arranque')} · ${fechaHora(t.historial[0].cuando)}</td>
+      <td style="white-space:nowrap">${t.editable ? `<button class="btn btn-outline btn-sm" data-editar-pausa="${t.id}">Editar</button>
+        <button class="btn btn-outline btn-sm" data-activar-pausa="${t.id}">${t.activo ? 'Desactivar' : 'Reactivar'}</button>` : ''}
+        <button class="btn btn-outline btn-sm" data-historial-pausa="${t.id}">Historial</button></td></tr>`).join('')}</tbody></table></div></div></div>
+    <p class="small muted mt">Los tipos del sistema son las pausas automáticas: Inactividad (C99) y No atendió (el discador). Se ven acá pero no se editan ni se ofrecen al encuestador. Cambiar si un tipo cuenta no cambia las pausas ya hechas.</p>`;
+  $('#ph-acciones').innerHTML = '<button class="btn btn-orange" id="nuevo-tipo-pausa">Nuevo tipo</button>';
+  /** @param {string} id */
+  const tipo = (id) => lista.find((/** @type {any} */ x) => String(x.id) === id);
+  /** @param {any} [t] */
+  const guardar = async (t) => {
+    const cuerpo = await modal({ titulo: t ? `Editar «${t.nombre}»` : 'Nuevo tipo de pausa', ancho: 480,
+      cuerpo: `<div class="form-group"><label>Nombre</label><input class="finput" id="tp-nombre" maxlength="40" value="${esc(t?.nombre || '')}" />
+        <div class="field-hint">Lo que ve el encuestador.</div></div>
+        <label class="check-inline"><input type="checkbox" id="tp-cuenta" ${t?.cuenta_trabajadas ? 'checked' : ''} /> Cuenta como horas trabajadas</label>
+        <div class="form-row mt"><div class="form-group"><label>Minutos máximos</label><input class="finput" id="tp-minutos" inputmode="numeric" placeholder="sin máximo" value="${t?.minutos_maximos ?? ''}" />
+          <div class="field-hint">Opcional. Pasarlos marca la card en la sala; no corta la pausa.</div></div>
+        <div class="form-group"><label>Orden</label><input class="finput" id="tp-orden" inputmode="numeric" placeholder="al final" value="${t?.orden ?? ''}" />
+          <div class="field-hint">El orden en la lista del puesto.</div></div></div>
+        <label class="check-inline"><input type="checkbox" id="tp-activo" ${!t || t.activo ? 'checked' : ''} /> Activo (se ofrece en el puesto)</label>
+        <div class="alert alert-error small hidden mt" id="tp-error"></div>`,
+      pie: `<button class="btn btn-orange" data-ok>${t ? 'Guardar' : 'Crear'}</button>` }, (k, cerrar) => {
+      $('[data-ok]', k).onclick = () => {
+        const r = cuerpoTipo({ nombre: $('#tp-nombre', k).value, cuenta: $('#tp-cuenta', k).checked, activo: $('#tp-activo', k).checked,
+          minutos: $('#tp-minutos', k).value, orden: $('#tp-orden', k).value });
+        if (r.error) { const e = $('#tp-error', k); e.textContent = r.error; e.classList.remove('hidden'); return; }
+        cerrar(r.cuerpo);
+      };
+    });
+    if (!cuerpo) return;
+    try {
+      await (t ? api('PUT', `/api/tipos-pausa/${t.id}`, cuerpo) : api('POST', '/api/tipos-pausa', cuerpo));
+      toast(t ? 'Tipo de pausa guardado.' : 'Tipo de pausa creado.', 'ok');
+      tiposPausa();
+    } catch (e) { toast(/** @type {any} */ (e).message, 'err'); }
+  };
+  $('#nuevo-tipo-pausa').onclick = () => guardar();
+  $$('[data-editar-pausa]').forEach((b) => { b.onclick = () => guardar(tipo(b.dataset.editarPausa)); });
+  $$('[data-activar-pausa]').forEach((b) => {
+    b.onclick = async () => {
+      const t = tipo(b.dataset.activarPausa);
+      const ok = await modal({ titulo: `${t.activo ? 'Desactivar' : 'Reactivar'} «${t.nombre}»`,
+        cuerpo: t.activo ? '<p>Deja de ofrecerse en el puesto. Las pausas ya hechas con este tipo lo siguen mostrando y siguen contando como antes.</p>'
+          : '<p>Vuelve a ofrecerse en el puesto.</p>',
+        pie: `<button class="btn btn-orange" data-ok>${t.activo ? 'Desactivar' : 'Reactivar'}</button>` }, (k, cerrar) => { $('[data-ok]', k).onclick = () => cerrar(true); });
+      if (!ok) return;
+      try {
+        await api('PUT', `/api/tipos-pausa/${t.id}`, { nombre: t.nombre, cuenta_trabajadas: t.cuenta_trabajadas, minutos_maximos: t.minutos_maximos,
+          orden: t.orden, activo: !t.activo });
+        toast(t.activo ? 'Tipo de pausa desactivado.' : 'Tipo de pausa reactivado.', 'ok');
+        tiposPausa();
+      } catch (e) { toast(/** @type {any} */ (e).message, 'err'); }
+    };
+  });
+  $$('[data-historial-pausa]').forEach((b) => {
+    b.onclick = () => {
+      const t = tipo(b.dataset.historialPausa);
+      modal({ titulo: `Historial de «${t.nombre}»`, ancho: 620, cuerpo: `<div class="historial-pausa">${t.historial.map((/** @type {any} */ h) =>
+        `<p class="mb"><span class="small muted">${fechaHora(h.cuando)}</span><br>${esc(textoHistorial(h))}</p>`).join('')}</div>` });
     };
   });
 }

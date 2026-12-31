@@ -13,7 +13,7 @@ from .config import config
 from .enrutador import Enrutador, ErrorHttp, Peticion, Respuesta
 from .servicios import (agendas, auditoria, cuestionarios, cuotas, descargas, desde_word, detalle_llamadas, diccionario, documento, estacion, estudios, exportacion, fuera_de_recorrido, grabaciones, inactividad, libreria, liquidacion, lista_negra,
                         mis_numeros, muestra, observabilidad, parametros, plantilla_documento, propiedades, pruebas, recalculo, reclasificar, simulacion,
-                        reportes, sesiones, supervision, tablero, tablero_excel, telefonia, usuarios)
+                        reportes, sesiones, supervision, tablero, tablero_excel, telefonia, tipos_pausa, usuarios)
 
 log = logging.getLogger("invoke.api")
 
@@ -160,6 +160,28 @@ def liquidacion_parametros(p):
 def liquidacion_parametros_configurar(p):
     with db.transaccion() as cur:
         return liquidacion.configurar_parametros(cur, p.usuario, p.json())
+
+
+# ─────────────── C107: los tipos de pausa (R107.1) ───────────────
+# Solo administración; la base vuelve a mirar el rol. No hay DELETE: un tipo usado no se borra, se desactiva (PUT con
+# activo false).
+
+@app.ruta("GET", "/api/tipos-pausa", *ADMIN)
+def tipos_pausa_listar(p):
+    with db.transaccion() as cur:
+        return tipos_pausa.listar(cur, p.usuario)
+
+
+@app.ruta("POST", "/api/tipos-pausa", *ADMIN)
+def tipos_pausa_crear(p):
+    with db.transaccion() as cur:
+        return tipos_pausa.configurar(cur, p.usuario, p.json())
+
+
+@app.ruta("PUT", "/api/tipos-pausa/{id}", *ADMIN)
+def tipos_pausa_editar(p):
+    with db.transaccion() as cur:
+        return tipos_pausa.configurar(cur, p.usuario, p.json(), p.entero("id"))
 
 
 # ─────────────── C104: la liquidación del mes en la sala (R104.2, R104.3, R104.4) ───────────────
@@ -1387,7 +1409,17 @@ def est_ultimo_cierre(p):
 @app.ruta("POST", "/api/estacion/estado", *ENC)
 def est_estado(p):
     with db.transaccion() as cur:
-        return estacion.cambiar_estado(cur, p.usuario, p.json().get("estado"))
+        d = p.json()
+        # C107, R107.2: la pausa lleva su tipo.
+        return estacion.cambiar_estado(cur, p.usuario, d.get("estado"), d.get("tipo_pausa_id"))
+
+
+# C107, R107.2: los tipos que el puesto ofrece al pausar. Se piden cada vez que abre el selector: uno que la
+# administración desactivó deja de ofrecerse enseguida.
+@app.ruta("GET", "/api/estacion/tipos-pausa", *ENC)
+def est_tipos_pausa(p):
+    with db.transaccion() as cur:
+        return tipos_pausa.ofrecidos(cur)
 
 
 @app.ruta("POST", "/api/estacion/siguiente", *ENC)

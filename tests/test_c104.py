@@ -1888,7 +1888,8 @@ def test_r104_5_excel_tres_hojas_con_la_leyenda_primero(cur, esc, bajar):
     assert ws.freeze_panes == f"A{h + 1}"
     d = wb["Detalle diario"]
     assert _filas_hoja(d, 1)[0] == ["Encuestador", "Día", "Estudio", "Completas", "Valor del caso", "Antigüedad %", "Idiomas %",
-                                    "Por casos", "Horas del estudio", "Horas del día", "Por casos del día", "Mínimo de horas",
+                                    # C107: son horas trabajadas.
+                                    "Por casos", "Horas trabajadas del estudio", "Horas trabajadas del día", "Por casos del día", "Mínimo de horas",
                                     "Jornal", "Jornal $", "Complemento", "Total del día"]
     assert d.freeze_panes == "A2"
     assert _filas_hoja(wb["Ajustes"], 1) == [["Encuestador", "Mes de origen", "Día", "Caso", "Motivo", "Monto"]]
@@ -2392,7 +2393,8 @@ def test_0049_el_check_queda_not_valid_y_validarlo_pasa(cur, esc):
     from tests.test_c91_c99 import _tipos_del_check
 
     tipos, validada = _tipos_del_check(cur)
-    assert {"liquidacion_configurada", "liquidacion_descargada"} <= tipos and len(tipos) == 69 and validada is False
+    # C107: tipo_pausa_configurado (0052 rehace el CHECK con 70 tipos).
+    assert {"liquidacion_configurada", "liquidacion_descargada"} <= tipos and len(tipos) == 70 and validada is False
     with pytest.raises(psycopg.errors.CheckViolation), cur.connection.transaction():
         db.evento(cur, "liquidacion_inventada", autor="sistema")
     with _como_superusuario(cur):

@@ -13,7 +13,7 @@ import { rotuloTelefono } from './telefonos-reglas.js';
 import { AVISO_CERRADO, avisosCorreccion, disposicionDe, resumenLote } from './reclasificar-reglas.js';
 import { montarDiccionario } from './diccionario.js';
 import { TIPOS_HISTORIAL, confirmacionResolver, numerosElegidos, resumenGrupo, textoOrigen } from './lista-negra-reglas.js';
-import { OPCIONES_INACTIVIDAD, errorRango, filasInforme, inactividadDePuesto, inactivoAhora, resumenInactivos, rutaInforme, textoInactivoAhora,
+import { OPCIONES_INACTIVIDAD, errorRango, filasInforme, inactividadDePuesto, inactivoAhora, pausaDePuesto, resumenInactivos, rutaInforme, textoInactivoAhora,
   textoInactivoHoy } from './inactividad-reglas.js';
 import { LIMITE_PARTE, avisoSinGrabacion, duracionTotal, estadoPedido, hayEnCurso, partesEstimadas, quedan, rangoPorDefecto, tamano, textoFiltro }
   from './descargas-reglas.js';
@@ -134,11 +134,13 @@ function pintarSala() {
     const seg = p.segundos_en_estado + Math.floor((ahora - S.fotoEn) / 1000 || 0);
     // C99, R99.7 y R99.8: lo inactivo de hoy en este estudio, y si lo está ahora, hace cuánto y desde qué hora.
     const ina = inactividadDePuesto(p, (ahora - S.fotoEn) / 1000);
+    // C107, R107.3: el tipo de la pausa y cuánto lleva; pasado el máximo del tipo, con el color de aviso. No la corta.
+    const pz = pausaDePuesto(p, (ahora - S.fotoEn) / 1000);
     const malP = p.perdida_pct != null && p.perdida_pct > 3, malJ = p.jitter_ms != null && p.jitter_ms > 30;
     // C16: sin latido hace más de 45 s el puesto probablemente se fue; a los 90 s se cierra solo.
     const sinSenal = p.segundos_sin_latido != null && p.segundos_sin_latido > 45;
     // C62: tocar la tarjeta abre sus números del turno; los botones hacen lo suyo (R62.2).
-    return `<div class="puesto p-${esc(p.estado)} ${p.red_degradada ? 'red-mala' : ''} ${p.no_atendio ? 'no-atendio' : ''} ${ina.hace_s != null ? 'inactivo' : ''} ${S.panel?.pid === p.participante_id ? 'elegido' : ''}"
+    return `<div class="puesto p-${esc(p.estado)} ${p.red_degradada ? 'red-mala' : ''} ${p.no_atendio ? 'no-atendio' : ''} ${pz.excedida ? 'pausa-excedida' : ''} ${ina.hace_s != null ? 'inactivo' : ''} ${S.panel?.pid === p.participante_id ? 'elegido' : ''}"
       data-puesto="${p.participante_id}" tabindex="0" role="button" title="Ver sus números de hoy">
       <div class="row between"><span class="p-nombre">${esc(p.nombre)}</span><span class="est est-${esc(p.estado)}">${esc(p.estado.replace('_', ' '))}</span></div>
       <div class="p-meta">${duracion(seg)} en el estado${p.caso_id ? ` · caso ${esc(p.caso_identificador || p.caso_id)}` : ''}
@@ -148,6 +150,7 @@ function pintarSala() {
         ${S.cobrado && seLiquida(p) ? `<span class="p-cobrado" title="Lo que lleva cobrado en el mes según la liquidación: no incluye aportes ni impuestos">· ${
           esc(textoCobrado(S.cobrado.mes, S.cobrado.totales[p.participante_id]))}</span>` : ''}</div>
       ${p.no_atendio ? '<div class="p-aviso">No atendió la llamada que le entregó el discador: quedó en pausa.</div>' : ''}
+      ${pz.texto ? `<div class="p-aviso p-pausa${pz.excedida ? ' p-pausa-excedida' : ''}" title="${pz.excedida ? 'Pasó los minutos máximos de este tipo de pausa' : 'Tipo de pausa y cuánto lleva'}">${esc(pz.texto)}</div>` : ''}
       ${ina.hace_s != null ? `<div class="p-aviso p-aviso-inactivo">${esc(textoInactivoAhora(ina.hace_s, hora(p.inactivo_desde)))}</div>` : ''}
       <div class="p-red">${sinSenal ? `<span class="mal">sin señal hace ${duracion(p.segundos_sin_latido)}</span>` : ''}${p.audio_conectado ? '' : '<span class="mal">sin audio</span>'}
         <span class="${malP ? 'mal' : ''}">pérdida ${p.perdida_pct ?? '—'}%</span>
@@ -1886,7 +1889,7 @@ async function cargarDetalleLiquidacion(/** @type {number} */ pid) {
   if (!celda || S.liq?.mes !== mes) return;
   if (r.error) { celda.innerHTML = `<div class="alert alert-error">${esc(r.error)}</div>`; return; }
   const dias = r.dias.length ? `<table class="tabla-mini liq-dias"><thead><tr><th>Día</th><th>Completas por estudio</th><th class="td-num">Por casos</th>
-      <th class="td-num">Horas</th><th class="td-num">Mínimo de horas</th><th>Jornal</th><th class="td-num">Complemento</th><th class="td-num">Total del día</th></tr></thead>
+      <th class="td-num" title="Tiempo logueado menos las pausas de tipos que no cuentan como horas trabajadas">Horas trabajadas</th><th class="td-num">Mínimo de horas</th><th>Jornal</th><th class="td-num">Complemento</th><th class="td-num">Total del día</th></tr></thead>
       <tbody>${r.dias.map((/** @type {any} */ x) => `<tr><td>${esc(textoDia(x.dia))}</td><td>${esc(textoCompletasPorEstudio(x.estudios))}</td>
         <td class="td-num">${esc(pesos(x.por_casos))}</td><td class="td-num">${esc(horasLiq(x.logueado_s))}</td><td class="td-num">${esc(textoMinimo(x))}</td>
         <td>${esc(textoJornal(x))}</td><td class="td-num">${esc(pesos(x.complemento))}</td><td class="td-num td-strong">${esc(pesos(x.total))}</td></tr>`).join('')}</tbody></table>`

@@ -154,6 +154,10 @@ EJEMPLOS = {
     # C104 (R104.5): cada descarga, con quién, qué mes, qué estado y qué formato (DI-254).
     "liquidacion_descargada": _ev("liquidacion_descargada", {"mes": "2026-11-01", "estado": "cerrada", "formato": "xlsx",
                                                              "vigente": True, "cierre_id": 3}, estudio_id=None, **JUAN),
+    # C107 (R107.1): cada cambio de un tipo de pausa, con quién.
+    "tipo_pausa_configurado": _ev("tipo_pausa_configurado", {"tipo_pausa_id": 5, "version_id": 7, "accion": "creado",
+                                                             "nombre": "Baño", "activo": True, "cuenta_trabajadas": True,
+                                                             "minutos_maximos": 10, "orden": 30}, estudio_id=None, **JUAN),
     "llamada_timbrando": _ev("llamada_timbrando", llamada_id=LLAMADA, estudio_id=None),
     "grabacion": _ev("grabacion", {"archivo": "llamada.wav"}, **DE_LLAMADA),
     "grabacion_subida": _ev("grabacion_subida", {"uri": "gs://b/o", "bytes": 10}, llamada_id=LLAMADA, autor="ari",
@@ -194,8 +198,8 @@ def test_r102_2_cada_tipo_del_check_tiene_traduccion_y_grupo(cur):
     clasifica (criterio 1 de R102.2), y un sobrante (una errata) también."""
     tipos, _ = _tipos_del_check(cur)
     # C100: recalculo_iniciado, caso_recalculado, recalculo_terminado; C104: liquidacion_configurada, liquidacion_cerrada,
-    # liquidacion_reabierta y liquidacion_descargada.
-    assert len(tipos) == 69
+    # liquidacion_reabierta y liquidacion_descargada; C107: tipo_pausa_configurado.
+    assert len(tipos) == 70
     assert tipos == dom.OPERATIVOS | dom.TECNICOS == set(dom.PLANTILLAS)
     assert not dom.OPERATIVOS & dom.TECNICOS
     # C103 «por grupo»: cada tipo en exactamente una categoría; los técnicos son la suya.
@@ -219,10 +223,12 @@ def test_r102_2_grupos_como_la_tabla_del_pedido():
         prueba_audio pacer_ajuste prueba_discado prueba_discado_resultado descarga_reintentada descarga_lista
         descarga_fallida usuario_desactivado usuario_reactivado""".split()
     assert len(operativos) == 45 and len(tecnicos) == 15
-    # Más los dos de R102.3, los tres del recálculo de casos (C100, R100.1 y R100.4) y los de la liquidación (C104).
+    # Más los dos de R102.3, los tres del recálculo de casos (C100, R100.1 y R100.4), los de la liquidación (C104) y el
+    # cambio de un tipo de pausa (C107, R107.1: «cada cambio queda como hecho, con quién»).
     assert dom.OPERATIVOS == set(operativos) | {"auditoria_consultada", "auditoria_descargada", "recalculo_iniciado",
                                                 "caso_recalculado", "recalculo_terminado", "liquidacion_configurada",
-                                                "liquidacion_cerrada", "liquidacion_reabierta", "liquidacion_descargada"}
+                                                "liquidacion_cerrada", "liquidacion_reabierta", "liquidacion_descargada",
+                                                "tipo_pausa_configurado"}
     assert dom.TECNICOS == set(tecnicos)
     assert all(dom.grupo(t) == "operativo" for t in operativos) and all(dom.grupo(t) == "tecnico" for t in tecnicos)
 

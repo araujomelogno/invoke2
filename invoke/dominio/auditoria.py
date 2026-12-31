@@ -41,7 +41,7 @@ OPERATIVOS: frozenset[str] = frozenset({
     "guia_activada", "guia_desactivada", "cuestionario_importado", "limpieza_fuera_de_recorrido", "descarga_pedida",
     "descarga_enlace", "detalle_llamadas_descargado", "auditoria_consultada", "auditoria_descargada",
     "recalculo_iniciado", "caso_recalculado", "recalculo_terminado", "liquidacion_configurada", "liquidacion_cerrada",
-    "liquidacion_reabierta", "liquidacion_descargada",
+    "liquidacion_reabierta", "liquidacion_descargada", "tipo_pausa_configurado",
 })
 TECNICOS: frozenset[str] = frozenset({
     "llamada_timbrando", "grabacion", "grabacion_subida", "estado_participante", "audio_conectado",
@@ -61,7 +61,7 @@ CATEGORIAS: dict[str, tuple[str, ...]] = {
     "Supervisión": ("escucha_iniciada", "escucha_finalizada", "caso_nota"),
     "Muestra": ("muestra_cargada", "caso_creado", "telefono_agregado"),
     "Configuración": ("estudio_modificado", "guia_activada", "guia_desactivada", "cuestionario_importado",
-                      "limpieza_fuera_de_recorrido"),
+                      "limpieza_fuera_de_recorrido", "tipo_pausa_configurado"),
     "Lista negra": ("lista_negra_reporte", "lista_negra_validada", "lista_negra_descartada", "lista_negra_baja"),
     "Descargas y auditorías": ("descarga_pedida", "descarga_enlace", "detalle_llamadas_descargado",
                                "auditoria_consultada", "auditoria_descargada"),
@@ -660,6 +660,20 @@ def _liquidacion_descargada(ev, ctx):
             f"({estado})")
 
 
+# C107 (R107.1): cada cambio de un tipo de pausa, con la foto de la versión que dejó.
+_ACCIONES_PAUSA = {"creado": "creado", "editado": "editado", "desactivado": "desactivado", "reactivado": "reactivado"}
+
+
+def _tipo_pausa_configurado(ev, ctx):
+    d = _datos(ev)
+    texto = f"Tipo de pausa «{_req(d.get('nombre'))}» {_ACCIONES_PAUSA[d.get('accion')]}"
+    if d.get("accion") == "desactivado":
+        return texto + ": ya no se ofrece en el puesto"
+    cuenta = "cuenta como horas trabajadas" if d.get("cuenta_trabajadas") else "no cuenta como horas trabajadas"
+    maximo = f"máximo {_num(d['minutos_maximos'])} min" if d.get("minutos_maximos") else "sin máximo"
+    return f"{texto}: {cuenta}, {maximo}, orden {_num(d.get('orden'))}"
+
+
 def _estado_participante(ev, ctx):
     d = _datos(ev)
     return _con(f"Estado: {_req(d.get('estado'))}", d.get("motivo"), " ({})")
@@ -758,6 +772,7 @@ PLANTILLAS: dict[str, Callable[[Mapping, Contexto], str]] = {
     "liquidacion_cerrada": _liquidacion_cerrada,
     "liquidacion_reabierta": _liquidacion_reabierta,
     "liquidacion_descargada": _liquidacion_descargada,
+    "tipo_pausa_configurado": _tipo_pausa_configurado,
     # técnicos
     "llamada_timbrando": _fijo("Timbrando"),
     "grabacion": _fijo("Grabación terminada"),

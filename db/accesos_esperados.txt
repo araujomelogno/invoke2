@@ -39,6 +39,7 @@ funcion invoke_app EXECUTE invoke.config_propuesta(bigint,jsonb)
 funcion invoke_app EXECUTE invoke.config_recalculo(bigint)
 funcion invoke_app EXECUTE invoke.configurar_condicion(text,text,date,text,numeric,numeric,text)
 funcion invoke_app EXECUTE invoke.configurar_parametros(text,date,numeric,numeric,integer,integer,text)
+funcion invoke_app EXECUTE invoke.configurar_tipo_pausa(text,bigint,text,boolean,boolean,integer,integer)
 funcion invoke_app EXECUTE invoke.configurar_valor_estudio(text,bigint,date,numeric,boolean,text)
 funcion invoke_app EXECUTE invoke.confirmar_recalculos()
 funcion invoke_app EXECUTE invoke.consecuencias_desactivar(text)
@@ -90,6 +91,8 @@ funcion invoke_app EXECUTE invoke.franja_en(jsonb,timestamp with time zone)
 funcion invoke_app EXECUTE invoke.inactividad_del_dia(bigint,bigint)
 funcion invoke_app EXECUTE invoke.inactividad_por_dia(date,date,text,bigint[])
 funcion invoke_app EXECUTE invoke.informe_inactividad(date,date,text,bigint[])
+funcion invoke_app EXECUTE invoke.informe_pausas(date,date,text,bigint[])
+funcion invoke_app EXECUTE invoke.informe_trabajado(date,date,text,bigint[])
 funcion invoke_app EXECUTE invoke.latir_servicio(text,text,text,jsonb)
 funcion invoke_app EXECUTE invoke.liberar_no_discable(bigint,bigint)
 funcion invoke_app EXECUTE invoke.liberar_reserva(bigint,text)
@@ -119,6 +122,7 @@ funcion invoke_app EXECUTE invoke.patron_prefijos(text)
 funcion invoke_app EXECUTE invoke.patron_tokens(text)
 funcion invoke_app EXECUTE invoke.patron_valido(text)
 funcion invoke_app EXECUTE invoke.patrones_se_solapan(text,text)
+funcion invoke_app EXECUTE invoke.pausas_por_dia(date,date,text,bigint[],boolean)
 funcion invoke_app EXECUTE invoke.pedir_auditoria(bigint,text,jsonb,bigint)
 funcion invoke_app EXECUTE invoke.pedir_descarga(bigint,text,jsonb,text)
 funcion invoke_app EXECUTE invoke.pedir_detalle_llamadas(bigint,text,jsonb,text,bigint)
@@ -181,6 +185,9 @@ funcion invoke_app EXECUTE invoke.tipo_de_numero(text)
 funcion invoke_app EXECUTE invoke.tipo_dia(date)
 funcion invoke_app EXECUTE invoke.tipo_en_regla(bigint,text)
 funcion invoke_app EXECUTE invoke.tipo_habilitado(bigint,text)
+funcion invoke_app EXECUTE invoke.tipos_pausa_admin(text)
+funcion invoke_app EXECUTE invoke.tipos_pausa_ofrecidos()
+funcion invoke_app EXECUTE invoke.tipos_pausa_vigentes()
 funcion invoke_app EXECUTE invoke.tomar_descarga()
 funcion invoke_app EXECUTE invoke.tomar_participante_para(uuid,interval)
 funcion invoke_app EXECUTE invoke.tomar_recalculo()
@@ -209,6 +216,9 @@ funcion invoke_lectura EXECUTE invoke.franja_de(bigint,timestamp with time zone)
 funcion invoke_lectura EXECUTE invoke.franja_del_evento(bigint,jsonb)
 funcion invoke_lectura EXECUTE invoke.inactividad_por_dia(date,date,text,bigint[])
 funcion invoke_lectura EXECUTE invoke.informe_inactividad(date,date,text,bigint[])
+funcion invoke_lectura EXECUTE invoke.informe_pausas(date,date,text,bigint[])
+funcion invoke_lectura EXECUTE invoke.informe_trabajado(date,date,text,bigint[])
+funcion invoke_lectura EXECUTE invoke.pausas_por_dia(date,date,text,bigint[],boolean)
 funcion invoke_lectura EXECUTE invoke.posicion_disp_enc(bigint,jsonb)
 funcion invoke_lectura EXECUTE invoke.pregunta_de_variable(text)
 funcion invoke_lectura EXECUTE invoke.productividad(bigint,timestamp with time zone,timestamp with time zone)
@@ -219,6 +229,7 @@ funcion invoke_lectura EXECUTE invoke.tablero_calcular(bigint,date,date)
 funcion invoke_lectura EXECUTE invoke.tasa_abandono(bigint,timestamp with time zone,timestamp with time zone)
 funcion invoke_lectura EXECUTE invoke.tasa_contacto_observada(bigint,text,timestamp with time zone)
 funcion invoke_lectura EXECUTE invoke.tipo_dia(date)
+funcion invoke_lectura EXECUTE invoke.tipos_pausa_vigentes()
 secuencia invoke_app USAGE invoke.calidad_red_id_seq
 secuencia invoke_app USAGE invoke.caso_id_seq
 secuencia invoke_app USAGE invoke.comando_telefonia_id_seq
@@ -367,6 +378,8 @@ tabla invoke_app SELECT invoke.tablero_marca
 tabla invoke_app SELECT invoke.telefonia_cambio
 tabla invoke_app SELECT invoke.telefono
 tabla invoke_app SELECT invoke.tipo_numero
+tabla invoke_app SELECT invoke.tipo_pausa
+tabla invoke_app SELECT invoke.tipo_pausa_version
 tabla invoke_app SELECT invoke.usuario
 tabla invoke_app SELECT invoke.version_diccionario
 tabla invoke_app SELECT invoke.version_documento
@@ -432,6 +445,8 @@ tabla invoke_lectura SELECT invoke.regla_reintento_defecto
 tabla invoke_lectura SELECT invoke.respuesta_vigente
 tabla invoke_lectura SELECT invoke.sesion
 tabla invoke_lectura SELECT invoke.tablero_dia
+tabla invoke_lectura SELECT invoke.tipo_pausa
+tabla invoke_lectura SELECT invoke.tipo_pausa_version
 tabla invoke_lectura SELECT invoke.usuario
 tabla invoke_lectura SELECT invoke.version_diccionario
 tabla invoke_lectura SELECT invoke.version_documento
