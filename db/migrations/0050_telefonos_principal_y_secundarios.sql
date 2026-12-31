@@ -161,8 +161,11 @@ $$;
 
 -- La cadena abierta del caso, {raiz, n, por}, o NULL. Está abierta cuando la última disposición de teléfono del caso
 -- dijo que sigue, todas las llamadas que salieron después se descartaron (ninguna está en curso ni tiene resultado),
--- el caso no está cerrado y queda un teléfono por llamar. `n` es el eslabón de esa disposición; `por`, quién origina
--- el siguiente: el pacer (power y predictivo) o el puesto (preview con disparo automático).
+-- el caso no se soltó ni se volvió a asignar desde entonces, no está cerrado y queda un teléfono por llamar. `n` es el
+-- eslabón de esa disposición; `por`, quién origina el siguiente: el pacer (power y predictivo) o el puesto (preview con
+-- disparo automático). Una cadena vive dentro de su asignación (DI-260): un `caso_liberado` (el encuestador devuelve
+-- el caso, cierra la sesión) o un `caso_asignado` la terminan, y la próxima asignación empieza por el principal y
+-- solo encadena si el parámetro está prendido en ese momento.
 CREATE FUNCTION invoke.eslabon_abierto(p_caso bigint) RETURNS jsonb
 LANGUAGE sql STABLE AS $$
   SELECT jsonb_build_object('raiz', d.datos #>> '{eslabon,raiz}', 'n', (d.datos #>> '{eslabon,n}')::int,
@@ -173,23 +176,27 @@ LANGUAGE sql STABLE AS $$
   WHERE COALESCE((d.datos #>> '{eslabon,sigue}')::boolean, false)
     AND NOT EXISTS (SELECT 1 FROM invoke.caso_estado ce WHERE ce.caso_id = p_caso AND ce.estado = 'cerrado')
     AND NOT EXISTS (SELECT 1 FROM invoke.evento o
-                    WHERE o.caso_id = p_caso AND o.tipo = 'llamada_originada' AND o.id > d.id
-                      AND NOT EXISTS (SELECT 1 FROM invoke.evento x
-                                      WHERE x.llamada_id = o.llamada_id AND x.tipo = 'llamada_descartada'))
+                    WHERE o.caso_id = p_caso AND o.id > d.id
+                      AND (o.tipo IN ('caso_liberado', 'caso_asignado')
+                           OR (o.tipo = 'llamada_originada'
+                               AND NOT EXISTS (SELECT 1 FROM invoke.evento x
+                                               WHERE x.llamada_id = o.llamada_id AND x.tipo = 'llamada_descartada'))))
     AND invoke.siguiente_eslabon(p_caso, (d.datos #>> '{eslabon,raiz}')::uuid,
                                  d.datos #>> '{eslabon,por}' = 'pacer') IS NOT NULL
 $$;
 
 -- Qué se disca: con una cadena abierta, su próximo teléfono (R105.3); si no, el principal efectivo: el principal o, si
--- no se puede discar, el primer secundario discable (R105.2). Misma firma (y el mismo GRANT) que la de la 0033; ya no
--- rota al menos llamado.
+-- no se puede discar, el primer secundario discable (R105.2). Si quien pregunta no puede discar el número que sigue
+-- (una cadena del puesto y el pacer, que no disca ese tipo), también el principal efectivo: un caso no queda sin
+-- llamar por su principal (el disparador lo toma como una cadena nueva). Misma firma (y el mismo GRANT) que la de la
+-- 0033; ya no rota al menos llamado.
 CREATE OR REPLACE FUNCTION invoke.telefono_a_discar(p_caso bigint, p_pacer boolean DEFAULT false) RETURNS invoke.telefono
 LANGUAGE sql STABLE AS $$
   SELECT t.*
   FROM (SELECT invoke.eslabon_abierto(p_caso) AS a) c
-  JOIN invoke.telefono t ON t.id = CASE
-    WHEN c.a IS NOT NULL THEN invoke.siguiente_eslabon(p_caso, (c.a ->> 'raiz')::uuid, p_pacer)
-    ELSE (SELECT d.telefono_id FROM invoke.telefonos_discables(p_caso, p_pacer) d WHERE d.puesto = 1) END
+  JOIN invoke.telefono t ON t.id = COALESCE(
+    CASE WHEN c.a IS NOT NULL THEN invoke.siguiente_eslabon(p_caso, (c.a ->> 'raiz')::uuid, p_pacer) END,
+    (SELECT d.telefono_id FROM invoke.telefonos_discables(p_caso, p_pacer) d WHERE d.puesto = 1))
 $$;
 
 -- ═════════════════════════════ D. Las marcas de la cadena (R105.3, DI-260) ═════════════════════════════
@@ -204,13 +211,20 @@ $$;
 --   sin participante, o la del disparo automático del puesto): con una cadena abierta, es su eslabón siguiente
 --   (`eslabon` {raiz, n, por}) y tiene que ir al teléfono que toca; sin cadena, si el estudio llama a los secundarios,
 --   empieza una (n = 1, raíz = esta llamada). El parámetro se lee solo acá: rige desde la próxima asignación.
+--   Si el que la origina no puede discar el número que sigue (una cadena del puesto que le llega al pacer), la cadena
+--   termina ahí y esta llamada al principal empieza otra, con las mismas condiciones.
 -- * llamada_originada del encuestador (sin disparo automático: «Llamar» o «Llamar a otro número»): si el caso tiene una
---   entrevista abierta con él, `retoma` (la llamada de esa entrevista, R105.4).
+--   entrevista abierta con él, `retoma` (la llamada de esa entrevista, R105.4). Con el caso ya en el tope de intentos
+--   se rechaza: la llamada nueva cuenta para el tope, y la disposición que retiene la entrevista (abajo) no cierra por
+--   tope, así que el tope se hace cumplir acá, para «Llamar» y para «Llamar a otro número» (regla 3).
 -- * disposicion_telefono de una llamada con `retoma`, reintentable y con la entrevista todavía abierta: `retener`.
 -- * disposicion_telefono de una llamada con eslabón: `eslabon` {raiz, n, por, sigue, regla}. Sigue si la disposición
 --   es de la cadena y reintentable, el caso no llega con ella al tope por caso, no está cerrado y queda un teléfono
 --   por llamar. `regla` (solo con una disposición de la cadena) es el código de la disposición del principal: con
 --   ella se reprograma el caso cuando la cadena termina sin éxito (R105.3 punto 5). En el eslabón 1 es la propia.
+-- * caso_liberado con una cadena sin terminar (su última disposición dijo que sigue y todavía no salió el eslabón
+--   siguiente): `eslabon` {raiz, regla, disposicion}. La liberación termina la cadena sin éxito, así que el núcleo
+--   reprograma el caso con la regla del principal desde esa disposición, como si la cadena hubiera terminado ahí.
 CREATE FUNCTION invoke.tg_evento_eslabon() RETURNS trigger LANGUAGE plpgsql AS $$
 DECLARE
   ce       invoke.caso_estado;
@@ -225,7 +239,28 @@ DECLARE
   v_regla  smallint;
   v_esl    jsonb;
   v_ret    uuid;
+  v_sig    bigint;
+  v_disp   bigint;
 BEGIN
+  IF NEW.tipo = 'caso_liberado' THEN
+    SELECT d.id, d.datos -> 'eslabon' INTO v_disp, v_esl
+    FROM (SELECT e.id, e.datos FROM invoke.evento e
+          WHERE e.caso_id = NEW.caso_id AND e.tipo = 'disposicion_telefono'
+          ORDER BY e.id DESC LIMIT 1) d
+    WHERE COALESCE((d.datos #>> '{eslabon,sigue}')::boolean, false)
+      AND NOT EXISTS (SELECT 1 FROM invoke.evento o
+                      WHERE o.caso_id = NEW.caso_id AND o.id > d.id
+                        AND (o.tipo IN ('caso_liberado', 'caso_asignado')
+                             OR (o.tipo = 'llamada_originada'
+                                 AND NOT EXISTS (SELECT 1 FROM invoke.evento x
+                                                 WHERE x.llamada_id = o.llamada_id AND x.tipo = 'llamada_descartada'))));
+    IF v_disp IS NOT NULL AND v_esl ? 'regla'
+       AND EXISTS (SELECT 1 FROM invoke.caso_estado c WHERE c.caso_id = NEW.caso_id AND c.estado <> 'cerrado') THEN
+      NEW.datos := COALESCE(NEW.datos, '{}'::jsonb) || jsonb_build_object('eslabon', jsonb_build_object(
+        'raiz', v_esl ->> 'raiz', 'regla', (v_esl ->> 'regla')::smallint, 'disposicion', v_disp));
+    END IF;
+    RETURN NEW;
+  END IF;
   SELECT * INTO est FROM invoke.estudio WHERE id = NEW.estudio_id;
   IF NEW.tipo = 'llamada_originada' THEN
     IF NEW.datos ->> 'tipo' IS DISTINCT FROM 'encuesta' OR NOT (NEW.datos ? 'telefono_id') THEN
@@ -239,6 +274,11 @@ BEGIN
       -- R105.4: la llamada que hace el encuestador con una entrevista abierta en el caso la retoma.
       v_ret := invoke.entrevista_abierta(NEW.caso_id, NEW.participante_id);
       IF v_ret IS NOT NULL THEN
+        SELECT * INTO ce FROM invoke.caso_estado WHERE caso_id = NEW.caso_id;
+        IF ce.intentos >= est.tope_intentos_caso THEN
+          RAISE EXCEPTION 'No quedan intentos: el caso ya hizo % de %. Cerrá la entrevista con Agendar o Interrumpir.',
+            ce.intentos, est.tope_intentos_caso USING ERRCODE = 'check_violation', HINT = 'sin_intentos';
+        END IF;
         NEW.datos := NEW.datos || jsonb_build_object('retoma', v_ret);
       END IF;
       RETURN NEW;
@@ -246,7 +286,13 @@ BEGIN
     v_por := CASE WHEN NEW.participante_id IS NULL THEN 'pacer' ELSE 'puesto' END;
     v_ab := invoke.eslabon_abierto(NEW.caso_id);
     IF v_ab IS NOT NULL THEN
-      IF v_tel IS DISTINCT FROM invoke.siguiente_eslabon(NEW.caso_id, (v_ab ->> 'raiz')::uuid, v_por = 'pacer') THEN
+      v_sig := invoke.siguiente_eslabon(NEW.caso_id, (v_ab ->> 'raiz')::uuid, v_por = 'pacer');
+      IF v_sig IS NULL THEN
+        v_ab := NULL;   -- quien origina no puede discar el número que sigue: la cadena termina acá
+      END IF;
+    END IF;
+    IF v_ab IS NOT NULL THEN
+      IF v_tel IS DISTINCT FROM v_sig THEN
         RAISE EXCEPTION 'la cadena de discado del caso % sigue por otro teléfono: el discado automático llama al que toca',
           NEW.caso_id;
       END IF;
@@ -294,7 +340,7 @@ BEGIN
 END $$;
 ALTER FUNCTION invoke.tg_evento_eslabon() SECURITY DEFINER SET search_path = invoke, pg_temp;
 CREATE TRIGGER evento_validar_telefono_eslabon BEFORE INSERT ON invoke.evento
-  FOR EACH ROW WHEN (NEW.tipo IN ('llamada_originada', 'disposicion_telefono') AND NEW.caso_id IS NOT NULL)
+  FOR EACH ROW WHEN (NEW.tipo IN ('llamada_originada', 'disposicion_telefono', 'caso_liberado') AND NEW.caso_id IS NOT NULL)
   EXECUTE FUNCTION invoke.tg_evento_eslabon();
 
 -- ═════════════════════════════ E. La reprogramación (R105.3, DI-260) ═════════════════════════════
@@ -304,8 +350,11 @@ CREATE TRIGGER evento_validar_telefono_eslabon BEFORE INSERT ON invoke.evento
 -- de la 0004. El conteo sigue por el código de cada llamada (cada eslabón cuenta para el tope por caso, R105.3); el
 -- orden es: una llamada que retenía una entrevista (R105.4: el caso sigue asignado, nada más), tope por caso (cierra,
 -- también a mitad de la cadena), cadena que sigue (no reprograma), y si no lo de siempre con la regla de
--- `eslabon.regla` (la del principal cuando la cadena terminó). Los hechos viejos no tienen
--- marcas, y `evento_resultado` (0048) guarda la fila de cada disposición: reconstruir da lo mismo.
+-- `eslabon.regla` (la del principal cuando la cadena terminó). La rama de la liberación también cambia: un
+-- `caso_liberado` con `eslabon` (el disparador de las marcas: soltó el caso con la cadena sin terminar) reprograma con
+-- la regla del principal desde esa disposición, lo mismo que el final de la rama reintentable (repetido a propósito,
+-- para no tocar el orden de esa rama). Los hechos viejos no tienen marcas, y `evento_resultado` (0048) guarda la fila
+-- de cada disposición y de esas liberaciones: reconstruir da lo mismo.
 CREATE OR REPLACE FUNCTION invoke.aplicar_evento_caso_0004(e invoke.evento) RETURNS void
 LANGUAGE plpgsql AS $$
 DECLARE
@@ -322,6 +371,7 @@ DECLARE
   v_regla_cod smallint;
   v_sigue     boolean;
   v_por       text;
+  v_desde     timestamptz;
 BEGIN
   SELECT * INTO ce FROM invoke.caso_estado WHERE caso_id = e.caso_id FOR UPDATE;
   SELECT * INTO est FROM invoke.estudio WHERE id = ce.estudio_id;
@@ -336,6 +386,35 @@ BEGIN
     SET estado = CASE WHEN agenda_desde IS NOT NULL THEN 'agendado' ELSE 'pendiente' END,
         asignado_a = NULL
     WHERE caso_id = e.caso_id AND estado IN ('asignado', 'en_llamada');
+    IF e.datos ? 'eslabon' AND ce.estado <> 'cerrado' THEN
+      -- C105, R105.3 (DI-260): soltó el caso con la cadena sin terminar. La cadena terminó sin éxito: la regla de la
+      -- disposición del principal, desde la última disposición (su hora y su franja), como al final de la cadena.
+      v_regla_cod := (e.datos #>> '{eslabon,regla}')::smallint;
+      SELECT x.ocurrido_en INTO v_desde FROM invoke.evento x WHERE x.id = (e.datos #>> '{eslabon,disposicion}')::bigint;
+      v_franja := COALESCE(ce.ultima_franja, 'fuera_de_franja');
+      SELECT * INTO regla FROM invoke.regla_reintento
+      WHERE estudio_id = ce.estudio_id AND codigo_telefono = v_regla_cod;
+      v_n_disp := COALESCE((ce.intentos_por_disposicion ->> v_regla_cod::text)::int, 0);
+      IF regla.tope IS NOT NULL AND v_n_disp >= regla.tope THEN
+        PERFORM invoke.cerrar_caso(e.caso_id, 'tope_disposicion', e.ocurrido_en);
+      ELSE
+        v_prox := invoke.calcular_proximo_intento(
+          ce.estudio_id, v_desde + make_interval(mins => COALESCE(regla.espera_min, 0)),
+          COALESCE(regla.ventana, 'cualquiera'), v_franja, ce.intentos_por_franja);
+        IF v_prox IS NULL THEN
+          PERFORM invoke.cerrar_caso(e.caso_id, 'tope_franjas', e.ocurrido_en);
+        ELSE
+          v_agenda := ce.agenda_hasta IS NOT NULL AND ce.agenda_hasta > v_desde;
+          UPDATE invoke.caso_estado
+          SET estado = CASE WHEN v_agenda THEN 'agendado' ELSE 'pendiente' END,
+              disponible_desde = v_prox, asignado_a = NULL,
+              agenda_desde = CASE WHEN v_agenda THEN agenda_desde END,
+              agenda_hasta = CASE WHEN v_agenda THEN agenda_hasta END,
+              agenda_participante = CASE WHEN v_agenda THEN agenda_participante END
+          WHERE caso_id = e.caso_id;
+        END IF;
+      END IF;
+    END IF;
 
   WHEN 'llamada_originada' THEN
     IF e.participante_id IS NOT NULL THEN
@@ -468,6 +547,55 @@ BEGIN
   UPDATE invoke.caso_estado SET ultimo_evento = e.id WHERE caso_id = e.caso_id;
 END $$;
 
+-- La envoltura de la 0048 entera, con un hecho más que guarda su fila (A7, DI-235): la liberación que reprograma el
+-- caso con la regla del principal (`caso_liberado` con `eslabon`) depende de la configuración como una disposición.
+CREATE OR REPLACE FUNCTION invoke.aplicar_evento_caso(e invoke.evento) RETURNS void
+LANGUAGE plpgsql AS $$
+DECLARE
+  v_estado text := e.datos ->> 'estado';
+  v_reconstruyendo boolean := COALESCE(current_setting('invoke.reconstruyendo', true), '') = 'si';
+BEGIN
+  IF e.tipo = 'caso_recalculado' THEN
+    UPDATE invoke.caso_estado
+    SET estado = v_estado,
+        disponible_desde = (e.datos ->> 'disponible_desde')::timestamptz,
+        intentos_por_franja = e.datos -> 'intentos_por_franja',
+        ultima_franja = e.datos ->> 'ultima_franja',
+        agenda_desde = (e.datos ->> 'agenda_desde')::timestamptz,
+        agenda_hasta = (e.datos ->> 'agenda_hasta')::timestamptz,
+        agenda_participante = (e.datos ->> 'agenda_participante')::bigint,
+        agenda_clase = e.datos ->> 'agenda_clase',
+        cerrado_en = CASE WHEN v_estado = 'cerrado' THEN e.ocurrido_en END,
+        motivo_cierre = CASE WHEN v_estado = 'cerrado' THEN e.datos ->> 'motivo' END,
+        asignado_a = CASE WHEN v_estado = 'asignado' THEN asignado_a END,
+        ultimo_evento = e.id
+    WHERE caso_id = e.caso_id;
+  ELSE
+    IF e.tipo = 'disposicion_telefono' AND e.caso_id IS NOT NULL THEN
+      -- Red de la reconstrucción de lo anterior a esta migración (sin resultado guardado): con un tope que bajó
+      -- después, reaplicar con la configuración vigente puede cerrar por tope un caso que en vivo siguió; que después
+      -- llegue otra disposición de teléfono prueba que en vivo no estaba cerrado (un caso cerrado no se disca). Se
+      -- deshace ese cierre antes de seguir, en vez de chocar con el CHECK de `caso_estado` en la rama de agendar.
+      IF v_reconstruyendo THEN
+        UPDATE invoke.caso_estado
+        SET estado = 'pendiente', cerrado_en = NULL, motivo_cierre = NULL
+        WHERE caso_id = e.caso_id AND estado = 'cerrado'
+          AND motivo_cierre IN ('tope_intentos', 'tope_disposicion', 'tope_franjas');
+      END IF;
+      UPDATE invoke.caso_estado ce
+      SET intentos_por_franja = invoke.recuento_por_franja(e.caso_id, invoke.config_recalculo(ce.estudio_id), e.id)
+      WHERE ce.caso_id = e.caso_id;
+    END IF;
+    PERFORM invoke.aplicar_evento_caso_0047(e);
+  END IF;
+  IF (e.tipo IN ('disposicion_telefono', 'caso_recalculado') OR (e.tipo = 'caso_liberado' AND e.datos ? 'eslabon'))
+     AND e.caso_id IS NOT NULL AND NOT v_reconstruyendo THEN
+    INSERT INTO invoke.evento_resultado (evento_id, caso_id, fila)
+    SELECT e.id, e.caso_id, to_jsonb(ce) - ARRAY['caso_id', 'estudio_id', 'guia_id', 'activo']
+    FROM invoke.caso_estado ce WHERE ce.caso_id = e.caso_id;
+  END IF;
+END $$;
+
 -- C100 acoplado (DI-260): recalculo_objetivos repite la decisión del núcleo, así que cambia con él. La de la 0048
 -- entera, con la regla (y el tope por disposición) de `eslabon.regla`, y un caso a mitad de la cadena o retenido por
 -- una entrevista (R105.4) como uno «sin base» (el núcleo no lo reprogramó): con la misma configuración, ninguna acción.
@@ -511,9 +639,12 @@ BEGIN
   dt AS MATERIALIZED (
     SELECT ev.caso_id, ev.id, ev.ocurrido_en, d.codigo, d.cuenta_intento, d.estado AS d_estado,
            -- C105, R105.3: la regla de una cadena terminada es la de la disposición del principal; a mitad de la
-           -- cadena (`sigue`) el núcleo no reprogramó.
+           -- cadena (`sigue`) el núcleo no reprogramó, salvo que después se haya soltado el caso con la cadena sin
+           -- terminar (el `caso_liberado` con `eslabon` que apunta a esta disposición): ahí reprogramó desde ella.
            COALESCE((ev.datos #>> '{eslabon,regla}')::smallint, d.codigo) AS cod_regla,
-           COALESCE((ev.datos #>> '{eslabon,sigue}')::boolean, false) AS sigue,
+           COALESCE((ev.datos #>> '{eslabon,sigue}')::boolean, false)
+             AND NOT EXISTS (SELECT 1 FROM ev l WHERE l.caso_id = ev.caso_id AND l.tipo = 'caso_liberado'
+                               AND l.datos #>> '{eslabon,disposicion}' = ev.id::text) AS sigue,
            -- R105.4: una llamada que retenía una entrevista no reprogramó el caso.
            COALESCE((ev.datos ->> 'retener')::boolean, false) AS retener,
            COALESCE((SELECT fr.nombre FROM fr
@@ -678,10 +809,23 @@ ALTER FUNCTION invoke.recalculo_objetivos(bigint, jsonb, timestamptz, bigint[], 
 
 -- ═════════════════════════════ F. El pacer origina el eslabón siguiente (R105.3, DI-261) ═════════════════════════════
 
+-- Una llamada del caso que salió y todavía no terminó (ni se descartó), con la válvula de huérfanas de la 0042
+-- (`llamadas_en_curso`): la cadena es de a una llamada. Un encuestador que califica 9 u 8 con la línea abierta deja el
+-- caso libre antes de que la línea termine; el eslabón siguiente espera a `llamada_finalizada`, como el del puesto.
+CREATE FUNCTION invoke.caso_con_llamada_abierta(p_caso bigint) RETURNS boolean
+LANGUAGE sql STABLE AS $$
+  SELECT EXISTS (
+    SELECT 1 FROM invoke.evento o
+    WHERE o.caso_id = p_caso AND o.tipo = 'llamada_originada'
+      AND o.ocurrido_en > clock_timestamp() - make_interval(mins => invoke.valor_parametro('umbral_huerfanas_min'))
+      AND NOT EXISTS (SELECT 1 FROM invoke.evento x
+                      WHERE x.llamada_id = o.llamada_id AND x.tipo IN ('llamada_finalizada', 'llamada_descartada')))
+$$;
+
 -- Los casos del estudio con una cadena del pacer abierta: su última disposición (de la última media hora, por el índice
 -- del estudio) dijo que sigue, y el caso está libre para discar (pendiente o agendado, activo, sin participante ni
--- reserva). Los que otra transacción tiene tomados se saltean. Una cadena más vieja no se pierde: el pool la vuelve a
--- entregar y telefono_a_discar sigue por el teléfono que toca.
+-- reserva, sin una llamada abierta). Los que otra transacción tiene tomados se saltean. Una cadena más vieja no se
+-- pierde: el pool la vuelve a entregar y telefono_a_discar sigue por el teléfono que toca.
 CREATE FUNCTION invoke.eslabones_pendientes(p_estudio bigint, p_cantidad integer) RETURNS SETOF bigint
 LANGUAGE sql AS $$
   SELECT ce.caso_id
@@ -693,6 +837,7 @@ LANGUAGE sql AS $$
     AND ce.estudio_id = p_estudio AND ce.estado IN ('pendiente', 'agendado') AND ce.activo
     AND ce.asignado_a IS NULL AND ce.reservado_para IS NULL
     AND invoke.eslabon_abierto(ce.caso_id) ->> 'por' = 'pacer'
+    AND NOT invoke.caso_con_llamada_abierta(ce.caso_id)
   ORDER BY ce.caso_id
   LIMIT GREATEST(p_cantidad, 0)
   FOR UPDATE OF ce SKIP LOCKED
@@ -700,7 +845,9 @@ $$;
 
 -- La de la 0048 entera, con una primera vuelta: los eslabones siguientes de las cadenas abiertas salen antes que los
 -- casos nuevos del pool, sin pasar por un encuestador y dentro del tope global (C90: el mismo disparador y el mismo
--- manejo del rechazo). Sin `poblacion` ni `sorteo`: no son una entrega del pool (reparto_frescos cuenta solo esas).
+-- manejo del rechazo). Sin `poblacion` ni `sorteo`: no son una entrega del pool (reparto_frescos cuenta solo esas). En
+-- la vuelta del pool, una línea más: un caso con una llamada abierta (el de una cadena cuya línea todavía no terminó)
+-- no se disca; queda tomado por esta transacción, así que, como un rechazo, si vuelve la ráfaga termina.
 CREATE OR REPLACE FUNCTION invoke.reservar_casos_pacer(p_estudio bigint, p_cantidad integer)
 RETURNS TABLE (llamada_id uuid, caso_id bigint, telefono_id bigint, numero text, numero_normalizado text)
 LANGUAGE plpgsql AS $$
@@ -752,6 +899,7 @@ BEGIN
     SELECT * INTO v_pedido FROM invoke.pedir_al_pool(p_estudio, clock_timestamp(), p_excluir_abandonadas => true,
                                                      p_pacer => true);
     EXIT WHEN v_pedido.caso_id IS NULL OR v_pedido.caso_id = ANY (v_saltados);
+    IF invoke.caso_con_llamada_abierta(v_pedido.caso_id) THEN v_saltados := v_saltados || v_pedido.caso_id; CONTINUE; END IF;
     t := invoke.telefono_a_discar(v_pedido.caso_id, true);
     CONTINUE WHEN t.id IS NULL;
     v_llam := gen_random_uuid();

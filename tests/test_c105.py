@@ -811,6 +811,128 @@ def test_r105_3_parametro_cambiado_a_mitad_rige_en_la_proxima_asignacion(cur, es
     assert numero == "99114001" and _originadas(cur, c["id"])[3]["datos"]["eslabon"]["n"] == 1
 
 
+def _liberado(cur, caso_id):
+    return db.uno(cur, """SELECT datos FROM invoke.evento WHERE caso_id = %s AND tipo = 'caso_liberado'
+                          ORDER BY id DESC LIMIT 1""", (caso_id,))["datos"]
+
+
+@pytest.mark.parametrize("salida", ["cerrar_sesion", "saltar_caso"])
+@pytest.mark.parametrize("prendido_despues", [False, True])
+def test_r105_3_apagado_una_sola_llamada_al_principal_por_asignacion_aunque_quede_una_cadena(cur, esc, salida,
+                                                                                            prendido_despues):
+    """«Con el parámetro apagado, un caso con secundarios hace una sola llamada al principal por asignación» y el
+    parámetro «rige desde la próxima asignación»: una cadena vive dentro de su asignación. En preview con disparo
+    automático el principal (099 202 001) no contesta y el encuestador suelta el caso con la cadena abierta (cierra la
+    sesión o lo devuelve a la cola). La cadena termina ahí: el caso se reprograma con la regla del principal y la
+    próxima asignación, de otro encuestador, empieza por el principal; con el parámetro apagado no encadena, prendido
+    empieza una cadena nueva."""
+    e = _estudio_cadena(esc, "preview_auto", llamar_secundarios=True)
+    _regla(cur, e, 6, espera=0)
+    adm = _admin(esc)
+    a, b = esc.usuario("A"), esc.usuario("B")
+    esc.sesion(a, e)
+    c = _caso_con(esc, e, "099 202 001", "099 202 002")
+    l1 = estacion.siguiente(cur, a)["caso"]["disparo"]["llamada_id"]
+    _sin_respuesta(cur, c["id"], l1, 6, participante_id=a.participante_id)
+    assert _abierta(cur, c["id"]) == {"raiz": l1, "n": 1, "por": "puesto"}
+    if salida == "saltar_caso":
+        estacion.saltar_caso(cur, a, c["id"], "saltado")
+    else:
+        estacion.cerrar_sesion(cur, a)
+    assert _liberado(cur, c["id"])["eslabon"] == {"raiz": l1, "regla": 6, "disposicion": _disp(cur, l1)["id"]}
+    assert _abierta(cur, c["id"]) is None
+    ce = esc.caso_estado(c["id"])
+    assert (ce["estado"], ce["asignado_a"], ce["intentos"]) == ("pendiente", None, 1)
+    if not prendido_despues:
+        estudios.actualizar(cur, e["id"], {"llamar_secundarios": False}, adm.uid)
+    esc.sesion(b, e)
+    r = estacion.siguiente(cur, b)
+    assert r["caso"]["id"] == c["id"] and r["caso"]["disparo"]["numero"] == "099 202 001"
+    l2 = r["caso"]["disparo"]["llamada_id"]
+    orig = _originadas(cur, c["id"])[-1]["datos"]
+    if prendido_despues:
+        assert orig["eslabon"] == {"raiz": l2, "n": 1, "por": "puesto"}, "una cadena nueva"
+    else:
+        assert "eslabon" not in orig
+        _sin_respuesta(cur, c["id"], l2, 6, participante_id=b.participante_id)
+        ce = esc.caso_estado(c["id"])
+        assert (ce["asignado_a"], ce["intentos"]) == (None, 2) and _abierta(cur, c["id"]) is None
+    _reconstruido_igual(cur, esc, c["id"])
+
+
+def test_r105_3_soltar_el_caso_a_mitad_de_la_cadena_reprograma_con_la_regla_del_principal(cur, esc):
+    """«Si ninguno da otro resultado, el caso se reprograma con la regla de la disposición del principal»: soltar el
+    caso con la cadena sin terminar es terminarla sin éxito. El principal da 3 Ocupado y el encuestador devuelve el
+    caso: queda pendiente con la espera de Ocupado (60 minutos desde esa disposición), no enseguida. Un recálculo con
+    la misma configuración no lo toca y la reconstrucción da lo mismo."""
+    e = _estudio_cadena(esc, "preview_auto", llamar_secundarios=True)
+    _regla(cur, e, 3, espera=60)
+    a, b = esc.usuario("A"), esc.usuario("B")
+    esc.sesion(a, e)
+    c = _caso_con(esc, e, "099 203 001", "099 203 002")
+    l1 = estacion.siguiente(cur, a)["caso"]["disparo"]["llamada_id"]
+    _sin_respuesta(cur, c["id"], l1, 3, participante_id=a.participante_id)
+    antes = esc.caso_estado(c["id"])["disponible_desde"]
+    estacion.saltar_caso(cur, a, c["id"], "saltado")
+    ce = esc.caso_estado(c["id"])
+    assert (ce["estado"], ce["asignado_a"]) == ("pendiente", None)
+    assert ce["disponible_desde"] >= _disp(cur, l1)["ocurrido_en"] + timedelta(minutes=60) > antes
+    assert _accion_recalculo(cur, e, c["id"])["accion"] is None
+    esc.sesion(b, e)
+    assert estacion.siguiente(cur, b)["caso"] is None, "espera la regla de Ocupado"
+    _reconstruido_igual(cur, esc, c["id"])
+
+
+def test_r105_3_la_cadena_es_de_a_una_llamada_el_pacer_espera_el_fin_de_la_linea(cur, esc):
+    """No objetivo: «Llamar a dos números a la vez. La cadena es de a una llamada». En power, el principal
+    (099 301 001) atiende, el detector no está seguro y la llamada pasa al encuestador, que califica 9 Contestador
+    verificado con la línea todavía abierta. El pacer no origina el eslabón siguiente (ni por la cadena ni por el pool)
+    hasta que la línea termina; después sí, a 099 301 002."""
+    e = _estudio_cadena(esc, llamar_secundarios=True)
+    a = esc.usuario()
+    esc.sesion(a, e)
+    pid = a.participante_id
+    c = _caso_con(esc, e, "099 301 001", "099 301 002")
+    ((caso, numero, l1),) = _reservar(cur, e)
+    assert (caso, numero) == (c["id"], "99301001")
+    db.evento(cur, "llamada_atendida", caso_id=c["id"], llamada_id=l1)
+    db.evento(cur, "amd_resultado", caso_id=c["id"], llamada_id=l1, datos={"resultado": "NOTSURE"})
+    assert db.uno(cur, "SELECT invoke.tomar_participante_para(%s) AS p", (l1,))["p"] == pid
+    estacion.calificar_llamada(cur, a, {"caso_id": c["id"], "llamada_id": l1, "codigo": 9})
+    ce = esc.caso_estado(c["id"])
+    assert (ce["estado"], ce["asignado_a"]) == ("pendiente", None) and _abierta(cur, c["id"])["n"] == 1
+    assert db.todos(cur, "SELECT * FROM invoke.reservar_casos_pacer(%s, 2)", (e["id"],)) == []
+    assert len(_originadas(cur, c["id"])) == 1
+    db.evento(cur, "llamada_finalizada", caso_id=c["id"], llamada_id=l1, participante_id=pid, datos={"causa": 16})
+    ((caso, numero, _),) = _reservar(cur, e)
+    assert (caso, numero) == (c["id"], "99301002") and _originadas(cur, c["id"])[1]["datos"]["eslabon"]["n"] == 2
+
+
+def test_r105_2_un_caso_no_queda_sin_llamar_por_su_principal_si_el_pacer_no_disca_el_secundario(cur, esc):
+    """«Así un caso no queda sin llamar por su principal»: una cadena del puesto con un secundario que el pacer no disca
+    (+54 11 4321 0000, internacional) no traba el caso cuando el estudio pasa a power. El principal 099 601 001 no
+    contesta, el encuestador devuelve el caso y cierra la sesión, y el estudio pasa a power: el pacer disca el
+    principal."""
+    e = _estudio_cadena(esc, "preview_auto", llamar_secundarios=True)
+    _regla(cur, e, 6, espera=0)
+    adm = _admin(esc)
+    tipos = {r["tipo"] for r in db.todos(cur, "SELECT tipo FROM invoke.estudio_tipo_numero WHERE estudio_id = %s",
+                                         (e["id"],))}
+    telefonia.fijar_tipos_de_estudio(cur, adm, e["id"], sorted(tipos | {"int_ar"}))
+    a = esc.usuario()
+    esc.sesion(a, e)
+    c = _caso_con(esc, e, "099 601 001", "+54 11 4321 0000")
+    l1 = estacion.siguiente(cur, a)["caso"]["disparo"]["llamada_id"]
+    _sin_respuesta(cur, c["id"], l1, 6, participante_id=a.participante_id)
+    assert _abierta(cur, c["id"])["por"] == "puesto"
+    estacion.saltar_caso(cur, a, c["id"], "saltado")
+    estacion.cerrar_sesion(cur, a)
+    estudios.actualizar(cur, e["id"], {"modo_discado": "power"}, adm.uid)
+    assert _a_discar(cur, c["id"], pacer=True) == "99601001"
+    ((caso, numero, _),) = _reservar(cur, e)
+    assert (caso, numero) == (c["id"], "99601001")
+
+
 # ═════════════════════════════ R105.4 «Llamar a otro número» ═════════════════════════════
 #
 # La llamada se corta con la entrevista en la pantalla 5: las respuestas de las pantallas 1 a 4 ya están guardadas (son
@@ -995,6 +1117,28 @@ def test_r105_4_cuenta_para_el_tope(cur, esc):
     estacion.agendar(cur, a, {"caso_id": c["id"], "llamada_id": l1, "agenda": {
         "desde": "2030-01-01T18:00:00-03:00", "hasta": "2030-01-01T19:00:00-03:00", "clase": "soft"}})
     assert esc.caso_estado(c["id"])["ultima_disp_enc"] == 5
+
+
+def test_r105_4_cuenta_para_el_tope_tambien_con_el_llamar_de_la_ficha(cur, esc):
+    """«La llamada nueva cuenta para el tope» lo hace cumplir la base, para cualquier llamada del encuestador con la
+    entrevista abierta: también el «Llamar» de cada número en la ficha (manual), no solo «Llamar a otro número». Con
+    el tope 2, la entrevista se corta en el primer intento, el «Llamar» del secundario no contesta (segundo intento) y
+    el «Llamar» del otro secundario se rechaza: el caso queda con 2 intentos, con la entrevista abierta."""
+    e, a, c, tels, l1 = _entrevista_cortada(cur, esc, "manual", "099 121 001", "099 121 002", "099 121 003",
+                                            tope_intentos_caso=2)
+    pid = a.participante_id
+    l2 = estacion.llamar(cur, a, {"caso_id": c["id"], "telefono_id": tels[1]["id"]})["llamada_id"]
+    assert _originadas(cur, c["id"])[-1]["datos"]["retoma"] == l1
+    _sin_respuesta(cur, c["id"], l2, 6, participante_id=pid)
+    ce = esc.caso_estado(c["id"])
+    assert (ce["intentos"], ce["estado"], ce["asignado_a"]) == (2, "asignado", pid)
+    for tel in (tels[2], tels[0]):
+        _409(lambda: estacion.llamar(cur, a, {"caso_id": c["id"], "telefono_id": tel["id"]}),
+             "No quedan intentos: el caso ya hizo 2 de 2")
+    assert len(_originadas(cur, c["id"])) == 2
+    ce = esc.caso_estado(c["id"])
+    assert (ce["intentos"], ce["estado"]) == (2, "asignado")
+    assert estacion.estado_intento(cur, pid, c["id"], l1)["en_curso"], "se cierra con Agendar o Interrumpir"
 
 
 # ═════════════════════════════ R105.5 «Agregar teléfono» ═════════════════════════════
@@ -1182,11 +1326,12 @@ def _solo_cambia(original, copia, cambios):
 
 def _forma_de_la_cadena(sentencias):
     """R105.3: el disparador de las marcas corre después de las validaciones que rechazan una llamada (por nombre) y
-    las tres funciones que se rehacen son las de antes con solo lo de la cadena: el núcleo de la 0004 (rama
-    reintentable), recalculo_objetivos y reservar_casos_pacer de la 0048, con su SECURITY DEFINER repuesto."""
+    las funciones que se rehacen son las de antes con solo lo de la cadena: el núcleo de la 0004 (rama reintentable y
+    la liberación que corta una cadena, que reprograma igual que el final de la rama reintentable), la envoltura,
+    recalculo_objetivos y reservar_casos_pacer de la 0048, con su SECURITY DEFINER repuesto."""
     texto = M0050.read_text()
     m = re.search(r"CREATE TRIGGER (\w+) BEFORE INSERT ON invoke\.evento\s+FOR EACH ROW WHEN \(NEW\.tipo IN "
-                  r"\('llamada_originada', 'disposicion_telefono'\) AND NEW\.caso_id IS NOT NULL\)\s+"
+                  r"\('llamada_originada', 'disposicion_telefono', 'caso_liberado'\) AND NEW\.caso_id IS NOT NULL\)\s+"
                   r"EXECUTE FUNCTION invoke\.tg_evento_eslabon\(\);", texto)
     assert m and m[1] == "evento_validar_telefono_eslabon"
     for previo in ("evento_validar", "evento_validar_caso_elegible", "evento_validar_discado", "evento_rotacion",
@@ -1194,8 +1339,21 @@ def _forma_de_la_cadena(sentencias):
         assert previo < m[1], previo
     m04 = (MIGRACIONES / "0004_eventos.sql").read_text()
     m48 = next(MIGRACIONES.glob("0048_*.sql")).read_text()
-    _solo_cambia(_cuerpo(m04, "CREATE FUNCTION invoke.aplicar_evento_caso(e invoke.evento)"),
-                 _cuerpo(texto, "CREATE OR REPLACE FUNCTION invoke.aplicar_evento_caso_0004(e invoke.evento)"),
+    nucleo = _cuerpo(texto, "CREATE OR REPLACE FUNCTION invoke.aplicar_evento_caso_0004(e invoke.evento)")
+    # La liberación que corta una cadena (DI-260): sale aparte y se compara con el final de la rama reintentable.
+    i = nucleo.index("    IF e.datos ? 'eslabon' AND ce.estado <> 'cerrado' THEN\n")
+    j = nucleo.index("\n\n  WHEN 'llamada_originada' THEN")
+    liberacion, nucleo = nucleo[i:j], nucleo[:i] + nucleo[j:]
+    nucleo = nucleo.replace("  v_desde     timestamptz;\n", "")
+    resto = {ln.strip() for ln in nucleo.splitlines()}
+    propias = [ln.strip() for ln in liberacion.splitlines()[1:]
+               if ln.strip() and not ln.strip().startswith("--")
+               and ln.strip().replace("v_desde", "e.ocurrido_en") not in resto]
+    assert propias == ["v_regla_cod := (e.datos #>> '{eslabon,regla}')::smallint;",
+                       "SELECT x.ocurrido_en INTO v_desde FROM invoke.evento x WHERE x.id = (e.datos #>> '{eslabon,disposicion}')::bigint;",
+                       "v_franja := COALESCE(ce.ultima_franja, 'fuera_de_franja');",
+                       "IF regla.tope IS NOT NULL AND v_n_disp >= regla.tope THEN"], propias
+    _solo_cambia(_cuerpo(m04, "CREATE FUNCTION invoke.aplicar_evento_caso(e invoke.evento)"), nucleo,
                  ["aplicar_evento_caso", "v_regla_cod", "v_sigue", "v_por", "eslabon", "UPDATE invoke.caso_estado",
                   # R105.4: la llamada que retenía una entrevista va primero (el tope por caso pasa a ELSIF)
                   "retener", "ce.intentos >= est.tope_intentos_caso THEN",
@@ -1208,12 +1366,22 @@ def _forma_de_la_cadena(sentencias):
                  ["recalculo_objetivos(", "cod_regla", "sigue", "retener",
                   # lo que se reemplaza: la última, la última reintentable, la regla y la base
                   "dt.codigo, dt.d_estado, dt.franja", "SELECT DISTINCT ON (dt.caso_id) dt.caso_id, dt.codigo",
-                  "-> u.codigo::text AS regla", "(u.d_estado = 'reintentable' AND (o.agenda_id"])
+                  "-> u.codigo::text AS regla", "(u.d_estado = 'reintentable' AND (o.agenda_id",
+                  "l.tipo = 'caso_liberado'"])
+    _solo_cambia(_cuerpo(m48, "CREATE FUNCTION invoke.aplicar_evento_caso(e invoke.evento)"),
+                 _cuerpo(texto, "CREATE OR REPLACE FUNCTION invoke.aplicar_evento_caso(e invoke.evento)"),
+                 ["aplicar_evento_caso(e invoke.evento)", "e.tipo = 'caso_liberado' AND e.datos ? 'eslabon'",
+                  "IF e.tipo IN ('disposicion_telefono', 'caso_recalculado') AND e.caso_id IS NOT NULL",
+                  "AND e.caso_id IS NOT NULL AND NOT v_reconstruyendo THEN"])
     # El pacer: el principio y la vuelta del pool de la 0048 tal cual; antes, la vuelta de los eslabones.
     viejo = _cuerpo(m48, "CREATE OR REPLACE FUNCTION invoke.reservar_casos_pacer(")
     nuevo = _cuerpo(texto, "CREATE OR REPLACE FUNCTION invoke.reservar_casos_pacer(")
     cabeza, pool = viejo.split("  FOR i IN 1..p_cantidad LOOP\n")
     inicio = cabeza.split("BEGIN\n", 1)[1]
+    # La única línea nueva de la vuelta del pool: un caso con una llamada abierta no se disca (la cadena es de a una).
+    salida = "    EXIT WHEN v_pedido.caso_id IS NULL OR v_pedido.caso_id = ANY (v_saltados);\n"
+    pool = pool.replace(salida, salida + "    IF invoke.caso_con_llamada_abierta(v_pedido.caso_id) THEN "
+                                         "v_saltados := v_saltados || v_pedido.caso_id; CONTINUE; END IF;\n")
     assert inicio in nuevo and nuevo.endswith("  FOR i IN 1..(p_cantidad - v_hechas) LOOP\n" + pool)
     eslabones = nuevo.split(inicio)[1].split("  FOR i IN 1..(p_cantidad - v_hechas) LOOP\n")[0]
     assert eslabones.startswith("  FOR v_caso IN SELECT x FROM invoke.eslabones_pendientes(p_estudio, p_cantidad) x LOOP")

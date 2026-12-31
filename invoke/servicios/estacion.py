@@ -399,6 +399,12 @@ def _originar(cur, camino: str, **kw) -> None:
             db.evento(cur, "llamada_originada", **kw)
     except psycopg.errors.ConfigurationLimitExceeded:
         raise SinCanales(camino, kw.get("estudio_id"), kw.get("participante_id")) from None
+    except psycopg.errors.CheckViolation as e:
+        # C105, R105.4: con una entrevista abierta y el caso en el tope de intentos, la base no deja salir otra llamada
+        # («Llamar» o «Llamar a otro número»): la llamada nueva cuenta para el tope.
+        if (e.diag.message_hint or "") != "sin_intentos":
+            raise
+        raise ErrorHttp(409, e.diag.message_primary) from None
     except psycopg.errors.ObjectNotInPrerequisiteState as e:
         pista = e.diag.message_hint or ""
         if not pista.startswith(PISTA_NO_ELEGIBLE):

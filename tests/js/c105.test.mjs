@@ -4,7 +4,8 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { TEXTOS_OTRO, cadenaEnPuesto, esperaFinDeLlamada, filasTelefonos, ordenarTelefonos, puedeAgregarTelefono, puedeLlamarOtro,
   rotuloTelefono, seguirEnPantalla, sigueLaCadena, textoSigueCadena, volverAEntrevista } from '../../web/js/telefonos-reglas.js';
-import { fila, momento, textoDisparo } from '../../web/js/acciones.js';
+import { despuesDeCerrar, estadoAlSoltarse, fila, momento, textoDisparo } from '../../web/js/acciones.js';
+import { readFileSync } from 'node:fs';
 import { columnaPrincipal, elegirPrincipal, mapeoInicial, textosPrincipal } from '../../web/js/guia-mapeo.js';
 import { ESCALONES, ayudaSecundarios } from '../../web/js/escalera.js';
 import { puedeLlamar } from '../../web/js/estacion-reglas.js';
@@ -166,4 +167,40 @@ test('R105.4: si el otro número no contesta, el puesto vuelve a la llamada de l
   assert.equal(volverAEntrevista({ entrevista: L1 }, L1), null);
   assert.equal(TEXTOS_OTRO.noContesto('No contesta'),
     'No contesta: la entrevista sigue abierta. Podés llamar a otro número o cerrarla con Agendar o Interrumpir.');
+});
+
+const estacionJs = readFileSync(new URL('../../web/js/estacion.js', import.meta.url), 'utf8');
+/** El cuerpo de una función de web/js/estacion.js, hasta la próxima función de primer nivel. */
+const funcion = (/** @type {string} */ nombre) => {
+  const i = estacionJs.indexOf(`async function ${nombre}(`);
+  assert.ok(i >= 0, nombre);
+  const j = estacionJs.indexOf('\n}\n', i);
+  return estacionJs.slice(i, j);
+};
+
+test('R105.5: un número agregado después del corte queda enseguida en «Llamar a otro número»', () => {
+  // Un caso con un solo teléfono (099 477 001): la llamada se cortó y no hay otro número, así que no está el botón.
+  const S = { caso: { id: 41 }, llamada: L1, intento: { llamada_id: L1, terminada: true, disp_tel: 4, otros_numeros: [] } };
+  assert.equal(puedeLlamarOtro(S), false);
+  // «Agregar teléfono» con 099 477 002: el intento que vuelve a pedir el puesto ya lo trae, y el botón aparece.
+  S.intento = { ...S.intento, otros_numeros: [{ id: 107, numero: '099 477 002', principal: false }] };
+  assert.equal(puedeLlamarOtro(S), true);
+  // El puesto vuelve a pedir el intento después de agregar (la lista de «Llamar a otro número» sale de ahí).
+  const agregar = funcion('agregarTelefono');
+  assert.ok(agregar.indexOf('await refrescarIntento()') > agregar.indexOf('S.caso.telefonos = r.telefonos'), agregar);
+});
+
+test('R105.4: si «Llamar a otro número» no da resultado y el caso se va, el puesto vuelve a disponible', () => {
+  // En power, la llamada conectada que se cortó dejó al puesto clasificando; la llamada nueva no contesta (6) y la
+  // disposición del sistema suelta el caso: vuelve al discador, como después de cerrar cualquier intento.
+  assert.equal(estadoAlSoltarse({ estado: 'clasificando', pausaAlTerminar: false }), 'disponible');
+  assert.deepEqual(despuesDeCerrar({ estado: 'disponible', modo: 'power' }), { repintar: true, pedir: 'auto' });
+  assert.equal(estadoAlSoltarse({ estado: 'preview', pausaAlTerminar: null }), 'disponible');
+  // Con «Pausa al terminar», a la pausa; en pausa o ya disponible, nada.
+  assert.equal(estadoAlSoltarse({ estado: 'clasificando', pausaAlTerminar: { id: 1, nombre: 'Almuerzo' } }), 'pausa');
+  assert.equal(estadoAlSoltarse({ estado: 'pausa' }), null);
+  assert.equal(estadoAlSoltarse({ estado: 'disponible' }), null);
+  const esperar = funcion('esperarDisposicionAutomatica');
+  assert.ok(/estadoAlSoltarse\(/.test(esperar) && esperar.includes('volverADisponible()'), esperar);
+  assert.ok(esperar.indexOf('volverADisponible()') < esperar.indexOf('siguienteOEsperar()'));
 });

@@ -21,8 +21,8 @@ import { DESACTIVADO, ESPERA_AUTO_MS, NO_ATENDIO, NO_DISCABLE, avisoCierre, cuer
   liberadoPorRecalculo, textoNoCorresponde, esNoElegible, SIN_TIPO_DE_PAUSA, cuerpoEstado, textoBotonPausaAlTerminar,
   textoEnPausa, tiposParaOfrecer } from './estacion-reglas.js';
 import { AVISO_DISPARO, CALIFICAR_LLAMADA, CASO_CERRADO, ERROR_INESPERADO, MOMENTOS, NOTA_MAX, NOTAS_AYUDA, SALIDAS_ENCUESTA, TIPO_NOTA,
-  atajo, contadorNota, cuerpoInterrupcion, despuesDeCerrar, fila, momento, pideMotivo, textoDisparo, textoLiberados,
-  tituloNotas, rotacionNueva } from './acciones.js';
+  atajo, contadorNota, cuerpoInterrupcion, despuesDeCerrar, estadoAlSoltarse, fila, momento, pideMotivo, textoDisparo,
+  textoLiberados, tituloNotas, rotacionNueva } from './acciones.js';
 import { textoAgendasHoy } from './agendas-reglas.js';
 import { AVISO_REPORTE, reportable } from './lista-negra-reglas.js';
 import { abrirMisNumeros, porQueApagado } from './mis-numeros.js';
@@ -493,8 +493,11 @@ async function esperarDisposicionAutomatica(llamada) {
   if (!ficha.caso) {
     toast(`Intento registrado automáticamente.`, 'ok');
     S.llamada = null;
-    // «Pausa al terminar» vale también cuando el caso se va con una disposición del sistema.
-    if (S.pausaAlTerminar) await pausaPendiente();
+    // «Pausa al terminar» vale también cuando el caso se va con una disposición del sistema; si no, el puesto vuelve a
+    // disponible (C105: después de «Llamar a otro número» podía quedar clasificando, fuera del discador).
+    const despues = estadoAlSoltarse({ estado: S.estado, pausaAlTerminar: S.pausaAlTerminar });
+    if (despues === 'pausa') await pausaPendiente();
+    else if (despues === 'disponible') await volverADisponible();
     await siguienteOEsperar();
   } else if (ultimo?.disp_tel && S.llamada === llamada && ficha.caso.id === S.caso.id && volverAEntrevista(ficha.caso, llamada)) {
     // C105, R105.4: la llamada a otro número no contestó y el caso sigue con la entrevista abierta.
@@ -717,14 +720,18 @@ async function resincronizar(aviso = null) {
  */
 async function casoSoltado(texto) {
   toast(texto, 'err');
-  if (S.sesion && S.estado !== 'pausa') {
-    try {
-      const r = await api('POST', '/api/estacion/estado', { estado: 'disponible' });
-      S.estado = r.estado;
-      pintarEstado();
-    } catch { /* el próximo pedido lo vuelve a intentar */ }
-  }
+  if (S.estado !== 'pausa') await volverADisponible();
   await siguienteOEsperar();
+}
+
+/** El puesto vuelve a disponible después de que el caso se fue sin pasar por la fila de acciones. */
+async function volverADisponible() {
+  if (!S.sesion) return;
+  try {
+    const r = await api('POST', '/api/estacion/estado', { estado: 'disponible' });
+    S.estado = r.estado;
+    pintarEstado();
+  } catch { /* el próximo pedido lo vuelve a intentar */ }
 }
 
 /**
@@ -928,6 +935,8 @@ async function agregarTelefono() {
     S.caso.telefonos = r.telefonos;
     pintarFicha();
     toast(`${numero} quedó agregado como secundario.`, 'ok');
+    // R105.5: disponible enseguida también para «Llamar a otro número» (la lista sale del intento).
+    await refrescarIntento();
   } catch (e) { toast(/** @type {any} */ (e).message, 'err'); }
 }
 

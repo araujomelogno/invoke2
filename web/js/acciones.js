@@ -223,6 +223,20 @@ export function despuesDeCerrar({ estado, modo }) {
 }
 
 /**
+ * C105, R105.4: el caso se fue con una disposición del sistema (la llamada no dio resultado y la base lo soltó), sin
+ * pasar por la fila de acciones. El puesto puede haber quedado «clasificando» (lo deja así la llamada conectada que se
+ * cortó antes de «Llamar a otro número»): como después de cerrar cualquier intento, vuelve a disponible, así el
+ * discador lo cuenta y se pide el próximo caso. Con «Pausa al terminar», a la pausa; en pausa o disponible, nada.
+ * @param {{estado: string, pausaAlTerminar?: any}} s
+ * @returns {'pausa'|'disponible'|null}
+ */
+export function estadoAlSoltarse({ estado, pausaAlTerminar }) {
+  if (pausaAlTerminar) return 'pausa';
+  if (estado === 'pausa' || estado === 'disponible') return null;
+  return 'disponible';
+}
+
+/**
  * C26: lo que el puesto cuenta de los casos que el sistema liberó por no tener número discable.
  * @param {{identificador?: string|null, caso_id: number, texto: string}[]} liberados
  */
