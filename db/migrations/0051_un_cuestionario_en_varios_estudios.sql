@@ -137,13 +137,32 @@ COMMENT ON COLUMN invoke.cuestionario.base_id IS 'C106: el cuestionario del que 
 COMMENT ON COLUMN invoke.cuestionario.estudio_id IS
   'C106: el estudio de origen (desde el que se guardó la primera versión). No decide nada: lo que usa cada estudio está en invoke.estudio_cuestionario';
 
--- La carga: un cuestionario por estudio con versiones, con el id del estudio y su código (único) como nombre.
-INSERT INTO invoke.cuestionario_base (id, nombre, creado_por, creado_en)
-  SELECT e.id, e.codigo,
-         (SELECT q.creado_por FROM invoke.cuestionario q WHERE q.estudio_id = e.id ORDER BY q.version LIMIT 1),
-         (SELECT min(q.creado_en) FROM invoke.cuestionario q WHERE q.estudio_id = e.id)
-  FROM invoke.estudio e
-  WHERE EXISTS (SELECT 1 FROM invoke.cuestionario q WHERE q.estudio_id = e.id);
+-- La carga: un cuestionario por estudio con versiones, con el id del estudio y su código como nombre. El código es
+-- único distinguiendo mayúsculas y sin largo máximo; el nombre, sin distinguirlas, sin los espacios de los bordes y de
+-- hasta 120 caracteres. Por eso, como el disparador de compatibilidad (abajo): el código sin los espacios de los
+-- bordes y cortado a 110 (deja lugar para « (n)»), «Estudio <id>» si queda vacío, y « (2)», « (3)»... si ya está.
+DO $$
+DECLARE
+  e        record;
+  v_raiz   text;
+  v_nombre text;
+  v_n      integer;
+BEGIN
+  FOR e IN SELECT x.id, x.codigo FROM invoke.estudio x
+           WHERE EXISTS (SELECT 1 FROM invoke.cuestionario q WHERE q.estudio_id = x.id) ORDER BY x.id LOOP
+    v_raiz := COALESCE(NULLIF(left(btrim(e.codigo), 110), ''), 'Estudio ' || e.id);
+    v_nombre := v_raiz;
+    v_n := 1;
+    WHILE EXISTS (SELECT 1 FROM invoke.cuestionario_base WHERE lower(btrim(nombre)) = lower(btrim(v_nombre))) LOOP
+      v_n := v_n + 1;
+      v_nombre := v_raiz || ' (' || v_n || ')';
+    END LOOP;
+    INSERT INTO invoke.cuestionario_base (id, nombre, creado_por, creado_en)
+    VALUES (e.id, v_nombre,
+            (SELECT q.creado_por FROM invoke.cuestionario q WHERE q.estudio_id = e.id ORDER BY q.version LIMIT 1),
+            (SELECT min(q.creado_en) FROM invoke.cuestionario q WHERE q.estudio_id = e.id));
+  END LOOP;
+END $$;
 SELECT setval('invoke.cuestionario_base_id_seq', GREATEST((SELECT max(id) FROM invoke.cuestionario_base), 1),
               (SELECT max(id) IS NOT NULL FROM invoke.cuestionario_base));
 
@@ -205,6 +224,9 @@ BEGIN
     IF v_codigo IS NULL THEN
       RAISE EXCEPTION 'estudio inexistente: %', NEW.estudio_id USING ERRCODE = 'foreign_key_violation';
     END IF;
+    -- El nombre, como en la carga de la migración: sin los espacios de los bordes, de hasta 110 caracteres (con « (n)»
+    -- no pasa de 120) y «Estudio <id>» si el código queda vacío.
+    v_codigo := COALESCE(NULLIF(left(btrim(v_codigo), 110), ''), 'Estudio ' || NEW.estudio_id);
     v_nombre := v_codigo;
     WHILE EXISTS (SELECT 1 FROM invoke.cuestionario_base WHERE lower(btrim(nombre)) = lower(btrim(v_nombre))) LOOP
       v_n := v_n + 1;

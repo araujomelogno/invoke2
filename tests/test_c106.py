@@ -144,10 +144,16 @@ def _modificados(cur, estudio_id, accion):
 
 # ───────────────────────────── R106.1 el cuestionario, independiente del estudio ─────────────────────────────
 
+# Un código de estudio de 130 caracteres: la base lo acepta; el nombre de un cuestionario es de hasta 120.
+LARGO = "ENCUESTA-NACIONAL-DE-HOGARES-" + "X" * 101
+
+
 @pytest.fixture(scope="module")
 def migracion_c106():
     """Una base en 0050 con datos: un estudio con dos versiones publicadas y un borrador, entrevistas completas y una
-    parcial con la versión 1 y otras con la 2; otro estudio con una sola versión y uno sin cuestionario. Se saca la foto
+    parcial con la versión 1 y otras con la 2; otro estudio con una sola versión y uno sin cuestionario; y tres con
+    códigos que la base acepta pero que no sirven tal cual de nombre: «bco-2026» (difiere de BCO-2026 solo en
+    mayúsculas), «  soc-2026  » (en mayúsculas y espacios de los bordes) y uno de 130 caracteres. Se saca la foto
     (y la exportación, con el código de hoy sobre el esquema de antes, que es la de b4269d0 más la columna
     `cuestionario` vacía), se aplica la 0051 y se saca otra. La base queda viva para los tests del módulo."""
     from migrar import migraciones
@@ -197,6 +203,7 @@ def migracion_c106():
                 bco = esc.estudio(codigo="BCO-2026", modo_discado="preview")
                 soc = esc.estudio(codigo="SOC-2026", modo_discado="preview", cuestionario=NUEVO)
                 vacio = db.uno(cur, "INSERT INTO invoke.estudio (codigo, nombre) VALUES ('VAC-2026', 'Sin cuestionario') RETURNING id")["id"]
+                raros = [esc.estudio(codigo=k)["id"] for k in ("bco-2026", "  soc-2026  ", LARGO)]
                 con_v1 = [_completa(esc, bco, a, {"SEXO": "1", "NOTA": 7})["id"] for _ in range(3)]
                 c_parcial, ll = _entrevista(esc, bco, a)
                 estacion.guardar_respuestas(cur, a, c_parcial["id"], {"SEXO": "2"}, ll)
@@ -215,7 +222,7 @@ def migracion_c106():
                 _completa(esc, soc, b, {"SEXO": "1", "EDAD": 40})
                 # Un caso sin entrevista: va con la vigente, antes y después.
                 sin_entrevista = esc.caso(bco)["id"]
-                estudios = [bco["id"], soc["id"], vacio]
+                estudios = [bco["id"], soc["id"], vacio, *raros]
                 antes = foto(cur, estudios)
                 exp_antes = exportaciones(cur, [bco["id"], soc["id"]])
                 db.usar_conexion(None)
@@ -230,7 +237,8 @@ def migracion_c106():
                 exp_despues = exportaciones(cur, [bco["id"], soc["id"]])
                 db.usar_conexion(None)
         yield {"dsn": dsn, "antes": antes, "despues": despues, "exp_antes": exp_antes, "exp_despues": exp_despues,
-               "bco": bco["id"], "soc": soc["id"], "vacio": vacio, "c_parcial": c_parcial["id"], "con_v1": con_v1,
+               "bco": bco["id"], "soc": soc["id"], "vacio": vacio, "raros": raros, "c_parcial": c_parcial["id"],
+               "con_v1": con_v1,
                "sin_entrevista": sin_entrevista}
     finally:
         db.usar_conexion(None)
@@ -241,7 +249,9 @@ def migracion_c106():
 def test_r106_1_migracion_mismo_cuestionario_y_vigente(migracion_c106):
     """Después de la 0051 cada estudio sigue con el mismo cuestionario y la misma versión vigente (id y número), sus
     versiones, sus respuestas, sus casos con respuestas y sus completas son los mismos. Cada estudio con versiones
-    tiene un cuestionario propio (mismo id, su código como nombre) que usa solo él."""
+    tiene un cuestionario propio (mismo id, su código como nombre) que usa solo él. Los códigos que chocan sin
+    distinguir mayúsculas ni espacios de los bordes, o que pasan los 120 caracteres del nombre, no frenan la migración:
+    sin los espacios, cortados a 110 y con « (2)» si ya está."""
     from psycopg.rows import dict_row
 
     m = migracion_c106
@@ -256,8 +266,11 @@ def test_r106_1_migracion_mismo_cuestionario_y_vigente(migracion_c106):
             try:
                 bases = db.todos(cur, """SELECT b.id, b.nombre, ec.estudio_id, ec.autor FROM invoke.cuestionario_base b
                                          JOIN invoke.estudio_cuestionario_vigente ec ON ec.base_id = b.id ORDER BY b.id""")
+                minus, espacios, largo = m["raros"]
                 assert [(x["id"], x["nombre"], x["estudio_id"], x["autor"]) for x in bases] == [
-                    (bco, "BCO-2026", bco, "migracion"), (soc, "SOC-2026", soc, "migracion")]
+                    (bco, "BCO-2026", bco, "migracion"), (soc, "SOC-2026", soc, "migracion"),
+                    (minus, "bco-2026 (2)", minus, "migracion"), (espacios, "soc-2026 (2)", espacios, "migracion"),
+                    (largo, LARGO[:110], largo, "migracion")]
                 assert _base_de(cur, vacio) is None
                 # Las versiones ahora son del cuestionario; la próxima del estudio sigue la numeración.
                 assert [v["version"] for v in cuestionarios.versiones(cur, bco)] == [3, 2, 1]
@@ -418,6 +431,9 @@ def test_r106_1_compatibilidad_con_la_version_por_estudio(cur, esc):
     cuestionarios.crear_base(cur, "TOMADO", adm.uid)
     t = esc.estudio(codigo="TOMADO")
     assert db.uno(cur, "SELECT nombre FROM invoke.cuestionario_base WHERE id = %s", (_base_de(cur, t["id"]),))["nombre"] == "TOMADO (2)"
+    # Un código de más de 120 caracteres (el largo máximo del nombre) también guarda su primera versión: cortado a 110.
+    largo = esc.estudio(codigo=LARGO)
+    assert db.uno(cur, "SELECT nombre FROM invoke.cuestionario_base WHERE id = %s", (_base_de(cur, largo["id"]),))["nombre"] == LARGO[:110]
 
 
 def test_r106_1_la_aplicacion_no_escribe_el_historial(cur, esc):
@@ -812,6 +828,29 @@ def test_r106_3_comentarios_links_y_presencia_del_cuestionario(cur, esc, dev):
     assert _pedir(otra, "POST", f"/api/editor/cuestionarios-base/{base}/presencia")[1] == {"otros": []}
 
 
+def test_r106_3_abrir_o_guardar_por_cuestionario_suma_a_tus_recientes(cur, esc, dev):
+    """C70 (R70.3) sigue valiendo con el editor por cuestionario: «Tus recientes» son los estudios que esa persona abrió
+    en el editor o cuyo borrador guardó. Abrir BCO-2026 late en la presencia de su cuestionario, y eso lo suma; guardar
+    un borrador desde SOC-2026 (que usa el mismo cuestionario) suma los dos estudios que lo usan, no solo el de origen.
+    Lo que abre otra persona no cuenta."""
+    adm, a, b = _admin(esc), esc.usuario("Ana", ("investigador",)), esc.usuario("Beto", ("investigador",))
+    bco = esc.estudio(codigo="BCO-2026")
+    soc = esc.estudio(codigo="SOC-2026")
+    otro = esc.estudio(codigo="OTR-2026")
+    base = _base_de(cur, bco["id"])
+    assert _pedir(a, "POST", f"/api/editor/cuestionarios-base/{base}/presencia")[0] == 200
+    _pedir(b, "POST", f"/api/editor/cuestionarios-base/{_base_de(cur, otro['id'])}/presencia")
+    st, r = _pedir(a, "GET", "/api/editor/estudios")
+    assert st == 200 and [x["id"] for x in r["recientes"]] == [bco["id"]]
+    _usar(cur, adm, soc["id"], base)
+    cur.execute("UPDATE invoke.presencia_cuestionario SET visto_en = now() - interval '1 hour' WHERE usuario_uid = %s",
+                (a.uid,))
+    cuestionarios.guardar(cur, soc["id"], NUEVO, a.uid)
+    st, r = _pedir(a, "GET", "/api/editor/estudios")
+    assert sorted(x["id"] for x in r["recientes"]) == sorted([bco["id"], soc["id"]])
+    assert otro["id"] not in [x["id"] for x in _pedir(a, "GET", "/api/editor/estudios")[1]["recientes"]]
+
+
 def test_r106_3_el_buscador_del_editor_trae_cuestionarios(cur, esc, dev):
     """El buscador del editor (C70) también encuentra cuestionarios, por su nombre o por los estudios que los usan."""
     inv = esc.usuario("Inv", ("investigador",))
@@ -1042,11 +1081,13 @@ def test_r106_4_prueba_y_simulacion_traen_cuestionario(cur, esc):
 def test_0051_forma():
     """Candados primero (evento esperando sin tener nada; lo demás con NOWAIT), la foto antes de tocar nada, los GRANT
     exactos (los de db/accesos_esperados.txt, ninguno a PUBLIC ni INSERT de estudio_cuestionario a la aplicación), sin
-    VALIDATE ni CONCURRENTLY ni el CHECK de los tipos de evento, y la comparación como último bloque."""
+    VALIDATE ni CONCURRENTLY ni el CHECK de los tipos de evento, la carga de las bases en su bloque (los nombres que
+    chocan) y la comparación como último bloque."""
     from tests.test_c91_c99 import _sentencias
 
     sentencias, bloques = _sentencias(M0051)
-    assert sentencias[:2] == ["SET LOCAL lock_timeout = '5s'", "DO_CANDADOS"] and len(bloques) == 2
+    assert sentencias[:2] == ["SET LOCAL lock_timeout = '5s'", "DO_CANDADOS"] and len(bloques) == 3
+    assert "INSERT INTO invoke.cuestionario_base" in bloques[1] and "lower(btrim(nombre))" in bloques[1]
     locks = re.findall(r"LOCK TABLE ([^;]*?) IN ([A-Z ]+?) MODE( NOWAIT)?;", bloques[0])
     assert locks[0] == ("invoke.evento", "SHARE ROW EXCLUSIVE", "")
     assert [t for t, _, nowait in locks[1:] if not nowait] == []
@@ -1059,7 +1100,7 @@ def test_0051_forma():
     i_tabla = next(i for i, s in enumerate(sentencias) if s.startswith("CREATE TABLE invoke.cuestionario_base"))
     assert i_foto < i_tabla
     assert sentencias[-2] == "DO_CANDADOS" and sentencias[-1] == "DROP FUNCTION invoke.c106_completas(bigint, bigint)"
-    assert "c106_antes" in bloques[1] and "RAISE EXCEPTION" in bloques[1]
+    assert "c106_antes" in bloques[2] and "RAISE EXCEPTION" in bloques[2]
     grants = re.findall(r"GRANT [^\n]*", texto)
     assert grants and not [g for g in grants if "estudio_cuestionario " in g.split(" TO ")[0] and "INSERT" in g]
     accesos = set((RAIZ / "db" / "accesos_esperados.txt").read_text().splitlines())

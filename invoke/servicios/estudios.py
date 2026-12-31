@@ -70,16 +70,25 @@ def buscar(cur, texto: str | None, limite: int = MAX_BUSQUEDA) -> dict:
 
 def recientes(cur, uid: str, limite: int = MAX_RECIENTES) -> list[dict]:
     """C70, R70.3: los estudios que esa persona abrió en el editor o cuyo borrador guardó, el último
-    primero. Sale de la presencia del editor (C72) y de quién guardó cada borrador."""
+    primero. Sale de la presencia del editor (C72) y de quién guardó cada borrador. C106: desde que el editor trabaja
+    por cuestionario, abrir un estudio con cuestionario late en la presencia del cuestionario y el borrador es de un
+    cuestionario: cuentan para cada estudio que usa ese cuestionario. La presencia por estudio queda para los que no
+    tienen cuestionario."""
     return db.todos(cur, f"""
         SELECT {_CAMPOS_BUSQUEDA}, r.cuando FROM (
           SELECT estudio_id, max(cuando) AS cuando FROM (
-            SELECT estudio_id, visto_en AS cuando FROM invoke.presencia_editor WHERE usuario_uid = %s
+            SELECT estudio_id, visto_en AS cuando FROM invoke.presencia_editor WHERE usuario_uid = %(u)s
             UNION ALL
-            SELECT estudio_id, guardado_en FROM invoke.cuestionario WHERE creado_por = %s
+            SELECT ec.estudio_id, p.visto_en FROM invoke.presencia_cuestionario p
+            JOIN invoke.estudio_cuestionario_vigente ec ON ec.base_id = p.base_id
+            WHERE p.usuario_uid = %(u)s
+            UNION ALL
+            SELECT ec.estudio_id, q.guardado_en FROM invoke.cuestionario q
+            JOIN invoke.estudio_cuestionario_vigente ec ON ec.base_id = q.base_id
+            WHERE q.creado_por = %(u)s
           ) x GROUP BY estudio_id
         ) r JOIN invoke.estudio e ON e.id = r.estudio_id
-        ORDER BY r.cuando DESC LIMIT %s""", (uid, uid, limite))
+        ORDER BY r.cuando DESC LIMIT %(n)s""", {"u": uid, "n": limite})
 
 
 def presencia(cur, estudio_id: int, uid: str) -> list[dict]:
