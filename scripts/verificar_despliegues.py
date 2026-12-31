@@ -487,7 +487,7 @@ GUIAS: tuple[Guia, ...] = (
         _migraciones("0053"),
         # ari: la 33 por la base, el texto de la causa, el código SIP y la evaluación del aviso en su latido (reiniciarlo
         # corta llamadas). sala: el cartel del aviso y la causa en la ficha. descargas: el detalle con causa_texto y
-        # sip_fin, la auditoría por la cola y el Excel del tablero. Las tres, con el último commit que toca su imagen.
+        # sip_fin y la auditoría por la cola. Las tres, con el último commit que toca su imagen.
         Imagen("ari", "0b8e2a73cdc24e868f0e42c505315995500a1447"),
         Imagen("sala", "0b8e2a73cdc24e868f0e42c505315995500a1447"),
         Imagen("descargas", "0b8e2a73cdc24e868f0e42c505315995500a1447", trabajo=True),
