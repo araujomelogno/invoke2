@@ -27,6 +27,8 @@ from dataclasses import dataclass, field
 from typing import Any
 from zoneinfo import ZoneInfo
 
+from . import telefonia
+
 # ─────────────────────────── R102.2: operativos y técnicos ───────────────────────────
 
 # La tabla del pedido, más los dos de R102.3. Un tipo que no está en ninguna de las dos es técnico (grupo()).
@@ -297,14 +299,25 @@ def _llamada_descartada(ev, ctx):
     return _con("Descartada por el discador", _datos(ev).get("motivo"), ": {}")
 
 
+def _causa(d: Mapping) -> str | None:
+    """C108, R108.6: «causa 41, Falla temporaria», con el texto guardado en el hecho si lo trae (desde C108 ari lo
+    guarda en la disposición automática) y, si no, el de la tabla única (`telefonia.TEXTOS_CAUSA`)."""
+    causa = d.get("causa")
+    if causa is None or (isinstance(causa, str) and not causa.strip()):
+        return None
+    return telefonia.describir_causa(causa, d.get("causa_texto"))
+
+
 def _llamada_finalizada(ev, ctx):
-    # DI-228: la causa Q.850 como número (no hay una tabla de textos en el repositorio).
-    return _con("Llamada finalizada", _datos(ev).get("causa"), " (causa {})")
+    return _con("Llamada finalizada", _causa(_datos(ev)), " ({})")
 
 
 def _disposicion_telefono(ev, ctx):
-    # La automática no lleva agregado: se ve en la columna autor (sistema).
-    return f"Disposición de teléfono: {_codigo(ctx.etiquetas_tel, _datos(ev).get('codigo'))}"
+    # Quién la puso se ve en la columna autor (sistema). La automática con causa la suma (C108, R108.6): «Disposición
+    # de teléfono: 33 Falla de red telefónica (causa 41, Falla temporaria)». La del encuestador no lleva agregado.
+    d = _datos(ev)
+    texto = f"Disposición de teléfono: {_codigo(ctx.etiquetas_tel, d.get('codigo'))}"
+    return _con(texto, _causa(d), " ({})") if d.get("automatica") else texto
 
 
 def _reclasificacion_amd(ev, ctx):
@@ -695,7 +708,8 @@ def _prueba_discado(ev, ctx):
 def _prueba_discado_resultado(ev, ctx):
     d = _datos(ev)
     texto = "Prueba de discado: " + ("atendió" if d.get("atendio") else "no atendió")
-    return _con(texto, d.get("causa"), " (causa {})")
+    # C108: con el texto de la tabla única, no el de Asterisk (en inglés) que el diálogo Probar muestra.
+    return _con(texto, _causa({"causa": d.get("causa")}), " ({})")
 
 
 def _descarga_estado(estado):

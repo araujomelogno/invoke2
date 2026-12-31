@@ -24,6 +24,7 @@ import secrets
 from collections import Counter
 
 from .. import db
+from ..dominio import telefonia
 from ..dominio.cuestionario import RESERVADAS_GUIA
 from ..enrutador import ErrorHttp
 from . import propiedades
@@ -681,6 +682,13 @@ def _con_funcion(cur, firma: str) -> bool:
     return db.uno(cur, "SELECT to_regprocedure(%s) IS NOT NULL AS si", (firma,))["si"]
 
 
+def _con_columna(cur, relacion: str, columna: str) -> bool:
+    """¿Tiene la columna? Como `_con_funcion`: los tests de migración corren este código sobre un esquema anterior (la
+    vista `invoke.llamada` suma `causa_texto` en la 0053)."""
+    return db.uno(cur, """SELECT EXISTS (SELECT 1 FROM pg_attribute WHERE attrelid = to_regclass(%s) AND attname = %s
+                                         AND NOT attisdropped) AS si""", (relacion, columna))["si"]
+
+
 def otros_numeros(cur, caso_id: int) -> list[dict]:
     """C105, R105.4: los números de «Llamar a otro número»: los teléfonos discables del caso menos el de su última
     llamada (los secundarios y, si fue a un secundario, también el principal), en el orden de las fichas
@@ -744,7 +752,9 @@ def ficha_caso(cur, caso_id: int) -> dict:
         cur, "SELECT asignado_a FROM invoke.caso_estado WHERE caso_id = %s", (caso_id,))["asignado_a"])
     # C106: la versión del cuestionario con que sigue (o empieza) la entrevista del caso; el puesto arma el motor con ella.
     caso["cuestionario"] = cuestionario_del_caso(cur, caso_id)
-    caso["historial"] = db.todos(cur, """
+    # C108, R108.6: la causa Q.850 con su texto (de la tabla única), para los intentos que no se conectaron.
+    causa_texto = "l.causa_texto" if _con_columna(cur, "invoke.llamada", "causa_texto") else "NULL::text AS causa_texto"
+    caso["historial"] = db.todos(cur, f"""
         SELECT l.llamada_id, l.originada_en, l.numero, l.disp_tel, dt.etiqueta AS disp_tel_etiqueta, l.modo,
                (SELECT (x.datos ->> 'codigo')::int FROM invoke.evento x WHERE x.llamada_id = l.llamada_id
                   AND x.tipo = 'disposicion_encuesta' ORDER BY x.id DESC LIMIT 1) AS disp_enc,
@@ -755,7 +765,8 @@ def ficha_caso(cur, caso_id: int) -> dict:
                (SELECT x.datos ->> 'motivo' FROM invoke.evento x WHERE x.llamada_id = l.llamada_id
                   AND x.tipo = 'disposicion_encuesta' AND COALESCE(x.datos ->> 'origen', '') <> 'reclasificacion'
                   ORDER BY x.id DESC LIMIT 1) AS nota,
-               p.nombre AS encuestador
+               p.nombre AS encuestador,
+               l.causa_fin AS causa, {causa_texto}, l.conectada_en IS NOT NULL AS conectada
         FROM invoke.llamada l
         JOIN invoke.estudio e ON e.id = l.estudio_id
         LEFT JOIN invoke.disposicion_telefono dt ON dt.version_diccionario = e.version_diccionario AND dt.codigo = l.disp_tel
@@ -778,6 +789,9 @@ def ficha_caso(cur, caso_id: int) -> dict:
         por_llamada.setdefault(str(c["llamada_id"]), []).append(c)
     for h in caso["historial"]:
         h["correcciones"] = por_llamada.get(str(h["llamada_id"]), [])
+        # C108, R108.6: «causa 41, Falla temporaria» en el intento que no se conectó; el puesto y la sala lo pintan.
+        h["causa_descripcion"] = (telefonia.describir_causa(h["causa"], h["causa_texto"])
+                                  if not h["conectada"] and h["causa"] is not None else None)
     # C100, R100.4: «Recalculado por cambio de configuración», con la acción y quién hizo el cambio (lo último primero).
     from . import recalculo
 

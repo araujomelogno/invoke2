@@ -27,6 +27,9 @@
 -- Tablero y tasa de contacto (DI-282): solo cuentan como intento las disposiciones que cuentan como intento, y el
 -- tablero suma las fallas de red por día (P1), contadas por causa.
 --
+-- R108.6 y P1, la causa en detalle (DI-284, DI-285): la vista de llamadas y el detalle de llamadas (C32 y C55) suman
+-- `causa_texto`, de la tabla única, y `sip_fin`, el código SIP final cuando Asterisk lo manda.
+--
 -- Candados como en la 0052: evento primero (ACCESS EXCLUSIVE: disparadores y CHECK), esperándolo sin tener nada;
 -- después, con NOWAIT, version_diccionario (la versión nueva, como publicar_diccionario), estudio (el disparador
 -- nuevo) y tablero_dia (la columna nueva). Cinco segundos en total; si no, falla entera y se vuelve a correr.
@@ -571,8 +574,176 @@ LANGUAGE sql STABLE AS $$
   LEFT JOIN por_evento v ON v.dia = k.dia AND v.franja = k.franja
 $$;
 
+-- ═════════════════════════════ E. La causa de cada llamada, en detalle (R108.6 y P1, DI-284, DI-285) ═════════════════════════════
+-- La vista de llamadas de la 0048, igual, con dos columnas al final (CREATE OR REPLACE VIEW solo agrega al final):
+-- `causa_texto`, el texto de la causa Q.850 de la tabla única («causa no descripta» si no está; vacía sin causa), y
+-- `sip_fin`, el código SIP final que ari guarda en `llamada_finalizada` cuando Asterisk lo manda (P1).
+CREATE OR REPLACE VIEW invoke.llamada AS
+  SELECT o.llamada_id,
+         o.estudio_id,
+         o.caso_id,
+         COALESCE(con.participante_id, o.participante_id) AS participante_id,
+         (o.datos ->> 'telefono_id')::bigint AS telefono_id,
+         o.datos ->> 'numero'               AS numero,
+         o.datos ->> 'modo'                 AS modo,
+         COALESCE(o.datos ->> 'tipo', 'encuesta') AS tipo,
+         o.ocurrido_en                      AS originada_en,
+         ate.ocurrido_en                    AS atendida_en,
+         con.ocurrido_en                    AS conectada_en,
+         fin.ocurrido_en                    AS finalizada_en,
+         (fin.datos ->> 'causa')            AS causa_fin,
+         amd.datos ->> 'resultado'          AS amd,
+         (dt.datos ->> 'codigo')::smallint  AS disp_tel_original,
+         CASE WHEN rc.id IS NOT NULL THEN 32::smallint ELSE (dt.datos ->> 'codigo')::smallint END AS disp_tel,
+         rc.id IS NOT NULL                  AS reclasificada,
+         des.id IS NOT NULL                 AS descartada,
+         gra.datos ->> 'archivo'            AS grabacion,
+         EXTRACT(epoch FROM (fin.ocurrido_en - con.ocurrido_en))::integer AS segundos_conectada,
+         EXTRACT(epoch FROM (fin.ocurrido_en - o.ocurrido_en))::integer   AS segundos_total,
+         CASE WHEN o.datos ? 'franja' THEN o.datos ->> 'franja' ELSE fp.franja END AS franja,
+         CASE WHEN fin.datos ->> 'causa' IS NOT NULL THEN COALESCE(q.texto, 'causa no descripta') END AS causa_texto,
+         (fin.datos ->> 'sip')              AS sip_fin
+  FROM invoke.evento o
+  LEFT JOIN invoke.evento_franja_previa fp ON fp.evento_id = o.id
+  LEFT JOIN LATERAL (SELECT * FROM invoke.evento x WHERE x.llamada_id = o.llamada_id AND x.tipo = 'llamada_atendida'   ORDER BY id LIMIT 1) ate ON true
+  LEFT JOIN LATERAL (SELECT * FROM invoke.evento x WHERE x.llamada_id = o.llamada_id AND x.tipo = 'llamada_conectada'  ORDER BY id LIMIT 1) con ON true
+  LEFT JOIN LATERAL (SELECT * FROM invoke.evento x WHERE x.llamada_id = o.llamada_id AND x.tipo = 'llamada_finalizada' ORDER BY id LIMIT 1) fin ON true
+  LEFT JOIN LATERAL (SELECT * FROM invoke.evento x WHERE x.llamada_id = o.llamada_id AND x.tipo = 'amd_resultado'      ORDER BY id LIMIT 1) amd ON true
+  LEFT JOIN LATERAL (SELECT * FROM invoke.evento x WHERE x.llamada_id = o.llamada_id AND x.tipo = 'disposicion_telefono' LIMIT 1) dt ON true
+  LEFT JOIN LATERAL (SELECT * FROM invoke.evento x WHERE x.llamada_id = o.llamada_id AND x.tipo = 'reclasificacion_amd' LIMIT 1) rc ON true
+  LEFT JOIN LATERAL (SELECT * FROM invoke.evento x WHERE x.llamada_id = o.llamada_id AND x.tipo = 'llamada_descartada' LIMIT 1) des ON true
+  LEFT JOIN LATERAL (SELECT * FROM invoke.evento x WHERE x.llamada_id = o.llamada_id AND x.tipo = 'grabacion' ORDER BY id DESC LIMIT 1) gra ON true
+  LEFT JOIN invoke.causa_q850 q ON q.codigo::text = fin.datos ->> 'causa'
+  WHERE o.tipo = 'llamada_originada';
+
+-- El detalle de llamadas de C32 (0027) y el de todo el sistema de C55 (0029), iguales, con `causa_texto` y `sip_fin`
+-- al lado de `causa_fin`. Cambia la forma que devuelven: DROP y CREATE (nadie depende de ellas en el catálogo; las que
+-- las usan, como `mis_llamadas` y `buscar_intentos`, nombran sus columnas). El GRANT se vuelve a dar en G.
+DROP FUNCTION invoke.detalle_llamadas(bigint, jsonb);
+CREATE FUNCTION invoke.detalle_llamadas(p_estudio bigint, p_filtro jsonb)
+RETURNS TABLE (llamada_id uuid, originada_en timestamptz, fecha date, hora time, estudio text, caso_id bigint,
+               identificador text, muestra text, encuestador text, encuestador_uid text, modo text, disparo text,
+               tipo text, numero text, atendida boolean, conectada boolean, segundos_total integer,
+               segundos_conectada integer, amd text, causa_fin text, causa_texto text, sip_fin text, disp_tel smallint, disp_tel_etiqueta text,
+               disp_tel_automatica boolean, disp_enc smallint, disp_enc_etiqueta text, motivo text)
+LANGUAGE plpgsql STABLE AS $$
+DECLARE
+  est     invoke.estudio;
+  v_desde date;
+  v_hasta date;
+BEGIN
+  SELECT * INTO est FROM invoke.estudio e WHERE e.id = p_estudio;
+  IF NOT FOUND THEN
+    RAISE EXCEPTION 'estudio inexistente: %', p_estudio;
+  END IF;
+  BEGIN
+    v_desde := (p_filtro ->> 'desde')::date;
+    v_hasta := (p_filtro ->> 'hasta')::date;
+  EXCEPTION WHEN others THEN
+    RAISE EXCEPTION 'las fechas del pedido no son válidas';
+  END;
+  IF v_desde IS NULL OR v_hasta IS NULL THEN
+    RAISE EXCEPTION 'el rango de fechas es obligatorio';
+  END IF;
+  IF v_hasta < v_desde THEN
+    RAISE EXCEPTION 'la fecha final es anterior a la inicial';
+  END IF;
+  RETURN QUERY
+  SELECT l.llamada_id, l.originada_en,
+         (l.originada_en AT TIME ZONE est.zona_horaria)::date,
+         date_trunc('second', (l.originada_en AT TIME ZONE est.zona_horaria))::time,
+         est.codigo, l.caso_id, c.identificador, g.nombre,
+         COALESCE(u.nombre, p.nombre), p.usuario_uid, l.modo,
+         CASE WHEN o.datos ->> 'disparo' = 'automatico' THEN 'automatico'
+              WHEN l.participante_id IS NULL OR l.modo IN ('power', 'predictivo') THEN 'discador'
+              ELSE 'encuestador' END,
+         l.tipo, l.numero, l.atendida_en IS NOT NULL, l.conectada_en IS NOT NULL,
+         l.segundos_total, l.segundos_conectada, l.amd, l.causa_fin, l.causa_texto, l.sip_fin,
+         l.disp_tel, dt.etiqueta, COALESCE((dte.datos ->> 'automatica')::boolean, false),
+         (de.datos ->> 'codigo')::smallint, dd.etiqueta, de.datos ->> 'motivo'
+  FROM invoke.llamada l
+  JOIN invoke.evento o ON o.llamada_id = l.llamada_id AND o.tipo = 'llamada_originada'
+  LEFT JOIN invoke.caso c ON c.id = l.caso_id
+  LEFT JOIN invoke.guia g ON g.id = c.guia_id
+  LEFT JOIN invoke.participante p ON p.id = l.participante_id
+  LEFT JOIN invoke.usuario u ON u.uid = p.usuario_uid
+  LEFT JOIN invoke.disposicion_telefono dt ON dt.version_diccionario = est.version_diccionario AND dt.codigo = l.disp_tel
+  LEFT JOIN LATERAL (SELECT x.* FROM invoke.evento x WHERE x.llamada_id = l.llamada_id AND x.tipo = 'disposicion_telefono'
+                     ORDER BY x.id LIMIT 1) dte ON true
+  LEFT JOIN LATERAL (SELECT x.* FROM invoke.evento x WHERE x.llamada_id = l.llamada_id AND x.tipo = 'disposicion_encuesta'
+                     ORDER BY x.id DESC LIMIT 1) de ON true
+  LEFT JOIN invoke.disposicion_encuesta dd ON dd.version_diccionario = est.version_diccionario
+   AND dd.codigo = (de.datos ->> 'codigo')::smallint
+  WHERE l.estudio_id = p_estudio AND NOT l.descartada
+    AND l.originada_en >= (v_desde::timestamp AT TIME ZONE est.zona_horaria)
+    AND l.originada_en <  ((v_hasta + 1)::timestamp AT TIME ZONE est.zona_horaria)
+    AND (jsonb_array_length(COALESCE(p_filtro -> 'encuestadores', '[]')) = 0
+         OR p.usuario_uid IN (SELECT jsonb_array_elements_text(p_filtro -> 'encuestadores')))
+    AND (jsonb_array_length(COALESCE(p_filtro -> 'disp_tel', '[]')) = 0
+         OR l.disp_tel::int IN (SELECT jsonb_array_elements_text(p_filtro -> 'disp_tel')::int))
+    AND (jsonb_array_length(COALESCE(p_filtro -> 'disp_enc', '[]')) = 0
+         OR (de.datos ->> 'codigo')::int IN (SELECT jsonb_array_elements_text(p_filtro -> 'disp_enc')::int))
+    AND (jsonb_array_length(COALESCE(p_filtro -> 'modos', '[]')) = 0
+         OR l.modo IN (SELECT jsonb_array_elements_text(p_filtro -> 'modos')))
+  ORDER BY l.originada_en, l.llamada_id;
+END $$;
+
+DROP FUNCTION invoke.detalle_llamadas_sistema(text, jsonb);
+CREATE FUNCTION invoke.detalle_llamadas_sistema(p_uid text, p_filtro jsonb)
+RETURNS TABLE (llamada_id uuid, originada_en timestamptz, fecha date, hora time, estudio text, caso_id bigint,
+               identificador text, muestra text, encuestador text, encuestador_uid text, modo text, disparo text,
+               tipo text, numero text, atendida boolean, conectada boolean, segundos_total integer,
+               segundos_conectada integer, amd text, causa_fin text, causa_texto text, sip_fin text, disp_tel smallint, disp_tel_etiqueta text,
+               disp_tel_automatica boolean, disp_enc smallint, disp_enc_etiqueta text, motivo text)
+LANGUAGE plpgsql STABLE AS $$
+DECLARE
+  v_zona  text := COALESCE(nullif(p_filtro ->> 'zona', ''), 'America/Montevideo');
+  v_desde date;
+  v_hasta date;
+  v_ancho jsonb;
+BEGIN
+  IF NOT invoke.es_administrador(p_uid) THEN
+    RAISE EXCEPTION 'solo la administración descarga el detalle de llamadas de todo el sistema';
+  END IF;
+  IF NOT EXISTS (SELECT 1 FROM pg_timezone_names WHERE name = v_zona) THEN
+    RAISE EXCEPTION 'zona horaria desconocida: %', v_zona;
+  END IF;
+  BEGIN
+    v_desde := (p_filtro ->> 'desde')::date;
+    v_hasta := (p_filtro ->> 'hasta')::date;
+  EXCEPTION WHEN others THEN
+    RAISE EXCEPTION 'las fechas del pedido no son válidas';
+  END;
+  IF v_desde IS NULL OR v_hasta IS NULL THEN
+    RAISE EXCEPTION 'el rango de fechas es obligatorio';
+  END IF;
+  IF v_hasta < v_desde THEN
+    RAISE EXCEPTION 'la fecha final es anterior a la inicial';
+  END IF;
+  -- Cada estudio cuenta sus días en su zona: se le pide un día más de cada lado y se recorta acá.
+  v_ancho := p_filtro || jsonb_build_object('desde', v_desde - 1, 'hasta', v_hasta + 1);
+  RETURN QUERY
+  SELECT d.llamada_id, d.originada_en,
+         (d.originada_en AT TIME ZONE v_zona)::date,
+         date_trunc('second', (d.originada_en AT TIME ZONE v_zona))::time,
+         d.estudio, d.caso_id, d.identificador, d.muestra, d.encuestador, d.encuestador_uid, d.modo, d.disparo,
+         d.tipo, d.numero, d.atendida, d.conectada, d.segundos_total, d.segundos_conectada, d.amd, d.causa_fin, d.causa_texto, d.sip_fin,
+         d.disp_tel, d.disp_tel_etiqueta, d.disp_tel_automatica, d.disp_enc, d.disp_enc_etiqueta, d.motivo
+  FROM invoke.estudio e
+  CROSS JOIN LATERAL invoke.detalle_llamadas(e.id, v_ancho) d
+  WHERE (jsonb_array_length(COALESCE(p_filtro -> 'estudios', '[]')) = 0
+         OR e.id IN (SELECT jsonb_array_elements_text(p_filtro -> 'estudios')::bigint))
+    AND (jsonb_array_length(COALESCE(p_filtro -> 'tipos', '[]')) = 0
+         OR d.tipo IN (SELECT jsonb_array_elements_text(p_filtro -> 'tipos')))
+    AND d.originada_en >= (v_desde::timestamp AT TIME ZONE v_zona)
+    AND d.originada_en <  ((v_hasta + 1)::timestamp AT TIME ZONE v_zona)
+  ORDER BY d.originada_en, d.llamada_id;
+END $$;
+
 -- ═════════════════════════════ G. Accesos (también en db/accesos_esperados.txt) ═════════════════════════════
 -- La tabla de causas es de solo lectura para todos (la escribe esta migración), como el diccionario. ari (invoke_app)
 -- pregunta la disposición de una falla de red.
 GRANT SELECT ON invoke.causa_q850 TO invoke_app, invoke_lectura;
 GRANT EXECUTE ON FUNCTION invoke.disposicion_falla_de_red(bigint) TO invoke_app;
+-- Las dos del detalle, como antes del DROP (las mismas líneas de db/accesos_esperados.txt).
+GRANT EXECUTE ON FUNCTION invoke.detalle_llamadas(bigint, jsonb), invoke.detalle_llamadas_sistema(text, jsonb) TO invoke_app;

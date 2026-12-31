@@ -845,6 +845,7 @@ function pintarFicha() {
   $('#reintentar-disparo') && ($('#reintentar-disparo').onclick = reintentarDisparo);
   $('#historial').innerHTML = c.historial?.length
     ? `<ul>${c.historial.map((/** @type {any} */ h) => `<li><b>${fechaHora(h.originada_en)}</b> · ${esc(h.disp_tel_etiqueta || 'en curso')}
+        ${h.causa_descripcion ? ` · <span class="muted">${esc(h.causa_descripcion)}</span>` : ''}
         ${h.encuestador ? ` · ${esc(h.encuestador)}` : ''}${h.nota ? `<br><span class="muted">${esc(h.nota)}</span>` : ''}
         ${(h.correcciones || []).map((/** @type {any} */ x) => `<br><span class="small">✏️ Corregida: ${esc(x.desde_etiqueta || x.desde)} → <b>${esc(x.etiqueta || x.codigo)}</b>
           · ${esc(x.autor)} · ${fechaHora(x.ocurrido_en)}</span><br><span class="small muted">${esc(x.motivo)}</span>`).join('')}</li>`).join('')}</ul>`

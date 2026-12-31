@@ -13,6 +13,7 @@ from __future__ import annotations
 import os
 
 from .. import db
+from ..dominio import telefonia
 from . import supervision
 
 VERDE, AMARILLO, ROJO, GRIS = "verde", "amarillo", "rojo", "gris"
@@ -23,9 +24,9 @@ _ORDEN = {GRIS: 0, VERDE: 1, AMARILLO: 2, ROJO: 3}
 SIEMPRE = ("ari", "pacer", "sala")
 SERVICIOS = SIEMPRE + ("descargas",)
 
-# Q.850 de congestión o no disponible del lado del tronco (R57.4, bloque Telefonía).
-CAUSAS_TRONCO = {34: "Sin circuito disponible", 38: "Red fuera de servicio", 41: "Falla temporal",
-                 42: "Congestión del equipo", 44: "Canal pedido no disponible", 47: "Recurso no disponible"}
+# Q.850 de congestión o no disponible del lado del tronco (R57.4, bloque Telefonía). Los textos son los de la tabla
+# única de causas (C108, R108.6: `telefonia.TEXTOS_CAUSA`, gemela de `invoke.causa_q850`).
+CAUSAS_TRONCO = frozenset({34, 38, 41, 42, 44, 47})
 
 UMBRAL_PERDIDA = supervision.UMBRAL_PERDIDA   # los del tablero y la consola: pérdida > 3 %
 UMBRAL_JITTER = supervision.UMBRAL_JITTER     # jitter > 30 ms
@@ -245,30 +246,26 @@ def _telefonia_periodo(cur, t0) -> dict:
                                 AND simbolo = 'AB' AND estado_disp <> 'revision')::int AS abandonadas,
                count(*) FILTER (WHERE tipo = 'encuesta' AND modo = 'predictivo' AND conectada_en IS NOT NULL)::int
                  AS conectadas_predictivo
-        FROM l""", {"t0": t0, "causas": list(CAUSAS_TRONCO)})
+        FROM l""", {"t0": t0, "causas": sorted(CAUSAS_TRONCO)})
     por_causa = db.todos(cur, """
         SELECT COALESCE(causa_fin, '(sin causa)') AS causa, count(*)::int AS n FROM invoke.llamada
         WHERE originada_en >= %s AND finalizada_en IS NOT NULL GROUP BY 1 ORDER BY 2 DESC, 1 LIMIT 5""", (t0,))
     fallas = db.todos(cur, """
         SELECT causa_fin::int AS causa, count(*)::int AS n FROM invoke.llamada
         WHERE originada_en >= %s AND causa_fin ~ '^[0-9]+$' AND causa_fin::int = ANY (%s)
-        GROUP BY 1 ORDER BY 2 DESC""", (t0, list(CAUSAS_TRONCO)))
+        GROUP BY 1 ORDER BY 2 DESC""", (t0, sorted(CAUSAS_TRONCO)))
     ab, con = f["abandonadas"], f["conectadas_predictivo"]
     return {**f,
             "atendidas_pct": round(f["atendidas"] / f["originadas"], 4) if f["originadas"] else None,
             "abandono": round(ab / (ab + con), 4) if ab + con else None,
             "causas": [{"causa": c["causa"], "etiqueta": _etiqueta_causa(c["causa"]), "n": c["n"]} for c in por_causa],
-            "fallas_por_causa": [{"causa": c["causa"], "etiqueta": CAUSAS_TRONCO[c["causa"]], "n": c["n"]}
+            "fallas_por_causa": [{"causa": c["causa"], "etiqueta": telefonia.texto_causa(c["causa"]), "n": c["n"]}
                                  for c in fallas]}
 
 
-_Q850 = {"16": "Normal", "17": "Ocupado", "18": "Sin respuesta", "19": "No atiende", "21": "Rechazada",
-         "1": "Número inexistente", "27": "Destino fuera de servicio", "28": "Número inválido",
-         "31": "Normal, sin especificar", **{str(k): v for k, v in CAUSAS_TRONCO.items()}}
-
-
 def _etiqueta_causa(causa: str) -> str | None:
-    return _Q850.get(str(causa))
+    """El texto de la tabla única; «(sin causa)» no lleva texto."""
+    return telefonia.texto_causa(causa) if str(causa).isdigit() else None
 
 
 def _telefonia(cur, t_hora, t_hoy) -> dict:

@@ -488,6 +488,7 @@ GUIAS: tuple[Guia, ...] = (
         # El pacer no tiene imagen ni revisión: solo cambian funciones SQL que ya llama con la misma forma, e
         # invoke.estudio no tiene columnas nuevas.
         Web("tablero.js", "fallas_red"),
+        Web("estacion.js", "causa_descripcion"), Web("supervision.js", "causa_descripcion"),
     )),
 )
 

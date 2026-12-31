@@ -1026,6 +1026,7 @@ async function verCasoCorregido(casoId) {
       `<li class="small"><span class="badge ${t.principal ? 'badge-info' : 'badge-user'}">${esc(rotuloTelefono(t))}</span> <span class="mono">${esc(t.numero)}</span>
         ${t.bloqueado ? ' <span class="badge badge-err">no volver a llamar</span>' : !t.discable ? ' <span class="badge badge-warn">no se puede discar</span>' : ''}</li>`).join('')}</ul>` : ''}
     ${c.historial.length ? `<ul class="hist">${c.historial.map((/** @type {any} */ h) => `<li><b>${fechaHora(h.originada_en)}</b> · ${esc(h.disp_tel_etiqueta || 'en curso')}
+      ${h.causa_descripcion ? ` · <span class="muted small">${esc(h.causa_descripcion)}</span>` : ''}
       ${h.disp_enc != null ? ` · <span class="td-strong">${esc(h.disp_enc_etiqueta || h.disp_enc)}</span>` : ''}${h.encuestador ? ` · ${esc(h.encuestador)}` : ''}
       ${h.nota ? `<br><span class="muted small">${esc(h.nota)}</span>` : ''}
       ${h.correcciones.length ? `<ul class="correcciones">${h.correcciones.map(corr).join('')}</ul>` : ''}</li>`).join('')}</ul>`

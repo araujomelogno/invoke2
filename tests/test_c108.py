@@ -54,11 +54,13 @@ def _reglas(cur, e):
             for r in db.todos(cur, "SELECT * FROM invoke.regla_reintento WHERE estudio_id = %s", (e["id"],))}
 
 
-def _fin(llamada, causa):
-    """El ChannelDestroyed de una llamada, por el traductor de services/ari contra la base (el puerto real)."""
+def _fin(llamada, causa, **extra):
+    """El ChannelDestroyed de una llamada, por el traductor de services/ari contra la base (el puerto real). `extra`
+    son otros campos del evento de Asterisk (`tech_cause`)."""
     from services.ari.main import PuertoReal
 
-    Traductor(PuertoReal(None)).manejar({"type": "ChannelDestroyed", "channel": {"id": llamada}, "cause": causa})
+    Traductor(PuertoReal(None)).manejar({"type": "ChannelDestroyed", "channel": {"id": llamada}, "cause": causa,
+                                         **extra})
 
 
 def _sql_de(texto, inicio):
@@ -497,6 +499,30 @@ def test_0053_nucleo_solo_cambia_el_contador_por_disposicion():
                  ["CREATE", "('telefono', 33::smallint, 'la registra el sistema cuando la llamada falla por la red del operador"])
 
 
+def test_0053_la_vista_y_el_detalle_son_los_de_antes_con_la_causa():
+    """R108.6: la vista de llamadas es la de la 0048 con `causa_texto` y `sip_fin` al final, y los dos detalles son los
+    de la 0027 y la 0029 con las dos columnas al lado de `causa_fin` (DROP y CREATE, con su GRANT de nuevo)."""
+    m53 = M0053.read_text()
+
+    def vista(texto):
+        i = texto.index("CREATE OR REPLACE VIEW invoke.llamada AS")
+        return texto[i:texto.index("WHERE o.tipo = 'llamada_originada';", i)]
+
+    _solo_cambia(vista(_migracion("0048")), vista(m53), [
+        "CASE WHEN o.datos ? 'franja' THEN o.datos ->> 'franja' ELSE fp.franja END AS franja",
+        "CASE WHEN fin.datos ->> 'causa' IS NOT NULL THEN COALESCE(q.texto, 'causa no descripta') END AS causa_texto",
+        "(fin.datos ->> 'sip')              AS sip_fin",
+        "LEFT JOIN invoke.causa_q850 q ON q.codigo::text = fin.datos ->> 'causa'"])
+    assert vista(m53).index("AS franja,") < vista(m53).index("AS causa_texto") < vista(m53).index("AS sip_fin")
+    for n, inicio, alias in (("0027", "CREATE FUNCTION invoke.detalle_llamadas(p_estudio bigint, p_filtro jsonb)", "l"),
+                             ("0029", "CREATE FUNCTION invoke.detalle_llamadas_sistema(p_uid text, p_filtro jsonb)", "d")):
+        viejo, nuevo = _cuerpo(_migracion(n), inicio), _cuerpo(m53, inicio)
+        _solo_cambia(viejo, nuevo, ["amd text, causa_fin text,", f"{alias}.amd, {alias}.causa_fin,"])
+        assert "causa_fin text, causa_texto text, sip_fin text, disp_tel smallint" in nuevo
+        assert f"{alias}.causa_fin, {alias}.causa_texto, {alias}.sip_fin," in nuevo
+        assert f"DROP FUNCTION {inicio.split('(')[0].split()[-1]}(" in m53
+
+
 # ═════════════════════════════ R108.4 la cadena de secundarios de C105 ═════════════════════════════
 
 @pytest.mark.parametrize("modo", ["power", "preview_auto"])
@@ -638,6 +664,256 @@ def test_r108_3_el_tablero_y_la_tasa_de_contacto_no_cuentan_la_33_como_intento(c
     assert (t["intentos"], t["contactos_humanos"]) == (s["intentos"], s["contactos_humanos"]) == (2, 1)
 
 
+# ═════════════════════════════ R108.6 la causa Q.850 de cada llamada, en detalle ═════════════════════════════
+
+def _llamada_41(cur, esc, **extra):
+    """El ejemplo del pedido: una llamada del puesto, a un estudio en la versión 3, que termina con causa 41. ari
+    (el traductor real contra la base) deja la finalizada y la 33 automática con la causa y su texto."""
+    e = esc.estudio()
+    a, sup = esc.usuario("Ana Pérez"), esc.usuario("Sup", roles=("supervisor",))
+    esc.sesion(a, e)
+    c = esc.caso(e, telefono="099123456")
+    assert estacion.siguiente_caso(cur, a)["id"] == c["id"]
+    ll = str(estacion.llamar(cur, a, {"caso_id": c["id"], "telefono_id": c["telefono_id"]})["llamada_id"])
+    _fin(ll, 41, **extra)
+    hoy = db.uno(cur, "SELECT (clock_timestamp() AT TIME ZONE %s)::date::text AS d", (e["zona_horaria"],))["d"]
+    return e, a, sup, c, ll, hoy
+
+
+class _Destino:
+    """El bucket del trabajo de descargas, en memoria."""
+    bucket = "b"
+
+    def __init__(self):
+        self.guardado = {}
+
+    def escribir(self, objeto, tipo="application/zip"):
+        import contextlib
+        import io
+
+        @contextlib.contextmanager
+        def _w():
+            buf = io.BytesIO()
+            yield buf
+            self.guardado[objeto] = (buf.getvalue(), tipo)
+        return _w()
+
+    def borrar(self, objeto):
+        self.guardado.pop(objeto, None)
+
+
+def _csv(contenido):
+    import csv
+    import io
+
+    texto = contenido.decode("utf-8-sig") if isinstance(contenido, bytes) else contenido
+    filas = list(csv.reader(io.StringIO(texto), delimiter=";"))
+    return [dict(zip(filas[0], f)) for f in filas[1:]], filas[0]
+
+
+def test_r108_6_un_test_verifica_que_cada_causa_de_causas_y_las_cuatro_de_red_tienen_texto_en_la_tabla(cur):
+    assert set(tel._CAUSAS) | {34, 38, 41, 42} <= set(tel.TEXTOS_CAUSA)
+    en_la_base = {f["codigo"] for f in db.todos(cur, "SELECT codigo FROM invoke.causa_q850")}
+    assert set(tel._CAUSAS) | {34, 38, 41, 42} <= en_la_base
+    assert all(tel.TEXTOS_CAUSA[c].strip() for c in set(tel._CAUSAS) | tel.CAUSAS_DE_RED)
+
+
+def test_r108_6_la_tabla_de_la_base_es_la_de_python(cur):
+    """Una tabla única: la de la base y su gemela de Python dicen lo mismo (código, texto y si es de red)."""
+    filas = db.todos(cur, "SELECT codigo, texto, de_red FROM invoke.causa_q850")
+    assert {f["codigo"]: f["texto"] for f in filas} == tel.TEXTOS_CAUSA
+    assert {f["codigo"] for f in filas if f["de_red"]} == tel.CAUSAS_DE_RED
+
+
+def test_r108_6_ejemplos_del_pedido():
+    # «41 Falla temporaria», «34 Sin circuito disponible», «17 Usuario ocupado», «1 Número no asignado».
+    assert [(c, tel.texto_causa(c)) for c in (41, 34, 17, 1)] == [
+        (41, "Falla temporaria"), (34, "Sin circuito disponible"), (17, "Usuario ocupado"), (1, "Número no asignado")]
+    # Las otras dos de red, con el texto de la tabla del pedido.
+    assert (tel.texto_causa(38), tel.texto_causa(42)) == ("Red fuera de servicio", "Congestión del equipo de conmutación")
+    # «Una causa que no está en la tabla se muestra con su número y "causa no descripta"».
+    assert tel.texto_causa(99) == "causa no descripta"
+    assert tel.describir_causa(99) == "causa 99, causa no descripta"
+    assert tel.describir_causa(41) == "causa 41, Falla temporaria"
+    assert tel.describir_causa("41") == "causa 41, Falla temporaria"   # como viene de la vista (texto)
+    assert tel.texto_causa(None) is None and tel.describir_causa(None) is None
+
+
+def test_r108_6_la_exportacion_del_detalle_de_llamadas_trae_causa_fin_41_y_causa_texto_falla_temporaria(cur, esc, monkeypatch):
+    from invoke.servicios import detalle_llamadas
+    from services.descargas import main as trabajo
+
+    e, a, sup, c, ll, hoy = _llamada_41(cur, esc)
+    rango = {"desde": hoy, "hasta": hoy}
+    # La descarga directa (C32): `causa_texto` va al lado de `causa_fin`.
+    contenido, _, _ = detalle_llamadas.descargar(cur, sup, e["id"], rango)
+    (fila,), cab = _csv(contenido)
+    i = cab.index("causa_fin")
+    assert cab[i:i + 3] == ["causa_fin", "causa_texto", "sip_fin"]
+    assert (fila["causa_fin"], fila["causa_texto"]) == ("41", "Falla temporaria")
+    assert (fila["disp_tel"], fila["disp_tel_etiqueta"], fila["disp_tel_automatica"]) == (
+        "33", "Falla de red telefónica", "sí")
+    # Lo que se ve antes de bajar, igual.
+    r = detalle_llamadas.resumen(cur, sup, e["id"], rango)
+    assert dict(zip(r["columnas"], r["primeras"][0]))["causa_texto"] == "Falla temporaria"
+    # El de todo el sistema (C55), con las mismas columnas.
+    adm = _admin(esc)
+    contenido, _, _ = detalle_llamadas.descargar_sistema(cur, adm, {**rango, "estudios": [e["id"]]})
+    (fila,), cab = _csv(contenido)
+    i = cab.index("causa_fin")
+    assert cab[i:i + 2] == ["causa_fin", "causa_texto"]
+    assert (fila["causa_fin"], fila["causa_texto"]) == ("41", "Falla temporaria")
+    # Y el pedido grande, que arma el trabajo de descargas.
+    did = db.uno(cur, "SELECT invoke.pedir_detalle_llamadas(%s, %s, %s, 'invoke', 100) AS id",
+                 (e["id"], sup.uid, db.Jsonb(rango)))["id"]
+    d = trabajo.tomar()
+    assert d["id"] == did
+    destino = _Destino()
+    trabajo.procesar(d, lector=None, destino=destino)
+    assert db.uno(cur, "SELECT estado FROM invoke.descarga WHERE id = %s", (did,))["estado"] == "lista"
+    ((contenido, _),) = destino.guardado.values()
+    (fila,), cab = _csv(contenido)
+    assert (fila["causa_fin"], fila["causa_texto"]) == ("41", "Falla temporaria")
+
+
+def test_r108_6_detalle_causa_desconocida_y_sin_causa(cur, esc):
+    """Una causa que no está en la tabla dice «causa no descripta»; una llamada sin fin no tiene causa ni texto."""
+    e = esc.estudio()
+    c1, c2 = esc.caso(e), esc.caso(e)
+    llamadas = []
+    for c in (c1, c2):
+        a = esc.usuario()
+        esc.sesion(a, e)
+        db.evento(cur, "caso_asignado", caso_id=c["id"], participante_id=a.participante_id)
+        llamadas.append(estacion.llamar(cur, a, {"caso_id": c["id"], "telefono_id": c["telefono_id"]})["llamada_id"])
+        if c is c1:
+            db.evento(cur, "llamada_finalizada", caso_id=c["id"], llamada_id=llamadas[-1], datos={"causa": 99})
+    v = {str(f["llamada_id"]): f for f in db.todos(
+        cur, "SELECT llamada_id, causa_fin, causa_texto, sip_fin FROM invoke.llamada WHERE estudio_id = %s", (e["id"],))}
+    assert (v[str(llamadas[0])]["causa_fin"], v[str(llamadas[0])]["causa_texto"]) == ("99", "causa no descripta")
+    assert (v[str(llamadas[1])]["causa_fin"], v[str(llamadas[1])]["causa_texto"]) == (None, None)
+    assert v[str(llamadas[0])]["sip_fin"] is None
+
+
+def test_r108_6_la_ficha_del_caso_muestra_causa_41_falla_temporaria_en_ese_intento(cur, esc):
+    from invoke.servicios import muestra
+
+    e, a, sup, c, ll, hoy = _llamada_41(cur, esc)
+    (h,) = muestra.ficha_caso(cur, c["id"])["historial"]
+    assert (str(h["llamada_id"]), h["disp_tel"], h["disp_tel_etiqueta"]) == (ll, 33, "Falla de red telefónica")
+    assert h["causa_descripcion"] == "causa 41, Falla temporaria"
+    # Una llamada que se conectó no lleva la causa (la puso el encuestador al clasificar).
+    c2, b = esc.caso(e), esc.usuario("Beto")
+    esc.sesion(b, e)
+    db.evento(cur, "caso_asignado", caso_id=c2["id"], participante_id=b.participante_id)
+    esc.intento(b, c2, 6, conectar=True)   # finaliza con causa 16
+    (h2,) = muestra.ficha_caso(cur, c2["id"])["historial"]
+    assert h2["causa"] == "16" and h2["causa_descripcion"] is None
+    # Una sin conectar con una causa que no está en la tabla.
+    c3, d = esc.caso(e), esc.usuario("Dora")
+    esc.sesion(d, e)
+    db.evento(cur, "caso_asignado", caso_id=c3["id"], participante_id=d.participante_id)
+    l3 = estacion.llamar(cur, d, {"caso_id": c3["id"], "telefono_id": c3["telefono_id"]})["llamada_id"]
+    db.evento(cur, "llamada_finalizada", caso_id=c3["id"], llamada_id=l3, datos={"causa": 99})
+    (h3,) = muestra.ficha_caso(cur, c3["id"])["historial"]
+    assert h3["causa_descripcion"] == "causa 99, causa no descripta"
+
+
+def test_r108_6_auditoria_disposicion_automatica_con_causa(cur, esc):
+    from invoke.dominio import auditoria as dom
+    from invoke.servicios import auditoria
+
+    ctx = dom.Contexto(etiquetas_tel={6: "No contesta", 33: "Falla de red telefónica", 4: "Contesta"})
+
+    def ev(tipo, datos):
+        return {"id": 1, "tipo": tipo, "ocurrido_en": None, "datos": datos, "autor": "sistema"}
+
+    assert dom.describir(ev("disposicion_telefono", {"codigo": 33, "automatica": True, "causa": 41,
+                                                     "causa_texto": "Falla temporaria"}), ctx) == (
+        "Disposición de teléfono: 33 Falla de red telefónica (causa 41, Falla temporaria)")
+    # Un hecho de antes de C108 (sin causa_texto) toma el texto de la tabla.
+    assert dom.describir(ev("disposicion_telefono", {"codigo": 6, "automatica": True, "causa": 41}), ctx) == (
+        "Disposición de teléfono: 6 No contesta (causa 41, Falla temporaria)")
+    # La del encuestador no lleva agregado, ni la automática sin causa.
+    assert dom.describir(ev("disposicion_telefono", {"codigo": 4}), ctx) == "Disposición de teléfono: 4 Contesta"
+    assert dom.describir(ev("disposicion_telefono", {"codigo": 6, "automatica": True}), ctx) == (
+        "Disposición de teléfono: 6 No contesta")
+    assert dom.describir(ev("llamada_finalizada", {"causa": 16}), ctx) == "Llamada finalizada (causa 16, Liberación normal)"
+    assert dom.describir(ev("llamada_finalizada", {"causa": 99}), ctx) == "Llamada finalizada (causa 99, causa no descripta)"
+    assert dom.describir(ev("prueba_discado_resultado", {"atendio": False, "causa": 1, "causa_texto": "Unallocated"}),
+                         ctx) == "Prueba de discado: no atendió (causa 1, Número no asignado)"
+    # De punta a punta: la auditoría de caso del ejemplo.
+    e, a, sup, c, ll, hoy = _llamada_41(cur, esc)
+    r = auditoria.buscar_caso(cur, sup, e["id"], "099 123 456")
+    textos = [f["descripcion"] for f in r["lineas"][c["id"]]]
+    assert "Llamada finalizada (causa 41, Falla temporaria)" in textos
+    assert "Disposición de teléfono: 33 Falla de red telefónica (causa 41, Falla temporaria)" in textos
+
+
+def test_r108_6_el_evento_de_la_disposicion_automatica_guarda_causa_y_texto(cur, esc):
+    # Con el doble de ari: la causa, como hoy, y ahora también su texto (también en una que no es de red).
+    for causa, codigo, texto in ((41, 33, "Falla temporaria"), (17, 3, "Usuario ocupado"), (99, 6, "causa no descripta")):
+        d = _doble(33)
+        Traductor(d).manejar({"type": "ChannelDestroyed", "channel": {"id": "L41"}, "cause": causa})
+        assert d.eventos[-1] == ("disposicion_telefono", {"llamada_id": "L41", "caso_id": 5, "ocurrido_en": None,
+                                                          "datos": {"codigo": codigo, "automatica": True,
+                                                                    "causa": causa, "causa_texto": texto}})
+    # Sin causa, sin texto.
+    d = _doble(33)
+    Traductor(d).manejar({"type": "ChannelDestroyed", "channel": {"id": "L41"}})
+    assert d.eventos[-1][1]["datos"] == {"codigo": 6, "automatica": True, "causa": None}
+    # En la base, el hecho que deja ari.
+    e, a, sup, c, ll, hoy = _llamada_41(cur, esc)
+    disp = db.uno(cur, "SELECT autor, datos FROM invoke.evento WHERE llamada_id = %s AND tipo = 'disposicion_telefono'",
+                  (ll,))
+    assert disp["datos"] == {"codigo": 33, "automatica": True, "causa": 41, "causa_texto": "Falla temporaria"}
+
+
+def test_p1_codigo_sip_del_channel_destroyed(cur, esc):
+    """«Guardar también el código SIP final de la llamada (por ejemplo 503), cuando Asterisk lo tenga»: ari lo toma de
+    `tech_cause` del ChannelDestroyed que ya recibe (no le pregunta nada a Asterisk, ADR-003)."""
+    def finalizada(**extra):
+        d = _doble(33)
+        Traductor(d).manejar({"type": "ChannelDestroyed", "channel": {"id": "L41"}, "cause": 41, **extra})
+        return next(c["datos"] for tipo, c in d.eventos if tipo == "llamada_finalizada")
+
+    assert finalizada(tech_cause=503) == {"causa": 41, "sip": 503}
+    assert finalizada(tech_cause="404") == {"causa": 41, "sip": 404}
+    # Sin el campo (un Asterisk que no lo manda) o con algo que no es un código SIP, no se guarda.
+    for extra in ({}, {"tech_cause": None}, {"tech_cause": 0}, {"tech_cause": 41}, {"tech_cause": 700},
+                  {"tech_cause": "x"}, {"tech_cause": True}):
+        assert finalizada(**extra) == {"causa": 41}, extra
+    # De punta a punta: el detalle de llamadas lo muestra en `sip_fin`.
+    from invoke.servicios import detalle_llamadas
+
+    e, a, sup, c, ll, hoy = _llamada_41(cur, esc, tech_cause=503)
+    fin = db.uno(cur, "SELECT datos FROM invoke.evento WHERE llamada_id = %s AND tipo = 'llamada_finalizada'", (ll,))
+    assert fin["datos"] == {"causa": 41, "sip": 503}
+    contenido, _, _ = detalle_llamadas.descargar(cur, sup, e["id"], {"desde": hoy, "hasta": hoy})
+    (fila,), _ = _csv(contenido)
+    assert (fila["causa_fin"], fila["causa_texto"], fila["sip_fin"]) == ("41", "Falla temporaria", "503")
+    e2, a2, sup2, c2, l2, _ = _llamada_41(cur, esc)
+    assert db.uno(cur, "SELECT sip_fin FROM invoke.llamada WHERE llamada_id = %s", (l2,))["sip_fin"] is None
+
+
+def test_observabilidad_usa_la_tabla_unica(cur, esc):
+    from invoke.servicios import observabilidad as obs
+
+    assert not hasattr(obs, "_Q850")
+    assert obs.CAUSAS_TRONCO <= set(tel.TEXTOS_CAUSA) and tel.CAUSAS_DE_RED <= obs.CAUSAS_TRONCO
+    t0 = db.uno(cur, "SELECT clock_timestamp() - interval '1 minute' AS t")["t"]
+    e = esc.estudio()
+    for causa in (41, 41, 17, 1):
+        _llamada_con(cur, e, esc.caso(e), db.uno(cur, "SELECT clock_timestamp() AS t")["t"], causa,
+                     33 if causa == 41 else 3)
+    p = obs._telefonia_periodo(cur, t0)
+    assert {"causa": 41, "etiqueta": "Falla temporaria", "n": 2} in p["fallas_por_causa"]
+    etiquetas = {c["causa"]: c["etiqueta"] for c in p["causas"]}
+    assert (etiquetas["41"], etiquetas["17"], etiquetas["1"]) == ("Falla temporaria", "Usuario ocupado",
+                                                                 "Número no asignado")
+
+
+
 # ═════════════════════════════ la migración 0053 ═════════════════════════════
 
 def test_0053_forma():
@@ -657,10 +933,14 @@ def test_0053_forma():
     assert not re.search(r"\bVALIDATE\b|\bCONCURRENTLY\b|\bPUBLIC\b", texto)
     grants = [re.sub(r"\s+", " ", g) for g in re.findall(r"GRANT [^;]*?TO [a-z_, ]+(?=\n|$)", texto)]
     assert grants == ["GRANT SELECT ON invoke.causa_q850 TO invoke_app, invoke_lectura",
-                      "GRANT EXECUTE ON FUNCTION invoke.disposicion_falla_de_red(bigint) TO invoke_app"], grants
+                      "GRANT EXECUTE ON FUNCTION invoke.disposicion_falla_de_red(bigint) TO invoke_app",
+                      "GRANT EXECUTE ON FUNCTION invoke.detalle_llamadas(bigint, jsonb), "
+                      "invoke.detalle_llamadas_sistema(text, jsonb) TO invoke_app"], grants
     accesos = (RAIZ / "db" / "accesos_esperados.txt").read_text().splitlines()
     for linea in ("tabla invoke_app SELECT invoke.causa_q850", "tabla invoke_lectura SELECT invoke.causa_q850",
-                  "funcion invoke_app EXECUTE invoke.disposicion_falla_de_red(bigint)"):
+                  "funcion invoke_app EXECUTE invoke.disposicion_falla_de_red(bigint)",
+                  "funcion invoke_app EXECUTE invoke.detalle_llamadas(bigint,jsonb)",
+                  "funcion invoke_app EXECUTE invoke.detalle_llamadas_sistema(text,jsonb)"):
         assert linea in accesos
     # Las versiones publicadas no se tocan (R80.8): ningún UPDATE ni DELETE sobre el diccionario, ninguna versión fija.
     assert not re.search(r"(UPDATE|DELETE FROM|TRUNCATE)\s+invoke\.(disposicion_|regla_reintento_defecto|version_)", texto)

@@ -294,7 +294,9 @@ def test_r102_1_ejemplos_del_pedido():
     assert d(disparo) == "Llamada al 099123456 (disparo automático)"
     assert d(EJEMPLOS["disposicion_telefono"]) == "Disposición de teléfono: 6 No contesta"
     automatica = _ev("disposicion_telefono", {"codigo": 6, "automatica": True, "causa": 19}, **DE_LLAMADA)
-    assert d(automatica) == "Disposición de teléfono: 6 No contesta" and dom.autor(automatica) == "sistema"
+    # C108, R108.6: la automática con causa la suma, con el texto de la tabla única.
+    assert d(automatica) == "Disposición de teléfono: 6 No contesta (causa 19, No atiende (timbró))"
+    assert dom.autor(automatica) == "sistema"
     assert d(EJEMPLOS["caso_liberado"]) == "Liberado"
     assert d(EJEMPLOS["caso_cerrado"]) == "Cerrado: tope de intentos"
     assert d(EJEMPLOS["pantalla"]) == "Pantalla S_SUC, 42 s"
@@ -1005,7 +1007,7 @@ def test_r102_6_preview_dos_intentos_en_orden(cur, esc):
     # un caso_liberado propio (la proyección lo suelta con la disposición): «Liberado» sale solo cuando hay uno.
     # C105, P1: desde la 0050 la llamada dice a qué teléfono del caso fue (este tiene uno solo: el principal).
     intento = ["Seleccionado del estudio y asignado a Ana Pérez", "Llamada al 099123456 (principal)",
-               "Llamada finalizada (causa 16)", "Disposición de teléfono: 6 No contesta"]
+               "Llamada finalizada (causa 16, Liberación normal)", "Disposición de teléfono: 6 No contesta"]
     assert [f["descripcion"] for f in linea] == intento * 2
     assert [f["evento"] for f in linea] == ["caso_asignado", "llamada_originada", "llamada_finalizada",
                                             "disposicion_telefono"] * 2
@@ -1473,7 +1475,9 @@ def test_r103_1_ejemplo_ana_asignaciones_y_disposiciones_7_dias(cur, esc, auth_d
     assert all(f["encuestador"] == "Ana Pérez" for f in filas)
     assert [f["llamada"] for f in filas if f["evento"] == "disposicion_telefono"] == [o["ll_ana"], o["ll_auto"]]
     auto = filas[3]
-    assert auto["descripcion"] == "Disposición de teléfono: 6 No contesta" and auto["autor"] == "sistema"
+    # C108, R108.6: la automática dice la causa, con su texto.
+    assert auto["descripcion"] == "Disposición de teléfono: 6 No contesta (causa 19, No atiende (timbró))"
+    assert auto["autor"] == "sistema"
     assert filas[1]["autor"] == ""
     assert all(re.fullmatch(r"\d{4}-\d{2}-\d{2}", f["fecha"]) and re.fullmatch(r"\d{2}:\d{2}:\d{2}", f["hora"])
                for f in filas)
