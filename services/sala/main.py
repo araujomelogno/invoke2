@@ -21,6 +21,9 @@ el pacer cierra las sesiones que se fueron, y la base detecta la inactividad de 
 Un cierre o una pausa que el encuestador no pidió le llega con su motivo, para que la
 pantalla diga qué pasó. Al supervisor, el tramo que se abre o se cierra le rehace la foto:
 la card muestra lo inactivo de hoy y quién está inactivo ahora (R99.7, R99.8).
+
+C108, R108.5: el aviso de caída del tronco es de todo el sistema (sus hechos no tienen estudio). Cuando empieza o
+termina se rehace la foto de todos los supervisores, con o sin estudio elegido, y la foto trae el aviso abierto.
 """
 from __future__ import annotations
 
@@ -43,7 +46,7 @@ from invoke import db  # noqa: E402
 from invoke.auth import uid_de_token, usuario_por_uid  # noqa: E402
 from invoke.config import config  # noqa: E402
 from invoke.enrutador import ErrorHttp, _serializar  # noqa: E402
-from invoke.servicios import latidos, muestra, sesiones, supervision  # noqa: E402
+from invoke.servicios import latidos, muestra, observabilidad, sesiones, supervision  # noqa: E402
 
 log = logging.getLogger("invoke.sala")
 
@@ -59,6 +62,8 @@ CON_DATOS = {"sesion_finalizada", "estado_participante", "caso_liberado"}
 PARA_SUPERVISOR = PARA_ENCUESTADOR | {"sesion_iniciada", "disposicion_encuesta",
                                       "llamada_abandonada", "pacer_ajuste", "llamada_descartada",
                                       "inactividad_iniciada", "inactividad_terminada"}
+# C108, R108.5: hechos de todo el sistema que cambian la foto de todos los supervisores.
+PARA_TODOS = {"alerta_red_iniciada", "alerta_red_terminada"}
 
 
 class Sala:
@@ -66,6 +71,7 @@ class Sala:
         self.encuestadores: dict[int, set[WebSocket]] = defaultdict(set)
         self.supervisores: dict[WebSocket, int | None] = {}
         self._pendiente_foto: set[int | None] = set()
+        self._pendiente_todos = False
 
     async def enviar(self, ws: WebSocket, datos: dict) -> None:
         try:
@@ -87,6 +93,8 @@ class Sala:
                 await self.enviar(ws, mensaje)
         if tipo in PARA_SUPERVISOR and self.supervisores:
             self._pendiente_foto.add(aviso.get("estudio_id"))
+        if tipo in PARA_TODOS and self.supervisores:
+            self._pendiente_todos = True
 
     @staticmethod
     def _ficha(caso_id: int) -> dict:
@@ -110,17 +118,20 @@ class Sala:
     def _foto(estudio_id: int | None) -> dict:
         with db.transaccion() as cur:
             foto = {"tipo": "sala", "puestos": supervision.sala(cur, estudio_id)}
+            # C108, R108.5: el cartel de la sala; quien entra o cambia de estudio también lo ve.
+            foto["alerta_red"] = observabilidad.alerta_red(cur)
             if estudio_id:
                 foto["discador"] = supervision.indicadores_discador(cur, estudio_id)
                 foto["reparto"] = supervision.reparto_del_dia(cur, estudio_id)
             return foto
 
-    def destinatarios(self, cambiados: set) -> dict:
+    def destinatarios(self, cambiados: set, todos: bool = False) -> dict:
         """Encargo M4: solo se recalcula la foto de los estudios que cambiaron. Un
-        supervisor sin estudio elegido (None) ve toda la sala y se actualiza siempre."""
+        supervisor sin estudio elegido (None) ve toda la sala y se actualiza siempre.
+        Con `todos` (C108, el aviso de caída del tronco), todos los supervisores."""
         por_estudio: dict = defaultdict(list)
         for ws, est in self.supervisores.items():
-            if est is None or est in cambiados:
+            if todos or est is None or est in cambiados:
                 por_estudio[est].append(ws)
         return por_estudio
 
@@ -128,19 +139,25 @@ class Sala:
         """Como mucho una foto por segundo por estudio: la consola no necesita más."""
         while True:
             await asyncio.sleep(1)
-            if not self._pendiente_foto:
+            await self.difundir_pendientes()
+
+    async def difundir_pendientes(self) -> None:
+        """Las fotos de lo que cambió desde la vuelta anterior, a quienes corresponde."""
+        if not self._pendiente_foto and not self._pendiente_todos:
+            return
+        cambiados = set(self._pendiente_foto)
+        todos = self._pendiente_todos
+        self._pendiente_foto.clear()
+        self._pendiente_todos = False
+        por_estudio = self.destinatarios(cambiados, todos)
+        for est, sockets in por_estudio.items():
+            try:
+                foto = await asyncio.to_thread(self._foto, est)
+            except Exception:  # noqa: BLE001
+                log.exception("no se pudo armar la foto de la sala")
                 continue
-            cambiados = set(self._pendiente_foto)
-            self._pendiente_foto.clear()
-            por_estudio = self.destinatarios(cambiados)
-            for est, sockets in por_estudio.items():
-                try:
-                    foto = await asyncio.to_thread(self._foto, est)
-                except Exception:  # noqa: BLE001
-                    log.exception("no se pudo armar la foto de la sala")
-                    continue
-                for ws in sockets:
-                    await self.enviar(ws, foto)
+            for ws in sockets:
+                await self.enviar(ws, foto)
 
 
 sala = Sala()

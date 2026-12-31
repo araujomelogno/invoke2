@@ -181,6 +181,15 @@ EJEMPLOS = {
                                                        "reservas_liberadas": 0}, **ANA, **JUAN, estudio_id=None),
     "usuario_reactivado": _ev("usuario_reactivado", {"uid": "uid-ana", "nombre": "Ana Pérez"}, **ANA, **JUAN,
                               estudio_id=None),
+    # C108 (R108.5): el aviso de caída del tronco, de todo el sistema (sin estudio, caso, participante ni llamada).
+    "alerta_red_iniciada": _ev("alerta_red_iniciada", {
+        "llamadas": 30, "fallas": 9, "porcentaje": 30.0, "por_causa": {"41": 9}, "ventana_min": 10, "minimo": 20,
+        "umbral_pct": 20, "desde": "2026-12-31T20:50:00+00:00", "hasta": "2026-12-31T21:00:00+00:00"},
+        autor="sistema", estudio_id=None, caso_id=None),
+    "alerta_red_terminada": _ev("alerta_red_terminada", {
+        "llamadas": 30, "fallas": 4, "porcentaje": 13.3, "por_causa": {"41": 4}, "ventana_min": 10, "minimo": 20,
+        "umbral_pct": 20, "desde": "2026-12-31T21:20:00+00:00", "hasta": "2026-12-31T21:30:00+00:00", "inicio": 7},
+        autor="sistema", estudio_id=None, caso_id=None),
 }
 
 
@@ -198,8 +207,9 @@ def test_r102_2_cada_tipo_del_check_tiene_traduccion_y_grupo(cur):
     clasifica (criterio 1 de R102.2), y un sobrante (una errata) también."""
     tipos, _ = _tipos_del_check(cur)
     # C100: recalculo_iniciado, caso_recalculado, recalculo_terminado; C104: liquidacion_configurada, liquidacion_cerrada,
-    # liquidacion_reabierta y liquidacion_descargada; C107: tipo_pausa_configurado.
-    assert len(tipos) == 70
+    # liquidacion_reabierta y liquidacion_descargada; C107: tipo_pausa_configurado; C108 (R108.5): alerta_red_iniciada y
+    # alerta_red_terminada.
+    assert len(tipos) == 72
     assert tipos == dom.OPERATIVOS | dom.TECNICOS == set(dom.PLANTILLAS)
     assert not dom.OPERATIVOS & dom.TECNICOS
     # C103 «por grupo»: cada tipo en exactamente una categoría; los técnicos son la suya.
@@ -229,7 +239,8 @@ def test_r102_2_grupos_como_la_tabla_del_pedido():
                                                 "caso_recalculado", "recalculo_terminado", "liquidacion_configurada",
                                                 "liquidacion_cerrada", "liquidacion_reabierta", "liquidacion_descargada",
                                                 "tipo_pausa_configurado"}
-    assert dom.TECNICOS == set(tecnicos)
+    # C108 (R108.5): el aviso de caída del tronco es de todo el sistema, sin estudio: técnico.
+    assert dom.TECNICOS == set(tecnicos) | {"alerta_red_iniciada", "alerta_red_terminada"}
     assert all(dom.grupo(t) == "operativo" for t in operativos) and all(dom.grupo(t) == "tecnico" for t in tecnicos)
 
 

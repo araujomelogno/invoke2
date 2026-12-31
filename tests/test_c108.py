@@ -664,6 +664,420 @@ def test_r108_3_el_tablero_y_la_tasa_de_contacto_no_cuentan_la_33_como_intento(c
     assert (t["intentos"], t["contactos_humanos"]) == (s["intentos"], s["contactos_humanos"]) == (2, 1)
 
 
+# ═════════════════════════════ R108.5 aviso de caída del tronco ═════════════════════════════
+
+AVISO = "Más del 20 % de las llamadas de los últimos 10 minutos fallan por la red del operador. Revisá el tronco antes de seguir"
+CLAVES_AVISO = {"alerta_red_ventana_min": 10, "alerta_red_minimo_llamadas": 20, "alerta_red_umbral_pct": 20}
+
+
+@pytest.fixture
+def auth_dev(monkeypatch):
+    monkeypatch.setenv("INVOKE_AUTH_DEV", "1")
+
+
+def _reloj(cur):
+    """Un reloj fijo, lejos de ahora: lo que otros tests confirman en la base de la corrida no entra en la ventana."""
+    return db.uno(cur, "SELECT date_trunc('minute', clock_timestamp()) - interval '30 days' AS t")["t"]
+
+
+def _llamadas(cur, esc, e, n, causa, desde, hasta):
+    """`n` llamadas originadas entre `desde` y `hasta` (repartidas), cada una de un caso, que terminan con `causa`
+    (None: sin causa; «sin fin»: todavía timbrando). Como las deja ari: la originada y la finalizada con la causa."""
+    paso = (hasta - desde) / max(n - 1, 1)
+    for i in range(n):
+        c = esc.caso(e)
+        t = desde + paso * i
+        lid = str(uuid.uuid4())
+        for tipo, dt_, datos in (("llamada_originada", t, {"tipo": "encuesta", "numero": c["numero"], "modo": "power",
+                                                           "telefono_id": c["telefono_id"]}),
+                                 ("llamada_finalizada", t + timedelta(seconds=2), {} if causa is None else {"causa": causa})):
+            if tipo == "llamada_finalizada" and causa == "sin fin":
+                continue
+            cur.execute("""INSERT INTO invoke.evento (tipo, ocurrido_en, registrado_en, estudio_id, caso_id, llamada_id, datos)
+                           VALUES (%s, %s, %s, %s, %s, %s, %s)""", (tipo, dt_, dt_, e["id"], c["id"], lid, db.Jsonb(datos)))
+
+
+def _evaluar(cur, hasta):
+    """La evaluación con un reloj (la que corre ari, `evaluar_alerta_red`, usa ahora). Interna: como superusuario."""
+    with _como_superusuario(cur):
+        return db.uno(cur, "SELECT invoke._evaluar_alerta_red(%s) AS r", (hasta,))["r"]
+
+
+def _medicion(cur, hasta):
+    return db.uno(cur, "SELECT * FROM invoke.medicion_red_telefonica(%s)", (hasta,))
+
+
+def _avisos(cur):
+    return db.todos(cur, """SELECT id, tipo, ocurrido_en, estudio_id, caso_id, autor, datos FROM invoke.evento
+                            WHERE tipo LIKE 'alerta_red%%' ORDER BY ocurrido_en, id""")
+
+
+def _ejemplo_del_pedido(cur, esc):
+    """Tanda A: 30 llamadas originadas hace 15 a 19 minutos, 9 con causa 41 (30 %). Tanda B: 30 hace 1 a 5 minutos, 4
+    con causa 41 (13 %). Las demás terminan con 16 (liberación normal)."""
+    reloj = _reloj(cur)
+    e = esc.estudio(modo_discado="power")
+    m = lambda x: timedelta(minutes=x)  # noqa: E731
+    _llamadas(cur, esc, e, 9, 41, reloj - m(19), reloj - m(18))
+    _llamadas(cur, esc, e, 21, 16, reloj - m(18), reloj - m(15))
+    _llamadas(cur, esc, e, 4, 41, reloj - m(5), reloj - m(4))
+    _llamadas(cur, esc, e, 26, 16, reloj - m(4), reloj - m(1))
+    return reloj, e
+
+
+def test_r108_5_la_migracion_siembra_los_parametros_del_aviso(cur):
+    filas = db.todos(cur, "SELECT clave, valor, descripcion FROM invoke.parametro_global WHERE clave LIKE 'alerta_red%%'")
+    assert {f["clave"]: f["valor"] for f in filas} == CLAVES_AVISO
+    assert all(f["descripcion"].strip() for f in filas)
+    altas = db.todos(cur, """SELECT clave, antes, despues, autor FROM invoke.parametro_global_cambio
+                             WHERE clave LIKE 'alerta_red%%' ORDER BY id""")
+    assert [(a["clave"], a["antes"], a["despues"], a["autor"]) for a in altas] == [
+        ("alerta_red_ventana_min", None, 10, "migración 0053"), ("alerta_red_minimo_llamadas", None, 20, "migración 0053"),
+        ("alerta_red_umbral_pct", None, 20, "migración 0053")]
+
+
+def test_r108_5_parametros_editables_solo_por_la_administracion_y_con_rango(cur, esc, auth_dev):
+    """«La ventana de 10 minutos, el mínimo de 20 llamadas y el umbral del 20 % son parámetros del sistema en
+    Administración → Telefonía.» Umbral de 1 a 99 %, ventana de 1 a 120 minutos: fuera de rango, 422 con la
+    restricción de la base. Solo la administración los ve y los cambia."""
+    from tests.test_c90 import _fijar, _pedir
+
+    adm = _admin(esc)
+    for clave, valor, restriccion in (("alerta_red_umbral_pct", 100, "parametro_global_alerta_red_umbral"),
+                                      ("alerta_red_umbral_pct", 0, "parametro_global_alerta_red_umbral"),
+                                      ("alerta_red_ventana_min", 121, "parametro_global_alerta_red_ventana"),
+                                      ("alerta_red_minimo_llamadas", 0, "parametro_global_valor_positivo")):
+        with pytest.raises(psycopg.errors.CheckViolation) as x, cur.connection.transaction():
+            _fijar(cur, adm.uid, clave, valor)
+        assert x.value.diag.constraint_name == restriccion
+        st, r = _pedir("PUT", f"/api/parametros-globales/{clave}", adm.uid, {"valor": valor})
+        assert st == 422 and r["restriccion"] == restriccion
+    for clave, valor in (("alerta_red_umbral_pct", 99), ("alerta_red_ventana_min", 120), ("alerta_red_minimo_llamadas", 5)):
+        st, r = _pedir("PUT", f"/api/parametros-globales/{clave}", adm.uid, {"valor": valor})
+        assert st == 200 and (r["clave"], r["valor"], r["modificado_por"]) == (clave, valor, adm.uid)
+    st, g = _pedir("GET", "/api/parametros-globales", adm.uid)
+    assert st == 200 and {p["clave"] for p in g["parametros"]} >= set(CLAVES_AVISO)
+    assert {(h["clave"], h["antes"], h["despues"]) for h in g["historial"]} >= {
+        ("alerta_red_umbral_pct", 20, 99), ("alerta_red_ventana_min", 10, 120), ("alerta_red_minimo_llamadas", 20, 5)}
+    m = db.uno(cur, "SELECT ventana_min, minimo, umbral_pct FROM invoke.medicion_red_telefonica()")
+    assert (m["ventana_min"], m["minimo"], m["umbral_pct"]) == (120, 5, 99)
+    for roles in (("supervisor",), ("encuestador",)):
+        u = esc.usuario("Otro", roles=roles)
+        assert _pedir("GET", "/api/parametros-globales", u.uid)[0] == 403
+        assert _pedir("PUT", "/api/parametros-globales/alerta_red_umbral_pct", u.uid, {"valor": 30})[0] == 403
+
+
+def test_r108_5_30_llamadas_en_10_minutos_9_con_causa_41_aparece_el_aviso_cuando_baja_a_4_de_30_se_va(cur, esc):
+    """El ejemplo del pedido: 30 llamadas en 10 minutos, 9 con causa 41 (30 %): aparece el aviso. Cuando baja a 4 de 30
+    (13 %), se va. Queda un evento de inicio y uno de fin, con el porcentaje."""
+    from invoke.servicios import observabilidad as obs
+
+    reloj, _ = _ejemplo_del_pedido(cur, esc)
+    m = _medicion(cur, reloj - timedelta(minutes=10))
+    assert (m["llamadas"], m["fallas"], float(m["porcentaje"]), m["por_causa"], m["supera"]) == (30, 9, 30.0, {"41": 9}, True)
+    assert _evaluar(cur, reloj - timedelta(minutes=10)) == "iniciada"
+    a = obs.alerta_red(cur)
+    assert (a["llamadas"], a["fallas"], a["porcentaje"], a["por_causa"], a["umbral_pct"], a["ventana_min"]) == (
+        30, 9, 30.0, {"41": 9}, 20, 10)
+    assert obs.texto_alerta_red(a) == AVISO + "."
+    m = _medicion(cur, reloj)
+    assert (m["llamadas"], m["fallas"], float(m["porcentaje"]), m["baja"]) == (30, 4, 13.3, True)
+    assert _evaluar(cur, reloj) == "terminada"
+    assert obs.alerta_red(cur) is None
+    inicio, fin = _avisos(cur)
+    assert (inicio["tipo"], inicio["autor"], inicio["estudio_id"], inicio["caso_id"]) == ("alerta_red_iniciada", "sistema", None, None)
+    assert inicio["ocurrido_en"] == reloj - timedelta(minutes=10) and fin["ocurrido_en"] == reloj
+    assert (inicio["datos"]["porcentaje"], inicio["datos"]["llamadas"], inicio["datos"]["fallas"]) == (30.0, 30, 9)
+    assert (fin["tipo"], fin["datos"]["porcentaje"], fin["datos"]["llamadas"], fin["datos"]["fallas"], fin["datos"]["inicio"]) == (
+        "alerta_red_terminada", 13.3, 30, 4, inicio["id"])
+    assert set(inicio["datos"]) == {"llamadas", "fallas", "porcentaje", "por_causa", "ventana_min", "minimo", "umbral_pct",
+                                    "desde", "hasta"}
+    assert set(fin["datos"]) == set(inicio["datos"]) | {"inicio"}
+    (ep,) = obs.episodios_red(cur)
+    assert (ep["id"], float(ep["porcentaje_inicio"]), ep["llamadas_inicio"], float(ep["porcentaje_fin"]), ep["llamadas_fin"]) == (
+        inicio["id"], 30.0, 30, 13.3, 30)
+
+
+def test_r108_5_con_10_llamadas_aunque_las_10_fallen_no_hay_aviso(cur, esc):
+    """No se llegó al mínimo de 20."""
+    reloj = _reloj(cur)
+    e = esc.estudio(modo_discado="power")
+    _llamadas(cur, esc, e, 10, 41, reloj - timedelta(minutes=9), reloj - timedelta(minutes=1))
+    m = _medicion(cur, reloj)
+    assert (m["llamadas"], m["fallas"], float(m["porcentaje"]), m["supera"], m["baja"]) == (10, 10, 100.0, False, False)
+    assert _evaluar(cur, reloj) is None
+    assert _avisos(cur) == []
+
+
+def test_r108_5_mas_del_umbral_es_estricto_y_se_va_al_bajar_del_umbral(cur, esc):
+    """«Más del 20 %» y «se va solo cuando el porcentaje baja del umbral»: 4 de 20 (justo 20 %) no lo abre, 5 de 20 sí;
+    con el aviso abierto, 4 de 20 lo deja abierto y 3 de 20 lo cierra."""
+    reloj = _reloj(cur)
+    e = esc.estudio(modo_discado="power")
+    m = lambda x: timedelta(minutes=x)  # noqa: E731
+    # Cuatro ventanas de 10 minutos que no se pisan, cada una con 20 llamadas.
+    for i, fallas in enumerate((4, 5, 4, 3)):
+        fin_ventana = reloj + m(15 * i)
+        _llamadas(cur, esc, e, fallas, 41, fin_ventana - m(9), fin_ventana - m(8))
+        _llamadas(cur, esc, e, 20 - fallas, 16, fin_ventana - m(7), fin_ventana - m(1))
+    assert _evaluar(cur, reloj) is None
+    assert _evaluar(cur, reloj + m(15)) == "iniciada"
+    assert _evaluar(cur, reloj + m(30)) is None
+    assert _evaluar(cur, reloj + m(45)) == "terminada"
+    assert [a["datos"]["porcentaje"] for a in _avisos(cur)] == [25.0, 15.0]
+
+
+def test_r108_5_evaluar_dos_veces_no_repite_el_hecho(cur, esc):
+    """Idempotente: la segunda evaluación con la misma medición no escribe nada. Con menos del mínimo, un aviso abierto
+    sigue abierto (no se va por falta de llamadas: se va cuando baja del umbral)."""
+    reloj, _ = _ejemplo_del_pedido(cur, esc)
+    t = reloj - timedelta(minutes=10)
+    assert [_evaluar(cur, t), _evaluar(cur, t)] == ["iniciada", None]
+    vacio = reloj + timedelta(minutes=30)
+    assert _medicion(cur, vacio)["llamadas"] == 0
+    assert [_evaluar(cur, vacio), _evaluar(cur, vacio)] == [None, None]
+    assert [a["tipo"] for a in _avisos(cur)] == ["alerta_red_iniciada"]
+    assert _evaluar(cur, reloj) == "terminada" and _evaluar(cur, reloj) is None
+    assert [a["tipo"] for a in _avisos(cur)] == ["alerta_red_iniciada", "alerta_red_terminada"]
+
+
+def test_r108_5_solo_cuentan_las_causas_de_red(cur, esc):
+    """34, 38, 41 y 42 (la marca `de_red` de la tabla única) suman; 17, 1, 16, 44, 47, una causa no descripta y una
+    llamada sin causa no. Una llamada que todavía timbra cuenta entre las originadas. Las de fuera de la ventana no
+    cuentan, de ningún estudio."""
+    reloj = _reloj(cur)
+    e1, e2 = esc.estudio(modo_discado="power"), esc.estudio(modo_discado="predictivo")
+    t0, t1 = reloj - timedelta(minutes=9), reloj - timedelta(minutes=1)
+    for causa in (34, 38, 41, 42):
+        _llamadas(cur, esc, e1, 1, causa, t0, t1)
+    for causa in (17, 1, 16, 44, 47, 99, None, "sin fin"):
+        _llamadas(cur, esc, e2, 1, causa, t0, t1)
+    _llamadas(cur, esc, e1, 5, 41, reloj - timedelta(minutes=20), reloj - timedelta(minutes=11))   # antes de la ventana
+    m = _medicion(cur, reloj)
+    assert (m["llamadas"], m["fallas"], m["por_causa"]) == (12, 4, {"34": 1, "38": 1, "41": 1, "42": 1})
+    assert m["desde"] == reloj - timedelta(minutes=10) and m["hasta"] == reloj
+    assert tel.CAUSAS_DE_RED == {r["codigo"] for r in db.todos(cur, "SELECT codigo FROM invoke.causa_q850 WHERE de_red")}
+
+
+def test_r108_5_la_aplicacion_no_puede_inventar_el_aviso(cur, esc):
+    """Los dos hechos los escribe solo `invoke.evaluar_alerta_red` (definer): invoke_app no puede, ni con la marca de
+    transacción puesta, ni llamando a la función interna. Y la base exige su forma y que alternen."""
+    datos = {"llamadas": 30, "fallas": 9, "porcentaje": 30.0, "por_causa": {"41": 9}, "ventana_min": 10, "minimo": 20,
+             "umbral_pct": 20, "desde": "2026-12-31T20:50:00+00:00", "hasta": "2026-12-31T21:00:00+00:00"}
+    insertar = "INSERT INTO invoke.evento (tipo, autor, estudio_id, datos) VALUES (%s, 'sistema', %s, %s)"
+    _rechaza(cur, insertar, ("alerta_red_iniciada", None, db.Jsonb(datos)))
+    cur.execute("SELECT set_config('invoke.alerta_red', 'evaluando', true)")
+    _rechaza(cur, insertar, ("alerta_red_iniciada", None, db.Jsonb(datos)))
+    _rechaza(cur, "SELECT invoke._evaluar_alerta_red(NULL)", (), psycopg.errors.InsufficientPrivilege)
+    e = esc.estudio()
+    reloj, _ = _ejemplo_del_pedido(cur, esc)
+    with _como_superusuario(cur):
+        cur.execute("SELECT set_config('invoke.alerta_red', 'evaluando', true)")
+        _rechaza(cur, insertar, ("alerta_red_terminada", None, db.Jsonb({**datos, "inicio": 1})))   # nada abierto
+        _rechaza(cur, insertar, ("alerta_red_iniciada", e["id"], db.Jsonb(datos)))                  # con estudio
+        _rechaza(cur, insertar, ("alerta_red_iniciada", None, db.Jsonb({"porcentaje": 30.0})))       # mal formado
+        _rechaza(cur, insertar, ("alerta_red_iniciada", None, db.Jsonb({**datos, "inicio": 1})))     # clave de más
+        _rechaza(cur, "INSERT INTO invoke.evento (tipo, autor, datos) VALUES ('alerta_red_iniciada', 'pacer', %s)",
+                 (db.Jsonb(datos),))
+        cur.execute("SELECT set_config('invoke.alerta_red', '', true)")
+    assert _evaluar(cur, reloj - timedelta(minutes=10)) == "iniciada"
+    (inicio,) = _avisos(cur)
+    with _como_superusuario(cur):
+        cur.execute("SELECT set_config('invoke.alerta_red', 'evaluando', true)")
+        _rechaza(cur, insertar, ("alerta_red_iniciada", None, db.Jsonb(datos)))                     # ya hay uno abierto
+        _rechaza(cur, insertar, ("alerta_red_terminada", None, db.Jsonb({**datos, "inicio": inicio["id"] + 1000})))
+        _rechaza(cur, """INSERT INTO invoke.evento (tipo, ocurrido_en, autor, datos)
+                         VALUES ('alerta_red_terminada', %s, 'sistema', %s)""",
+                 (inicio["ocurrido_en"] - timedelta(minutes=1), db.Jsonb({**datos, "inicio": inicio["id"]})))
+        cur.execute("SELECT set_config('invoke.alerta_red', '', true)")
+    # La aplicación sí evalúa (la función definer): con la medición de ahora no cambia nada.
+    assert db.uno(cur, "SELECT current_user AS u")["u"] == "invoke_app"
+    assert db.uno(cur, "SELECT invoke.evaluar_alerta_red() AS r")["r"] is None
+    assert [a["tipo"] for a in _avisos(cur)] == ["alerta_red_iniciada"]
+
+
+def test_r108_5_la_medicion_usa_el_indice_por_fecha(cur, esc):
+    """Cada 30 s, sobre la ventana y no sobre la historia: la cota de tiempo está en el Index Cond de evento_tipo_idx
+    (las cotas van en variables, como `llamadas_en_curso`, DI-210)."""
+    from tests.test_c90 import _planes_anidados
+
+    _ejemplo_del_pedido(cur, esc)
+    for sql in ("SELECT * FROM invoke.medicion_red_telefonica()", "SELECT invoke.evaluar_alerta_red()"):
+        planes = _planes_anidados(cur, sql)
+        assert planes, sql
+        conds = [c for p in planes for c in re.findall(r'"Index Cond": "([^"]*)"', p) if "llamada_originada" in c]
+        assert conds and all("ocurrido_en" in c for c in conds), (sql, planes)
+
+
+def test_r108_5_no_pausa_el_discador(cur, esc):
+    """«No pausa el discador: lo decide la supervisión.» Con el aviso abierto el pacer sigue reservando y el estudio
+    queda como estaba; nada en el discador lee el aviso."""
+    reloj, _ = _ejemplo_del_pedido(cur, esc)
+    assert _evaluar(cur, reloj - timedelta(minutes=10)) == "iniciada"
+    e = _estudio_cadena(esc)
+    c = esc.caso(e)
+    antes = db.uno(cur, "SELECT estado, modo_discado FROM invoke.estudio WHERE id = %s", (e["id"],))
+    assert [x[0] for x in _reservar(cur, e)] == [c["id"]]
+    assert db.uno(cur, "SELECT estado, modo_discado FROM invoke.estudio WHERE id = %s", (e["id"],)) == antes
+    assert "alerta_red" not in (RAIZ / "services" / "pacer" / "main.py").read_text()
+    for d in db.todos(cur, """SELECT pg_get_functiondef(p.oid) AS d FROM pg_proc p JOIN pg_namespace n ON n.oid = p.pronamespace
+                              WHERE n.nspname = 'invoke' AND p.proname IN ('reservar_casos_pacer', 'tomar_participante_para')"""):
+        assert "alerta_red" not in d["d"]
+
+
+class _Basta(Exception):
+    pass
+
+
+def test_r108_5_ari_evalua_el_aviso_en_su_latido(cur, monkeypatch, caplog):
+    """ari lo evalúa cada 30 s, después de latir, con su propio try: una falla queda en el log y el latido sigue."""
+    import asyncio
+    import logging
+    import types
+
+    from services.ari import main as ari
+
+    # La función real, contra la base: sin tráfico no hay aviso.
+    assert ari.evaluar_alerta_red() is None
+    hechos = []
+    resultados = iter(["iniciada", RuntimeError("la base no contesta"), "terminada", None])
+
+    def evaluar():
+        hechos.append("evaluar")
+        r = next(resultados)
+        if isinstance(r, Exception):
+            raise r
+        return r
+
+    vueltas = []
+
+    async def dormir(segundos):
+        vueltas.append(segundos)
+        if len(vueltas) == 4:
+            raise _Basta()
+
+    monkeypatch.setattr(ari, "latido_ari", lambda puerto: {"asterisk": True})
+    monkeypatch.setattr(ari.latidos, "latir", lambda servicio, datos: hechos.append(f"latir {servicio}"))
+    monkeypatch.setattr(ari, "evaluar_alerta_red", evaluar)
+    monkeypatch.setattr(ari, "asyncio", types.SimpleNamespace(to_thread=asyncio.to_thread, sleep=dormir))
+    with caplog.at_level(logging.INFO, logger="invoke.ari"), pytest.raises(_Basta):
+        asyncio.run(ari.bucle_latido(None, types.SimpleNamespace(llamadas={})))
+    assert hechos == ["latir ari", "evaluar"] * 4 and vueltas == [30] * 4
+    mensajes = [(r.levelname, r.getMessage()) for r in caplog.records if r.name == "invoke.ari"]
+    assert mensajes == [("WARNING", "aviso de caída del tronco: iniciado"),
+                        ("ERROR", "no se pudo evaluar el aviso de caída del tronco"),
+                        ("INFO", "aviso de caída del tronco: terminado")]
+
+
+def test_r108_5_la_sala_refresca_a_todos_los_supervisores(monkeypatch):
+    """El aviso es de todo el sistema (sin estudio): su inicio y su fin rehacen la foto de todos los supervisores, con
+    o sin estudio elegido. Lo demás sigue como antes (test_api: solo los del estudio y los que no eligieron)."""
+    import asyncio
+
+    from services.sala.main import PARA_TODOS, Sala
+
+    assert PARA_TODOS == {"alerta_red_iniciada", "alerta_red_terminada"}
+    s = Sala()
+    s.supervisores = {"ws1": 1, "ws2": None, "ws3": 2}
+    enviados = []
+
+    async def enviar(ws, datos):
+        enviados.append((ws, datos["estudio"]))
+
+    monkeypatch.setattr(s, "enviar", enviar)
+    monkeypatch.setattr(s, "_foto", lambda est: {"tipo": "sala", "estudio": est})
+    for tipo in ("alerta_red_iniciada", "alerta_red_terminada"):
+        enviados.clear()
+        asyncio.run(s.al_evento({"id": 1, "tipo": tipo, "estudio_id": None, "caso_id": None, "participante_id": None,
+                                 "llamada_id": None}))
+        asyncio.run(s.difundir_pendientes())
+        assert sorted(enviados, key=str) == [("ws1", 1), ("ws2", None), ("ws3", 2)]
+    enviados.clear()
+    asyncio.run(s.al_evento({"id": 2, "tipo": "pacer_ajuste", "estudio_id": 1, "caso_id": None, "participante_id": None,
+                             "llamada_id": None}))
+    asyncio.run(s.difundir_pendientes())
+    assert sorted(enviados, key=str) == [("ws1", 1), ("ws2", None)]
+    enviados.clear()
+    asyncio.run(s.difundir_pendientes())
+    assert enviados == []
+    assert dict(s.destinatarios({1})) == {1: ["ws1"], None: ["ws2"]}
+
+
+def test_r108_5_la_foto_trae_el_aviso(cur, esc):
+    """El cartel de la sala sale de la foto: con el aviso abierto trae su medición; sin aviso, None. Quien entra o
+    cambia de estudio también lo ve."""
+    from services.sala.main import Sala
+
+    e = esc.estudio()
+    assert Sala._foto(e["id"])["alerta_red"] is None and Sala._foto(None)["alerta_red"] is None
+    reloj, _ = _ejemplo_del_pedido(cur, esc)
+    _evaluar(cur, reloj - timedelta(minutes=10))
+    for est in (None, e["id"]):
+        a = Sala._foto(est)["alerta_red"]
+        assert (a["porcentaje"], a["llamadas"], a["fallas"], a["umbral_pct"], a["ventana_min"]) == (30.0, 30, 9, 20, 10)
+        assert a["iniciada_en"] == reloj - timedelta(minutes=10)
+    _evaluar(cur, reloj)
+    assert Sala._foto(None)["alerta_red"] is None
+
+
+def test_r108_5_observabilidad_pinta_rojo_con_el_aviso(cur, esc):
+    from invoke.servicios import observabilidad as obs
+
+    hora = {"originadas": 0, "fallas_tronco": 0}
+    assert obs.semaforo_telefonia(hora, {})[0] == "verde"
+    color, motivos = obs.semaforo_telefonia(hora, {}, alerta={"umbral_pct": 20, "ventana_min": 10})
+    assert (color, motivos) == ("rojo", [AVISO + "."])
+    est = obs.estado(cur)
+    assert est["alerta_red"]["vigente"] is None and est["alerta_red"]["episodios"] == []
+    assert est["alerta_red"]["medicion"]["minimo"] == 20 and "No pausa el discador" in est["alerta_red"]["regla"]
+    assert AVISO + "." not in est["telefonia"]["motivos"]
+    reloj, _ = _ejemplo_del_pedido(cur, esc)
+    _evaluar(cur, reloj - timedelta(minutes=10))
+    est = obs.estado(cur)
+    assert est["alerta_red"]["vigente"]["porcentaje"] == 30.0
+    assert len(est["alerta_red"]["episodios"]) == 1 and est["alerta_red"]["episodios"][0]["fin"] is None
+    assert est["telefonia"]["semaforo"] == "rojo" and AVISO + "." in est["telefonia"]["motivos"]
+    assert est["general"]["semaforo"] == "rojo" and f"Telefonía: {AVISO}." in est["general"]["motivos"]
+    assert "aviso de caída del tronco" in obs.REGLAS["telefonia"]
+
+
+def test_r108_5_auditoria_traduce_los_dos_tipos(cur, esc):
+    """Para verlo después: los dos hechos, en palabras, con el porcentaje. Son técnicos y sin estudio."""
+    from invoke.dominio import auditoria as dom
+
+    reloj, _ = _ejemplo_del_pedido(cur, esc)
+    _evaluar(cur, reloj - timedelta(minutes=10))
+    _evaluar(cur, reloj)
+    inicio, fin = _avisos(cur)
+    ctx = dom.Contexto()
+    assert dom.describir(inicio, ctx) == ("Aviso de caída del tronco: 30 % de 30 llamadas de los últimos 10 minutos "
+                                          "fallaron por la red (umbral 20 %)")
+    assert dom.describir(fin, ctx) == "Terminó el aviso de caída del tronco: 13,3 % de 30 llamadas"
+    assert all(dom.grupo(a["tipo"]) == "tecnico" and dom.autor({**a, "participante_id": None}) == "sistema"
+               for a in (inicio, fin))
+    assert dom.describir({"tipo": "alerta_red_iniciada", "datos": {}}, ctx) == "alerta_red_iniciada"
+
+
+def test_0053_check_not_valid_y_validarlo_pasa(cur):
+    """La última sentencia de la 0053: los 70 tipos de la 0052 más los dos del aviso, 72, NOT VALID; validarlo pasa."""
+    from tests.test_c91_c99 import _sentencias, _tipos_del_check
+
+    sentencias, _ = _sentencias(M0053)
+    assert sentencias[-2] == "ALTER TABLE invoke.evento DROP CONSTRAINT evento_tipo_check"
+    assert sentencias[-1].startswith("ALTER TABLE invoke.evento ADD CONSTRAINT evento_tipo_check")
+    assert sentencias[-1].endswith("NOT VALID")
+    lista = lambda texto: set(re.findall(r"'([a-z_]+)'", re.findall(  # noqa: E731
+        r"ADD CONSTRAINT evento_tipo_check CHECK \(tipo IN \((.*?)\)\) NOT VALID;", texto, re.S)[-1]))
+    assert lista(M0053.read_text()) == lista(_migracion("0052")) | {"alerta_red_iniciada", "alerta_red_terminada"}
+    tipos, validada = _tipos_del_check(cur)
+    assert tipos == lista(M0053.read_text()) and len(tipos) == 72 and validada is False
+    with _como_superusuario(cur):
+        with cur.connection.transaction():
+            cur.execute("ALTER TABLE invoke.evento VALIDATE CONSTRAINT evento_tipo_check")
+            assert _tipos_del_check(cur)[1] is True
+            raise psycopg.Rollback()
+
+
 # ═════════════════════════════ R108.6 la causa Q.850 de cada llamada, en detalle ═════════════════════════════
 
 def _llamada_41(cur, esc, **extra):
@@ -935,12 +1349,17 @@ def test_0053_forma():
     assert grants == ["GRANT SELECT ON invoke.causa_q850 TO invoke_app, invoke_lectura",
                       "GRANT EXECUTE ON FUNCTION invoke.disposicion_falla_de_red(bigint) TO invoke_app",
                       "GRANT EXECUTE ON FUNCTION invoke.detalle_llamadas(bigint, jsonb), "
-                      "invoke.detalle_llamadas_sistema(text, jsonb) TO invoke_app"], grants
+                      "invoke.detalle_llamadas_sistema(text, jsonb) TO invoke_app",
+                      "GRANT EXECUTE ON FUNCTION invoke.medicion_red_telefonica(timestamptz), invoke.alerta_red_vigente(), "
+                      "invoke.evaluar_alerta_red() TO invoke_app"], grants
     accesos = (RAIZ / "db" / "accesos_esperados.txt").read_text().splitlines()
     for linea in ("tabla invoke_app SELECT invoke.causa_q850", "tabla invoke_lectura SELECT invoke.causa_q850",
                   "funcion invoke_app EXECUTE invoke.disposicion_falla_de_red(bigint)",
                   "funcion invoke_app EXECUTE invoke.detalle_llamadas(bigint,jsonb)",
-                  "funcion invoke_app EXECUTE invoke.detalle_llamadas_sistema(text,jsonb)"):
+                  "funcion invoke_app EXECUTE invoke.detalle_llamadas_sistema(text,jsonb)",
+                  "funcion invoke_app EXECUTE invoke.medicion_red_telefonica(timestamp with time zone)",
+                  "funcion invoke_app EXECUTE invoke.alerta_red_vigente()",
+                  "funcion invoke_app EXECUTE invoke.evaluar_alerta_red()"):
         assert linea in accesos
     # Las versiones publicadas no se tocan (R80.8): ningún UPDATE ni DELETE sobre el diccionario, ninguna versión fija.
     assert not re.search(r"(UPDATE|DELETE FROM|TRUNCATE)\s+invoke\.(disposicion_|regla_reintento_defecto|version_)", texto)

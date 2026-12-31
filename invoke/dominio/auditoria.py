@@ -49,6 +49,8 @@ TECNICOS: frozenset[str] = frozenset({
     "llamada_timbrando", "grabacion", "grabacion_subida", "estado_participante", "audio_conectado",
     "audio_desconectado", "prueba_audio", "pacer_ajuste", "prueba_discado", "prueba_discado_resultado",
     "descarga_reintentada", "descarga_lista", "descarga_fallida", "usuario_desactivado", "usuario_reactivado",
+    # C108, R108.5: el aviso de caída del tronco, de todo el sistema (sin estudio: no sale en la auditoría de un estudio).
+    "alerta_red_iniciada", "alerta_red_terminada",
 })
 
 # C103, filtro «por grupo»: cada tipo en exactamente una categoría. La API entrega este catálogo (no se repite en JS).
@@ -712,6 +714,27 @@ def _prueba_discado_resultado(ev, ctx):
     return _con(texto, _causa({"causa": d.get("causa")}), " ({})")
 
 
+def _porcentaje(v: Any) -> str:
+    """30.0 → «30 %», 13.3 → «13,3 %» (coma decimal, como la pantalla)."""
+    n = float(_req(v))
+    return (f"{n:g}" if n.is_integer() else f"{n:.1f}".replace(".", ",")) + " %"
+
+
+# C108, R108.5: con la foto de la medición y de los parámetros que guardó el hecho (cambiar después el umbral no cambia
+# el texto).
+def _alerta_red_iniciada(ev, ctx):
+    d = _datos(ev)
+    return (f"Aviso de caída del tronco: {_porcentaje(d.get('porcentaje'))} de "
+            f"{_plural(d.get('llamadas'), 'llamada', 'llamadas')} de los últimos {_num(d.get('ventana_min'))} minutos "
+            f"fallaron por la red (umbral {_porcentaje(d.get('umbral_pct'))})")
+
+
+def _alerta_red_terminada(ev, ctx):
+    d = _datos(ev)
+    return (f"Terminó el aviso de caída del tronco: {_porcentaje(d.get('porcentaje'))} de "
+            f"{_plural(d.get('llamadas'), 'llamada', 'llamadas')}")
+
+
 def _descarga_estado(estado):
     def plantilla(ev, ctx):
         d = _datos(ev)
@@ -803,6 +826,8 @@ PLANTILLAS: dict[str, Callable[[Mapping, Contexto], str]] = {
     "descarga_fallida": _descarga_estado("fallida"),
     "usuario_desactivado": _usuario("desactivado"),
     "usuario_reactivado": _usuario("reactivado"),
+    "alerta_red_iniciada": _alerta_red_iniciada,
+    "alerta_red_terminada": _alerta_red_terminada,
 }
 
 

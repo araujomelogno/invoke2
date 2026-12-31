@@ -3,6 +3,9 @@
  * C57, R57.4: la pantalla de Observabilidad (Administración, solo administrador). Arma el HTML de lo
  * que devuelve `GET /api/observabilidad`; no toca el DOM, así se prueba en node. `admin.js` la pinta y
  * la refresca cada 30 s mientras está a la vista.
+ *
+ * C108 (R108.5): el aviso de caída del tronco. Su texto (`textoAlertaRed`) lo usa también el cartel de la Sala
+ * (supervision.js); es gemelo de `observabilidad.texto_alerta_red` en Python.
  */
 
 import { htmlRecalculos } from './recalculo-reglas.js';
@@ -38,6 +41,52 @@ export const pct = (p) => (p == null ? SIN_DATO : `${(p * 100).toLocaleString('e
 
 /** Un número con unidad; null es «sin dato». @param {number|null|undefined} v @param {string} unidad */
 export const num = (v, unidad = '') => (v == null ? SIN_DATO : `${Number(v).toLocaleString('es-UY', { maximumFractionDigits: 1 })}${unidad ? ` ${unidad}` : ''}`);
+
+/** Un porcentaje que ya viene en 0..100 (30 → «30 %», 13.3 → «13,3 %»). @param {number|null|undefined} v */
+export const porcentaje = (v) => (v == null ? SIN_DATO : `${Number(v).toLocaleString('es-UY', { maximumFractionDigits: 1 })} %`);
+
+/**
+ * C108, R108.5: el texto del aviso, con los parámetros con que se abrió. Con 20 y 10 es el del pedido.
+ * @param {{ umbral_pct: number, ventana_min: number }} a
+ */
+export function textoAlertaRed(a) {
+  return `Más del ${a.umbral_pct} % de las llamadas de los últimos ${a.ventana_min} minutos fallan por la red del operador. Revisá el tronco antes de seguir.`;
+}
+
+/** «9 de 30 llamadas (30 %)». @param {{ fallas: number, llamadas: number, porcentaje: number|null }} a */
+export const resumenAlertaRed = (a) => `${a.fallas} de ${a.llamadas} llamadas (${porcentaje(a.porcentaje)})`;
+
+/** «31/12 21:05» en la zona del sistema. @param {string} t @param {string} zona */
+const diaHora = (t, zona) => {
+  try { return new Date(t).toLocaleString('es-UY', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit', hourCycle: 'h23', timeZone: zona }); } catch { return String(t); }
+};
+
+/** El cartel de arriba de la pantalla, solo con el aviso abierto. @param {any} v el aviso abierto o null @param {string} zona */
+function cartelAlertaRed(v, zona) {
+  if (!v) return '';
+  return `<div class="alert alert-error" id="obs-alerta-red" role="alert"><span><b>${esc(textoAlertaRed(v))}</b>
+    Desde las ${esc(hora(v.iniciada_en, zona).slice(0, 5))} · ${esc(resumenAlertaRed(v))}.</span></div>`;
+}
+
+/**
+ * C108, R108.5: el aviso de caída del tronco: la medición de ahora y los últimos episodios (cuándo empezó y terminó
+ * cada uno, con el porcentaje al empezar y al terminar). @param {any} a `alerta_red` de /api/observabilidad @param {string} zona
+ */
+export function htmlAlertaRed(a, zona) {
+  const m = a.medicion;
+  const estado = a.vigente ? semaforo('rojo', 'Abierto') : semaforo('verde', 'Sin aviso');
+  const episodios = a.episodios.length
+    ? `<table class="mt" id="obs-episodios-red"><thead><tr><th>Empezó</th><th>Terminó</th><th class="num">Al empezar</th><th class="num">Al terminar</th></tr></thead><tbody>${
+      a.episodios.map((/** @type {any} */ x) => `<tr><td>${esc(diaHora(x.inicio, zona))}</td>
+        <td>${x.fin ? `${esc(diaHora(x.fin, zona))}` : '<b>sigue abierto</b>'}</td>
+        <td class="num">${esc(porcentaje(x.porcentaje_inicio))} de ${esc(x.llamadas_inicio)}</td>
+        <td class="num">${x.fin ? `${esc(porcentaje(x.porcentaje_fin))} de ${esc(x.llamadas_fin)}` : '—'}</td></tr>`).join('')}</tbody></table>`
+    : '<p class="small muted mt">Todavía no hubo ningún aviso.</p>';
+  return `<div class="card obs-bloque" id="obs-aviso-red"><div class="card-header"><h3>Aviso de caída del tronco</h3>${estado}</div>
+    <div class="card-body"><p>Ahora: <b>${esc(m.fallas)} de ${esc(m.llamadas)} llamadas</b> (${esc(porcentaje(m.porcentaje))}) terminaron por la red del operador en los últimos ${esc(m.ventana_min)} minutos.
+      ${m.llamadas < m.minimo ? `Hacen falta al menos ${esc(m.minimo)} para que el aviso aparezca o se vaya.` : ''}</p>
+      <h4 class="mt">Últimos avisos</h4>${episodios}<p class="small muted mt">${esc(a.regla)}</p></div></div>`;
+}
 
 /** @param {string} titulo @param {any} b @param {string} cuerpo */
 function bloque(titulo, b, cuerpo) {
@@ -144,11 +193,12 @@ export function htmlObservabilidad(e) {
   const panel = e.panel_infra
     ? `<a class="btn btn-outline btn-sm" href="${esc(e.panel_infra)}" target="_blank" rel="noopener">Infraestructura en Google Cloud</a>`
     : '<span class="small muted">Infraestructura en Google Cloud: el despliegue no declaró el enlace (INVOKE_PANEL_MONITOREO_URL).</span>';
-  return `<div class="alert ${aviso}" id="obs-general">${semaforo(g.semaforo)} <span>${resumen}</span></div>
+  return `${cartelAlertaRed(e.alerta_red?.vigente, e.zona)}<div class="alert ${aviso}" id="obs-general">${semaforo(g.semaforo)} <span>${resumen}</span></div>
     <div class="row mb"><span class="small muted">Actualizado ${esc(hora(e.ahora, e.zona))} · se refresca cada 30 s · zona ${esc(e.zona)}</span><span class="obs-espacio"></span>${panel}</div>
     ${bloque('Servicios', e.servicios, servicios(e.servicios))}
     ${bloque('Base', e.base, base(e.base, e.zona))}
     ${bloque('Telefonía, todo el sistema', e.telefonia, telefonia(e.telefonia))}
+    ${e.alerta_red ? htmlAlertaRed(e.alerta_red, e.zona) : ''}
     ${bloque('Calidad del audio, por tramo', e.calidad, calidad(e.calidad))}
     ${e.recalculos ? bloque('Recálculos de casos', e.recalculos, htmlRecalculos(e.recalculos, e.zona)) : ''}`;
 }

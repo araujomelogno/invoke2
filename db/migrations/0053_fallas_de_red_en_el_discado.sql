@@ -740,6 +740,174 @@ BEGIN
   ORDER BY d.originada_en, d.llamada_id;
 END $$;
 
+-- ═════════════════════════════ F. El aviso de caída del tronco (R108.5, DI-286) ═════════════════════════════
+-- Los tres parámetros van en `parametro_global` (0042), con su historial, y se cambian en Administración → Telefonía.
+-- Sus rangos los controla el disparador de reglas (sin ALTER TABLE: el pacer lee la tabla y después inserta en evento,
+-- y la migración ya tiene evento). La de la 0042, más el umbral (1 a 99 %) y la ventana (1 a 120 minutos).
+CREATE OR REPLACE FUNCTION invoke.tg_parametro_global_reglas() RETURNS trigger LANGUAGE plpgsql AS $$
+BEGIN
+  IF TG_OP = 'DELETE' THEN
+    RAISE EXCEPTION 'un parámetro global no se borra: se cambia su valor';
+  END IF;
+  IF TG_OP = 'UPDATE' AND NEW.clave <> OLD.clave THEN
+    RAISE EXCEPTION 'la clave de un parámetro global no cambia';
+  END IF;
+  IF NEW.clave = 'alerta_red_umbral_pct' AND NEW.valor NOT BETWEEN 1 AND 99 THEN
+    RAISE EXCEPTION 'el umbral del aviso de caída del tronco es un porcentaje entre 1 y 99'
+      USING ERRCODE = 'check_violation', CONSTRAINT = 'parametro_global_alerta_red_umbral';
+  END IF;
+  IF NEW.clave = 'alerta_red_ventana_min' AND NEW.valor NOT BETWEEN 1 AND 120 THEN
+    RAISE EXCEPTION 'la ventana del aviso de caída del tronco va de 1 a 120 minutos'
+      USING ERRCODE = 'check_violation', CONSTRAINT = 'parametro_global_alerta_red_ventana';
+  END IF;
+  NEW.modificado_por := invoke.autor_catalogo();
+  NEW.modificado_en := clock_timestamp();
+  RETURN NEW;
+END $$;
+
+SELECT set_config('invoke.autor', 'migración 0053', true);
+INSERT INTO invoke.parametro_global (clave, valor, descripcion, modificado_por) VALUES
+  ('alerta_red_ventana_min', 10,
+   'Minutos hacia atrás que mira el aviso de caída del tronco', '-'),
+  ('alerta_red_minimo_llamadas', 20,
+   'Llamadas originadas en la ventana por debajo de las cuales el aviso de caída del tronco no aparece ni se va', '-'),
+  ('alerta_red_umbral_pct', 20,
+   'Porcentaje de las llamadas de la ventana que terminan por una causa de red (34, 38, 41, 42) por encima del cual aparece el aviso', '-');
+SELECT set_config('invoke.autor', '', true);
+
+-- La medición, una consulta sobre eventos (regla 2): las `llamada_originada` de la ventana, de todos los estudios y de
+-- todos los tipos (el tronco es uno solo), y de ellas las que terminaron (su primera `llamada_finalizada`) por una
+-- causa marcada `de_red` en la tabla única. `p_hasta` es el final de la ventana (ahora, si no se da). Las cotas van en
+-- variables, así quedan en el Index Cond de evento_tipo_idx (como `llamadas_en_curso`, DI-210); la finalizada se busca
+-- por evento_llamada_idx. `supera`: aparece («al menos el mínimo y más del umbral»); `baja`: se va («baja del
+-- umbral», estricto: justo en el umbral no cambia). Con menos del mínimo, ninguna de las dos.
+CREATE FUNCTION invoke.medicion_red_telefonica(p_hasta timestamptz DEFAULT NULL,
+  OUT llamadas integer, OUT fallas integer, OUT porcentaje numeric, OUT por_causa jsonb,
+  OUT ventana_min integer, OUT minimo integer, OUT umbral_pct integer, OUT desde timestamptz, OUT hasta timestamptz,
+  OUT supera boolean, OUT baja boolean)
+LANGUAGE plpgsql VOLATILE AS $$
+DECLARE
+  v_desde timestamptz;
+  v_hasta timestamptz;
+BEGIN
+  ventana_min := invoke.valor_parametro('alerta_red_ventana_min');
+  minimo := invoke.valor_parametro('alerta_red_minimo_llamadas');
+  umbral_pct := invoke.valor_parametro('alerta_red_umbral_pct');
+  v_hasta := COALESCE(p_hasta, clock_timestamp());
+  v_desde := v_hasta - make_interval(mins => ventana_min);
+  desde := v_desde;
+  hasta := v_hasta;
+  WITH fin AS (
+    SELECT (SELECT CASE WHEN f.datos ->> 'causa' ~ '^[0-9]{1,4}$' THEN (f.datos ->> 'causa')::int END
+            FROM invoke.evento f
+            WHERE f.llamada_id = o.llamada_id AND f.tipo = 'llamada_finalizada'
+            ORDER BY f.id LIMIT 1) AS causa
+    FROM invoke.evento o
+    WHERE o.tipo = 'llamada_originada' AND o.ocurrido_en >= v_desde AND o.ocurrido_en <= v_hasta),
+  por AS (SELECT fin.causa AS c, count(*)::int AS n FROM fin GROUP BY fin.causa)
+  SELECT COALESCE(sum(por.n), 0)::int,
+         COALESCE(sum(por.n) FILTER (WHERE q.de_red), 0)::int,
+         COALESCE(jsonb_object_agg(por.c::text, por.n ORDER BY por.c) FILTER (WHERE q.de_red), '{}'::jsonb)
+    INTO llamadas, fallas, por_causa
+  FROM por LEFT JOIN invoke.causa_q850 q ON q.codigo = por.c;
+  porcentaje := CASE WHEN llamadas > 0 THEN round(100.0 * fallas / llamadas, 1) END;
+  supera := llamadas >= minimo AND fallas * 100 > umbral_pct * llamadas;
+  baja := llamadas >= minimo AND fallas * 100 < umbral_pct * llamadas;
+END $$;
+
+-- El aviso abierto: el último hecho del aviso, si es un inicio; NULL si no hay ninguno abierto.
+CREATE FUNCTION invoke.alerta_red_vigente() RETURNS invoke.evento LANGUAGE sql STABLE AS $$
+  SELECT u.* FROM (SELECT e.* FROM invoke.evento e
+                   WHERE e.tipo IN ('alerta_red_iniciada', 'alerta_red_terminada')
+                   ORDER BY e.ocurrido_en DESC, e.id DESC LIMIT 1) u
+  WHERE u.tipo = 'alerta_red_iniciada'
+$$;
+
+-- La evaluación: mide y, si hace falta, deja el hecho de inicio o el de fin, con la foto de la medición y de los
+-- parámetros (el texto de después no cambia si se cambia el umbral). Devuelve 'iniciada', 'terminada' o NULL: dos
+-- evaluaciones seguidas no repiten el hecho. Interna, sin GRANT: la llama `evaluar_alerta_red` (y los tests, con su
+-- reloj).
+CREATE FUNCTION invoke._evaluar_alerta_red(p_hasta timestamptz) RETURNS text LANGUAGE plpgsql AS $$
+DECLARE
+  m        record;
+  v_abierto invoke.evento := invoke.alerta_red_vigente();
+  v_datos  jsonb;
+BEGIN
+  SELECT * INTO m FROM invoke.medicion_red_telefonica(p_hasta);
+  IF NOT (m.supera AND v_abierto.id IS NULL) AND NOT (m.baja AND v_abierto.id IS NOT NULL) THEN
+    RETURN NULL;   -- con menos del mínimo, o sin cambio, el estado queda como está
+  END IF;
+  v_datos := jsonb_build_object('llamadas', m.llamadas, 'fallas', m.fallas, 'porcentaje', m.porcentaje,
+    'por_causa', m.por_causa, 'ventana_min', m.ventana_min, 'minimo', m.minimo, 'umbral_pct', m.umbral_pct,
+    'desde', m.desde, 'hasta', m.hasta);
+  PERFORM set_config('invoke.alerta_red', 'evaluando', true);
+  IF v_abierto.id IS NULL THEN
+    INSERT INTO invoke.evento (tipo, ocurrido_en, autor, datos) VALUES ('alerta_red_iniciada', m.hasta, 'sistema', v_datos);
+  ELSE
+    INSERT INTO invoke.evento (tipo, ocurrido_en, autor, datos)
+    VALUES ('alerta_red_terminada', m.hasta, 'sistema', v_datos || jsonb_build_object('inicio', v_abierto.id));
+  END IF;
+  PERFORM set_config('invoke.alerta_red', '', true);
+  RETURN CASE WHEN v_abierto.id IS NULL THEN 'iniciada' ELSE 'terminada' END;
+END $$;
+
+-- La que llama ari en su latido (cada 30 s). SECURITY DEFINER: la aplicación no puede escribir estos hechos por su
+-- cuenta (el disparador mira quién inserta). El candado pone en fila dos evaluaciones a la vez.
+CREATE FUNCTION invoke.evaluar_alerta_red() RETURNS text
+LANGUAGE plpgsql SECURITY DEFINER SET search_path = invoke, pg_temp AS $$
+BEGIN
+  PERFORM pg_advisory_xact_lock(hashtextextended('invoke.alerta_red', 0));
+  RETURN invoke._evaluar_alerta_red(NULL);
+END $$;
+
+-- Forma y exclusividad de los dos hechos, como los del recálculo (0048): los escribe solo `_evaluar_alerta_red`, con la
+-- marca de transacción `invoke.alerta_red` puesta y desde un rol que puede escribir los parámetros, cosa que la
+-- aplicación no puede (la marca sola la podría poner cualquiera). Sin SECURITY DEFINER a propósito: mira quién
+-- inserta. Son hechos del sistema, sin estudio, caso, participante ni llamada, con los datos exactos, y alternan: un
+-- inicio solo sin un aviso abierto; un fin solo del aviso abierto, que nombra, y no antes de que empiece.
+CREATE FUNCTION invoke.tg_evento_validar_alerta_red() RETURNS trigger LANGUAGE plpgsql AS $$
+DECLARE
+  v_abierto invoke.evento;
+  v_claves  text[] := ARRAY['desde', 'fallas', 'hasta', 'llamadas', 'minimo', 'por_causa', 'porcentaje', 'umbral_pct',
+                            'ventana_min'];
+BEGIN
+  IF NOT has_table_privilege('invoke.parametro_global', 'UPDATE')
+     OR COALESCE(current_setting('invoke.alerta_red', true), '') <> 'evaluando' THEN
+    RAISE EXCEPTION '% lo escribe solo invoke.evaluar_alerta_red, no la aplicación', NEW.tipo
+      USING ERRCODE = 'check_violation';
+  END IF;
+  IF NEW.estudio_id IS NOT NULL OR NEW.caso_id IS NOT NULL OR NEW.participante_id IS NOT NULL
+     OR NEW.llamada_id IS NOT NULL OR NEW.autor IS DISTINCT FROM 'sistema' THEN
+    RAISE EXCEPTION '% es un hecho del sistema: sin estudio, caso, participante ni llamada, y su autor es sistema', NEW.tipo
+      USING ERRCODE = 'check_violation';
+  END IF;
+  IF NEW.tipo = 'alerta_red_terminada' THEN
+    v_claves := array_append(v_claves, 'inicio');
+  END IF;
+  IF jsonb_typeof(NEW.datos) IS DISTINCT FROM 'object'
+     OR (SELECT array_agg(k ORDER BY k) FROM jsonb_object_keys(NEW.datos) k)
+        IS DISTINCT FROM (SELECT array_agg(k ORDER BY k) FROM unnest(v_claves) k) THEN
+    RAISE EXCEPTION '% mal formado: sus datos son %', NEW.tipo, array_to_string(v_claves, ', ')
+      USING ERRCODE = 'check_violation';
+  END IF;
+  PERFORM pg_advisory_xact_lock(hashtextextended('invoke.alerta_red', 0));
+  v_abierto := invoke.alerta_red_vigente();
+  IF NEW.tipo = 'alerta_red_iniciada' AND v_abierto.id IS NOT NULL THEN
+    RAISE EXCEPTION 'ya hay un aviso de caída del tronco abierto (evento %)', v_abierto.id
+      USING ERRCODE = 'check_violation';
+  END IF;
+  IF NEW.tipo = 'alerta_red_terminada'
+     AND (v_abierto.id IS NULL OR NEW.datos ->> 'inicio' IS DISTINCT FROM v_abierto.id::text
+          OR NEW.ocurrido_en < v_abierto.ocurrido_en) THEN
+    RAISE EXCEPTION 'alerta_red_terminada sin el aviso abierto que cierra' USING ERRCODE = 'check_violation';
+  END IF;
+  RETURN NEW;
+END $$;
+ALTER FUNCTION invoke.tg_evento_validar_alerta_red() SET search_path = invoke, pg_temp;
+CREATE TRIGGER evento_validar_alerta_red BEFORE INSERT ON invoke.evento
+  FOR EACH ROW WHEN (NEW.tipo IN ('alerta_red_iniciada', 'alerta_red_terminada'))
+  EXECUTE FUNCTION invoke.tg_evento_validar_alerta_red();
+
 -- ═════════════════════════════ G. Accesos (también en db/accesos_esperados.txt) ═════════════════════════════
 -- La tabla de causas es de solo lectura para todos (la escribe esta migración), como el diccionario. ari (invoke_app)
 -- pregunta la disposición de una falla de red.
@@ -747,3 +915,37 @@ GRANT SELECT ON invoke.causa_q850 TO invoke_app, invoke_lectura;
 GRANT EXECUTE ON FUNCTION invoke.disposicion_falla_de_red(bigint) TO invoke_app;
 -- Las dos del detalle, como antes del DROP (las mismas líneas de db/accesos_esperados.txt).
 GRANT EXECUTE ON FUNCTION invoke.detalle_llamadas(bigint, jsonb), invoke.detalle_llamadas_sistema(text, jsonb) TO invoke_app;
+-- R108.5: ari (invoke_app) evalúa el aviso; Observabilidad y la sala lo leen. `_evaluar_alerta_red` queda sin GRANT.
+GRANT EXECUTE ON FUNCTION invoke.medicion_red_telefonica(timestamptz), invoke.alerta_red_vigente(),
+                          invoke.evaluar_alerta_red() TO invoke_app;
+
+-- ═════════════════════════════ H. Hechos: los dos tipos nuevos (último, NOT VALID) ═════════════════════════════
+-- La lista de 0052 más alerta_red_iniciada y alerta_red_terminada (R108.5): 72 tipos. NOT VALID y al final, como desde
+-- la 0046: no recorre el log con las escrituras frenadas; el VALIDATE va aparte en la guía.
+ALTER TABLE invoke.evento DROP CONSTRAINT evento_tipo_check;
+ALTER TABLE invoke.evento ADD CONSTRAINT evento_tipo_check CHECK (tipo IN (
+  'muestra_cargada', 'caso_creado', 'telefono_agregado',
+  'caso_asignado', 'caso_liberado',
+  'llamada_originada', 'llamada_timbrando', 'llamada_atendida', 'amd_resultado',
+  'llamada_conectada', 'llamada_abandonada', 'llamada_descartada', 'llamada_finalizada',
+  'grabacion', 'grabacion_subida', 'disposicion_telefono', 'reclasificacion_amd',
+  'encuesta_iniciada', 'pantalla', 'disposicion_encuesta', 'reagendada',
+  'sesion_iniciada', 'estado_participante', 'sesion_finalizada',
+  'audio_conectado', 'audio_desconectado', 'prueba_audio',
+  'escucha_iniciada', 'escucha_finalizada',
+  'caso_cerrado', 'pacer_ajuste', 'estudio_modificado', 'cuota_excedida',
+  'discado_prohibido', 'prueba_discado', 'prueba_discado_resultado',
+  'reserva_liberada', 'usuario_desactivado', 'usuario_reactivado',
+  'caso_reservado',
+  'descarga_pedida', 'descarga_reintentada', 'descarga_lista', 'descarga_fallida', 'descarga_enlace',
+  'guia_activada', 'guia_desactivada',
+  'caso_nota', 'detalle_llamadas_descargado',
+  'aviso_confirmado', 'respuesta_descartada', 'cuestionario_importado',
+  'lista_negra_reporte', 'lista_negra_validada', 'lista_negra_descartada', 'lista_negra_baja',
+  'inactividad_iniciada', 'inactividad_terminada', 'suplente_activado',
+  'limpieza_fuera_de_recorrido',
+  'auditoria_consultada', 'auditoria_descargada',
+  'recalculo_iniciado', 'caso_recalculado', 'recalculo_terminado',
+  'liquidacion_configurada', 'liquidacion_cerrada', 'liquidacion_reabierta', 'liquidacion_descargada',
+  'tipo_pausa_configurado',
+  'alerta_red_iniciada', 'alerta_red_terminada')) NOT VALID;

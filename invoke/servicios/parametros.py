@@ -7,13 +7,17 @@ simultáneas y el umbral a partir del cual una llamada sin terminar deja de cont
 La aplicación solo los lee; los cambia `invoke.fijar_parametro_global`, que deja quién y cuándo en
 `invoke.parametro_global_cambio`. Las reglas (positivo, umbral de al menos 10 min) son de la base: un
 valor fuera de ellas vuelve como 422 con el nombre de la restricción.
+
+C108 (R108.5): los tres del aviso de caída del tronco, la ventana (1 a 120 minutos), el mínimo de llamadas y el
+umbral (1 a 99 %). Los rangos también los controla la base (`parametro_global_alerta_red_ventana` y `_umbral`).
 """
 from __future__ import annotations
 
 from .. import db
 from ..enrutador import ErrorHttp, Usuario
 
-CLAVES = ("max_llamadas_simultaneas", "umbral_huerfanas_min")
+CLAVES = ("max_llamadas_simultaneas", "umbral_huerfanas_min",
+          "alerta_red_ventana_min", "alerta_red_minimo_llamadas", "alerta_red_umbral_pct")
 
 
 def listar(cur) -> dict:
