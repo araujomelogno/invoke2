@@ -485,10 +485,23 @@ GUIAS: tuple[Guia, ...] = (
     )),
     Guia("DESPLIEGUE - C108 fallas de red en el discado.md", (
         _migraciones("0053"),
-        # El pacer no tiene imagen ni revisión: solo cambian funciones SQL que ya llama con la misma forma, e
-        # invoke.estudio no tiene columnas nuevas.
+        # ari: la 33 por la base, el texto de la causa, el código SIP y la evaluación del aviso en su latido (reiniciarlo
+        # corta llamadas). sala: el cartel del aviso y la causa en la ficha. descargas: el detalle con causa_texto y
+        # sip_fin, la auditoría por la cola y el Excel del tablero. Las tres, con el último commit que toca su imagen.
+        Imagen("ari", "0b8e2a73cdc24e868f0e42c505315995500a1447"),
+        Imagen("sala", "0b8e2a73cdc24e868f0e42c505315995500a1447"),
+        Imagen("descargas", "0b8e2a73cdc24e868f0e42c505315995500a1447", trabajo=True),
+        # El pacer no tiene imagen ni revisión: su código (dominio/pacer, latidos, sesiones) no cambia, la tasa de
+        # contacto es una función SQL que la 0053 reemplaza con la misma forma, e invoke.estudio no tiene columnas
+        # nuevas (su SELECT * no cambia de forma). Sin rutas nuevas: Functions va a mano (abajo).
+        Web("observabilidad.js", "export function textoAlertaRed"),
+        Web("observabilidad.js", "obs-aviso-red"),
+        Web("supervision.js", "alerta-red"),
+        Web("admin.js", "alerta_red_umbral_pct"),
         Web("tablero.js", "fallas_red"),
         Web("estacion.js", "causa_descripcion"), Web("supervision.js", "causa_descripcion"),
+        Validada("invoke.evento", "evento_tipo_check"),
+        AMano("las Functions de C108, sin rutas nuevas: la fecha de la función api y la tarjeta de Telefonía (partes E2 y F2 de la guía)"),
     )),
 )
 

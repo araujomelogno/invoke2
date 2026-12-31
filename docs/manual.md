@@ -74,7 +74,7 @@ Lo que ves en el puesto:
 - **Ficha del contacto**: las propiedades de guía del caso, los datos que se cargaron «solo para la ficha» y los teléfonos. Un número marcado **No llamar** pidió no ser llamado nunca más, en ningún estudio. Ver «Los teléfonos del caso».
 - **Muestra**: en la ficha, la carga de la que salió el caso. Sirve para saber, por ejemplo, si es de la base del cliente o de una muestra de refuerzo.
 - **Notas del caso**: debajo de la ficha. Ver «Las notas del caso».
-- **Historial**: los intentos anteriores, con su resultado, quién llamó y la nota si la hubo.
+- **Historial**: los intentos anteriores, con su resultado, quién llamó y la nota si la hubo. Un intento que no conectó dice además cómo terminó, con el código de corte y su texto: « · causa 17, Usuario ocupado» o « · causa 41, Falla temporaria».
 - **Los pasos y la fila de acciones**: arriba de la entrevista. Ver «La fila de acciones».
 - Si el caso dice **derivado**, alguien lo agregó fuera de la muestra original.
 
@@ -310,7 +310,9 @@ Con la sala 100% remota, esta consola es el único mecanismo de control. Se actu
 
 **Pausas con tipo.** Una tarjeta en pausa dice el tipo y cuánto lleva: «Almuerzo · 18 min». Si el tipo tiene minutos máximos y se pasaron, se marca con el color de aviso: «Almuerzo · 42 min de 30». No se corta la pausa ni se saca al encuestador: si hace falta, hablale. Un encuestador en una pausa con tipo no se desconecta por estar 20 minutos sin tocar nada (sí si cierra la pestaña). Los tipos los define la administración (**Tipos de pausa**).
 
-**Los teléfonos del caso.** En la ficha de un caso, los teléfonos dicen **Principal** (arriba) o **Secundario**, y «Secundario · agregado por Ana» si lo sumó un encuestador.
+**Los teléfonos del caso.** En la ficha de un caso, los teléfonos dicen **Principal** (arriba) o **Secundario**, y «Secundario · agregado por Ana» si lo sumó un encuestador. Cada intento que no conectó dice la causa con su texto, por ejemplo «causa 41, Falla temporaria».
+
+**Aviso de caída del tronco.** Si más del 20 % de las llamadas de los últimos 10 minutos (de todos los estudios, con al menos 20 llamadas) terminaron por una falla de la red del operador, arriba del reparto aparece en rojo: «Más del 20 % de las llamadas de los últimos 10 minutos fallan por la red del operador. Revisá el tronco antes de seguir», con «Desde las HH:MM» y cuántas fallaron. **No pausa el discador: lo decide la supervisión.** Lo razonable es avisar a sistemas y, si sigue, pausar los estudios en power y predictivo. Se va solo cuando el porcentaje baja del umbral con al menos 20 llamadas en la ventana: si pausaste todo, queda hasta que vuelva el tráfico. Los valores los cambia la administración (**Telefonía**); el detalle de cada aviso está en **Observabilidad**.
 
 **Casos devueltos.** En los estudios donde el encuestador puede devolver casos a la cola, cada tarjeta dice «· devolvió N»: cuántos devolvió en el turno. No cuenta los que el sistema liberó solo por no tener un número discable. El filtro **Devolvió casos** deja solo a quienes devolvieron alguno. Muchos devueltos seguidos suelen ser alguien eligiendo qué casos llamar.
 
@@ -428,7 +430,7 @@ En **Supervisión → Detalle de llamadas** se baja una fila por cada llamada de
 
 **El archivo.** Un CSV que Excel abre con las tildes bien, separado por punto y coma. Viene en uno de dos formatos:
 
-- **INVOKE 2**: las dos disposiciones en columnas separadas, con código y nombre, y las horas en la zona del estudio.
+- **INVOKE 2**: las dos disposiciones en columnas separadas, con código y nombre, y las horas en la zona del estudio. Al lado de `causa_fin` (el código de corte Q.850, por ejemplo `41`) vienen `causa_texto` (su texto, «Falla temporaria»; «causa no descripta» si no está en la tabla) y `sip_fin`, el código SIP final (por ejemplo `503`), cuando la central lo manda; si no, va vacío.
 - **CDR anterior**: las columnas del CDR del sistema viejo, para las planillas que ya existen. Este formato se retira junto con el tablero viejo, y la pantalla lo avisa.
 
 **Pedidos grandes.** Hasta 50 000 llamadas, el archivo se baja en el momento. Con más, el pedido se arma aparte, como las grabaciones, y se baja desde **Mis descargas** durante 24 horas.
@@ -516,8 +518,8 @@ Para responder un reclamo («me llamaron diez veces», «nunca me llamaron», «
 
 - «Seleccionado del estudio y asignado a Ana Pérez»: el sistema se lo dio a Ana del estudio. En power y predictivo, la primera fila de cada intento es «Seleccionado del estudio por el discador predictivo» (o power), y después «Conectado con Ana Pérez».
 - «Asignado por el supervisor Juan Gómez»: vino de **Agendas y asignación**, y el autor es ese supervisor.
-- «Llamada al 099123456», «Atendida», «Llamada finalizada (causa 16)»: la central anota cómo terminó cada llamada. La causa es el número del código de corte.
-- «Disposición de teléfono: 6 No contesta» con autor `sistema`: la clasificó el sistema solo; el encuestador sigue en su columna.
+- «Llamada al 099123456», «Atendida», «Llamada finalizada (causa 16, Liberación normal)»: la central anota cómo terminó cada llamada. La causa es el código de corte (Q.850), con su texto; una que no está en la tabla dice «causa no descripta».
+- «Disposición de teléfono: 6 No contesta (causa 19, No atiende (timbró))» con autor `sistema`: la clasificó el sistema solo, por la causa con que terminó la llamada; el encuestador sigue en su columna. Una falla de la red del operador dice, por ejemplo, «Disposición de teléfono: 33 Falla de red telefónica (causa 41, Falla temporaria)». La que pone el encuestador no lleva la causa.
 - «Pantalla S_SUC, 42 s»: la pantalla y cuánto estuvo en ella.
 - «Seleccionado del estudio por el discador power (principal)» o «Llamada al 099123456 (secundario, retoma la entrevista)»: a qué teléfono del caso fue cada llamada y, si siguió una entrevista cortada, que la retomó. «Entrevista retomada en otra llamada» marca dónde siguió.
 
@@ -670,7 +672,7 @@ La **alerta de composición derivada** (por estrato) es del estudio. El **tope d
 
 Los parámetros del discador (abajo) solo aparecen en Power y Predictivo. Pasar a cualquier otro escalón apaga el disparo automático.
 
-**Teléfonos secundarios.** Cada caso tiene un teléfono **principal** y, si tiene más, **secundarios** (se elige al cargar la guía: ver «Muestra y cuotas»). Con disparo automático, en power y en predictivo, el sistema llama al principal; si el principal no se puede discar (lista negra, número prohibido, tipo que el estudio no disca), al primer secundario que sí. Ya no rota entre los números del caso. En la tarjeta **Discado**, la casilla **Llamar automáticamente a los teléfonos secundarios** (apagada de entrada) hace que, si el principal da **3 Ocupado**, **6 No contesta**, **7 Fuera de servicio**, **8 Desconectado**, **9 Contestador verificado** o **31 Contestador detectado**, se llame enseguida al secundario siguiente, en su orden, en la misma asignación, hasta que uno da otro resultado o no quedan números. Si la cadena termina sin éxito, el caso se reprograma con la regla de la disposición del principal. **Cada llamada cuenta como intento**: un caso con tres números puede usar tres en una asignación, así que revisá el **Tope de intentos por caso** antes de prenderla. En manual y en preview no aplica (el encuestador elige a qué número llamar), pero el valor se guarda. Cambiarla queda registrado y rige desde la próxima asignación. El documento `docs/Selección de casos y modos de discado — INVOKE 2.md` explica cada modo en detalle y qué tocar para cambiar cada cosa.
+**Teléfonos secundarios.** Cada caso tiene un teléfono **principal** y, si tiene más, **secundarios** (se elige al cargar la guía: ver «Muestra y cuotas»). Con disparo automático, en power y en predictivo, el sistema llama al principal; si el principal no se puede discar (lista negra, número prohibido, tipo que el estudio no disca), al primer secundario que sí. Ya no rota entre los números del caso. En la tarjeta **Discado**, la casilla **Llamar automáticamente a los teléfonos secundarios** (apagada de entrada) hace que, si el principal da **3 Ocupado**, **6 No contesta**, **7 Fuera de servicio**, **8 Desconectado**, **9 Contestador verificado**, **31 Contestador detectado** o **33 Falla de red telefónica**, se llame enseguida al secundario siguiente, en su orden, en la misma asignación, hasta que uno da otro resultado o no quedan números. Si la cadena termina sin éxito, el caso se reprograma con la regla de la disposición del principal. **Cada llamada cuenta como intento**, salvo una **33 Falla de red telefónica**: un caso con tres números puede usar tres en una asignación, así que revisá el **Tope de intentos por caso** antes de prenderla. En manual y en preview no aplica (el encuestador elige a qué número llamar), pero el valor se guarda. Cambiarla queda registrado y rige desde la próxima asignación. El documento `docs/Selección de casos y modos de discado — INVOKE 2.md` explica cada modo en detalle y qué tocar para cambiar cada cosa.
 
 **Devolver casos a la cola.** **El encuestador puede devolver casos a la cola** viene tildado. Destildado, el puesto no ofrece **Devolver a la cola**, así que el encuestador llama lo que le toca. Los casos sin un número que se pueda discar vuelven a la cola solos igual.
 
@@ -687,7 +689,9 @@ Los parámetros del discador (abajo) solo aparecen en Power y Predictivo. Pasar 
 
 **Grabación.** Se graban todas las llamadas de encuesta conectadas; las administrativas no. Las grabaciones se suben solas al almacenamiento de la casa y se escuchan desde la consola de supervisión.
 
-**Reintentos y franjas.** Cada resultado reintentable tiene su **espera**, un **tope** opcional y una **ventana**: *misma* (reintenta en la misma franja), *rotar* (siempre en otra franja) o *cualquiera*. Los valores de partida son los del sistema anterior: ocupado 30 min, no contesta y contestador 120 min, fuera de servicio y desconectado 180 min. Además está el tope de intentos por caso y por franja: al alcanzarlo, el caso pasa a no-contacto definitivo.
+**Reintentos y franjas.** Cada resultado reintentable tiene su **espera**, un **tope** opcional y una **ventana**: *misma* (reintenta en la misma franja), *rotar* (siempre en otra franja) o *cualquiera*. Los valores de partida son los del sistema anterior: ocupado 30 min, no contesta y contestador 120 min, fuera de servicio y desconectado 180 min. En los estudios en la versión 3 del diccionario, además, **33 Falla de red telefónica**: 30 min, tope 5, ventana *cualquiera*. Además está el tope de intentos por caso y por franja: al alcanzarlo, el caso pasa a no-contacto definitivo.
+
+**Las fallas de red no gastan intentos.** Cuando una llamada termina por una falla de la red del operador (causas Q.850 34, 38, 41 y 42), el sistema la clasifica solo **33 Falla de red telefónica**: no suma a los intentos del caso ni de la franja, no activa sustitutos ni suplentes y se reintenta con su propia regla; con la quinta, el caso se cierra por tope de disposición. El encuestador no la elige. Los estudios en la versión 1 o 2 del diccionario no tienen la 33: ahí una falla de red queda como **6 No contesta** y cuenta como intento. El discador predictivo no cuenta la 33 en su tasa de contacto.
 
 **Franjas por tipo de día.** Las franjas se arman en tres bloques: **Lunes a viernes**, **Sábado** y **Domingo**, cada uno con sus horarios (**Agregar**, y ✕ para quitar). Con el control de franjas prendido, un día sin franjas no se llama: el próximo intento lo saltea (apagado, ver «Control de franjas»: el reintento solo respeta la espera). Una franja se identifica por su nombre: el tope de intentos por franja y la tasa de contacto del discador cuentan juntos la «tarde» de semana y la del domingo. Si querés contarlas aparte, ponele otro nombre («tarde domingo»).
 
@@ -823,7 +827,7 @@ Un estudio con suplentes reemplaza al titular que cae (rechaza, no es elegible�
    | **Libre (cualquiera de la reserva, en orden aleatorio)** | El primero sin usar de la reserva, en orden aleatorio, sin otro criterio |
 
    El modo queda fijo con la primera llamada del estudio: después dice «Quedó fijo con la primera llamada (…): el modo no se cambia con el estudio empezado.»
-2. **Cuándo se pasa a suplente** (abajo, en **Parámetros**): una fila por disposición que cierra el caso. **Según el diccionario (sí/no)** deja lo que dice el diccionario; **Sí, en este estudio** y **No, en este estudio** lo cambian solo para este estudio. El relevo se evalúa **cuando el caso queda cerrado**: una disposición reintentable, como «Fuera de servicio» o «Desconectado», cuenta cuando con ella se agotan los intentos.
+2. **Cuándo se pasa a suplente** (abajo, en **Parámetros**): una fila por disposición que cierra el caso. **Según el diccionario (sí/no)** deja lo que dice el diccionario; **Sí, en este estudio** y **No, en este estudio** lo cambian solo para este estudio. El relevo se evalúa **cuando el caso queda cerrado**: una disposición reintentable, como «Fuera de servicio» o «Desconectado», cuenta cuando con ella se agotan los intentos. **33 Falla de red telefónica** no aparece en la lista: no cuenta como intento y nunca hace pasar a suplente.
 3. **Muestra → Cargar guía**: los titulares van en una guía común. Los suplentes, en otra guía cargada con **Es una guía de suplentes (reserva)** marcada: sus casos no se llaman hasta que cae un titular. En **uno a uno**, cada fila de la reserva trae en `sustituto` el identificador de su titular y en `grupo_sustituto` su orden; la carga rechaza, con el motivo, la fila cuyo titular no existe o que no entraría nunca (un orden repetido, o que no es mayor que el del último que entró). En los otros modos no hace falta ranura. La marca va al cargar: una guía con casos no cambia de titular a suplentes ni al revés.
 
 En la lista de guías, la reserva lleva «suplentes · N sin usar». Cada relevo queda registrado con el caso que cayó, el que entró y el modo, también el que no se pudo cubrir porque no quedaba nadie: ese caso queda cerrado igual. Lo cuenta **Tablero → Muestra y cuotas** (ver abajo, en Investigador).
@@ -841,6 +845,8 @@ Los suplentes que nunca entraron siguen contando en el marco para las tasas, com
 - No hay reserva para el discado manual: el primero que llega se queda con el canal. **Observabilidad** cuenta los rechazos del discador y los manuales por separado; si los manuales crecen, conviene bajar el **N máximo** de los estudios en predictivo.
 - **Avanzado: llamadas huérfanas**: **Minutos** (120 por omisión, mínimo 10) es cuánto tiempo cuenta para el tope una llamada que empezó y nunca terminó, por ejemplo porque `ari` se cayó en medio. Pasado ese tiempo deja de contar, y Observabilidad la muestra aparte. Más corto arriesga descontar llamadas vivas.
 - **Historial**: cada cambio, con cuándo, quién y de cuánto a cuánto.
+
+**Aviso de caída del tronco.** La tarjeta tiene los tres valores del aviso que aparece en **Observabilidad** y en la **Sala en vivo** cuando el tronco falla: **Ventana del aviso (minutos)** (10), **Mínimo de llamadas en la ventana** (20) y **Umbral de fallas de red (%)** (20). Con esos valores: si en los últimos 10 minutos hay al menos 20 llamadas originadas, de todos los estudios, y más del 20 % terminó por una causa de red del operador (34, 38, 41 o 42), aparece el aviso; se va solo cuando el porcentaje baja del umbral. Cada uno tiene su **Guardar**: «Guardado. Rige desde la próxima evaluación del aviso (cada 30 s), sin reiniciar nada.». La ventana va de 1 a 120 minutos y el umbral de 1 a 99 %; fuera de eso, «Poné un número entero entre 1 y 99.». El aviso no pausa el discador. Cada cambio queda en el mismo **Historial**.
 
 **Tipos de número.** Cada tipo tiene un nombre, un **patrón** sobre el número ya normalizado (sin espacios, sin +598 y sin el 0 inicial), un ejemplo, dónde se usa y la **plantilla** de discado que recibe Asterisk. Vienen cargados cinco:
 
@@ -872,6 +878,8 @@ Los destinos del exterior son **internacionales**: ningún estudio disca uno has
 ### Disposiciones: versiones del diccionario
 
 Cada estudio fija su versión del diccionario de disposiciones al crearse y la conserva: cambiar el diccionario **no mueve a ningún estudio que ya existe**. Los estudios nuevos toman la última versión publicada.
+
+**La versión 3** la publicó el sistema con C108: es la 2 más la disposición de teléfono **33 Falla de red telefónica** (la pone solo el sistema, no cuenta como intento, `UD`). La 33 es obligatoria: un borrador sin ella no se publica, y un borrador abierto antes de la versión 3 dice «El borrador está basado en la versión 2, que no tiene la disposición de teléfono 33 «Falla de red telefónica»: descartalo y cloná la vigente.».
 
 **Administración → Disposiciones** muestra las versiones. Para cambiar algo:
 
@@ -960,12 +968,14 @@ Si no queda ningún tipo activo, el encuestador no puede pausar: el puesto le di
 
 1. **Servicios.** `ari`, `pacer`, `sala` (por instancia) y `descargas`, con hace cuánto latieron y su revisión. De `ari`, si Asterisk está conectado, el estado del tronco y cuántas llamadas hay en curso. Verde con un latido de menos de 60 segundos, amarillo hasta 3 minutos, rojo más que eso. Una instancia vieja que Cloud Run ya reemplazó aparece en gris. `descargas` corre a pedido: no late si nadie pidió nada.
 2. **Base.** Tamaño, las 10 tablas más grandes, conexiones por servicio contra el máximo, las consultas de más de 30 segundos y el crecimiento de los últimos 30 días.
-3. **Telefonía, todo el sistema.** De la última hora y de hoy: originadas, atendidas, contestador, fallas del tronco (congestión o no disponible, con su causa), administrativas, llamadas en curso, abandono del predictivo y las 5 causas de fin más frecuentes. Y el tope de **Telefonía**:
+3. **Telefonía, todo el sistema.** De la última hora y de hoy: originadas, atendidas, contestador, fallas del tronco (congestión o no disponible, con su causa), administrativas, llamadas en curso, abandono del predictivo y las 5 causas de fin más frecuentes, cada una con su texto («41 Falla temporaria»). Se pinta en rojo mientras hay un aviso de caída del tronco. Y el tope de **Telefonía**:
    - **Llamadas en curso / tope**, por ejemplo «12 / 30», con el tope vigente.
    - **Ignoradas por antigüedad (más de 120 min)**: llamadas que empezaron hace más que el umbral de huérfanas y nunca terminaron, y que el tope ya no cuenta. Se pinta en amarillo si no es 0: algo se rompió (por ejemplo, `ari` se cayó con llamadas en vuelo), y avisale a desarrollo.
    - **Rechazadas por el tope (última hora)**: automático · manual. Si el manual crece, el discador se está comiendo los canales.
 4. **Calidad del audio, por tramo.** Del puesto (lo que mide el navegador) y del tronco (lo que mide `ari` con RTCP): muestras degradadas, jitter, pérdida y RTT. Del puesto, los 5 peores del día y cuántos van por TURN. Un dato que no llegó dice «sin dato», nunca 0.
 5. **Recálculos de casos.** Los recálculos de las últimas 24 horas y los que siguen corriendo o fallaron (ver «El recálculo de los casos», en «Crear y configurar un estudio»): **Estudio**, **Pedido** (cuándo), **Por** (quién hizo el cambio), **Estado** (pendiente, corriendo, terminado, reemplazado o falló, con la marca «trabado» si no arranca o no avanza), **Casos** (hechos de total), **Duración** y **Error**. Amarillo si uno falló o está trabado; al mirarlo, el sistema vuelve a lanzar el trabajo de uno trabado. Sin recálculos, gris y «Ningún recálculo en las últimas 24 h.». El que falló trae **Reintentar**: sigue desde donde quedó, sin rehacer lo hecho, y sale «Recálculo reintentado: retoma desde donde quedó.».
+
+**Aviso de caída del tronco.** Mientras está abierto, arriba de todo dice en rojo «Más del 20 % de las llamadas de los últimos 10 minutos fallan por la red del operador. Revisá el tronco antes de seguir», con «Desde las HH:MM» y cuántas fallaron. La tarjeta **Aviso de caída del tronco** dice **Abierto** o **Sin aviso**, la medición de ahora («Ahora: 3 de 25 llamadas (12 %) terminaron por la red del operador en los últimos 10 minutos.»), cuántas hacen falta para que aparezca o se vaya, y **Últimos avisos**: cuándo empezó y terminó cada uno y el porcentaje al empezar y al terminar («sigue abierto» si no terminó). Lo evalúa `ari` cada 30 segundos; no pausa el discador. Los tres valores se cambian en **Telefonía**.
 
 **Infraestructura en Google Cloud** abre el panel de Cloud Monitoring (CPU, memoria, disco e instancias). Las alertas llegan por correo aunque nadie mire la pantalla: sistema degradado, `ari` desconectado de Asterisk, base casi llena y VM `pbx` o `turn` caída.
 
@@ -979,6 +989,7 @@ El administrador ve las cuatro vistas del **Tablero**. Las de supervisión y de 
 
 - **Completas** acumuladas contra el objetivo, las del período y la **fecha estimada de cierre**. La estimación toma el ritmo de los últimos 5 días de campo (días con llamadas; hoy no cuenta porque está a medias) y supone que se mantiene, con la misma frecuencia de días de campo. Es una referencia, no un compromiso.
 - **Abandono real y reportado, siempre juntos.** El real suma los falsos positivos del detector de contestador; el reportado no. Al lado, el objetivo del estudio.
+- **Fallas de red**: llamadas que terminaron por una causa de red del operador (34, 38, 41 y 42). No cuentan como intento. La tarjeta **Fallas de red por día** las muestra día por día, con las llamadas de cada día.
 - **Descartadas**, en su propia tarjeta: son llamadas que el discador soltó antes de que atendieran porque no había encuestador. No son intentos ni abandonos y no se suman a nada.
 - **Contactabilidad** (contactos humanos sobre intentos), total y por franja. Lo que se llama fuera de toda franja aparece como «Fuera de franja».
 - **N vigente del discador**, en escalones: N no cambia gradualmente, salta en cada ajuste. Cada salto tiene una marca; pasando el mouse se ve cuándo fue, de cuánto a cuánto, si lo hizo el pacer o un supervisor y el motivo. Debajo está la misma lista en una tabla.
@@ -1231,7 +1242,7 @@ Si el estudio está marcado como prueba o capacitación, la vista lo avisa arrib
 
 ## Glosario de disposiciones
 
-Diccionario v1. La definición completa está en `Diccionario de disposiciones — INVOKE 2.md`. La versión 2, la que toman los estudios nuevos, es la misma sin los estados extendidos 13 a 17; cada estudio usa la versión que fijó al crearse (**Disposiciones**).
+Diccionario v1. La definición completa está en `Diccionario de disposiciones — INVOKE 2.md`. La versión 2 es la misma sin los estados extendidos 13 a 17, y la 3, la que toman los estudios nuevos, es la 2 más la **33 Falla de red telefónica**; cada estudio usa la versión que fijó al crearse (**Disposiciones**).
 
 | Teléfono | Etiqueta |
 | --- | --- |
@@ -1245,6 +1256,7 @@ Diccionario v1. La definición completa está en `Diccionario de disposiciones �
 | 30 | Abandonada por el sistema |
 | 31 | Contestador detectado por el sistema |
 | 32 | Falso positivo de contestador |
+| 33 | Falla de red telefónica (versión 3; la pone solo el sistema) |
 
 | Encuesta | Etiqueta | Grupo |
 | --- | --- | --- |
