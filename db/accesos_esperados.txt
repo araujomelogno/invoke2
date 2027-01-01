@@ -3,6 +3,7 @@
 funcion invoke_app EXECUTE invoke.abandonar_entrevistas_prueba(bigint)
 funcion invoke_app EXECUTE invoke.agregar_telefono(bigint,text,text)
 funcion invoke_app EXECUTE invoke.agregar_telefono_del_puesto(bigint,bigint,text,text)
+funcion invoke_app EXECUTE invoke.alerta_red_vigente()
 funcion invoke_app EXECUTE invoke.armar_config(jsonb,jsonb,jsonb,jsonb)
 funcion invoke_app EXECUTE invoke.asignar_caso(bigint,bigint)
 funcion invoke_app EXECUTE invoke.auditoria_casos_por_numero(bigint,text)
@@ -66,6 +67,7 @@ funcion invoke_app EXECUTE invoke.detalle_llamadas(bigint,jsonb)
 funcion invoke_app EXECUTE invoke.detalle_llamadas_cdr(bigint,jsonb)
 funcion invoke_app EXECUTE invoke.detalle_llamadas_sistema(text,jsonb)
 funcion invoke_app EXECUTE invoke.diferencias_config(jsonb,jsonb)
+funcion invoke_app EXECUTE invoke.disposicion_falla_de_red(bigint)
 funcion invoke_app EXECUTE invoke.disposiciones_obligatorias()
 funcion invoke_app EXECUTE invoke.ejemplos_telefono()
 funcion invoke_app EXECUTE invoke.ejemplos_telefono(bigint)
@@ -78,6 +80,7 @@ funcion invoke_app EXECUTE invoke.estudio_completo(bigint)
 funcion invoke_app EXECUTE invoke.estudio_correcciones(bigint)
 funcion invoke_app EXECUTE invoke.estudio_primera_llamada(bigint)
 funcion invoke_app EXECUTE invoke.etiqueta_cdr(text,boolean,smallint,text)
+funcion invoke_app EXECUTE invoke.evaluar_alerta_red()
 funcion invoke_app EXECUTE invoke.evaluar_cuotas(bigint,jsonb)
 funcion invoke_app EXECUTE invoke.expr_igual(jsonb,jsonb)
 funcion invoke_app EXECUTE invoke.expr_numero(jsonb)
@@ -104,6 +107,7 @@ funcion invoke_app EXECUTE invoke.liquidacion_resumen(text,date,text,bigint)
 funcion invoke_app EXECUTE invoke.lista_negra_historial(text)
 funcion invoke_app EXECUTE invoke.llamadas_en_curso()
 funcion invoke_app EXECUTE invoke.llamadas_para_descarga(bigint,jsonb)
+funcion invoke_app EXECUTE invoke.medicion_red_telefonica(timestamp with time zone)
 funcion invoke_app EXECUTE invoke.medir_base()
 funcion invoke_app EXECUTE invoke.mis_estudios(bigint,date,date,bigint)
 funcion invoke_app EXECUTE invoke.mis_llamadas(bigint,date,date,bigint)
@@ -315,6 +319,7 @@ tabla invoke_app SELECT invoke.caso_estado
 tabla invoke_app SELECT invoke.caso_propiedad
 tabla invoke_app SELECT invoke.caso_ultima_disp_enc
 tabla invoke_app SELECT invoke.casos_no_discables
+tabla invoke_app SELECT invoke.causa_q850
 tabla invoke_app SELECT invoke.cdr_compat
 tabla invoke_app SELECT invoke.comando_telefonia
 tabla invoke_app SELECT invoke.comentario_cuestionario
@@ -416,6 +421,7 @@ tabla invoke_lectura SELECT invoke.caso
 tabla invoke_lectura SELECT invoke.caso_completo
 tabla invoke_lectura SELECT invoke.caso_propiedad
 tabla invoke_lectura SELECT invoke.caso_ultima_disp_enc
+tabla invoke_lectura SELECT invoke.causa_q850
 tabla invoke_lectura SELECT invoke.cdr_compat
 tabla invoke_lectura SELECT invoke.comentario_cuestionario
 tabla invoke_lectura SELECT invoke.comportamiento

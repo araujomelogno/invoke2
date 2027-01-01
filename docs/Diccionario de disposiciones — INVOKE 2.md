@@ -38,6 +38,14 @@ El estudio guarda qué versión del diccionario usó.
 
 **Versión 1.** Los catálogos parten de los códigos que usó INVOKE legacy en producción, con sus etiquetas originales en español, más los códigos nuevos que el modelo actual exige. Las decisiones de la última sección están tomadas.
 
+Las versiones publicadas no se editan: un cambio es una versión nueva, y un estudio conserva la suya una vez activado. Los estudios nuevos toman la última.
+
+| Versión | Fecha | Qué cambia |
+| --- | --- | --- |
+| 1 | 18/11/2026 | Catálogo legacy en producción más los códigos 30, 31 y 32 |
+| 2 | 31/12/2026 | La 1 sin los estados extendidos 13 a 17 (C80) |
+| 3 | 31/12/2026 | La 2 más la disposición de teléfono 33 «Falla de red telefónica» (C108) |
+
 Queda pendiente llenar la columna de equivalencias con el vocabulario de la solución actual, que no bloquea la implementación del catálogo sino la vista de compatibilidad.
 
 ## Los dos ejes
@@ -162,12 +170,38 @@ INVOKE 2 opera en modos que el legacy no tenía — power, predictivo, discado m
 | 31 | Contestador telefónico detectado por el sistema\
  | El sistema clasificó la llamada como contestador y cortó | Separa el corte automático del contestador verificado |
 | 32 | Falso positivo de contestador | Revisión posterior confirmó que era una persona | Permite medir el error del AMD y sumarlo al daño real |
+| 33 | Falla de red telefónica | La llamada no se cursó por una falla de la red o del tránsito del operador (causas Q.850 34, 38, 41 y 42) | Una falla de red no dice nada del número: como Ocupado o Desconectado gastaba el tope del caso, se reprogramaba mal y podía activar un sustituto o un suplente |
 
 **30 es el código más importante de este documento.** Una llamada abandonada no es una molestia operativa: quema un caso de la muestra de forma irreversible, porque la persona atendió, escuchó silencio, y la próxima vez no atiende. Tiene que tener su propio código y entrar en el cálculo de la tasa de respuesta.
 
 **31 y 32 existen porque el AMD se equivoca.** El código 9 del catálogo viejo mezcla "contestador confirmado" con "el detector dijo contestador". Separarlos permite calibrar: se toma una muestra de llamadas con código 31, alguien las escucha, y las que eran personas se reclasifican como 32. La proporción de 32 sobre 31 es la tasa de error del detector, y se suma al abandono para conocer el daño real.
 
 Sin esta separación, el tablero muestra una tasa de abandono optimista y nadie se entera.
+
+**33 existe desde la versión 3 (C108).** Sus campos:
+
+| Campo | Valor |
+| --- | --- |
+| Código | 33 |
+| Etiqueta | Falla de red telefónica |
+| Comportamiento | 20 Termina |
+| Estado | Reintentable |
+| Cuenta como intento | No |
+| Símbolo (fórmulas) | `UD`, elegibilidad desconocida, como 3, 6, 7 y 8 |
+| Activa sustituto | No |
+| Visible para el encuestador | No: la pone solo el sistema |
+| Equivalente en el CDR del sistema anterior | Ninguno (`sin_equivalente`) |
+
+Cuando nadie atiende, la causa Q.850 de la red decide la disposición de teléfono. Las causas 34 (Sin circuito disponible), 38 (Red fuera de servicio), 41 (Falla temporaria) y 42 (Congestión del equipo de conmutación) dan:
+
+| Versión del diccionario del estudio | Disposición |
+| --- | --- |
+| 3 o posterior (tiene la 33) | 33 Falla de red telefónica |
+| 1 o 2 (no la tiene; su versión no cambia una vez activado) | 6 No contesta |
+
+Las demás causas (1, 17, 18, 19, 20, 21, 22, 27 y 28) se clasifican igual en todas las versiones.
+
+Una 33 **no suma** a los intentos del caso ni a los intentos por franja, pero **sí** a su propio contador por disposición: rige el tope de su regla, y con la quinta el caso se cierra con el motivo `tope_disposicion`. Tampoco cierra el caso por el tope de intentos del caso: un caso que ya estaba justo en el tope (por ejemplo, una 4 con 5 Agendada que lo llevó ahí) sigue agendado y se reprograma con la regla de la 33. Nunca activa un sustituto ni un suplente, y en C93 no se ofrece como condición de suplente. En la cadena de secundarios de C105 hace pasar al número siguiente, como 3, 6, 7, 8, 9 y 31; si el tope de la 33 del principal cierra el caso con la disposición de un secundario (por ejemplo, un 6 No contesta que sí es condición de suplente), tampoco hay suplente.
 
 ### Origen del caso
 
@@ -203,6 +237,9 @@ Cada disposición reintentable define cuánto espera el caso antes de volver a l
 | Desconectado | 180 min | A definir | Cualquiera |
 | Abandonada por el sistema | A definir | A definir | A definir |
 | Contestador telefónico detectado por el sistema | A definir | A definir | A definir |
+| Falla de red telefónica | 30 min | 5 por caso, propio | Cualquiera |
+
+La regla de la 33 es la de la versión 3: su tope es propio, porque la 33 no cuenta para el tope global de intentos del caso.
 
 Los valores del legacy son el resultado de años de operación y conviene respetarlos salvo que haya evidencia en contra. Son configurables por estudio, no constantes del sistema.
 
@@ -244,6 +281,7 @@ En el CDR actual las dos disposiciones viajan juntas en un mismo campo, separada
 | 30 | Abandonada por el sistema | Sin equivalente |
 | 31 | Contestador telefónico detectado por el sistema | Sin equivalente |
 | 32 | Falso positivo de contestador | Sin equivalente |
+| 33 | Falla de red telefónica | Sin equivalente |
 
 #### Disposiciones de encuesta
 

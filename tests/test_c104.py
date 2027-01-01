@@ -2393,8 +2393,9 @@ def test_0049_el_check_queda_not_valid_y_validarlo_pasa(cur, esc):
     from tests.test_c91_c99 import _tipos_del_check
 
     tipos, validada = _tipos_del_check(cur)
-    # C107: tipo_pausa_configurado (0052 rehace el CHECK con 70 tipos).
-    assert {"liquidacion_configurada", "liquidacion_descargada"} <= tipos and len(tipos) == 70 and validada is False
+    # C107: tipo_pausa_configurado (0052 rehace el CHECK con 70 tipos); C108: los dos del aviso de caída del tronco (0053,
+    # 72 tipos).
+    assert {"liquidacion_configurada", "liquidacion_descargada"} <= tipos and len(tipos) == 72 and validada is False
     with pytest.raises(psycopg.errors.CheckViolation), cur.connection.transaction():
         db.evento(cur, "liquidacion_inventada", autor="sistema")
     with _como_superusuario(cur):

@@ -1160,6 +1160,25 @@ El paso desde un entorno ya desplegado está en `docs/DESPLIEGUE - C105 a C107 t
 
 En un despliegue de cero la `0052` arma su índice sola. Hay una sola cosa que se hace aparte: validar el CHECK de `invoke.evento` con `psql` (parte G).
 
+### Una sola vez: C108, fallas de red en el discado
+
+La migración `0053` publica la versión 3 del diccionario, basada en la 2, con la disposición de teléfono **33 «Falla de red telefónica»**: termina, es reintentable, no cuenta como intento, la pone solo el sistema y tiene su propia regla (30 minutos, tope 5 por caso, ventana «cualquiera»). Las versiones 1 y 2 no se tocan y los estudios nuevos arrancan en la 3 (R108.1). Cuando una llamada termina por una causa Q.850 de red (34, 38, 41 o 42), `ari` la clasifica 33 si el estudio está en la 3 y 6 No contesta si está en la 1 o la 2; antes quedaban como Ocupado o Desconectado (R108.2). La 33 no gasta el tope del caso, la quinta lo cierra por tope de disposición, no activa sustitutos ni suplentes (R108.3) y en la cadena de C105 pasa al número siguiente (R108.4). Con al menos 20 llamadas en 10 minutos y más del 20 % terminadas por la red, aparece un **aviso de caída del tronco** en Observabilidad y en la Sala, que no pausa nada; los tres valores se cambian en **Administración → Telefonía** (R108.5). La causa se muestra con su texto en el detalle de llamadas (`causa_texto`), la ficha del caso y la auditoría (R108.6), el detalle suma el código SIP final cuando Asterisk lo manda (`sip_fin`) y el tablero, las fallas de red por día (P1).
+
+Trae la migración `0053`, las imágenes nuevas de `ari`, `sala` y del trabajo `descargas`, Functions y Hosting, en ese orden. El `pacer` no cambia. **Corta llamadas**: reiniciar `ari` corta las que estén en curso, así que va fuera de horario de campo, con la sala vacía y cero llamadas en curso. Conviene hacerlo **antes del corte a Antel**, para que las primeras fallas del tronco nuevo ya se clasifiquen bien.
+
+El paso desde un entorno ya desplegado está en `docs/DESPLIEGUE - C108 fallas de red en el discado.md`. Incluye:
+
+- el estado de la base antes de migrar (la última versión del diccionario, un borrador abierto en **Disposiciones**, cuántos estudios en campo siguen en la 1 o la 2) y cómo quedaron clasificadas las fallas de red el último mes;
+- la foto de las versiones 1 y 2 y de las reglas de cada estudio, antes y después de migrar, que tiene que dar igual;
+- por qué la base va antes que `ari` (el `ari` nuevo sin la `0053` deja las llamadas sin disposición) y por qué `ari`, `sala` y Functions van enseguida;
+- cómo llenar las fallas de red de los días anteriores en el tablero (opcional);
+- la prueba de cada criterio: en pantalla, con llamadas reales a dos teléfonos del equipo y a un número inexistente, y con los ejemplos del pedido corridos en la base de producción dentro de una transacción que termina con `ROLLBACK`;
+- los tres valores del aviso, cambiados y vueltos a poner, y qué hacer si aparece;
+- la métrica de éxito de los días siguientes: cero llamadas con causa de red clasificadas como 3 u 8;
+- qué hace el código anterior sobre el esquema nuevo, para volver atrás sin migración.
+
+En un despliegue de cero no hay nada aparte, salvo validar el CHECK de `invoke.evento` con `psql` (parte G).
+
 ## Operar
 
 ### Qué mirar todos los días
@@ -1174,6 +1193,8 @@ En un despliegue de cero la `0052` arma su índice sola. Hay una sola cosa que s
 | Puestos en Opus | Consola de supervisión: «N en Opus · Asterisk transcodifica» | Cada uno es transcodificación permanente |
 | Proporción por TURN | `avg(relay::int)` sobre `invoke.calidad_red` del día | Insumo de ADR-005 |
 | Abandono real | Consola → indicadores del discador | Arriba del objetivo, bajar N |
+| Fallas de red mal clasificadas (C108) | En la VM: `psql "$ADMIN_DSN" -Atc "SELECT count(*) FROM invoke.evento d JOIN invoke.evento f ON f.llamada_id = d.llamada_id AND f.tipo = 'llamada_finalizada' WHERE d.tipo = 'disposicion_telefono' AND d.ocurrido_en >= now() - interval '1 day' AND d.datos ->> 'codigo' IN ('3', '8') AND f.datos ->> 'causa' IN ('34', '38', '41', '42')"`: llamadas de las últimas 24 horas con causa 34, 38, 41 o 42 clasificadas como 3 u 8. Tiene que dar `0` | La revisión de `ari` que corre no es la de C108 o posterior: `gcloud run services describe ari --region=$REGION` (parte I de su guía) |
+| Aviso de caída del tronco (C108) | **Administración → Observabilidad**, tarjeta **Aviso de caída del tronco**: **Últimos avisos** | Un aviso abierto con el tronco andando: revisar los tres valores en **Administración → Telefonía** (10 minutos, 20 llamadas, 20 %) |
 
 Una grabación ocupa unos 0,96 MB por minuto. Con 30 llamadas conversando todo el tiempo son unos 1,7 GB por hora; con 50 GB de disco hay un día de margen si la subida se corta. Conviene una alerta de Cloud Monitoring sobre disco y CPU de las dos VM (agente de operaciones de GCE).
 

@@ -29,7 +29,7 @@ RAIZ = pathlib.Path(__file__).resolve().parent.parent
 M0046 = RAIZ / "db" / "migrations" / "0046_limpieza_fuera_de_recorrido.sql"
 M0047 = RAIZ / "db" / "migrations" / "0047_auditoria_de_caso_y_de_estudio.sql"
 
-# Las etiquetas de la versión 2 del diccionario (las que usa un estudio nuevo).
+# Las etiquetas de la versión 2 del diccionario (iguales en la 3, la que usa un estudio nuevo desde C108).
 CTX = Contexto(zona="America/Montevideo",
                etiquetas_tel={4: "Contesta", 6: "No contesta", 31: "Contestador telefónico detectado por el sistema",
                               32: "Falso positivo de contestador"},
@@ -181,6 +181,15 @@ EJEMPLOS = {
                                                        "reservas_liberadas": 0}, **ANA, **JUAN, estudio_id=None),
     "usuario_reactivado": _ev("usuario_reactivado", {"uid": "uid-ana", "nombre": "Ana Pérez"}, **ANA, **JUAN,
                               estudio_id=None),
+    # C108 (R108.5): el aviso de caída del tronco, de todo el sistema (sin estudio, caso, participante ni llamada).
+    "alerta_red_iniciada": _ev("alerta_red_iniciada", {
+        "llamadas": 30, "fallas": 9, "porcentaje": 30.0, "por_causa": {"41": 9}, "ventana_min": 10, "minimo": 20,
+        "umbral_pct": 20, "desde": "2026-12-31T20:50:00+00:00", "hasta": "2026-12-31T21:00:00+00:00"},
+        autor="sistema", estudio_id=None, caso_id=None),
+    "alerta_red_terminada": _ev("alerta_red_terminada", {
+        "llamadas": 30, "fallas": 4, "porcentaje": 13.3, "por_causa": {"41": 4}, "ventana_min": 10, "minimo": 20,
+        "umbral_pct": 20, "desde": "2026-12-31T21:20:00+00:00", "hasta": "2026-12-31T21:30:00+00:00", "inicio": 7},
+        autor="sistema", estudio_id=None, caso_id=None),
 }
 
 
@@ -198,8 +207,9 @@ def test_r102_2_cada_tipo_del_check_tiene_traduccion_y_grupo(cur):
     clasifica (criterio 1 de R102.2), y un sobrante (una errata) también."""
     tipos, _ = _tipos_del_check(cur)
     # C100: recalculo_iniciado, caso_recalculado, recalculo_terminado; C104: liquidacion_configurada, liquidacion_cerrada,
-    # liquidacion_reabierta y liquidacion_descargada; C107: tipo_pausa_configurado.
-    assert len(tipos) == 70
+    # liquidacion_reabierta y liquidacion_descargada; C107: tipo_pausa_configurado; C108 (R108.5): alerta_red_iniciada y
+    # alerta_red_terminada.
+    assert len(tipos) == 72
     assert tipos == dom.OPERATIVOS | dom.TECNICOS == set(dom.PLANTILLAS)
     assert not dom.OPERATIVOS & dom.TECNICOS
     # C103 «por grupo»: cada tipo en exactamente una categoría; los técnicos son la suya.
@@ -229,7 +239,8 @@ def test_r102_2_grupos_como_la_tabla_del_pedido():
                                                 "caso_recalculado", "recalculo_terminado", "liquidacion_configurada",
                                                 "liquidacion_cerrada", "liquidacion_reabierta", "liquidacion_descargada",
                                                 "tipo_pausa_configurado"}
-    assert dom.TECNICOS == set(tecnicos)
+    # C108 (R108.5): el aviso de caída del tronco es de todo el sistema, sin estudio: técnico.
+    assert dom.TECNICOS == set(tecnicos) | {"alerta_red_iniciada", "alerta_red_terminada"}
     assert all(dom.grupo(t) == "operativo" for t in operativos) and all(dom.grupo(t) == "tecnico" for t in tecnicos)
 
 
@@ -294,7 +305,9 @@ def test_r102_1_ejemplos_del_pedido():
     assert d(disparo) == "Llamada al 099123456 (disparo automático)"
     assert d(EJEMPLOS["disposicion_telefono"]) == "Disposición de teléfono: 6 No contesta"
     automatica = _ev("disposicion_telefono", {"codigo": 6, "automatica": True, "causa": 19}, **DE_LLAMADA)
-    assert d(automatica) == "Disposición de teléfono: 6 No contesta" and dom.autor(automatica) == "sistema"
+    # C108, R108.6: la automática con causa la suma, con el texto de la tabla única.
+    assert d(automatica) == "Disposición de teléfono: 6 No contesta (causa 19, No atiende (timbró))"
+    assert dom.autor(automatica) == "sistema"
     assert d(EJEMPLOS["caso_liberado"]) == "Liberado"
     assert d(EJEMPLOS["caso_cerrado"]) == "Cerrado: tope de intentos"
     assert d(EJEMPLOS["pantalla"]) == "Pantalla S_SUC, 42 s"
@@ -1005,7 +1018,7 @@ def test_r102_6_preview_dos_intentos_en_orden(cur, esc):
     # un caso_liberado propio (la proyección lo suelta con la disposición): «Liberado» sale solo cuando hay uno.
     # C105, P1: desde la 0050 la llamada dice a qué teléfono del caso fue (este tiene uno solo: el principal).
     intento = ["Seleccionado del estudio y asignado a Ana Pérez", "Llamada al 099123456 (principal)",
-               "Llamada finalizada (causa 16)", "Disposición de teléfono: 6 No contesta"]
+               "Llamada finalizada (causa 16, Liberación normal)", "Disposición de teléfono: 6 No contesta"]
     assert [f["descripcion"] for f in linea] == intento * 2
     assert [f["evento"] for f in linea] == ["caso_asignado", "llamada_originada", "llamada_finalizada",
                                             "disposicion_telefono"] * 2
@@ -1473,7 +1486,9 @@ def test_r103_1_ejemplo_ana_asignaciones_y_disposiciones_7_dias(cur, esc, auth_d
     assert all(f["encuestador"] == "Ana Pérez" for f in filas)
     assert [f["llamada"] for f in filas if f["evento"] == "disposicion_telefono"] == [o["ll_ana"], o["ll_auto"]]
     auto = filas[3]
-    assert auto["descripcion"] == "Disposición de teléfono: 6 No contesta" and auto["autor"] == "sistema"
+    # C108, R108.6: la automática dice la causa, con su texto.
+    assert auto["descripcion"] == "Disposición de teléfono: 6 No contesta (causa 19, No atiende (timbró))"
+    assert auto["autor"] == "sistema"
     assert filas[1]["autor"] == ""
     assert all(re.fullmatch(r"\d{4}-\d{2}-\d{2}", f["fecha"]) and re.fullmatch(r"\d{2}:\d{2}:\d{2}", f["hora"])
                for f in filas)

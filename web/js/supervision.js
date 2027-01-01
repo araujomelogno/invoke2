@@ -12,6 +12,7 @@ import { htmlNumeros } from './mis-numeros-reglas.js';
 import { rotuloTelefono } from './telefonos-reglas.js';
 import { AVISO_CERRADO, avisosCorreccion, disposicionDe, resumenLote } from './reclasificar-reglas.js';
 import { montarDiccionario } from './diccionario.js';
+import { resumenAlertaRed, textoAlertaRed } from './observabilidad.js';
 import { TIPOS_HISTORIAL, confirmacionResolver, numerosElegidos, resumenGrupo, textoOrigen } from './lista-negra-reglas.js';
 import { OPCIONES_INACTIVIDAD, errorRango, filasInforme, inactividadDePuesto, inactivoAhora, pausaDePuesto, resumenInactivos, rutaInforme, textoInactivoAhora,
   textoInactivoHoy } from './inactividad-reglas.js';
@@ -108,7 +109,7 @@ function pintarSala() {
   const fPuestos = filtroPuestos();
   if (!$('#puestos')) {
     m.innerHTML = encabezado('Sala', 'en vivo', 'Estado, caso y calidad de red de cada puesto remoto.') +
-      `<div id="reparto" class="mb"></div><div id="discador"></div><div class="card"><div class="card-header"><span class="card-header-title">Puestos</span>
+      `<div id="alerta-red"></div><div id="reparto" class="mb"></div><div id="discador"></div><div class="card"><div class="card-header"><span class="card-header-title">Puestos</span>
        <span class="row"><span id="resumen-inactivos"></span><span id="resumen-codec" class="small muted"></span><span id="vivo" class="en-vivo ${S.vivo ? '' : 'off'}">en vivo</span></span></div>
        <div class="card-header">${fPuestos.barra()}</div><div class="card-body"><div class="puestos" id="puestos"></div></div></div>`;
     $('#ph-acciones').innerHTML = selectorEstudio() + '<button class="btn btn-outline btn-sm" id="audio-sup">Conectar audio de escucha</button>';
@@ -119,6 +120,10 @@ function pintarSala() {
   refrescarCobrado();
   const f = S.foto;
   if (!f) return;
+  // C108, R108.5: el aviso de caída del tronco, de todo el sistema, mientras está abierto. No pausa el discador.
+  const av = f.alerta_red;
+  $('#alerta-red').innerHTML = av ? `<div class="alert alert-error mb" role="alert"><span style="flex:1"><b>${esc(textoAlertaRed(av))}</b>
+    <span class="small">Desde las ${esc(hora(av.iniciada_en))} · ${esc(resumenAlertaRed(av))}. No pausa el discador: lo decide la supervisión.</span></span></div>` : '';
   const puestos = f.puestos.filter((/** @type {any} */ p) => !S.estudio || p.estudio_id === S.estudio);
   const ahora = Date.now();
   // H4: cada puesto en Opus es transcodificación permanente en Asterisk; se ve acá, no en la CPU de la VM.
@@ -1026,6 +1031,7 @@ async function verCasoCorregido(casoId) {
       `<li class="small"><span class="badge ${t.principal ? 'badge-info' : 'badge-user'}">${esc(rotuloTelefono(t))}</span> <span class="mono">${esc(t.numero)}</span>
         ${t.bloqueado ? ' <span class="badge badge-err">no volver a llamar</span>' : !t.discable ? ' <span class="badge badge-warn">no se puede discar</span>' : ''}</li>`).join('')}</ul>` : ''}
     ${c.historial.length ? `<ul class="hist">${c.historial.map((/** @type {any} */ h) => `<li><b>${fechaHora(h.originada_en)}</b> · ${esc(h.disp_tel_etiqueta || 'en curso')}
+      ${h.causa_descripcion ? ` · <span class="muted small">${esc(h.causa_descripcion)}</span>` : ''}
       ${h.disp_enc != null ? ` · <span class="td-strong">${esc(h.disp_enc_etiqueta || h.disp_enc)}</span>` : ''}${h.encuestador ? ` · ${esc(h.encuestador)}` : ''}
       ${h.nota ? `<br><span class="muted small">${esc(h.nota)}</span>` : ''}
       ${h.correcciones.length ? `<ul class="correcciones">${h.correcciones.map(corr).join('')}</ul>` : ''}</li>`).join('')}</ul>`

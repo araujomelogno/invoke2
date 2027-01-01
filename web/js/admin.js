@@ -942,7 +942,7 @@ async function telefonia() {
   // C64: el catálogo trae un destino por código de país; van aparte, plegados y con buscador.
   const externos = d.tipos.filter((/** @type {any} */ t) => t.internacional);
   $('#main').innerHTML = encabezado('Telefonía', '', 'Qué números se pueden discar, con qué cadena sale cada tipo hacia el tronco y qué números no se discan nunca.') +
-    htmlTopeLlamadas(pg) +
+    htmlTopeLlamadas(pg) + htmlAvisoRed(pg) +
     `<div class="card mb"><div class="card-header"><b>Tipos de número</b><div class="small muted">Un número se disca si es de algún tipo. La plantilla arma la cadena que recibe Asterisk; {numero} es el número normalizado (sin 0 ni 598). Cambiar una plantilla afecta solo a las llamadas que empiezan después.</div></div>
     <div class="card-body tight"><div class="table-wrap"><table>${cabeza}<tbody>
     ${d.tipos.filter((/** @type {any} */ t) => !t.internacional).map(fila).join('')}
@@ -971,11 +971,16 @@ async function telefonia() {
       const campo = /** @type {HTMLInputElement} */ ($(`#${b.dataset.campo}`));
       const valor = Number(campo.value);
       const minimo = Number(campo.min || 1);
-      // Lo hace cumplir la base (0042); acá solo para decirlo en palabras antes de mandarlo.
-      if (!Number.isInteger(valor) || valor < minimo) { toast(`Poné un número entero, ${minimo} o más.`, 'err'); return; }
+      const maximo = campo.max ? Number(campo.max) : null;
+      // Lo hace cumplir la base (0042 y, para el aviso de caída del tronco, 0053); acá solo para decirlo en palabras
+      // antes de mandarlo.
+      if (!Number.isInteger(valor) || valor < minimo || (maximo != null && valor > maximo)) {
+        toast(maximo != null ? `Poné un número entero entre ${minimo} y ${maximo}.` : `Poné un número entero, ${minimo} o más.`, 'err');
+        return;
+      }
       try {
         await api('PUT', `/api/parametros-globales/${encodeURIComponent(clave)}`, { valor });
-        toast('Guardado. Rige desde la próxima llamada, sin reiniciar nada.', 'ok');
+        toast(b.dataset.rige || 'Guardado. Rige desde la próxima llamada, sin reiniciar nada.', 'ok');
         telefonia();
       } catch (err) { toast(/** @type {any} */ (err).message, 'err'); }
     };
@@ -1006,7 +1011,28 @@ async function telefonia() {
   };
 }
 
-const NOMBRE_PARAMETRO = /** @type {Record<string, string>} */ ({ max_llamadas_simultaneas: 'Llamadas simultáneas', umbral_huerfanas_min: 'Umbral de huérfanas (min)' });
+const NOMBRE_PARAMETRO = /** @type {Record<string, string>} */ ({ max_llamadas_simultaneas: 'Llamadas simultáneas', umbral_huerfanas_min: 'Umbral de huérfanas (min)',
+  alerta_red_ventana_min: 'Ventana del aviso (minutos)', alerta_red_minimo_llamadas: 'Mínimo de llamadas en la ventana',
+  alerta_red_umbral_pct: 'Umbral de fallas de red (%)' });
+
+/**
+ * C108 (R108.5): los tres parámetros del aviso de caída del tronco. Los rangos los controla la base (0053); el
+ * historial es el de la tarjeta de llamadas simultáneas. @param {any} pg lo que devuelve GET /api/parametros-globales
+ */
+function htmlAvisoRed(pg) {
+  const p = (/** @type {string} */ k) => pg.parametros.find((/** @type {any} */ x) => x.clave === k) || {};
+  const rige = 'Guardado. Rige desde la próxima evaluación del aviso (cada 30 s), sin reiniciar nada.';
+  const campo = (/** @type {string} */ clave, /** @type {string} */ id, /** @type {string} */ max) => `<div class="form-group" style="margin:0">
+      <label for="${id}">${esc(NOMBRE_PARAMETRO[clave])}</label>
+      <div class="row" style="gap:8px"><input type="number" id="${id}" min="1"${max ? ` max="${max}"` : ''} step="1" value="${esc(p(clave).valor)}" style="max-width:120px" />
+      <button class="btn btn-outline" data-parametro="${clave}" data-campo="${id}" data-rige="${esc(rige)}">Guardar</button></div></div>`;
+  return `<div class="card mb" id="card-aviso-red"><div class="card-header"><b>Aviso de caída del tronco</b><div class="small muted">Si en la ventana hay al menos el mínimo de llamadas originadas, de todos los estudios, y más del umbral terminó por una causa de red del operador (34, 38, 41 o 42), aparece un aviso en Observabilidad y un cartel en la Sala. Se va solo cuando el porcentaje baja del umbral; con menos llamadas que el mínimo no aparece ni se va.</div></div>
+    <div class="card-body"><div class="row" style="gap:16px;align-items:flex-end;flex-wrap:wrap">
+      ${campo('alerta_red_ventana_min', 'aviso-ventana', '120')}
+      ${campo('alerta_red_minimo_llamadas', 'aviso-minimo', '')}
+      ${campo('alerta_red_umbral_pct', 'aviso-umbral', '99')}</div>
+      <p class="small muted mt">El aviso no pausa el discador: lo decide la supervisión. La ventana va de 1 a 120 minutos y el umbral de 1 a 99 %.</p></div></div>`;
+}
 
 /**
  * C90 (R90.2): el tope global de llamadas simultáneas, con lo que está en uso y el historial. La sección

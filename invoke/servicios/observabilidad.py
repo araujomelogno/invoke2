@@ -7,12 +7,16 @@ que guarda ari). La aplicación no le pregunta nada a Asterisk (regla 6).
 
 Los semáforos son funciones puras (`semaforo_*`), con la regla escrita en `REGLAS`, que la pantalla
 muestra al lado de cada bloque.
+
+C108 (R108.5): el aviso de caída del tronco. Lo evalúa ari cada 30 s (`invoke.evaluar_alerta_red`) y queda como dos
+hechos, el de inicio y el de fin; acá solo se lee: el aviso abierto, la medición de ahora y los últimos episodios.
 """
 from __future__ import annotations
 
 import os
 
 from .. import db
+from ..dominio import telefonia
 from . import supervision
 
 VERDE, AMARILLO, ROJO, GRIS = "verde", "amarillo", "rojo", "gris"
@@ -23,9 +27,9 @@ _ORDEN = {GRIS: 0, VERDE: 1, AMARILLO: 2, ROJO: 3}
 SIEMPRE = ("ari", "pacer", "sala")
 SERVICIOS = SIEMPRE + ("descargas",)
 
-# Q.850 de congestión o no disponible del lado del tronco (R57.4, bloque Telefonía).
-CAUSAS_TRONCO = {34: "Sin circuito disponible", 38: "Red fuera de servicio", 41: "Falla temporal",
-                 42: "Congestión del equipo", 44: "Canal pedido no disponible", 47: "Recurso no disponible"}
+# Q.850 de congestión o no disponible del lado del tronco (R57.4, bloque Telefonía). Los textos son los de la tabla
+# única de causas (C108, R108.6: `telefonia.TEXTOS_CAUSA`, gemela de `invoke.causa_q850`).
+CAUSAS_TRONCO = frozenset({34, 38, 41, 42, 44, 47})
 
 UMBRAL_PERDIDA = supervision.UMBRAL_PERDIDA   # los del tablero y la consola: pérdida > 3 %
 UMBRAL_JITTER = supervision.UMBRAL_JITTER     # jitter > 30 ms
@@ -38,8 +42,9 @@ REGLAS = {
     "base": "Rojo: conexiones en uso ≥ 90 % del máximo, o disco ≥ 80 %. Amarillo: conexiones ≥ 75 %, alguna "
             "consulta de más de 30 s, o menos de 30 días para llegar al 80 % del disco.",
     "telefonia": "De la última hora, con al menos 10 llamadas originadas. Rojo: fallas del tronco ≥ 20 % de las "
-                 "originadas. Amarillo: ≥ 5 %, o abandono del predictivo de hoy > 3 %, o alguna llamada sin "
-                 "terminar hace más que el umbral de huérfanas (el tope las ignora: algo se rompió).",
+                 "originadas, o el aviso de caída del tronco abierto. Amarillo: ≥ 5 %, o abandono del predictivo de "
+                 "hoy > 3 %, o alguna llamada sin terminar hace más que el umbral de huérfanas (el tope las ignora: "
+                 "algo se rompió).",
     "recalculos": "C100: los recálculos de casos de las últimas 24 h y los que siguen vivos o fallidos. Amarillo: "
                   "uno fallido sin reintentar, o uno trabado (pendiente sin tomar hace más de 1 min, o corriendo sin "
                   "avanzar hace más de 2 min: al mirarlo se vuelve a lanzar el trabajo descargas). Sin recálculos, gris.",
@@ -112,8 +117,19 @@ def semaforo_base(base: dict) -> tuple[str, list[str]]:
     return (AMARILLO, motivos_amarillo) if motivos_amarillo else (VERDE, [])
 
 
-def semaforo_telefonia(hora: dict, hoy: dict, huerfanas: int = 0, umbral_min: int | None = None) -> tuple[str, list[str]]:
+def texto_alerta_red(a: dict) -> str:
+    """R108.5, el texto del aviso con los parámetros con que se abrió. Gemelo de `textoAlertaRed` (observabilidad.js):
+    con 20 y 10 es el del pedido."""
+    return (f"Más del {a['umbral_pct']} % de las llamadas de los últimos {a['ventana_min']} minutos fallan por la red "
+            "del operador. Revisá el tronco antes de seguir.")
+
+
+def semaforo_telefonia(hora: dict, hoy: dict, huerfanas: int = 0, umbral_min: int | None = None,
+                       alerta: dict | None = None) -> tuple[str, list[str]]:
     motivos_rojo, motivos_amarillo = [], []
+    if alerta:
+        # C108, R108.5: mientras el aviso de caída del tronco está abierto, rojo con su texto.
+        motivos_rojo.append(texto_alerta_red(alerta))
     n = hora["originadas"]
     if n >= 10:
         fallas = hora["fallas_tronco"] / n
@@ -245,40 +261,36 @@ def _telefonia_periodo(cur, t0) -> dict:
                                 AND simbolo = 'AB' AND estado_disp <> 'revision')::int AS abandonadas,
                count(*) FILTER (WHERE tipo = 'encuesta' AND modo = 'predictivo' AND conectada_en IS NOT NULL)::int
                  AS conectadas_predictivo
-        FROM l""", {"t0": t0, "causas": list(CAUSAS_TRONCO)})
+        FROM l""", {"t0": t0, "causas": sorted(CAUSAS_TRONCO)})
     por_causa = db.todos(cur, """
         SELECT COALESCE(causa_fin, '(sin causa)') AS causa, count(*)::int AS n FROM invoke.llamada
         WHERE originada_en >= %s AND finalizada_en IS NOT NULL GROUP BY 1 ORDER BY 2 DESC, 1 LIMIT 5""", (t0,))
     fallas = db.todos(cur, """
         SELECT causa_fin::int AS causa, count(*)::int AS n FROM invoke.llamada
         WHERE originada_en >= %s AND causa_fin ~ '^[0-9]+$' AND causa_fin::int = ANY (%s)
-        GROUP BY 1 ORDER BY 2 DESC""", (t0, list(CAUSAS_TRONCO)))
+        GROUP BY 1 ORDER BY 2 DESC""", (t0, sorted(CAUSAS_TRONCO)))
     ab, con = f["abandonadas"], f["conectadas_predictivo"]
     return {**f,
             "atendidas_pct": round(f["atendidas"] / f["originadas"], 4) if f["originadas"] else None,
             "abandono": round(ab / (ab + con), 4) if ab + con else None,
             "causas": [{"causa": c["causa"], "etiqueta": _etiqueta_causa(c["causa"]), "n": c["n"]} for c in por_causa],
-            "fallas_por_causa": [{"causa": c["causa"], "etiqueta": CAUSAS_TRONCO[c["causa"]], "n": c["n"]}
+            "fallas_por_causa": [{"causa": c["causa"], "etiqueta": telefonia.texto_causa(c["causa"]), "n": c["n"]}
                                  for c in fallas]}
 
 
-_Q850 = {"16": "Normal", "17": "Ocupado", "18": "Sin respuesta", "19": "No atiende", "21": "Rechazada",
-         "1": "Número inexistente", "27": "Destino fuera de servicio", "28": "Número inválido",
-         "31": "Normal, sin especificar", **{str(k): v for k, v in CAUSAS_TRONCO.items()}}
-
-
 def _etiqueta_causa(causa: str) -> str | None:
-    return _Q850.get(str(causa))
+    """El texto de la tabla única; «(sin causa)» no lleva texto."""
+    return telefonia.texto_causa(causa) if str(causa).isdigit() else None
 
 
-def _telefonia(cur, t_hora, t_hoy) -> dict:
+def _telefonia(cur, t_hora, t_hoy, alerta: dict | None = None) -> dict:
     hora = _telefonia_periodo(cur, t_hora)
     hoy = _telefonia_periodo(cur, t_hoy)
     # C90 (R90.4, R90.8, R90.10, R90.11): en curso es el mismo conteo que corta el tope
     # (invoke.llamadas_en_curso: sin fin y originadas dentro del umbral de huérfanas), contra el tope
     # vigente; aparte, las que el umbral ignora y los rechazos del tope de la última hora por origen.
     u = db.uno(cur, "SELECT * FROM invoke.uso_del_tronco()")
-    color, motivos = semaforo_telefonia(hora, hoy, u["huerfanas"], u["umbral_min"])
+    color, motivos = semaforo_telefonia(hora, hoy, u["huerfanas"], u["umbral_min"], alerta)
     return {"hora": hora, "hoy": hoy, "en_curso": u["en_curso"], "tope": u["tope"], "umbral_min": u["umbral_min"],
             "huerfanas": u["huerfanas"], "rechazos_hora": {"pacer": u["rechazos_pacer"], "manual": u["rechazos_manual"]},
             "semaforo": color, "motivos": motivos, "regla": REGLAS["telefonia"]}
@@ -331,6 +343,53 @@ def _calidad(cur, t_hora, t_hoy) -> dict:
             "umbral_perdida_pct": UMBRAL_PERDIDA, "umbral_jitter_ms": UMBRAL_JITTER, "regla": REGLAS["calidad"]}
 
 
+# ───────────────────────────── C108, R108.5: el aviso de caída del tronco ─────────────────────────────
+
+_DATOS_ALERTA = ("llamadas", "fallas", "porcentaje", "por_causa", "ventana_min", "minimo", "umbral_pct", "desde", "hasta")
+
+
+def alerta_red(cur) -> dict | None:
+    """El aviso abierto, con la medición con que se abrió (la foto de sus parámetros), o None. Lo lee la sala para su
+    cartel y Observabilidad. Una consulta sobre eventos (regla 2)."""
+    e = db.uno(cur, "SELECT id, ocurrido_en, datos FROM invoke.alerta_red_vigente() WHERE id IS NOT NULL")
+    if not e:
+        return None
+    d = e["datos"] or {}
+    return {"evento_id": e["id"], "iniciada_en": e["ocurrido_en"], **{k: d.get(k) for k in _DATOS_ALERTA}}
+
+
+def medicion_red(cur) -> dict:
+    """La medición de ahora, con los parámetros vigentes (la misma que evalúa ari)."""
+    return db.uno(cur, "SELECT * FROM invoke.medicion_red_telefonica()")
+
+
+def episodios_red(cur, n: int = 10) -> list[dict]:
+    """Los últimos `n` avisos, del más nuevo al más viejo: cuándo empezó y terminó cada uno (sin fin, sigue abierto) y
+    el porcentaje al empezar y al terminar."""
+    return db.todos(cur, """
+        SELECT i.id, i.ocurrido_en AS inicio, (i.datos ->> 'porcentaje')::numeric AS porcentaje_inicio,
+               (i.datos ->> 'llamadas')::int AS llamadas_inicio, t.ocurrido_en AS fin,
+               (t.datos ->> 'porcentaje')::numeric AS porcentaje_fin, (t.datos ->> 'llamadas')::int AS llamadas_fin
+        FROM (SELECT * FROM invoke.evento WHERE tipo = 'alerta_red_iniciada'
+              ORDER BY ocurrido_en DESC, id DESC LIMIT %s) i
+        LEFT JOIN invoke.evento t ON t.tipo = 'alerta_red_terminada' AND t.datos ->> 'inicio' = i.id::text
+        ORDER BY i.ocurrido_en DESC, i.id DESC""", (n,))
+
+
+def regla_alerta_red(m: dict) -> str:
+    causas = ", ".join(str(c) for c in sorted(telefonia.CAUSAS_DE_RED))
+    return (f"Aparece cuando en los últimos {m['ventana_min']} minutos hay al menos {m['minimo']} llamadas originadas "
+            f"(todos los estudios) y más del {m['umbral_pct']} % terminó por una causa de red ({causas}). Se va cuando "
+            "el porcentaje baja del umbral; con menos llamadas que el mínimo no aparece ni se va. Lo evalúa ari cada "
+            "30 s. No pausa el discador: lo decide la supervisión. Los tres valores se cambian en Administración → "
+            "Telefonía.")
+
+
+def _alerta_red(cur) -> dict:
+    m = medicion_red(cur)
+    return {"vigente": alerta_red(cur), "medicion": m, "episodios": episodios_red(cur), "regla": regla_alerta_red(m)}
+
+
 def semaforo_recalculos(filas: list[dict]) -> tuple[str, list[str]]:
     """P1: amarillo con un fallido o un trabado; verde si los hay y andan; gris si no hubo ninguno."""
     if not filas:
@@ -364,13 +423,15 @@ def general(bloques: dict) -> dict:
 
 
 def estado(cur) -> dict:
-    """R57.4: los bloques de la pantalla de Observabilidad (C100, P1: más el de recálculos)."""
+    """R57.4: los bloques de la pantalla de Observabilidad (C100, P1: más el de recálculos; C108, R108.5: más el aviso
+    de caída del tronco, que también pinta rojo el bloque Telefonía)."""
     zona = _zona()
     t = db.uno(cur, """SELECT clock_timestamp() AS ahora, clock_timestamp() - interval '1 hour' AS hora,
                               date_trunc('day', clock_timestamp() AT TIME ZONE %(z)s) AT TIME ZONE %(z)s AS hoy""",
                {"z": zona})
+    aviso = _alerta_red(cur)
     bloques = {"servicios": _servicios(cur), "base": _base(cur),
-               "telefonia": _telefonia(cur, t["hora"], t["hoy"]), "calidad": _calidad(cur, t["hora"], t["hoy"]),
-               "recalculos": _recalculos(cur)}
-    return {"ahora": t["ahora"], "zona": zona, "general": general(bloques), **bloques,
+               "telefonia": _telefonia(cur, t["hora"], t["hoy"], aviso["vigente"]),
+               "calidad": _calidad(cur, t["hora"], t["hoy"]), "recalculos": _recalculos(cur)}
+    return {"ahora": t["ahora"], "zona": zona, "general": general(bloques), **bloques, "alerta_red": aviso,
             "panel_infra": os.environ.get("INVOKE_PANEL_MONITOREO_URL") or None}

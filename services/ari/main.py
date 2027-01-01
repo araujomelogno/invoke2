@@ -66,12 +66,16 @@ class PuertoReal:
         if not es_llamada(llamada_id):
             return None
         with db.transaccion() as cur:
-            o = db.uno(cur, """SELECT caso_id, participante_id, estudio_id, datos FROM invoke.evento
+            # C108, R108.2: si la versión del diccionario del estudio tiene la 33 lo dice la base, en la misma consulta.
+            o = db.uno(cur, """SELECT caso_id, participante_id, estudio_id, datos,
+                                      CASE WHEN estudio_id IS NOT NULL
+                                           THEN invoke.disposicion_falla_de_red(estudio_id) END AS falla_de_red
+                               FROM invoke.evento
                                WHERE llamada_id = %s AND tipo = 'llamada_originada' LIMIT 1""", (llamada_id,))
         if not o:
             return None
         return {"caso_id": o["caso_id"], "participante_id": o["participante_id"], "estudio_id": o["estudio_id"],
-                "grabar": o["datos"].get("grabar"), "tipo": o["datos"].get("tipo")}
+                "grabar": o["datos"].get("grabar"), "tipo": o["datos"].get("tipo"), "falla_de_red": o["falla_de_red"]}
 
     def tomar_participante(self, llamada_id):
         with db.transaccion() as cur:
@@ -356,13 +360,30 @@ def latido_ari(puerto: PuertoReal) -> dict:
     return datos
 
 
+def evaluar_alerta_red() -> str | None:
+    """C108, R108.5: el aviso de caída del tronco. Lo decide la base (`invoke.evaluar_alerta_red`, sobre los eventos
+    persistidos, ADR-003): deja el hecho de inicio o el de fin si corresponde y devuelve 'iniciada', 'terminada' o
+    None. No pausa el discador: lo decide la supervisión."""
+    with db.transaccion() as cur:
+        return db.uno(cur, "SELECT invoke.evaluar_alerta_red() AS r")["r"]
+
+
 async def bucle_latido(puerto: PuertoReal, traductor: Traductor) -> None:
     """C57, R57.1: cada 30 s, si el WebSocket con Asterisk está arriba, desde cuándo y el estado del
-    endpoint del tronco según ARI."""
+    endpoint del tronco según ARI. C108, R108.5: después, con su propio try, evalúa el aviso de caída del tronco
+    (sin ari no hay llamadas que medir); si falla, queda en el log y el latido sigue."""
     while True:
         datos = await asyncio.to_thread(latido_ari, puerto)
         datos["llamadas"] = sum(1 for e in list(traductor.llamadas.values()) if e.conectada)
         await asyncio.to_thread(latidos.latir, "ari", datos)
+        try:
+            r = await asyncio.to_thread(evaluar_alerta_red)
+            if r == "iniciada":
+                log.warning("aviso de caída del tronco: iniciado")
+            elif r == "terminada":
+                log.info("aviso de caída del tronco: terminado")
+        except Exception:  # noqa: BLE001
+            log.exception("no se pudo evaluar el aviso de caída del tronco")
         await asyncio.sleep(30)
 
 

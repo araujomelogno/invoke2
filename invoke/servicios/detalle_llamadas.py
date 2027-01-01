@@ -7,6 +7,9 @@ Dos formatos, y el que manda es el propio (P-C32):
 * **cdr**: la forma exacta de `invoke.cdr_compat`, para el tablero viejo o una planilla armada sobre
   esas columnas. Se retira con la vista (criterio de retiro de la 0008); la pantalla lo dice.
 
+C108 (R108.6 y P1): al lado de `causa_fin`, `causa_texto` («Falla temporaria» para la 41, «causa no descripta» si
+no está en la tabla `invoke.causa_q850`) y `sip_fin` (el código SIP final, vacío si Asterisk no lo mandó).
+
 CSV en UTF-8 con BOM y punto y coma (Excel en castellano), con las horas en la zona del estudio. Hasta
 `UMBRAL_DIRECTA` llamadas la descarga es directa; más que eso va por la cola de C20 (el mismo trabajo,
 el mismo bucket y el mismo enlace de 24 horas). `GET /api/cdr` conserva su tope: es del tablero.
@@ -36,6 +39,8 @@ COLUMNAS_INVOKE = [
     ("identificador", "identificador"), ("muestra", "muestra"), ("encuestador", "encuestador"), ("modo", "modo"),
     ("disparo", "disparo"), ("tipo", "tipo"), ("numero", "numero"), ("atendida", "atendida"), ("conectada", "conectada"),
     ("segundos_total", "duracion_s"), ("segundos_conectada", "conversacion_s"), ("amd", "amd"), ("causa_fin", "causa_fin"),
+    # C108: el texto de la causa Q.850 de la tabla única (R108.6) y el código SIP final cuando Asterisk lo manda (P1).
+    ("causa_texto", "causa_texto"), ("sip_fin", "sip_fin"),
     ("disp_tel", "disp_tel"), ("disp_tel_etiqueta", "disp_tel_etiqueta"), ("disp_tel_automatica", "disp_tel_automatica"),
     ("disp_enc", "disp_enc"), ("disp_enc_etiqueta", "disp_enc_etiqueta"), ("motivo", "motivo"),
 ]

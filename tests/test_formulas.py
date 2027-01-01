@@ -113,8 +113,8 @@ def test_de_punta_a_punta(cur, esc, conn):
     tr = ficha["tasa_respuesta"]
     assert (tr["numerador"], tr["denominador"]) == (2, 2 + 1 + 1 + 1 + 0 + 2)
     assert ficha["completas_entregadas"] == 3 and ficha["completas_fuera_de_marco"] == 1
-    # Un estudio nuevo toma la última versión del diccionario (C80: la 2).
-    assert ficha["version_diccionario"] == 2 and ficha["aviso_corte"]
+    # Un estudio nuevo toma la última versión del diccionario (C108: la 3; documento de fórmulas, «Estado»).
+    assert ficha["version_diccionario"] == 3 and ficha["aviso_corte"]
     # Reproducibilidad: el mismo corte en el tiempo da el mismo número aunque haya hechos nuevos.
     t = dt.datetime.now(dt.timezone.utc)
     antes = db.uno(cur, "SELECT invoke.conteo_tasas(%s, 'parcial', %s) AS c", (e["id"], t))["c"]["marco"]
@@ -211,3 +211,45 @@ def test_clasificar_casos_reabierto_por_recalculo_vuelve_a_en_progreso(cur, esc)
     _tope(cur, e, 3)
     _recalcular(cur, e, adm)
     assert esc.caso_estado(c["id"])["motivo_cierre"] == "tope_intentos" and simbolo() == tope
+
+
+def _fallas_de_red(cur, e, c, n):
+    """n llamadas del pacer que terminan por una causa de red (41): la 33 «Falla de red telefónica» del sistema."""
+    for _ in range(n):
+        ll = db.todos(cur, "SELECT * FROM invoke.reservar_casos_pacer(%s, 1)", (e["id"],))[0]["llamada_id"]
+        db.evento(cur, "llamada_finalizada", caso_id=c["id"], llamada_id=ll, datos={"causa": 41})
+        db.evento(cur, "disposicion_telefono", caso_id=c["id"], llamada_id=ll, autor="sistema",
+                  datos={"codigo": 33, "automatica": True, "causa": 41, "causa_texto": "Falla temporaria"})
+
+
+def test_r108_1_falla_de_red_es_elegibilidad_desconocida(cur, esc):
+    """C108, R108.1 (Diccionario, «33 existe desde la versión 3»; Fórmulas, grupo UD): la 33 tiene símbolo UD y no
+    agrega ninguna fórmula ni versión de fórmulas. Un caso cuya última disposición es la 33 está en progreso en un corte
+    parcial y es elegibilidad desconocida al cierre."""
+    e = esc.estudio(modo_discado="power", tope_intentos_caso=3)
+    assert db.uno(cur, """SELECT simbolo FROM invoke.disposicion_telefono WHERE version_diccionario = 3
+                          AND codigo = 33""")["simbolo"] == "UD"
+    db.uno(cur, "UPDATE invoke.regla_reintento SET espera_min = 0 WHERE estudio_id = %s AND codigo_telefono = 33 "
+                "RETURNING 1", (e["id"],))
+    c = esc.caso(e)
+    _fallas_de_red(cur, e, c, 1)
+    simbolo = lambda corte: db.uno(cur, "SELECT simbolo FROM invoke.clasificar_casos(%s, %s) WHERE caso_id = %s",  # noqa: E731
+                                   (e["id"], corte, c["id"]))["simbolo"]
+    assert simbolo("parcial") == "EP" and simbolo("cierre") == "UD"
+    assert db.uno(cur, "SELECT invoke.conteo_tasas(%s, 'cierre') AS c", (e["id"],))["c"]["marco"]["UD"] == 1
+
+
+def test_r108_1_cinco_fallas_de_red_cierran_en_ud_sin_intentos(cur, esc):
+    """C108, R108.3 (Diccionario, reglas de reintento: «Falla de red telefónica | 30 min | 5 por caso»): la quinta 33
+    cierra el caso por su tope propio sin gastar el tope por caso; el caso cerrado por tope es elegibilidad
+    desconocida («el tope de intentos es lo que convierte un caso en elegibilidad desconocida»)."""
+    e = esc.estudio(modo_discado="power", tope_intentos_caso=3)
+    db.uno(cur, "UPDATE invoke.regla_reintento SET espera_min = 0 WHERE estudio_id = %s AND codigo_telefono = 33 "
+                "RETURNING 1", (e["id"],))
+    c = esc.caso(e)
+    _fallas_de_red(cur, e, c, 5)
+    ce = esc.caso_estado(c["id"])
+    assert (ce["estado"], ce["motivo_cierre"], ce["intentos"]) == ("cerrado", "tope_disposicion", 0)
+    for corte in ("parcial", "cierre"):
+        assert db.uno(cur, "SELECT simbolo FROM invoke.clasificar_casos(%s, %s) WHERE caso_id = %s",
+                      (e["id"], corte, c["id"]))["simbolo"] == "UD", corte

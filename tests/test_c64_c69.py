@@ -523,7 +523,7 @@ def test_r68_ruta_por_rol(conn, esc, auth_dev):
     e = esc.estudio()
     inv, enc = esc.usuario("Inv", roles=("investigador",)), esc.usuario("Enc", roles=("encuestador",))
     estado, r = _pedir("GET", f"/api/estudios/{e['id']}/disposiciones-fin", inv.uid)
-    assert estado == 200 and r["version"] == 2 and r["disposiciones"][0]["codigo"] == 3
+    assert estado == 200 and r["version"] == 3 and r["disposiciones"][0]["codigo"] == 3   # C108: la 3
     assert _pedir("GET", f"/api/estudios/{e['id']}/disposiciones-fin", enc.uid)[0] == 403
     assert _pedir("GET", "/api/estudios/999999/disposiciones-fin", inv.uid)[0] == 404
 

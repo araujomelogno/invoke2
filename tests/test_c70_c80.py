@@ -327,9 +327,13 @@ def _cambiar(cur, adm, tabla, codigo, **cambios):
 
 def test_r80_10_la_version_2_no_tiene_los_extendidos_13_a_17_y_los_estudios_nuevos_la_usan(cur, esc):
     v = {x["version"]: x for x in diccionario.versiones(cur)}
-    assert v[2]["vigente"] and v[2]["basada_en"] == 1 and v[2]["publicada_por"] == "migracion_0037"
+    assert v[2]["basada_en"] == 1 and v[2]["publicada_por"] == "migracion_0037"
+    # C108 (R108.1): la vigente es la 3, basada en la 2, y los estudios nuevos la usan; la 2 sigue sin 13 a 17.
+    assert v[3]["vigente"] and v[3]["basada_en"] == 2 and v[3]["publicada_por"] == "migracion_0053"
+    assert not db.todos(cur, """SELECT 1 FROM invoke.disposicion_encuesta
+                                WHERE version_diccionario = 2 AND codigo BETWEEN 13 AND 17""")
     e = esc.estudio()
-    assert e["version_diccionario"] == 2
+    assert e["version_diccionario"] == 3
     assert _ofrecidas(cur, e) & {13, 14, 15, 16, 17} == set() and 18 in _ofrecidas(cur, e)
 
 
@@ -345,16 +349,16 @@ def test_r80_1_y_r80_2_publicar_sin_una_disposicion_no_mueve_a_los_estudios_acti
     diccionario.clonar(cur, adm)
     _cambiar(cur, adm, "encuesta", 50, incluida=False)
     v = diccionario.publicar(cur, adm, "Baja de la 50 No aplica")["version"]
-    assert v == 3
+    assert v == 4   # la 3 es la de C108
     # El estudio activo conserva su versión, con la 50, y sus reportes dan lo mismo.
-    assert db.uno(cur, "SELECT version_diccionario FROM invoke.estudio WHERE id = %s", (viejo["id"],))["version_diccionario"] == 2
+    assert db.uno(cur, "SELECT version_diccionario FROM invoke.estudio WHERE id = %s", (viejo["id"],))["version_diccionario"] == 3
     assert 50 in _ofrecidas(cur, viejo)
     assert {k: v for k, v in reportes.ficha_tecnica(cur, viejo["id"]).items() if k != "hasta"} == antes
     # Uno creado después usa la versión nueva y no la ofrece.
     nuevo = esc.estudio()
-    assert nuevo["version_diccionario"] == 3 and 50 not in _ofrecidas(cur, nuevo)
+    assert nuevo["version_diccionario"] == 4 and 50 not in _ofrecidas(cur, nuevo)
     # R80.9: quién y cuándo.
-    pub = next(x for x in diccionario.versiones(cur) if x["version"] == 3)
+    pub = next(x for x in diccionario.versiones(cur) if x["version"] == 4)
     assert pub["publicada_por"] == adm.nombre and pub["publicada_en"] and pub["motivo"] == "Baja de la 50 No aplica"
     assert diccionario.borrador(cur) is None
 
@@ -440,12 +444,12 @@ def test_r80_7_supervision_mira_y_no_publica(cur, esc, auth_dev):
     inv = esc.usuario("Inv", roles=("investigador",))
     for u in (sup, inv, adm):
         s, r = _pedir("GET", "/api/diccionario", u.uid)
-        assert s == 200 and r["vigente"]["version"] == 2
+        assert s == 200 and r["vigente"]["version"] == 3   # C108: la 3
     for u in (sup, inv):
         assert _pedir("POST", "/api/diccionario/borrador", u.uid, {})[0] == 403
         assert _pedir("POST", "/api/diccionario/borrador/publicar", u.uid, {"motivo": "x"})[0] == 403
     s, r = _pedir("POST", "/api/diccionario/borrador", adm.uid, {})
-    assert s == 200 and r["basada_en"] == 2
+    assert s == 200 and r["basada_en"] == 3
     s, r = _pedir("PATCH", "/api/diccionario/borrador", adm.uid, {"tabla": "telefono", "codigo": 4, "cambios": {"incluida": False},
                                                                   "revision": r["revision"]})
     assert s == 200

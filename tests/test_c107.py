@@ -823,7 +823,8 @@ def test_0052_el_check_queda_not_valid_y_validarlo_pasa(cur):
     from tests.test_c91_c99 import _tipos_del_check
 
     tipos, validada = _tipos_del_check(cur)
-    assert "tipo_pausa_configurado" in tipos and len(tipos) == 70 and validada is False
+    # C108: la 0053 suma los dos del aviso de caída del tronco (72 tipos), también NOT VALID.
+    assert "tipo_pausa_configurado" in tipos and len(tipos) == 72 and validada is False
     with _como_superusuario(cur):
         with cur.connection.transaction():
             cur.execute("ALTER TABLE invoke.evento VALIDATE CONSTRAINT evento_tipo_check")

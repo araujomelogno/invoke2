@@ -100,7 +100,8 @@ def test_r90_1_la_migracion_siembra_los_parametros(cur):
     # La spec dice 30 en R90.1, pero su Despliegue y su tabla de decisiones dicen «la migración siembra
     # 200, se baja a 30 después» (el pacer viejo no sabe manejar el rechazo): se siembra 200 (DI-210).
     filas = {r["clave"]: r["valor"] for r in db.todos(cur, "SELECT clave, valor FROM invoke.parametro_global")}
-    assert filas == {TOPE: 200, UMBRAL: 120}
+    # C108 (R108.5) suma los tres del aviso de caída del tronco (tests/test_c108.py).
+    assert {k: v for k, v in filas.items() if not k.startswith("alerta_red_")} == {TOPE: 200, UMBRAL: 120}
     altas = db.todos(cur, "SELECT clave, antes, despues, autor FROM invoke.parametro_global_cambio WHERE antes IS NULL ORDER BY id")
     assert [(a["clave"], a["despues"], a["autor"]) for a in altas[:2]] == [(TOPE, 200, "migración 0042"), (UMBRAL, 120, "migración 0042")]
 

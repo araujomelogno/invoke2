@@ -136,6 +136,8 @@ def operativo(d: dict, ahora: dt.datetime) -> tuple[bytes, str]:
     libro.ficha("Operativo", est, _periodo(d["periodo"]), ahora,
                 [NOTA_GENERAL, d["abandono"]["nota"],
                  "Descartadas: llamadas que el discador soltó sin encuestador; no son intentos ni abandonos.",
+                 "Fallas de red: llamadas no atendidas que terminaron por una falla de la red del operador "
+                 "(causas Q.850 34, 38, 41 y 42).",
                  c["proyeccion"]["advertencia"]])
     pr = c["proyeccion"]
     resumen = [
@@ -144,7 +146,7 @@ def operativo(d: dict, ahora: dt.datetime) -> tuple[bytes, str]:
         ["Días de campo del operativo", d["dias_campo"]],
         ["Proyección", pr["estado"]], ["Fecha estimada de cierre", pr["fecha_estimada"]],
         ["Ritmo (completas por día de campo)", pr["ritmo"]], ["Días de campo usados para el ritmo", pr["dias_ritmo"]],
-        ["Descartadas", d["descartadas"]], ["Contactabilidad", d["contactabilidad"]],
+        ["Descartadas", d["descartadas"]], ["Fallas de red", d["fallas_red"]], ["Contactabilidad", d["contactabilidad"]],
     ]
     if auto:
         ab = d["abandono"]["total"]
@@ -168,9 +170,10 @@ def operativo(d: dict, ahora: dt.datetime) -> tuple[bytes, str]:
 
     libro.hoja("Por día",
                ["Día", "Llamadas", "Intentos", "Contactos humanos", "Contactabilidad", *cab_ab, "Descartadas",
-                "Completas", "Acumuladas", "Frescos", "Reintentos"],
+                "Fallas de red", "Completas", "Acumuladas", "Frescos", "Reintentos"],
                [[s["dia"], s["llamadas"], s["intentos"], s["contactos_humanos"], s["contactabilidad"], *fila_ab(s),
-                 s["descartadas"], s["completas"], s["acumuladas"], s["frescos"], s["reintentos"]] for s in d["serie"]])
+                 s["descartadas"], s["fallas_red"], s["completas"], s["acumuladas"], s["frescos"], s["reintentos"]]
+                for s in d["serie"]])
     libro.hoja("Por franja",
                ["Franja", "Llamadas", "Intentos", "Contactos humanos", "Contactabilidad", *cab_ab, "Descartadas",
                 "Completas", "Frescos", "Reintentos"],

@@ -55,6 +55,16 @@ class EstadoLlamada:
     amd: str | None = None
 
 
+def _codigo_sip(valor: Any) -> int | None:
+    """C108, P1: el código SIP final de `tech_cause`, si es un entero de 100 a 699; si no (no vino, otra tecnología o
+    basura), None y la llamada se guarda sin él."""
+    if isinstance(valor, bool):
+        return None
+    if isinstance(valor, str) and valor.strip().isdigit():
+        valor = int(valor)
+    return valor if isinstance(valor, int) and 100 <= valor <= 699 else None
+
+
 @dataclass
 class Traductor:
     puerto: Puerto
@@ -83,7 +93,9 @@ class Traductor:
             if canal and canal.startswith("prueba-"):
                 self._prueba_terminada(canal, ev.get("cause"), ev.get("cause_txt"), ev.get("timestamp"))
                 return
-            self._destruido(canal, ev.get("cause"), ev.get("timestamp"))
+            # C108, P1: `tech_cause` es la causa propia de la tecnología (en PJSIP, el código SIP de la respuesta final).
+            # Viene en el mismo evento cuando Asterisk la manda: no se le pregunta nada (ADR-003).
+            self._destruido(canal, ev.get("cause"), ev.get("timestamp"), sip=ev.get("tech_cause"))
         elif tipo == "PlaybackFinished":
             # El mensaje de disculpas terminó: recién ahora se corta (antes se cortaba al
             # empezar y la persona no oía nada; verificado contra Asterisk 20.6 y 22.5).
@@ -188,7 +200,7 @@ class Traductor:
                            datos={"prueba": canal[len("prueba-"):], "atendio": atendio, "causa": causa,
                                   "causa_texto": texto})
 
-    def _destruido(self, canal: str, causa: int | None, t: str | None) -> None:
+    def _destruido(self, canal: str, causa: int | None, t: str | None, sip: Any = None) -> None:
         if canal in self.puestos:
             pid = self.puestos.pop(canal)
             self.puerto.evento("audio_desconectado", participante_id=pid, datos={"canal": canal}, ocurrido_en=t)
@@ -208,14 +220,23 @@ class Traductor:
         abandonada = bool(base.get("abandonada")) or cache.abandonada
         amd = base.get("amd") or cache.amd
         participante = base.get("participante_id") or info.get("participante_id")
+        fin: dict[str, Any] = {"causa": causa}
+        if (codigo_sip := _codigo_sip(sip)) is not None:
+            fin["sip"] = codigo_sip   # C108, P1: el código SIP final, solo si es uno (100 a 699)
         self.puerto.evento("llamada_finalizada", llamada_id=canal, caso_id=info.get("caso_id"),
-                           participante_id=participante, datos={"causa": causa}, ocurrido_en=t)
+                           participante_id=participante, datos=fin, ocurrido_en=t)
         if info.get("tipo") == "administrativa" or info.get("caso_id") is None:
             return
         if self.puerto.tiene_disposicion(canal):
             return
+        # C108, R108.2: las causas de red dan 33 si la versión del estudio la tiene (lo dice la base por el puerto) y 6
+        # si no. Sin el dato, 6: la base la acepta en toda versión.
         codigo = telefonia.disposicion_por_fin(atendida=atendida, conectada=conectada, amd=amd,
-                                               causa=causa, abandonada=abandonada)
+                                               causa=causa, abandonada=abandonada,
+                                               con_falla_de_red=info.get("falla_de_red") == telefonia.FALLA_DE_RED)
         if codigo is not None:
+            datos = {"codigo": codigo, "automatica": True, "causa": causa}
+            if causa is not None:
+                datos["causa_texto"] = telefonia.texto_causa(causa)  # R108.6: la causa y su texto
             self.puerto.evento("disposicion_telefono", llamada_id=canal, caso_id=info["caso_id"],
-                               datos={"codigo": codigo, "automatica": True, "causa": causa}, ocurrido_en=t)
+                               datos=datos, ocurrido_en=t)
